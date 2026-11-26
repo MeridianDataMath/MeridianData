@@ -255,7 +255,7 @@
       try {
         if (!addr && subParam && U.isUuid(subParam)) {
           const sa = await A.subaccount(subParam, ctx); addr = String(sa.account || '').toLowerCase();
-          if (U.isAddress(addr) && !U.isExcluded(addr) && !ctx.signal.aborted) { MD.router.setParams({ address: addr }, { silent: true }); MD.rememberAccount(addr, subParam); document.title = 'Account ' + U.shortAddr(addr, 4) + ' · MeridianDataHub'; }
+          if (U.isAddress(addr) && !U.isExcluded(addr) && !ctx.signal.aborted) { MD.router.setParams({ address: addr }, { silent: true }); MD.rememberAccount(addr, subParam); document.title = 'Account ' + U.shortAddr(addr, 4) + ' · MeridianDataHub (unofficial)'; }
         }
         if (!U.isAddress(addr)) { U.replace(page, h('div.card', h('div.error', 'Invalid address. Enter a 0x wallet address (40 hex characters) or a subaccount ID.'))); return; }
         if (U.isExcluded(addr)) { U.replace(page, h('div.card', h('div.empty', 'This account is not shown on this site.'))); return; }   // U.EXCLUDED

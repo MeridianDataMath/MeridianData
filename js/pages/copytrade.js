@@ -1,8 +1,12 @@
 /* MeridianDataHub — Copy trading: leaders ranked by copyability, results first (PnL and ROI, as the large exchanges rank
    their lead traders), then risk and how much of it a follower would keep, with the full breakdown behind every score.
-   Nothing here places orders; that is the copy agent (#/copytrade/agent). */
+   Nothing here places orders; that is the copy agent (#/copytrade/agent), whose page only the site run locally carries:
+   it asks for a wallet signature and its files are a program to run, which Google's Safe Browsing took for a phishing
+   kit on 2026-11-25, so the public site leaves both out (index.html's lazy-copyagent template, .github/workflows/pages.yml). */
 (function () {
   const MD = window.MD; const U = MD.util; const AN = MD.analytics; const UI = MD.ui; const AL = MD.alerts; const h = U.h;
+  // the site run locally (Start-MeridianData.ps1, on this machine): the only one that carries the copy agent's page
+  const LOCAL = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 
   const VERDICT_CLS = { 'Copyable': 'green', 'Copy with care': 'amber', 'Hard to copy': 'red', 'Losing so far': 'red' };
   const PILLARS = [['results', 'Results', 'how much it made, and how efficiently'], ['risk', 'Risk', 'how deep it fell, how often it was liquidated, how steady its weeks are'], ['friction', 'Copy friction', 'how much of it survives being copied a minute later at this size']];
@@ -178,14 +182,17 @@
 
   MD.router.pages.copytrade = {
     async mount(root, route, ctx) {
-      // the simulator and the copy agent are their own script group (MD.need), loaded the first time either opens
-      if (route.path === '/copytrade/sim' || route.path === '/copytrade/agent') {
-        if (!MD.copysimPage || !MD.copyagentPage) {
+      // the simulator is its own script group (MD.need), loaded the first time it opens; the copy agent's page is another,
+      // on the site run locally only (on the public site its address is a page that does not exist)
+      const agent = route.path === '/copytrade/agent';
+      if (agent && !LOCAL) return MD.router.pages.notfound.mount(root, route, ctx);
+      if (route.path === '/copytrade/sim' || agent) {
+        if (!MD.copysimPage || (agent && !MD.copyagentPage)) {
           U.replace(root, h('div.page', UI.loading('Loading…')));
-          try { await MD.need('copytools'); } catch (e) { U.replace(root, h('div.page', UI.error(e, () => MD.router.reload()))); return; }
+          try { await MD.need('copytools'); if (agent) await MD.need('copyagent'); } catch (e) { U.replace(root, h('div.page', UI.error(e, () => MD.router.reload()))); return; }
           if (ctx.signal.aborted) return;
         }
-        return route.path === '/copytrade/sim' ? MD.copysimPage.mount(root, route, ctx) : MD.copyagentPage.mount(root, route, ctx);
+        return agent ? MD.copyagentPage.mount(root, route, ctx) : MD.copysimPage.mount(root, route, ctx);
       }
       MD.setTopbar(h('span.title', 'Copy trading'));
       const LB = MD.router.pages.leaderboard;
@@ -204,9 +211,9 @@
       const hero = h('div.card.ct-hero',
         h('h1', 'Copy trading on Meridian'),
         h('p', `Leaders are ranked the way the large exchanges rank their lead traders: by what they made first (all-time PnL and ROI), then by the risk they took (drawdown, liquidations, steady weeks), then by how much of it a follower would keep, entering a minute later at taker fees against today's order books with a position the size of the leader's median one but no more than $2,000. Copyable: a score of ${AN.COPY.copyableAt} or more and at least ${U.fmtUsd(AN.COPY.minPnl, { dp: 0 })} made all-time. Every wallet with at least ${AN.COPY.minClosed} closed positions is scored, and the numbers behind each score are one click away.`),
-        h('p', 'Nothing on this page places orders. Copying itself is done by the copy agent, a program you run on your own machine with a Meridian linked signer (a key that can trade and never withdraw); this site is its control room.'),
+        h('p', LOCAL ? 'Nothing on this page places orders. Copying itself is done by the copy agent, a program you run on your own machine with a Meridian linked signer (a key that can trade and never withdraw); this site is its control room.' : 'Nothing on this page places orders: it ranks the leaders, simulates copying one and paper-copies it in your browser.'),
         h('p', `Predict is copied by hand, one slip at a time: further down are open slips of bettors at least ${U.fmtUsd(MD.predict && MD.predict.IDEAS ? MD.predict.IDEAS.minPnl : 500, { dp: 0 })} in profit, the biggest winners first; each opens on Meridian Predict, where Add To Slip adds its picks to your slip.`),
-        h('div.row.wrap', { style: { gap: '8px', marginTop: '4px' } }, h('a.btn.primary.sm', { href: '#/copytrade/agent' }, 'Set up the copy agent'), h('span.dim.small', 'simulate and paper-copy a leader first'), h('span.grow'),
+        h('div.row.wrap', { style: { gap: '8px', marginTop: '4px' } }, LOCAL ? h('a.btn.primary.sm', { href: '#/copytrade/agent' }, 'Set up the copy agent') : null, LOCAL ? h('span.dim.small', 'simulate and paper-copy a leader first') : null, h('span.grow'),
           h('button.btn.sm', { type: 'button', onclick: () => { const a = U.$('#leader-alerts'); if (a) a.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, U.icon('bell'), 'Leader alerts'),
           ideas ? h('button.btn.sm', { type: 'button', onclick: () => ideas.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, U.icon('target'), 'Predict ideas') : null));
       const filterSeg = UI.seg([{ v: 'all', label: 'All traders' }, { v: 'scored', label: 'Scored' }, { v: 'copyable', label: 'Copyable' }], state.filter, (v) => { state.filter = v; state.page = 1; MD.router.setParams({ show: v === 'scored' ? null : v }, { silent: true }); render(); }, 'sm');

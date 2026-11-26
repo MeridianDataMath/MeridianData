@@ -171,8 +171,14 @@ jobs:
       - name: Assemble the site (dist/)
         run: |
           mkdir -p dist
-          cp -r index.html css js vendor assets x-bot _headers _redirects dist/
-          mkdir -p dist/agent && cp agent/copy-agent.mjs agent/package.json agent/package-lock.json agent/config.example.json dist/agent/
+          cp -r index.html css js vendor assets _headers _redirects dist/
+          # the copy agent is the owner's, set up on the site run locally only: its page asks for a wallet signature and its
+          # files are a program to run, which Google's Safe Browsing took for a phishing kit on 2026-11-25 ("pages that try to
+          # trick visitors into sharing personal info or downloading software"). The public site carries neither, and the
+          # run fails should either come back
+          rm -f dist/js/pages/copyagent.js
+          sed -i '/id="lazy-copyagent"/d' dist/index.html
+          if grep -rlE 'eth_signTypedData|eth_requestAccounts' dist/js || grep -nE 'id="lazy-copyagent"|pages/copyagent\.js' dist/index.html; then echo "::error::the public site must not ask for a wallet signature or carry the copy agent"; exit 1; fi
           cp -r data dist/ && rm -rf dist/data/cache   # the build caches stay out of the site
           echo "dist: $(find dist -type f | wc -l) files, $(du -sh dist | cut -f1)"
 

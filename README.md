@@ -4,6 +4,12 @@
 
 Account analytics, leaderboard and market dashboard for the **Meridian** perpetuals exchange
 (Robinhood Chain), in the spirit of [ethereal.thehedgie.com](https://ethereal.thehedgie.com/).
+Unofficial: not affiliated with Meridian, and the site says so under its name, in its header
+and in every tab title. Google's Safe Browsing listed the site on 2026-11-25 as social
+engineering (a Meridian lookalike asking for a wallet signature and offering a program to
+download), so since 2026-11-26 it carries its own mark instead of Meridian's logo, the copy
+agent's page and files are on the site run locally only, and the X bot's old preview page
+(x-bot/, its cards headed "Meridian Predict" beside Meridian's logo) is gone.
 
 Everything is a static site (plain HTML + JS, no build step, no backend). The browser talks
 directly to Meridian's public APIs, which allow cross-origin requests:
@@ -21,7 +27,7 @@ directly to Meridian's public APIs, which allow cross-origin requests:
 * **Double-click `Start-MeridianData.cmd`** — starts a tiny local web server on
   <http://localhost:8787/> and opens the browser. `Ctrl+C` in the window stops it.
   (`Start-MeridianData.ps1 -Port 9000 -NoBrowser` for options.) It serves only the site's own
-  files (an allowlist: never `.git`, logs, scripts or anything in `agent/` beyond the four published
+  files (an allowlist: never `.git`, logs, scripts or anything in `agent/` beyond the copy agent's four
   files), answers only this machine, and sends the same headers as production, the
   Content-Security-Policy included, so a violation shows up locally first.
 * Or just open `index.html` directly in a browser — it works from `file://` too.
@@ -1842,7 +1848,10 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   name is pointed out, and the server must be https, with plain http only on localhost). Alerts flow while a tab of the site is open in
   that browser; one tab is elected listener through a localStorage heartbeat so several tabs
   never double-send, the others mirror the log. History (last 200) is kept in localStorage.
-* **Copy agent** (`#/copytrade/agent`, `agent/copy-agent.mjs`) – the copying itself, as a program
+* **Copy agent** (`#/copytrade/agent`, `agent/copy-agent.mjs`; on the site run locally only: the deploy
+  leaves its page, `js/pages/copyagent.js` with index.html's `lazy-copyagent` template, and its four
+  files out of the public site, and fails should a wallet signature request come back there; its
+  address on the public site is a page that does not exist) – the copying itself, as a program
   the user runs on their own machine (Node 22+, one dependency: ethers). Non-custodial by
   construction: `keygen` makes a fresh key on that machine; `link` has it sign a Meridian
   `LinkSigner` message and prints the request; on the site the owner's wallet co-signs the same
@@ -2171,6 +2180,6 @@ js/predict/analytics.js Predict normalisation, aggregation, per-wallet slim reco
 js/predict/resolution.js Polymarket Gamma + UMA oracle resolution tracker
 js/app.js               bootstrap, sidebar, global search
 vendor/chart.umd.js     Chart.js 4 (MIT)
-assets/                 Meridian logo (media kit) + favicon
+assets/                 the site's own mark (favicon.svg: three rising bars) and the fonts
 Start-MeridianData.*    local static server
 ```

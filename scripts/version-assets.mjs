@@ -3,7 +3,7 @@
  * Run by the deploy after the cards (.github/workflows/pages.yml): every page's reference to one of the site's scripts or
  * stylesheets (js/, css/, vendor/) gets ?v=<the first 10 hex of the file's SHA-256>. A file that changes gets a new
  * address, so _headers can let browsers keep those files a year without asking again (immutable). The pages are every
- * .html in the folder: index.html, the share pages under a/, p/ and s/, x-bot/index.html.
+ * .html in the folder: index.html and the share pages under a/, p/ and s/.
  * Then every such reference is checked to carry the version of the file as it is: one without would be held a year by
  * browsers after its file changed, so the run fails instead (nothing deploys).
  * index.html also gets the deploy's build id (<meta name="md-build">, from the versions of everything it loads): a page left

@@ -11,8 +11,9 @@
   const SITE = 'https://meridian.thedatahub.xyz';
   const C = { bg: '#070708', panel: '#0e0e0f', line: '#232324', text: '#ececee', text2: '#a1a1a8', text3: '#6b6b72', accent: '#23d4bc', green: '#34d487', red: '#ef454a' };
   const SANS = 'Geist, sans-serif', MONO = "'Geist Mono', monospace";
-  // the Meridian symbol (assets/meridian-symbol.svg, 144 × 95)
-  const LOGO = 'M106.723 12.8039C106.646 5.17209 103.931 1.71922 98.4607 0.417789C91.1338 -1.32539 80.4935 2.32385 69.9679 12.5422C69.8907 4.91032 67.1756 1.71922 61.7056 0.417789C54.0401 -1.40595 42.7463 4.89516 31.7531 16.0181C40.114 8.76949 48.4173 4.93543 54.4042 6.35984C65.6087 9.02558 60.9511 29.6562 48.3263 51.7468C35.7015 73.8375 19.4652 87.2979 8.26074 84.6322C2.27382 83.2078 0.241401 78.5384 1.17537 69.5229C-1.65487 82.5879 0.595376 92.1113 8.26074 93.9349C15.5879 95.6782 26.2306 89.9998 36.7568 79.7806C36.8337 87.412 39.5462 92.6336 45.0158 93.9349C52.343 95.6782 62.9857 89.9998 73.5118 79.7806C73.5888 87.412 76.3012 92.6336 81.7709 93.9349C94.2409 96.9018 116.314 78.3724 131.072 52.5483C145.831 26.7243 147.686 3.38462 135.216 0.417789C127.889 -1.32539 117.249 2.58563 106.723 12.8039ZM94.3172 52.5483C102.541 38.1579 106.759 24.5389 106.723 14.7869C114.583 8.34077 122.276 5.01838 127.914 6.35984C139.119 9.02558 134.461 29.6562 121.836 51.7468C109.212 73.8375 92.9754 87.2979 81.7709 84.6322C78.1587 83.7728 75.9861 81.7321 75.0359 78.2683C81.903 71.307 88.6495 62.4656 94.3172 52.5483ZM69.9679 14.7868C70.0035 24.5389 65.7862 38.1579 57.5621 52.5483C51.8944 62.4656 45.1479 71.307 38.2809 78.2683C39.231 81.7321 41.4036 83.7728 45.0158 84.6322C56.2203 87.2979 72.4566 73.8375 85.0814 51.7468C97.7062 29.6562 102.364 9.02558 91.1593 6.35984C85.5203 5.01838 77.8277 8.34077 69.9679 14.7868Z';
+  // the site's own mark, three rising bars (assets/favicon.svg), in a 144 × 95 box; the X bot's cards read it from here.
+  // Meridian's symbol until 2026-11-26: Google's Safe Browsing took the site for a Meridian lookalike
+  const LOGO = 'M0 57H36V95H0Z M54 31H90V95H54Z M108 0H144V95H108Z';
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const isAddr = (a) => /^0x[0-9a-f]{40}$/.test(String(a || ''));
   const f1 = (x) => (Math.round(x * 10) / 10).toString();
@@ -250,7 +251,7 @@ ${t(64, 318, 'on Robinhood Chain: every account, every prediction.', 30, { fill:
 ${fig(0, 'Perps accounts', U.fmtNum(rows.length, 0))}${fig(1, 'Perps volume', U.fmtUsd(perpsVol, { compact: true }))}${fig(2, 'Predict bettors', T ? U.fmtNum(T.bettors, 0) : '—')}${fig(3, 'Predict wagered', T ? U.fmtUsd(T.wagered, { compact: true }) : '—')}
 <line x1="64" y1="578" x2="${W - 64}" y2="578" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1.5"/>
 ${t(64, 610, site.replace(/^https?:\/\//, ''), 19, { w: 600, fill: C.accent })}
-${t(W - 64, 610, 'Leaderboard · dashboard · copy trading · tax center', 17, { anchor: 'end', fill: C.text3 })}
+${t(W - 64, 610, 'Unofficial · not affiliated with Meridian', 17, { anchor: 'end', fill: C.text3 })}
 </svg>`;
     };
 
@@ -415,7 +416,7 @@ ${t(W - 64, 610, copyable ? 'Copy this slip on MeridianDataHub' : 'Meridian Pred
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} · MeridianDataHub</title>
+<title>${esc(title)} · MeridianDataHub (unofficial)</title>
 <meta name="description" content="${esc(description)}">
 <link rel="canonical" href="${esc(url)}">
 <meta property="og:type" content="${kind === 's' ? 'article' : 'profile'}">

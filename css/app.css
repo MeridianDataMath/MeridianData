@@ -88,6 +88,10 @@ body.share { display: grid; place-items: center; min-height: 100vh; min-height: 
 .rail .logo img { width: 26px; height: auto; display: block; flex: none; }
 .rail .logo .word { font-weight: 700; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; }
 .rail .logo .word span { color: var(--accent); }
+/* under the name: the site is unofficial (js/app.js) */
+.rail .logo .brandtxt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.rail .logo .unofficial { font-size: 10px; color: var(--text-3); white-space: nowrap; }
+.app.rail-collapsed .rail .logo .brandtxt { display: none; }
 .rail .sec { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); padding: 14px 12px 4px; white-space: nowrap; }
 .rail .rule { height: 1px; background: var(--border-3); margin: 10px 10px; flex: none; }
 .rail .rule + .rule { display: none; }
@@ -159,6 +163,7 @@ body.share { display: grid; place-items: center; min-height: 100vh; min-height: 
 .topbar .grow { flex: 1; min-width: 0; }
 .topbar .brand { font-weight: 700; letter-spacing: -0.01em; }
 .topbar .brand span { color: var(--accent); }
+.topbar .brand .unofficial { margin-left: 6px; padding: 1px 5px; border: 1px solid var(--border-2); border-radius: 4px; font-size: 9.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); vertical-align: 2px; }
 .topbar .search-mini { display: flex; align-items: center; gap: 6px; }
 .topbar .search-mini input {
   width: 300px; max-width: 40vw; background: var(--bg-3); border: 1px solid var(--border-3);
