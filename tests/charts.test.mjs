@@ -28,6 +28,88 @@ test('C.bars: the value axis is in dollars unless the caller gives its own forma
   assert.equal(made.length, 3);
 });
 
+test('C.bars: a text at each bar\'s end gets its room, the tooltip says what the caller gives, one colour on request', () => {
+  const texts = ['−29.3%', '+2.5%'];
+  const v = C.bars({}, ['0–5', '25–50'], [-29.3, 2.5], { valueLabels: (i) => texts[i], tip: (i) => ['line ' + i, 'more'], tipTitle: (i) => 'Locked odds ' + i, everyLabel: true, catTitle: 'Locked odds, %' }).config;
+  assert.equal(v.options.scales.y.grace, '14%', 'vertical: the value axis runs past the bars, for the texts');
+  assert.equal(v.options.layout, undefined);
+  assert.equal(v.options.scales.x.ticks.autoSkip, false, 'every category label is kept');
+  assert.equal(v.options.scales.x.ticks.callback, undefined);
+  assert.equal(v.options.scales.x.title.text, 'Locked odds, %');
+  assert.equal(v.plugins.length, 1);
+  const tt = v.options.plugins.tooltip.callbacks;
+  assert.deepEqual(tt.label({ dataIndex: 1, raw: 2.5 }), ['line 1', 'more']);
+  assert.equal(tt.title([{ dataIndex: 0 }]), 'Locked odds 0');
+  const [red, green] = v.data.datasets[0].borderColor;
+  assert.notEqual(red, green, 'a loss and a gain in their own colours');
+
+  const hz = C.bars({}, ['Sports', 'Crypto'], [3, 2.6], { horizontal: true, color: '#f5b64a', valueLabels: (i) => ['+3.0 pp', '+2.6 pp'][i] }).config;
+  assert.ok(hz.options.layout.padding.right >= 40, 'horizontal: room right of the longest bar');
+  assert.equal(hz.options.scales.x.grace, undefined);
+  assert.deepEqual(hz.data.datasets[0].borderColor, ['#f5b64a', '#f5b64a'], 'a quantity that is no gain or loss: one colour');
+
+  const plain = C.bars({}, ['Jan'], [150]).config;
+  assert.equal(plain.plugins.length, 0); assert.equal(plain.options.layout, undefined); assert.equal(plain.options.scales.y.grace, undefined);
+  assert.equal(plain.options.plugins.tooltip.callbacks.title, undefined, 'the label is the title unless one is given');
+  assert.equal(plain.options.plugins.tooltip.callbacks.label({ raw: 150 }), MD.util.fmtUsd(150), 'dollars unless the caller says otherwise');
+});
+
+test('bar texts: above a rising bar and below a falling one; a falling horizontal bar\'s starts at the baseline', () => {
+  const draw = (cfg, bars) => {
+    const out = []; const ctx = { save() {}, restore() {}, fillText(t, x, y) { out.push([t, x, y, ctx.textAlign, ctx.textBaseline]); } };
+    cfg.plugins[0].afterDatasetsDraw({ ctx, data: cfg.data, getDatasetMeta: () => ({ data: bars }) });
+    return out;
+  };
+  const texts = ['+10', '−5', null];
+  const v = C.bars({}, ['a', 'b', 'c'], [10, -5, 0], { valueLabels: (i) => texts[i] }).config;
+  assert.deepEqual(draw(v, [{ x: 50, y: 20 }, { x: 150, y: 180 }, { x: 250, y: 100 }]), [['+10', 50, 16, 'center', 'bottom'], ['−5', 150, 185, 'center', 'top']], 'none where the caller gives none');
+  const hz = C.bars({}, ['a', 'b', 'c'], [10, -5, 0], { horizontal: true, valueLabels: (i) => texts[i] }).config;
+  assert.deepEqual(draw(hz, [{ x: 300, y: 20, base: 100 }, { x: 40, y: 60, base: 100 }, { x: 100, y: 90, base: 100 }]),
+    [['+10', 306, 20, 'left', 'middle'], ['−5', 106, 60, 'left', 'middle']], 'never over the category names left of the bars');
+});
+
+test('C.linesOverBars: the lines\' panel over the bars\' on one time axis; straight lines; the bars\' top tick unnamed', () => {
+  const WEEK = 7 * 864e5, pts = (ys) => ys.map((y, i) => ({ x: i * WEEK, y }));
+  const c = C.linesOverBars({}, {
+    lines: [{ label: 'Median vig', color: '#f5b64a', points: pts([2, 3]), fmt: (x) => x + ' pp' }, { label: 'Average vig', color: '#a1a1a8', dash: [5, 4], points: pts([3, 5]), fmt: (x) => x + ' pp' }],
+    bars: { label: 'Predictions', points: pts([500, 17]), fmt: (x) => String(x) }, yFmt: (x) => x + ' pp', titleFmt: (x, i) => 'week ' + i,
+  }).config;
+  assert.deepEqual(c.data.datasets.map((d) => [d.type, d.yAxisID]), [['line', 'y'], ['line', 'y'], ['bar', 'y2']]);
+  assert.ok(c.data.datasets.every((d) => d.type === 'bar' || d.tension === 0), 'from point to point: no curve between two weeks');
+  const s = c.options.scales;
+  assert.equal(s.y.stack, s.y2.stack, 'one panel over the other'); assert.ok(s.y.stackWeight > s.y2.stackWeight, 'the lines get most of the height');
+  assert.equal(s.y.position, 'right'); assert.equal(s.y2.position, 'right');
+  assert.equal(s.y.beginAtZero, true); assert.equal(s.y2.beginAtZero, true);
+  assert.equal(s.x.offset, true, 'half a bar of room at each end');
+  const tk = [{ value: 0 }, { value: 500 }, { value: 1000 }];
+  assert.equal(s.y2.ticks.callback.call({ max: 1000 }, 1000, 2, tk), '', 'it sits on the lines\' zero');
+  assert.equal(s.y2.ticks.callback.call({ max: 1000 }, 500, 1, tk), '500');
+  assert.equal(s.y.ticks.callback(2, 1, tk), '2 pp');
+  const tt = c.options.plugins.tooltip.callbacks;
+  assert.equal(tt.title([{ raw: { x: WEEK }, dataIndex: 1 }]), 'week 1');
+  assert.equal(tt.label({ dataset: c.data.datasets[0], raw: { y: 2 } }), 'Median vig 2 pp');
+  assert.equal(tt.label({ dataset: c.data.datasets[2], raw: { y: 17 } }), 'Predictions 17');
+  const keys = c.options.plugins.legend.labels.generateLabels({ data: c.data, isDatasetVisible: () => true });
+  assert.deepEqual(keys.map((k) => [k.text, k.pointStyle, k.lineDash.length]), [['Median vig', 'line', 0], ['Average vig', 'line', 2], ['Predictions', 'rectRounded', 0]], 'a dashed line\'s key is dashed');
+});
+
+test('C.dotRange: a dot per label over its interval; the axis holds the intervals and the reference', () => {
+  const c = C.dotRange({}, ['0–5', '5–10'], [73.7, 66.5], [44.2, 49.6], [103.2, 83.5], { ref: 100, colors: ['#a1a1a8', '#ef454a'], valueLabels: (i) => ['74', '67'][i], tip: (i) => ['t' + i], tipTitle: (i) => 'Locked odds ' + i }).config;
+  assert.deepEqual(c.data.datasets[1].data, [[44.2, 103.2], [49.6, 83.5]], 'the intervals as bars from low to high');
+  assert.deepEqual(c.data.datasets[0].pointBackgroundColor, ['#a1a1a8', '#ef454a']);
+  assert.ok(c.data.datasets[0].order < c.data.datasets[1].order, 'the dots are drawn over their intervals');
+  assert.equal(c.options.scales.y.min, 40); assert.equal(c.options.scales.y.max, 110);
+  const tip = c.options.plugins.tooltip;
+  assert.equal(tip.filter({ datasetIndex: 0 }), true); assert.equal(tip.filter({ datasetIndex: 1 }), false, 'one tooltip entry a label, the dot\'s');
+  assert.deepEqual(tip.callbacks.label({ dataIndex: 1 }), ['t1']); assert.equal(tip.callbacks.title([{ dataIndex: 0 }]), 'Locked odds 0');
+  // the dots' texts go right of them
+  const out = []; const ctx = { save() {}, restore() {}, fillText(t, x, y) { out.push([t, x, y]); } };
+  c.plugins.find((p) => p.id === 'dotLabels').afterDatasetsDraw({ ctx, getDatasetMeta: () => ({ data: [{ x: 30, y: 80 }, { x: 90, y: 95 }] }) });
+  assert.deepEqual(out, [['74', 39, 80], ['67', 99, 95]]);
+  const under = C.dotRange({}, ['a'], [98], [96], [99], { ref: 100 }).config.options.scales.y;
+  assert.equal(under.min, 90); assert.equal(under.max, 110, 'the reference is on the axis even when every interval is under it');
+});
+
 test('charts are let go: all of them on a page change, and one whose canvas has been off the page for 15 s', () => {
   const prev = globalThis.Chart, now = Date.now;
   let destroyed = 0, t = 1e12;

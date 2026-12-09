@@ -1472,6 +1472,20 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       (Snowberg & Wolfers 2010), Nevada's hold and parlay hold (UNLV), Polymarket's calibration
       and its weaker long-shot effect (Cardozo & Rivero-Wildemauwe 2026) and stale in-play prices
       (UK Gambling Commission).
+    - *The charts* (2026-12-09; user: two charts and five tables read as lacking). *Vig per week*:
+      the median beside the average as straight lines, over a strip of the week's predictions
+      (`C.linesOverBars`: two panels on one canvas, one time axis). The average alone, as one
+      smooth line, read as the vig doubling in November 2026, when a week held 17 to 91
+      predictions against 300 to 760 before; the running week's tooltip says *so far*. *Average
+      vig by category* (those with 100 predictions or more) *and by odds*: bars with their value
+      at the end. *What bettors got back, by locked odds*: the return on stakes of each odds
+      range (the money in the tooltip). *Wins for every 100 the odds implied* (`C.dotRange`), in
+      place of implied and realized bars side by side on a 0 to 100% axis, where a gap of one to
+      five points never showed: a dot per odds range, realized ÷ implied × 100, the 95% interval
+      through it, a line at 100; red when 100 is outside the interval, grey when it could be
+      luck (the tables' rule). The five tables are still there, folded behind *The numbers*
+      under their charts (`foldCard`, as the past competitions are). All from figures the
+      snapshot already held.
   * *Bettor page* – PnL curve, daily volume, open positions with locked odds vs the chance now,
     full prediction history, category and combo breakdown (also the **Predict** tab on every
     perps account page). The Tax center has a Predict card for the same wallet (both roles, three

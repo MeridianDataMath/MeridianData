@@ -184,6 +184,19 @@
     },
   };
 
+  /** A card whose body stays folded behind its header until opened, on every visit (past competitions, a page's tables
+   *  behind its charts: there for whoever wants them). The body is built when first opened. */
+  function foldCard(title, note, build) {
+    const body = h('div', { style: { display: 'none' } }), card = h('div.card.tight.collapsible');
+    const head = h('button.card-head.toggle-head', { type: 'button', 'aria-expanded': 'false', onclick: () => {
+      const open = !card.classList.contains('open');
+      if (open && !body.firstChild) U.replace(body, build());
+      card.classList.toggle('open', open); body.style.display = open ? '' : 'none'; head.setAttribute('aria-expanded', String(open));
+    } }, h('span.chev', U.icon('chevR')), h('h2', title), note ? h('span.dim.small', note) : null, h('span.grow'), h('span.dim.small.toggle-hint'));
+    U.append(card, [head, body]);
+    return card;
+  }
+
   // =====================================================================
   // Overview
   // =====================================================================
@@ -273,14 +286,7 @@
       live.length ? chooser(live) : h('div.dim.small', { style: { padding: '10px 14px 12px' } }, 'No competition is running right now'));
     if (!past.length) return card;
     // the ended ones: closed on every visit until opened (user 10-30), built when first opened
-    const pastBody = h('div', { style: { display: 'none' } }), pastCard = h('div.card.tight.collapsible');
-    const pastHead = h('button.card-head.toggle-head', { type: 'button', 'aria-expanded': 'false', onclick: () => {
-      const open = !pastCard.classList.contains('open');
-      if (open && !pastBody.firstChild) U.replace(pastBody, chooser(past));
-      pastCard.classList.toggle('open', open); pastBody.style.display = open ? '' : 'none'; pastHead.setAttribute('aria-expanded', String(open));
-    } }, h('span.chev', U.icon('chevR')), h('h2', 'Past competitions'), h('span.dim.small', `${past.length} ended · their final standings`), h('span.grow'), h('span.dim.small.toggle-hint'));
-    U.append(pastCard, [pastHead, pastBody]);
-    return [card, pastCard];
+    return [card, foldCard('Past competitions', `${past.length} ended · their final standings`, () => chooser(past))];
   }
   async function mountOverview(body, route, ctx) {
     MD.setTopbar(h('span.title', 'Predict · Overview'));
@@ -1534,8 +1540,19 @@
     // a page of Meridian Predict's docs, in a new tab
     const doc = (p, text) => h('a', { href: 'https://docs.meridian.xyz/trading/predictions' + p, target: '_blank', rel: 'noopener' }, text);
     await withSnapshot(body, ctx, (snap) => {
-      const v = snap.agg.vig; const cv = h('canvas'); const cov = v.coverage || null;
+      const v = snap.agg.vig; const cv = h('canvas'), cCat = h('canvas'), cOdds = h('canvas'); const cov = v.coverage || null;
       if (!cov || !cov.withAtBet) { U.replace(body, h('div.card', h('div.empty', 'No source prices at bet time in this snapshot yet. The snapshot builder fetches them from Polymarket\'s price history; the next published snapshot will have them.'))); return; }
+      const col = C.colors();
+      // The page's charts (user 12-09: two charts and five tables read as lacking). A chart card, its note under it; the
+      // tables stay, folded behind "The numbers" under their charts, each with its title over it (no card in a card).
+      const chartCard = (title, canvas, note) => h('div.card', h('h3', { style: { marginBottom: '10px' } }, title), h('div.chart-box', canvas), note ? h('p.dim.small', { style: { margin: '8px 0 0' } }, note) : null);
+      const sub = (title, table) => h('div', h('div.card-head', h('h2', title)), table);
+      // an odds range on a chart's axis: "5–10", its % in the axis's title (short: a phone slants seven of them, none is left out)
+      const oddsTick = (b) => Math.round(b.from * 100) + '–' + Math.round(b.to * 100);
+      const ODDS_AXIS = 'Locked odds, %';
+      const THIN = 100;   // a category with fewer predictions is left to the tables: its average is a handful of bets
+      const cats = v.byCat.filter((c) => c.n >= THIN && c.avg != null), thin = v.byCat.filter((c) => c.n > 0 && c.n < THIN);
+      const oddsQ = v.byOddsBucket.filter((b) => b.n && b.avg != null);
       const sumTbl = (rows, labelKey, labelFn) => UI.table({ cols: [
         { key: 'k', label: labelKey, cls: 'cell-wrap', render: labelFn },
         { key: 'n', label: 'Predictions', num: true, render: (r) => U.fmtNum(r.n, 0) },
@@ -1605,8 +1622,8 @@
       };
       const realizedSection = (r) => {
         if (!r || !r.overall.n) return null;
-        const o = r.overall; const cr = h('canvas');
-        const buckets = r.byOddsBucket.filter((b) => b.n >= 30);
+        const o = r.overall; const cRoi = h('canvas'), cWin = h('canvas');
+        const buckets = r.byOddsBucket.filter((b) => b.n >= 30 && b.implied > 0);
         // combos with a leg whose Polymarket event is unknown get a row of their own, so the rows add up to the decided
         // predictions above (146 of them were left out of the table, in the overall figures only)
         const splits = [{ k: 'Singles', ...r.singles }, { k: 'Combos · different matches', ...r.combosOnly }, { k: 'Combos · legs on one match or asset', ...r.combosSameEvent }]
@@ -1615,9 +1632,30 @@
         const node = h('div.stack', { style: { marginTop: '8px' } },
           h('div.card', h('h2', { style: { marginBottom: '6px' } }, 'Quote-implied vs realized'), h('p.muted', { style: { margin: '0 0 6px', maxWidth: '900px' } }, 'The other way to measure the edge, needing no source price at all: on decided bets (the exchange\x27s verdict is in, claimed or not), the odds the bettors locked are the win probability they paid for; compare that with how often they actually won. Outcomes carry the real correlation between legs and any skill the bettors have, so this is the maker\'s realized edge rather than a quoted one. It costs waiting for the verdict and some luck: the interval shown is a 95% interval on the hit rate that allows for bets on the same question winning or losing together, and a gap inside it may be chance.'), h('p.muted.small', { style: { margin: 0 } }, 'Money matters more than counts here: a bet at 3% odds that hits 2% of the time loses a third of its stakes on average, while the same one-point gap at 60% odds costs about 1.7% (59 ÷ 60 − 1). Bettor ROI is each bet\'s result (payout − stake, or the stake lost) ÷ stake, as if every position was held to the verdict, and is the number to read; the maker side is its mirror image.' + (sec && Math.abs(sec.toBettors) >= 1 ? ` The Overview\'s bettor net result also counts the secondary-market trades between wallets (${U.fmtUsd(sec.toBettors, { sign: true, compact: true })} to bettors), so it differs from ROI × stake by that much.` : ''))),
           h('div.stats', UI.stat('Decided bets', U.fmtNum(o.n, 0), U.fmtUsd(o.stake, { compact: true }) + ' staked · claimed or not'), UI.stat('Implied win rate', U.fmtPct(o.implied * 100, { dp: 1 }), 'avg locked odds'), UI.stat('Realized win rate', U.fmtPct(o.hit * 100, { dp: 1 }), o.ciKind === 'shared' ? '± ' + U.fmtNum(o.ci * 100, 1) + ' pp (95%, bets on one question together)' : U.fmtNum(range(o).lo * 100, 1) + '–' + U.fmtNum(range(o).hi * 100, 1) + '% (95%)'), UI.stat('Bettor ROI', U.fmtPct(o.roi * 100, { sign: true, dp: 1 }), 'bet result ÷ stake · before secondary-market trades', U.pnlClass(o.roi)), UI.stat('Maker take', U.fmtPct(-o.roi * 100, { sign: true, dp: 1 }), 'of stakes · the other side of the same bets', U.pnlClass(-o.roi))),
-          h('div.grid.cols-2', h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Implied vs realized by locked odds'), h('div.chart-box.sm', cr)), UI.card('By bet type', realTbl(splits, 'Type', (x) => x.k))),
-          h('div.grid.cols-2', UI.card('By locked odds', realTbl(r.byOddsBucket.filter((b) => b.n), 'Bettor odds', bucketLabel)), UI.card('By category', realTbl(r.byCat.filter((c) => c.n >= 20), 'Category', (x) => x.cat))));
-        requestAnimationFrame(() => C.pairedBars(cr, buckets.map(bucketLabel), buckets.map((b) => b.implied * 100), buckets.map((b) => b.hit * 100), { aLabel: 'Implied (locked odds)', bLabel: 'Realized (won)', max: 100 }));
+          h('div.grid.cols-2',
+            chartCard('What bettors got back, by locked odds', cRoi, 'Each bar is a range of locked odds: its bets\' result ÷ their stakes, as if held to the verdict. Hover or tap a bar for the money behind it.'),
+            chartCard('Wins for every 100 the odds implied', cWin, 'Under 100, bettors won less often than the odds they locked implied. The line through a dot is its 95% interval: red when all of it is under 100, grey when it reaches 100, so that gap could be luck.')),
+          foldCard('The numbers', 'win rates and bettor ROI · by bet type, locked odds and category', () => h('div',
+            sub('By bet type', realTbl(splits, 'Type', (x) => x.k)),
+            h('div.grid.cols-2', sub('By locked odds', realTbl(r.byOddsBucket.filter((b) => b.n), 'Bettor odds', bucketLabel)), sub('By category', realTbl(r.byCat.filter((c) => c.n >= 20), 'Category', (x) => x.cat))))));
+        requestAnimationFrame(() => {
+          const roiPct = (x) => U.fmtPct(x * 100, { sign: true, dp: 1 }), name = (b) => 'Locked odds ' + oddsTick(b) + '%';
+          // what the bets returned: the page's "number to read", so the long shots' losses are seen, not looked up
+          C.bars(cRoi, buckets.map(oddsTick), buckets.map((b) => (b.roi || 0) * 100), {
+            everyLabel: true, catTitle: ODDS_AXIS, axisFmt: (x) => U.fmtPct(x, { dp: 0 }),
+            valueLabels: (i) => (buckets[i].roi == null ? null : roiPct(buckets[i].roi)), tipTitle: (i) => name(buckets[i]),
+            tip: (i) => { const b = buckets[i]; return [roiPct(b.roi) + ' of stakes', usd(b.pnl, { sign: true }) + ' on ' + usd(b.stake) + ' staked', U.fmtNum(b.n, 0) + ' decided bets']; },
+          });
+          // realized against implied as one number a range, wins per 100 the odds implied: the same shortfall in points is a
+          // third of the wins at 3% odds and a sixtieth at 60%, which two bars side by side on a 0 to 100% axis never showed
+          // (the 95% interval is the hit rate's, on the same scale; coloured as the tables' gap is: when 100 is outside it)
+          const per = (b, x) => (x / b.implied) * 100, rg = buckets.map((b) => (b.ci == null ? { lo: b.hit, hi: b.hit } : range(b))), n0 = (x) => U.fmtNum(x, 0);
+          C.dotRange(cWin, buckets.map(oddsTick), buckets.map((b) => per(b, b.hit)), buckets.map((b, i) => per(b, rg[i].lo)), buckets.map((b, i) => per(b, rg[i].hi)), {
+            ref: 100, colors: buckets.map((b) => (outside(b) ? (b.gap > 0 ? col.red : col.green) : '#a1a1a8')), catTitle: ODDS_AXIS,
+            valueLabels: (i) => n0(per(buckets[i], buckets[i].hit)), tipTitle: (i) => name(buckets[i]),
+            tip: (i) => { const b = buckets[i]; return [n0(per(b, b.hit)) + ' wins for every 100 the odds implied', b.ci == null ? null : '95% interval ' + n0(per(b, rg[i].lo)) + ' to ' + n0(per(b, rg[i].hi)), 'won ' + pct(b.hit) + ' of ' + U.fmtNum(b.n, 0) + ' bets · odds implied ' + pct(b.implied)].filter(Boolean); },
+          });
+        });
         return node;
       };
       U.replace(body,
@@ -1626,14 +1664,29 @@
           h('div.dim.small', { style: { marginTop: '8px' } }, snapNoteEl(snap))),
         bettorNote(v.realized),
         h('div.stats', UI.stat('Avg vig', pp(v.overall.avg), 'odds vs source price at bet time'), UI.stat('Stake-weighted', pp(v.weighted), 'big bets count more'), UI.stat('Median', pp(v.overall.median)), UI.stat('Above fair', v.overall.share == null ? '—' : U.fmtPct(v.overall.share * 100, { dp: 0 }), 'of predictions'), UI.stat('Singles', pp(v.singles.avg), U.fmtNum(v.singles.n, 0) + ' predictions'), UI.stat('Combos · different matches', pp(v.combosOnly.avg), U.fmtNum(v.combosOnly.n, 0) + ' predictions'), v.combosSameEvent && v.combosSameEvent.n ? UI.stat('Combos · legs on one match or asset', pp(v.combosSameEvent.avg), U.fmtNum(v.combosSameEvent.n, 0) + ' predictions · includes correlation pricing, not in the headline') : null),
-        h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Average vig per week'), h('div.chart-box.sm', cv)),
-        h('div.grid.cols-2', UI.card('By category', sumTbl(v.byCat, 'Category', (r) => r.cat)), UI.card('By odds', sumTbl(v.byOddsBucket.filter((b) => b.n), 'Bettor odds', (r) => pct(r.from, 0) + ' – ' + pct(r.to, 0)))),
+        chartCard('Vig per week', cv, 'Weeks start on Monday, 00:00 UTC. The bars are the predictions behind each week: with few of them one bet can move the average a lot, the median much less.'),
+        h('div.grid.cols-2',
+          chartCard('Average vig by category', cCat, thin.length ? `${thin.map((c) => c.cat).join(', ')}: under ${THIN} predictions each, in the numbers below.` : null),
+          chartCard('Average vig by odds', cOdds, 'The same vig in points costs more of the stake the lower the odds: what bettors got back is further down.')),
+        foldCard('The numbers', 'average and median vig, share above fair · by category and by odds', () => h('div.grid.cols-2', sub('By category', sumTbl(v.byCat, 'Category', (r) => r.cat)), sub('By odds', sumTbl(v.byOddsBucket.filter((b) => b.n), 'Bettor odds', (r) => pct(r.from, 0) + ' – ' + pct(r.to, 0))))),
         h('div.footer-note', 'A negative vig means the bettor locked better odds than Polymarket showed at that moment. Nearly all of them are in-play bets: of the bets up to 12 Oct with a sports leg, 92 of the 97 with a negative vig were placed after the game had started, against about a third of all bets (checked against Polymarket\'s game start times). In-play prices move by the minute, so a 1- or 5-minute Polymarket sample can sit minutes away from the price the maker quoted against; in about a third of those bets the locked odds matched Polymarket\'s price from a few minutes earlier. A single value can be off; averages are the meaningful part.'),
         realizedSection(v.realized),
         elsewhere(v.realized));
-      const col = C.colors();
-      // weeks start on a Monday, 00:00 UTC
-      C.timeSeries(cv, { points: v.weekly.map((w) => ({ x: w.t, y: (w.avg || 0) * 100 })), color: col.amber, label: 'Avg vig', yFmt: (x) => x.toFixed(1) + ' pp', tipFmt: (x) => x.toFixed(2) + ' pp', zero: true, titleFmt: (x) => 'Week of ' + U.fmtDayUTC(x).replace(' (UTC day)', '') + ' (Monday, UTC)' });
+      // The vig per week: the median beside the average, over the week's predictions. The average alone, as one smooth
+      // line, read as the vig doubling in November 2026, when the weeks held 17 to 91 predictions against 300 to 760 before
+      // and one bet moved it (the median stayed where it was). Weeks start on a Monday, 00:00 UTC; the one the snapshot
+      // was built in is still running.
+      const wk = v.weekly.filter((w) => w.avg != null);
+      const pp2 = (x) => (x > 0 ? '+' : '') + x.toFixed(2) + ' pp', ppAxis = (x, step) => x.toFixed(step && step < 1 ? 1 : 0) + ' pp';
+      const withMedian = wk.some((w) => w.median != null);
+      const lines = (withMedian ? [{ label: 'Median vig', color: col.amber, fmt: pp2, points: wk.map((w) => ({ x: w.t, y: (w.median || 0) * 100 })) }] : [])
+        .concat([{ label: 'Average vig', color: withMedian ? '#a1a1a8' : col.amber, dash: withMedian ? [5, 4] : null, fmt: pp2, points: wk.map((w) => ({ x: w.t, y: w.avg * 100 })) }]);
+      C.linesOverBars(cv, { lines, bars: { label: 'Predictions', points: wk.map((w) => ({ x: w.t, y: w.n || 0 })), fmt: (x) => U.fmtNum(x, 0) }, yFmt: ppAxis,
+        titleFmt: (x) => 'Week of ' + U.fmtDayUTC(x).replace(' (UTC day)', '') + ' (Monday, UTC)' + (snap.builtAt && x + 7 * U.DAY > snap.builtAt ? ' · so far' : '') });
+      // the quoted vig by category and by odds as bars, in the vig's colour (a price, not a gain or a loss)
+      const vigTip = (r) => ['Average vig ' + pp(r.avg, 2), 'Median ' + pp(r.median, 2), U.fmtNum(r.n, 0) + ' predictions' + (r.share == null ? '' : ' · ' + U.fmtPct(r.share * 100, { dp: 0 }) + ' above fair')];
+      C.bars(cCat, cats.map((c) => c.cat), cats.map((c) => c.avg * 100), { horizontal: true, color: col.amber, axisFmt: ppAxis, valueLabels: (i) => pp(cats[i].avg), tipTitle: (i) => cats[i].cat, tip: (i) => vigTip(cats[i]) });
+      C.bars(cOdds, oddsQ.map(oddsTick), oddsQ.map((b) => b.avg * 100), { color: col.amber, everyLabel: true, catTitle: ODDS_AXIS, axisFmt: ppAxis, valueLabels: (i) => pp(oddsQ[i].avg), tipTitle: (i) => 'Locked odds ' + oddsTick(oddsQ[i]) + '%', tip: (i) => vigTip(oddsQ[i]) });
     });
   }
 

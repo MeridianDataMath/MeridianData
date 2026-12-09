@@ -162,20 +162,62 @@
     return keep(canvas, chart);
   };
 
-  /** Bars, green when ≥ 0. opts: {horizontal, fmt (tooltip), axisFmt (value-axis ticks; C.axisUsd unless given)} */
+  // ---- text a chart draws on itself (a value at a bar's end, beside a dot): the page's text colour, the ticks' font ----
+  const INK = '#ececee';
+  const labelFont = () => { const f = (window.Chart && Chart.defaults.font) || {}; return (f.size || 11) + 'px ' + (f.family || 'sans-serif'); };
+  // the room such a text needs, without a canvas to measure on (a chart is often built before its canvas is on the page)
+  const textWidth = (s) => Math.ceil(String(s == null ? '' : s).length * 6.6);
+  const TIP = { backgroundColor: '#1e1e1f', borderColor: '#2a2a2c', borderWidth: 1, titleColor: '#a1a1a8', bodyColor: '#ececee', padding: 10 };
+  /** Draws each bar's text at its end: above a rising bar and below a falling one; right of a horizontal bar (a falling
+   *  one's starts at the baseline, on its empty side, never over the category names). texts[i]: null for none. */
+  const barLabels = (texts, horizontal) => ({
+    id: 'barLabels',
+    afterDatasetsDraw(chart) {
+      const ctx = chart.ctx, meta = chart.getDatasetMeta(0), data = chart.data.datasets[0].data;
+      if (!meta || !meta.data) return;
+      ctx.save(); ctx.font = labelFont(); ctx.fillStyle = INK;
+      meta.data.forEach((bar, i) => {
+        if (texts[i] == null) return;
+        const neg = Number(data[i]) < 0;
+        if (horizontal) { ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(texts[i], (neg ? bar.base : bar.x) + 6, bar.y); }
+        else { ctx.textAlign = 'center'; ctx.textBaseline = neg ? 'top' : 'bottom'; ctx.fillText(texts[i], bar.x, bar.y + (neg ? 5 : -4)); }
+      });
+      ctx.restore();
+    },
+  });
+
+  /** Bars, green when ≥ 0 and red below (all in opts.color instead, for a quantity that is neither a gain nor a loss).
+   *  opts: {horizontal, fmt (the tooltip's value), axisFmt (value-axis ticks; C.axisUsd unless given), valueLabels (i →
+   *  the text drawn at bar i's end; room is made for it), tip (i → the tooltip's line or lines, instead of fmt), tipTitle
+   *  (i → its title), catTitle (the category axis's title), everyLabel (no category label is left out: they slant when
+   *  they do not fit)} */
   C.bars = function (canvas, labels, values, opts = {}) {
     if (!window.Chart) return later(C.bars, [canvas, labels, values, opts]);
     C.destroy(canvas);
     const col = C.colors();
-    const colors = values.map((v) => (v >= 0 ? col.green : col.red));
+    const hz = !!opts.horizontal;
+    const colors = values.map((v) => opts.color || (v >= 0 ? col.green : col.red));
+    const texts = opts.valueLabels ? values.map((_, i) => opts.valueLabels(i)) : null;
+    const valueAxis = { grid: { color: col.grid, drawTicks: false }, border: { display: false }, ticks: { callback: axisCb(opts.axisFmt || C.axisUsd) } };
+    const catAxis = { grid: { color: col.grid, drawTicks: false }, border: { display: false }, ticks: opts.everyLabel ? { autoSkip: false, maxRotation: 45 } : {} };
+    if (opts.catTitle) catAxis.title = { display: true, text: opts.catTitle, color: col.text, font: { size: 11 }, padding: { top: 2, bottom: 0 } };
+    // room for the texts: above and below the bars of a vertical chart, past the longest bar of a horizontal one; and
+    // fewer ticks, as every bar says its value
+    if (texts) valueAxis.ticks.maxTicksLimit = 6;
+    if (texts && !hz) valueAxis.grace = '14%';
+    const callbacks = { label: (it) => (opts.tip ? opts.tip(it.dataIndex) : (opts.fmt || U.fmtUsd)(it.raw)) };
+    if (opts.tipTitle) callbacks.title = (items) => (items[0] ? opts.tipTitle(items[0].dataIndex) : '');
+    const options = {
+      responsive: true, maintainAspectRatio: false, indexAxis: hz ? 'y' : 'x',
+      scales: hz ? { x: valueAxis, y: catAxis } : { x: catAxis, y: valueAxis },
+      plugins: { tooltip: Object.assign({}, TIP, { displayColors: false, callbacks }) },
+    };
+    if (texts && hz) options.layout = { padding: { right: Math.max(0, ...texts.map(textWidth)) + 10 } };
     const chart = new Chart(canvas, {
       type: 'bar',
       data: { labels, datasets: [{ data: values, backgroundColor: colors.map((c) => hexA(c, 0.6)), borderColor: colors, borderWidth: 1, borderRadius: 3, maxBarThickness: 26 }] },
-      options: {
-        responsive: true, maintainAspectRatio: false, indexAxis: opts.horizontal ? 'y' : 'x',
-        scales: { x: { grid: { color: col.grid, drawTicks: false }, border: { display: false }, ticks: opts.horizontal ? { callback: axisCb(opts.axisFmt || C.axisUsd) } : {} }, y: { grid: { color: col.grid, drawTicks: false }, border: { display: false }, ticks: opts.horizontal ? {} : { callback: axisCb(opts.axisFmt || C.axisUsd) } } },
-        plugins: { tooltip: { backgroundColor: '#1e1e1f', borderColor: '#2a2a2c', borderWidth: 1, displayColors: false, callbacks: { label: (it) => (opts.fmt || U.fmtUsd)(it.raw) } } },
-      },
+      options,
+      plugins: texts ? [barLabels(texts, hz)] : [],
     });
     return keep(canvas, chart);
   };
@@ -199,21 +241,94 @@
     return keep(canvas, chart);
   };
 
-  /** Two series side by side per label (e.g. implied vs realized probability per odds bucket), in percent. */
-  C.pairedBars = function (canvas, labels, a, b, opts = {}) {
-    if (!window.Chart) return later(C.pairedBars, [canvas, labels, a, b, opts]);
+  /** Lines over a strip of bars on one time axis: two panels on one canvas, the lines' (three quarters of the height)
+   *  above the bars' (the vig per week over that week's predictions, so a thin week is seen to be thin). Straight lines
+   *  from point to point. opts: {lines: [{points: [{x, y}], color, label, dash, fmt (the tooltip's value)}], bars:
+   *  {points, color, label, fmt}, yFmt (the lines' axis), barAxisFmt (the bars' axis), titleFmt ((x, index) → the
+   *  tooltip's title)} */
+  C.linesOverBars = function (canvas, opts) {
+    if (!window.Chart) return later(C.linesOverBars, [canvas, opts]);
     C.destroy(canvas);
     const col = C.colors();
-    const fmt = opts.fmt || ((v) => U.fmtPct(v, { dp: 1 }));
-    const ds = (label, data, color) => ({ label, data, backgroundColor: hexA(color, 0.55), borderColor: color, borderWidth: 1, borderRadius: 3, maxBarThickness: 22 });
+    const line = (s) => ({ type: 'line', label: s.label, data: s.points, yAxisID: 'y', fmt: s.fmt, borderColor: s.color, backgroundColor: s.color, borderWidth: 2, borderDash: s.dash || undefined,
+      pointRadius: s.points.length <= 40 ? 2.5 : 0, pointBackgroundColor: s.color, pointBorderWidth: 0, pointHoverRadius: 4, pointHoverBackgroundColor: s.color, pointHoverBorderColor: '#0e0e0f', fill: false, tension: 0 });
+    const b = opts.bars, barColor = b.color || col.text;
+    const bars = { type: 'bar', label: b.label, data: b.points, yAxisID: 'y2', fmt: b.fmt, backgroundColor: hexA(barColor, 0.45), borderColor: barColor, borderWidth: 0, borderRadius: 2, maxBarThickness: 18 };
+    const grid = { color: col.grid, drawTicks: false };
+    const chart = new Chart(canvas, {
+      type: 'line',
+      data: { datasets: opts.lines.map(line).concat([bars]) },
+      options: {
+        responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          // offset: half a bar's room at each end, for the lines' points as well (one axis for both panels)
+          x: { type: 'linear', bounds: 'data', offset: true, afterBuildTicks: alignTicks, grid, border: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0, callback: function (v) { return xTick(this.max - this.min)(v); }, padding: 8 } },
+          // the two value axes share the right side, one above the other (in the order given: the lines' on top)
+          y: { position: 'right', stack: 'panels', stackWeight: 3, beginAtZero: true, grid, border: { display: false }, ticks: { maxTicksLimit: 5, callback: axisCb(opts.yFmt || C.axisUsd), padding: 8 } },
+          // (its top tick goes unnamed: it sits on the lines' zero, and the two labels ran into each other)
+          y2: { position: 'right', stack: 'panels', stackWeight: 1, beginAtZero: true, grace: '12%', grid, border: { display: false }, ticks: { maxTicksLimit: 3, padding: 8,
+            callback: function (v, i, ticks) { return v === this.max ? '' : (opts.barAxisFmt || ((x) => U.fmtNum(x, 0)))(v, stepOf(ticks)); } } },
+        },
+        plugins: {
+          // a line's key is a stroke of its own (dashed where the line is), the bars' a block
+          legend: { display: true, position: 'top', align: 'end', labels: { color: col.text, usePointStyle: true, pointStyleWidth: 18, boxHeight: 7, padding: 12,
+            generateLabels: (ch) => ch.data.datasets.map((d, i) => ({ text: d.label, datasetIndex: i, hidden: !ch.isDatasetVisible(i), fontColor: col.text, fillStyle: d.type === 'bar' ? d.backgroundColor : d.borderColor, strokeStyle: d.borderColor, lineWidth: d.type === 'bar' ? 0 : 2, lineDash: d.borderDash || [], pointStyle: d.type === 'bar' ? 'rectRounded' : 'line' })) } },
+          tooltip: Object.assign({}, TIP, { displayColors: true, usePointStyle: true, boxWidth: 8, boxHeight: 8, boxPadding: 4, callbacks: {
+            title: (items) => (items[0] ? (opts.titleFmt || U.fmtDateTime)(items[0].raw.x, items[0].dataIndex) : ''),
+            label: (it) => it.dataset.label + ' ' + (it.dataset.fmt || String)(it.raw.y),
+          } }),
+        },
+      },
+    });
+    return keep(canvas, chart);
+  };
+
+  /** A dot per label with its interval as a thin bar through it, against a dashed reference line (each odds range's
+   *  wins per 100 its odds implied, with the 95% interval, against 100). opts: {colors (one per dot) or color, ref (the
+   *  reference line's value), valueLabels (i → the text right of dot i), tip (i → the tooltip's lines), tipTitle (i →
+   *  its title), axisFmt (value-axis ticks), catTitle (the category axis's title), min, max (the value axis; else the
+   *  tens around the intervals and the reference)} */
+  C.dotRange = function (canvas, labels, values, lo, hi, opts = {}) {
+    if (!window.Chart) return later(C.dotRange, [canvas, labels, values, lo, hi, opts]);
+    C.destroy(canvas);
+    const col = C.colors();
+    const colors = values.map((_, i) => (opts.colors && opts.colors[i]) || opts.color || col.accent);
+    const all = lo.concat(hi, values, opts.ref != null ? [opts.ref] : []).filter((x) => Number.isFinite(x));
+    const min = opts.min != null ? opts.min : Math.floor((Math.min(...all) - 2) / 10) * 10;
+    const max = opts.max != null ? opts.max : Math.ceil((Math.max(...all) + 2) / 10) * 10;
+    const texts = opts.valueLabels ? values.map((_, i) => opts.valueLabels(i)) : null;
+    const refLine = { id: 'refLine', beforeDatasetsDraw(chart) {
+      if (opts.ref == null) return;
+      const ctx = chart.ctx, a = chart.chartArea, y = chart.scales.y.getPixelForValue(opts.ref);
+      ctx.save(); ctx.strokeStyle = col.text; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(a.left, y); ctx.lineTo(a.right, y); ctx.stroke(); ctx.restore();
+    } };
+    const dotLabels = { id: 'dotLabels', afterDatasetsDraw(chart) {
+      if (!texts) return;
+      const ctx = chart.ctx, meta = chart.getDatasetMeta(0);
+      ctx.save(); ctx.font = labelFont(); ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      meta.data.forEach((p, i) => { if (texts[i] != null) ctx.fillText(texts[i], p.x + 9, p.y); });
+      ctx.restore();
+    } };
+    const callbacks = { label: (it) => (opts.tip ? opts.tip(it.dataIndex) : String(it.raw)) };
+    if (opts.tipTitle) callbacks.title = (items) => (items[0] ? opts.tipTitle(items[0].dataIndex) : '');
+    const catAxis = { grid: { display: false }, border: { display: false }, ticks: { autoSkip: false, maxRotation: 45 } };
+    if (opts.catTitle) catAxis.title = { display: true, text: opts.catTitle, color: col.text, font: { size: 11 }, padding: { top: 2, bottom: 0 } };
     const chart = new Chart(canvas, {
       type: 'bar',
-      data: { labels, datasets: [ds(opts.aLabel || 'A', a, opts.aColor || col.text), ds(opts.bLabel || 'B', b, opts.bColor || col.accent)] },
+      data: { labels, datasets: [
+        // the dots over their intervals (the lower order is drawn last)
+        { type: 'line', data: values, order: 1, showLine: false, pointRadius: 5, pointHoverRadius: 6, pointBackgroundColor: colors, pointHoverBackgroundColor: colors, pointBorderColor: '#131314', pointHoverBorderColor: '#131314', pointBorderWidth: 2 },
+        { type: 'bar', data: lo.map((l, i) => [l, hi[i]]), order: 2, backgroundColor: colors.map((c) => hexA(c, 0.75)), borderWidth: 0, barThickness: 2 },
+      ] },
       options: {
         responsive: true, maintainAspectRatio: false,
-        scales: { x: { grid: { display: false }, border: { display: false } }, y: { min: 0, max: opts.max, grid: { color: col.grid, drawTicks: false }, border: { display: false }, ticks: { callback: fmt } } },
-        plugins: { legend: { display: true, position: 'top', align: 'end', labels: { color: col.text, boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'rectRounded' } }, tooltip: { backgroundColor: '#1e1e1f', borderColor: '#2a2a2c', borderWidth: 1, callbacks: { label: (it) => it.dataset.label + ': ' + fmt(it.raw) } } },
+        interaction: { mode: 'index', intersect: false },
+        layout: { padding: { right: texts ? Math.max(0, ...texts.map(textWidth)) : 0 } },
+        scales: { x: catAxis, y: { min, max, grid: { color: col.grid, drawTicks: false }, border: { display: false }, ticks: { callback: axisCb(opts.axisFmt || ((v) => U.fmtNum(v, 0))) } } },
+        plugins: { tooltip: Object.assign({}, TIP, { displayColors: false, filter: (it) => it.datasetIndex === 0, callbacks }) },
       },
+      plugins: [refLine, dotLabels],
     });
     return keep(canvas, chart);
   };
