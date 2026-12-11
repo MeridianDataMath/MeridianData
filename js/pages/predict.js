@@ -184,18 +184,8 @@
     },
   };
 
-  /** A card whose body stays folded behind its header until opened, on every visit (past competitions, a page's tables
-   *  behind its charts: there for whoever wants them). The body is built when first opened. */
-  function foldCard(title, note, build) {
-    const body = h('div', { style: { display: 'none' } }), card = h('div.card.tight.collapsible');
-    const head = h('button.card-head.toggle-head', { type: 'button', 'aria-expanded': 'false', onclick: () => {
-      const open = !card.classList.contains('open');
-      if (open && !body.firstChild) U.replace(body, build());
-      card.classList.toggle('open', open); body.style.display = open ? '' : 'none'; head.setAttribute('aria-expanded', String(open));
-    } }, h('span.chev', U.icon('chevR')), h('h2', title), note ? h('span.dim.small', note) : null, h('span.grow'), h('span.dim.small.toggle-hint'));
-    U.append(card, [head, body]);
-    return card;
-  }
+  // a card folded behind its header until opened (UI.fold): the past competitions, a page's tables behind its charts
+  const foldCard = (title, note, build) => UI.fold(title, note, build);
 
   // =====================================================================
   // Overview

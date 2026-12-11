@@ -57,8 +57,9 @@
   const wsTrades = (p, m) => { const d = m.data || {}; return (d.d || []).map((it) => ({ id: it.id, t: d.t || m.t, ticker: p.displayTicker, tick: p.tickSize, lot: p.lotSize, side: it.sd, size: it.sz, price: it.px, taker: it.sids && it.sids[0], maker: it.sids && it.sids[1], takerRate: p.takerFee, makerRate: p.makerFee, _new: true })); };
 
   // the stop and liquidation maps as the page was left: their scan (about 70 s), which of them were open and the market
-  // shown in each, taken up again by a visit within 2 minutes (Back from an account rescanned from nothing, both closed)
-  const MAPS = { sm: null, smMarket: null, lmMarket: null, stop: false, liq: false, left: 0 };
+  // shown in each, taken up again by a visit within 2 minutes (Back from an account rescanned from nothing, both closed);
+  // the maps' range and smallest size stay as chosen while the site is open
+  const MAPS = { sm: null, smMarket: null, lmMarket: null, stop: false, liq: false, left: 0, range: 10, min: 0 };
   MD.router.pages.dashboard = {
     ratePct, fundingGap, fundingOf, restTrade, wsTrades, lastLongGap, chargesSum, pctT, tradeFee, fees24h, oiUse,
     async mount(root, route, ctx) {
@@ -75,31 +76,49 @@
       const catSel = h('span.seg-box');   // the Markets' category buttons (renderCatSel); a phone scrolls them sideways
       // stop map and liquidation map elements: both cards are closed on every visit, so the page does not scan every account
       // on load; opening either starts the scan they share (user 10-18: "not load instantly by default … hidden by default")
+      // Each opens with its figures across the exchange (tiles) and the map: every market on one axis, percent from its
+      // mark, a dot for the levels at each distance (user 12-11: "major improvements"; a list of prices for one market at
+      // a time showed neither where the money sits nor which market to look at). Beside the map, the market chosen on it:
+      // its totals near the mark and every level by price. The per-market table is folded under them.
       const smSummary = h('span.dim.small');
-      const smSel = h('div.smap-sel');
+      const smTiles = h('div.stats.smap-tiles');
+      const smCtl = h('div.lmap-ctl');        // the map's range and smallest size
+      const smMap = h('div.lmap', UI.loading('Reading every account\'s stop orders and positions: about a minute…'));
+      const smLegend = h('div.lmap-legend');
+      const smSel = h('div.smap-sel');        // the market the levels beside the map are of
       const smBands = h('div.smap-bands');   // stops that sell below and buy above the mark, within 1, 2 and 5%
-      const smLadder = h('div.smap', UI.loading('Collecting stop orders and positions…'));
+      const smLadder = h('div.smap');
+      const smSide = h('div.lmap-side', smSel, smBands, smLadder);
       const smTable = h('div');
       const smRescan = h('button.btn.sm', { disabled: true, onclick: () => scanStops() }, U.icon('refresh'), 'Rescan');   // on with the first scan
-      const smBody = h('div.smap-body', { style: { display: 'none' } }, h('div.card-head', smSummary, h('span.grow'), smRescan), h('div.smap-wrap', h('div', smSel, smBands, smLadder), smTable));
+      const smBody = h('div.smap-body.first', { style: { display: 'none' } }, h('div.card-head', smSummary, h('span.grow'), smRescan), smTiles,
+        h('div.smap-wrap', h('div.lmap-main', smCtl, smMap, smLegend), smSide),
+        UI.fold('Every market in numbers', 'orders by type, stops within 2% of the mark, the nearest stop-loss', () => smTable, { card: false }));
       const stopCard = h('div.card.tight.collapsible');
       // the liquidation map (user 10-19: liquidations "a whole own field"): the scan's liquidation prices, apart from the
       // stops, with the liquidator's pool for each market and the jump that would drain it
       const lmSummary = h('span.dim.small');
+      const lmTiles = h('div.stats.smap-tiles');
+      const lmCtl = h('div.lmap-ctl');
+      const lmMap = h('div.lmap', UI.loading('Reading every account\'s positions: about a minute…'));
+      const lmLegend = h('div.lmap-legend');
       const lmSel = h('div.smap-sel');
       const lmBands = h('div.smap-bands.lm-bands');   // longs liquidated below and shorts above the mark, within 1, 2 and 5%
       const lmPool = h('div.smap-bands.lm-pool');      // the liquidator's pool for the market and the jump that drains it
-      const lmLadder = h('div.smap.lm', UI.loading('Collecting positions…'));
+      const lmLadder = h('div.smap.lm');
+      const lmSide = h('div.lmap-side', lmSel, lmBands, lmPool, lmLadder);
       const lmTable = h('div');
       const lmRescan = h('button.btn.sm', { disabled: true, onclick: () => scanStops() }, U.icon('refresh'), 'Rescan');
-      const lmBody = h('div.smap-body', { style: { display: 'none' } }, h('div.card-head', lmSummary, h('span.grow'), lmRescan), h('div.smap-wrap', h('div', lmSel, lmBands, lmPool, lmLadder), lmTable));
+      const lmBody = h('div.smap-body.first', { style: { display: 'none' } }, h('div.card-head', lmSummary, h('span.grow'), lmRescan), lmTiles,
+        h('div.smap-wrap', h('div.lmap-main', lmCtl, lmMap, lmLegend), lmSide),
+        UI.fold('Every market in numbers', 'positions, the nearest liquidations, the liquidator\'s pools', () => lmTable, { card: false }));
       const liqCard = h('div.card.tight.collapsible');
       let scanOpen = () => {};   // the scan needs the markets and accounts loaded below: until then opening only shows the card
       const toggleCard = (card, body, head) => { const open = !card.classList.contains('open'); card.classList.toggle('open', open); body.style.display = open ? '' : 'none'; head.setAttribute('aria-expanded', String(open)); scanOpen(); };
       const smHead = h('button.card-head.toggle-head', { type: 'button', 'aria-expanded': 'false', onclick: () => toggleCard(stopCard, smBody, smHead) },
-        h('span.chev', U.icon('chevR')), h('h2', 'Stop map'), h('span.dim.small', 'every account\'s take-profit, stop-loss and entry stops, by price level · ▼ sells / ▲ buys into the order book when the price gets there · click a level for the accounts'), h('span.grow'), h('span.dim.small.toggle-hint'));
+        h('span.chev', U.icon('chevR')), h('h2', 'Stop map'), h('span.dim.small', 'every account\'s take-profit, stop-loss and entry stops, for every market at once · ▼ sells / ▲ buys into the order book when the price gets there · click a dot or a level for the accounts'), h('span.grow'), h('span.dim.small.toggle-hint'));
       const lmHead = h('button.card-head.toggle-head', { type: 'button', 'aria-expanded': 'false', onclick: () => toggleCard(liqCard, lmBody, lmHead) },
-        h('span.chev', U.icon('chevR')), h('h2', 'Liquidation map'), h('span.dim.small', 'where every open position gets liquidated, by price level · Meridian\'s liquidator takes them over, not the order book · the jump that would drain its pool, after which winning positions are force-closed · click a level for the accounts'), h('span.grow'), h('span.dim.small.toggle-hint'));
+        h('span.chev', U.icon('chevR')), h('h2', 'Liquidation map'), h('span.dim.small', 'where every open position gets liquidated, for every market at once · Meridian\'s liquidator takes them over, not the order book · the jump that would drain its pool, after which winning positions are force-closed · click a dot or a level for the accounts'), h('span.grow'), h('span.dim.small.toggle-hint'));
       U.append(stopCard, [smHead, smBody]);
       U.append(liqCard, [lmHead, lmBody]);
       const kept = Date.now() - MAPS.left < 120000;
@@ -367,11 +386,14 @@
       const flowOf = (kind, posSide) => (kind === 'ENTRY' ? (posSide === 'long' ? 'buy' : 'sell') : posSide === 'long' ? 'sell' : 'buy');
       const BANDS = [1, 2, 5];   // percent from the mark
       let sm = kept ? MAPS.sm : null, smMarket = kept ? MAPS.smMarket : null, lmMarket = kept ? MAPS.lmMarket : null, smScanning = false;
-      ctx.onCleanup(() => { Object.assign(MAPS, { sm, smMarket, lmMarket, stop: stopCard.classList.contains('open'), liq: liqCard.classList.contains('open'), left: Date.now() }); });
+      let mapRange = MAPS.range, mapMin = MAPS.min;   // the maps' range (percent each side of the mark) and smallest level (USD)
+      ctx.onCleanup(() => { Object.assign(MAPS, { sm, smMarket, lmMarket, stop: stopCard.classList.contains('open'), liq: liqCard.classList.contains('open'), left: Date.now(), range: mapRange, min: mapMin }); });
       const scanUi = (busy, msg) => { smRescan.disabled = lmRescan.disabled = busy; if (msg) { U.replace(smSummary, msg()); U.replace(lmSummary, msg()); } };
       async function scanStops() {
         if (smScanning) return; smScanning = true;
-        scanUi(true, () => h('span.loading', h('span.spinner'), 'Scanning accounts…'));
+        // how far the scan is, in both cards (a minute of "Scanning accounts…" said nothing)
+        const counts = [];
+        scanUi(true, () => { const n = h('span'); counts.push(n); return h('span.loading', h('span.spinner'), 'Scanning accounts… ', n); });
         try {
           const LB = MD.router.pages.leaderboard; if (LB) await LB.loadRemote();
           const snap = LB && LB.cache(); const known = {}; if (snap && snap.rows) for (const r of snap.rows) known[r.sid] = r;
@@ -379,8 +401,9 @@
           // list stands in when the refresh fails, and with no list at all the scan fails as before
           const accounts = await A.allSubaccounts({ signal: ctx.signal, ttl: 60000 }).then(shownSubs).catch((e) => { if (isAbort(e) || !subs) throw e; return subs; });
           if (accounts.length) subs = accounts;               // the Accounts tile follows on the next render
-          const levels = []; let scanned = 0, skipped = 0;
-          const tasks = accounts.map((sa) => async () => {
+          const levels = []; let scanned = 0, skipped = 0, done = 0;
+          const tick = () => { done++; if (done % 10 === 0 || done === accounts.length) for (const n of counts) n.textContent = done + ' of ' + accounts.length; };
+          const scanOne = async (sa) => {
             const k = known[sa.id];
             if (k && k.inactive) { skipped++; return; }       // empty with no positions and no trading volume in the last snapshot → nothing to find
             const o = { signal: ctx.signal };
@@ -416,15 +439,21 @@
               const qty = U.num(od.quantity), price = U.num(od.stopPrice); if (!(qty > 0 && price > 0)) continue;
               add({ productId: od.productId, price, kind: 'ENTRY', posSide: String(od.side) === '0' ? 'long' : 'short', qty, usd: qty * price, mech: 'stop', trigger: AN.orderMeta(od).trigger, oco: false });
             }
-          });
-          await U.pLimit(tasks, 4);
+          };
+          await U.pLimit(accounts.map((sa) => () => scanOne(sa).finally(tick)), 4);
           if (ctx.signal.aborted) return;
           // the liquidator's margin pools, by currency: what it can lose on the positions it takes over (null: unread)
           const lb = await A.balances(AN.LIQUIDATOR_SID, { signal: ctx.signal }).catch((e) => { if (isAbort(e)) throw e; return null; });
           const pools = lb ? Object.fromEntries(lb.map((b) => [String(b.tokenAddress).toLowerCase(), U.num(b.amount)])) : null;
           sm = { at: Date.now(), scanned, skipped, total: accounts.length, levels, pools };
           renderStopMap(); renderLiqMap();   // each falls back to its first market when the one shown has gone
-        } catch (e) { if (!isAbort(e)) scanUi(false, () => h('span.neg', 'scan failed: ' + e.message)); }
+        } catch (e) {
+          if (!isAbort(e)) {
+            scanUi(false, () => h('span.neg', 'scan failed: ' + e.message));
+            // nothing to show yet: the wait gives way to the failure, with a way to try again (the last scan stays otherwise)
+            if (!sm) for (const el of [smMap, lmMap]) U.replace(el, UI.error('The accounts could not be scanned: ' + e.message, () => scanStops()));
+          }
+        }
         finally { smScanning = false; scanUi(false); }
       }
       // the markets in the Markets table's order: by category, as Hyperliquid groups them, then the largest asset outside
@@ -450,19 +479,97 @@
           const r = rows[k] || (rows[k] = { price: level(l.price), kind: l.kind, flow: l.flow, side: l.posSide, usd: 0, items: [] });
           r.usd += l.usd; r.items.push(l);
         }
-        const all = Object.values(rows).sort((a, b) => b.price - a.price);
+        // (levels under the smallest size chosen on the map are counted, not listed)
+        const every = Object.values(rows).sort((a, b) => b.price - a.price), all = every.filter((r) => r.usd >= mapMin);
         const far = (r, up) => (m > 0 ? (up ? r.price > m * (1 + WIN / 100) : r.price < m * (1 - WIN / 100)) : false);
-        return { bin, list: all.filter((r) => !far(r, true) && !far(r, false)), farUp: all.filter((r) => far(r, true)), farDown: all.filter((r) => far(r, false)) };
+        return { bin, list: all.filter((r) => !far(r, true) && !far(r, false)), farUp: all.filter((r) => far(r, true)), farDown: all.filter((r) => far(r, false)), small: every.length - all.length };
       };
       const farNote = (l, up) => (l.length ? h('div.xs.dim.center', { style: { padding: '6px' } }, `${l.length} more level${l.length === 1 ? '' : 's'} over ${WIN}% ${up ? 'above' : 'below'} the mark (${usdC(U.sum(l, (r) => r.usd))})`) : null);
       const ladderBody = (hdr, lad, m, cur, rowEl) => [hdr, farNote(lad.farUp, true), lad.list.filter((r) => r.price > m).map(rowEl),
         h('div.mid', h('span.bold', 'mark ' + U.fmtPrice(m, cur.p.tickSize)), h('span.dim.xs', '  ' + cur.p.displayTicker)),
         lad.list.filter((r) => r.price <= m).map(rowEl), farNote(lad.farDown, false),
+        lad.small ? h('div.xs.dim.center', { style: { padding: '6px' } }, `${lad.small} level${lad.small === 1 ? '' : 's'} under ${usdC(mapMin)} not listed`) : null,
         lad.bin ? h('div.xs.dim.center', { style: { padding: '6px' } }, 'levels binned to 0.25% of mark') : null];
       const nearCell = (l, r) => (l ? h('span', U.fmtPrice(l.price, r.p.tickSize), h('span.xs.dim', ' ' + U.fmtPct(((l.price - r.mark) / r.mark) * 100, { sign: true, dp: 1 }))) : h('span.dim', '—'));
       const toggleDetail = (detail) => (e) => { const open = detail.style.display === 'none'; detail.style.display = open ? '' : 'none'; if (e && e.currentTarget && e.currentTarget.setAttribute) e.currentTarget.setAttribute('aria-expanded', String(open)); };   // (its state announced)
 
+      // ---- the map both cards open with: every market on one axis, percent from its mark; a dot for the levels at each
+      // distance, its size their dollars (AN.levelDots), the largest on the map 26 px across. A market's name shows its
+      // levels beside the map, a dot lists its accounts under its row. The range and the smallest size shown are the
+      // reader's, shared by both maps. ----
+      const RANGES = [5, 10, 20, 50], SIZES = [[0, 'All'], [100, '$100+'], [1000, '$1K+'], [10000, '$10K+']];
+      const pctS = (d) => U.fmtPct(d, { sign: true, dp: Math.abs(d) < 10 ? 1 : 0 });
+      const dotPx = (usd, max) => Math.round(6 + 20 * Math.sqrt(Math.min(1, usd / max)));
+      const itemId = (i) => i.sid + '|' + i.kind + '|' + i.price;   // a level across rescans (a dot's place moves with the mark)
+      const sumCell = (arrow, v, cls) => h('span', { class: v ? cls : 'dim' }, arrow + NB + usdC(v));
+      const legendKey = (cls, text) => h('span', h('i.ldot', { class: cls }), text);
+      // each card has the two controls, made once (a control redrawn under the keyboard lost its focus) and showing the one choice
+      const ctlSegs = [];
+      const mapCtl = () => {
+        const pick = (set) => (v) => { set(v); for (const c of ctlSegs) { c.range.set(mapRange); c.size.set(mapMin); } renderMaps(); };
+        const range = UI.seg(RANGES.map((r) => ({ v: r, label: '±' + r + '%', title: `The levels within ${r}% of each market's mark` })), mapRange, pick((v) => { mapRange = v; }), 'sm');
+        const size = UI.seg(SIZES.map(([v, label]) => ({ v, label, title: v ? `Only levels of ${label.slice(0, -1)} or more, on the map and in the list of levels` : 'Every level, however small' })), mapMin, pick((v) => { mapMin = v; }), 'sm');
+        ctlSegs.push({ range, size });
+        return [h('span.dim.xs', 'Range'), range, h('span.dim.xs', 'Size'), size];
+      };
+      U.append(smCtl, mapCtl()); U.append(lmCtl, mapCtl());
+      /** The map's rows. o: { what ('stops' | 'liq': the track's lanes), rows [{ pid, p, map (AN.levelDots), sum (the cells
+       *  of its figures), marks (more on its track) }], cols (the figures' columns: a class), head (their headers), sel (the
+       *  market chosen), onSel(pid), pick (the level whose dot is open: itemId), onPick(id, pid), noun (a level, for the
+       *  count beyond the range), dotTitle(row, dot), item(row) → (level) → its line in an open dot's list } */
+      const mapRows = (o) => {
+        const max = Math.max(1, ...o.rows.map((r) => r.map.maxUsd));
+        const left = (d) => (50 + (d / mapRange) * 50).toFixed(2) + '%';
+        const isOn = (x) => o.pick != null && x.items.some((i) => itemId(i) === o.pick);
+        const dotEl = (r, x) => {
+          const px = dotPx(x.usd, max), on = isOn(x), t = o.dotTitle(r, x), id = itemId(x.items[0]);
+          return h('button.ldot', { type: 'button', class: [x.lane, x.tp ? 'tp' : '', x.guarded ? 'guarded' : '', on ? 'on' : ''].filter(Boolean).join(' '), style: { left: left(x.d), width: px + 'px', height: px + 'px' },
+            title: t, 'aria-label': t, 'aria-expanded': String(on), dataset: { focusKey: 'lmap:' + o.what + ':' + id }, onclick: () => o.onPick(on ? null : id, r.pid) });
+        };
+        const rowEl = (r) => {
+          const on = r.pid === o.sel, b = r.map.beyond, open = r.map.dots.find(isOn);
+          // more beyond the range: an arrow at that end of the track (its count and dollars in the tooltip; a wider range shows them)
+          const off = (side, x) => (x.n ? h('span.off', { class: side, title: `${x.n} more ${o.noun}${x.n === 1 ? '' : 's'} over ${mapRange}% ${side === 'l' ? 'below' : 'above'} the mark: ${U.fmtUsd(x.usd)}` }, side === 'l' ? '‹' : '›') : null);
+          return [h('div.lmap-row', { class: on ? 'sel' : null },
+            h('button.lmap-name', { type: 'button', 'aria-pressed': String(on), title: 'Show every level of ' + r.p.displayTicker, dataset: { focusKey: 'lmap:' + o.what + ':' + r.pid }, onclick: () => o.onSel(r.pid) }, r.p.displayTicker),
+            h('div.lmap-track', { class: o.what }, h('i.mid'), r.marks || null, off('l', b.down), off('r', b.up),
+              r.map.dots.slice().sort((a, c) => c.usd - a.usd).map((x) => dotEl(r, x))),   // the small ones last: over the big ones, within reach
+            h('div.lmap-sum', { class: o.cols }, r.sum)),
+          open ? h('div.lmap-detail', h('div.hd', h('span.bold.small', o.dotTitle(r, open)), h('button.btn.sm.icon.ghost', { type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => o.onPick(null) }, U.icon('x'))), open.items.map(o.item(r))) : null];
+        };
+        const ticks = [-1, -0.5, 0, 0.5, 1].map((f) => h('span.tk', { style: { left: (50 + f * 50) + '%' } }, f === 0 ? 'mark' : U.fmtPct(f * mapRange, { sign: true, dp: Number.isInteger(f * mapRange) ? 0 : 1 })));
+        return [h('div.lmap-row.axis', h('span'), h('div.lmap-track.ax', ticks), h('div.lmap-sum.hd', { class: o.cols }, o.head)), o.rows.map(rowEl)];
+      };
+      // a chosen market's levels come into view where they sit under the map (a phone, a narrow window); beside it they
+      // already are
+      const showSide = (el) => { const r = el.getBoundingClientRect(); if (r.top < 56 || r.top > window.innerHeight * 0.75) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+      let smPick = null, lmPick = null;   // the level whose dot is open on each map
+
       // ---- stop map: the orders (TP / SL / entry stops); a stop fires as a market order into the order book ----
+      const KIND_WORD = { TP: 'take-profit', SL: 'stop-loss', ENTRY: 'entry stop' };
+      /** A stop map order's line in a list (a level's, a dot's): the account, what the order does and what stands in its
+       *  way, its size. mk: its market's entry; withPrice: the order's kind and price too (a dot can hold several). */
+      const stopItem = (mk, withPrice) => {
+        const { ls, fires } = mk, m = mk.mark, tick = mk.p.tickSize, lot = mk.p.lotSize;
+        // the exit of the same position the price reaches before an order that cannot happen (AN.stopFires)
+        const blocker = (i) => nearest(ls.filter((l) => l.pos === i.pos && l !== i && fires.get(l) > 0 && (i.price > m ? l.price > m && l.price <= i.price : l.price <= m && l.price >= i.price)), i.price);
+        const note = (i) => {
+          const f = fires.get(i);
+          if (f > 0) return f < i.qty * 0.999 ? ' · only ' + U.fmtQty(f, lot) + ' left by then' : '';
+          const b = blocker(i);
+          return ' · won\'t happen: ' + (!b ? 'the position is closed by then' : b.kind === 'LIQ' ? 'liquidated first at ' + U.fmtPrice(b.price, tick) : 'closed first by its ' + (b.kind === 'TP' ? 'take-profit' : 'stop-loss') + ' at ' + U.fmtPrice(b.price, tick));
+        };
+        return (i) => h('div.row.small',
+          h('a.addr', { href: U.accountUrl(i.account, i.sid) }, U.shortAddr(i.account)),
+          withPrice ? h('span.num', U.fmtPrice(i.price, tick)) : null,
+          h('span.dim', (withPrice ? KIND_WORD[i.kind] + ' · ' : '') + (i.kind === 'ENTRY' ? 'opens ' : 'closes ') + i.posSide + ' · ' + (i.mech === 'limit' ? 'reduce-only limit' : 'stop' + (i.trigger === 'last' ? ' (last px)' : '')) + (i.oco ? ' · OCO' : '') + note(i)),
+          h('span.grow'), h('span.num', U.fmtQty(i.qty, lot) + ' · ' + U.fmtUsd(i.usd, { compact: true })));
+      };
+      const stopDotTitle = (r, x) => {
+        const kinds = [...new Set(x.items.map((i) => KIND_WORD[i.kind]))];
+        const what = kinds.length > 1 ? 'orders' : x.n === 1 ? kinds[0] : kinds[0] + (kinds[0].endsWith('s') ? 'es' : 's');
+        return `${r.p.displayTicker} ${x.exact ? '' : '≈'}${U.fmtPrice(x.price, r.p.tickSize)} (${pctS(x.d)}) · ${x.n} ${what} · ${x.lane === 'sell' ? 'sells' : 'buys'} ${usdC(x.usd)}`;
+      };
       function renderStopMap() {
         if (!sm) return;
         const L = sm.levels.filter((l) => !U.isExcluded(l.account));   // left-out wallets (U.EXCLUDED)
@@ -475,14 +582,37 @@
           const orders = ls.filter((l) => l.kind !== 'LIQ'), sl = orders.filter((l) => l.kind === 'SL');
           return { pid, p, mark: m, ls, fires, orders, tp: orders.filter((l) => l.kind === 'TP'), sl, en: orders.filter((l) => l.kind === 'ENTRY'),
             accounts: new Set(orders.map((l) => l.sid)).size, near2: AN.stopPressure(ls, m, 2, fires),
-            nearSl: nearest(sl.filter((l) => fires.get(l) > 0), m) };   // one behind its position's liquidation never fires
+            nearSl: nearest(sl.filter((l) => fires.get(l) > 0), m),   // one behind its position's liquidation never fires
+            // on the map: its orders that can fire as dots, and what would sell below and buy above within the map's range
+            map: AN.levelDots(ls, m, fires, { what: 'stops', range: mapRange, min: mapMin }), near: AN.stopPressure(ls, m, mapRange, fires) };
         }));
         const O = L.filter((l) => l.kind !== 'LIQ');
         U.replace(smSummary, `${O.length} orders · ${new Set(O.map((l) => l.sid)).size} accounts · ${sm.scanned} of ${sm.total} accounts checked${sm.skipped ? ` (${sm.skipped} skipped: empty and never traded in the last snapshot)` : ''} · at ${U.fmtTime(sm.at)}`);
-        if (!markets.length) { U.replace(smSel); U.replace(smBands); U.replace(smLadder, UI.empty('No stop orders on the exchange right now.')); U.replace(smTable); return; }
+        // (none: the note alone, as while the first scan runs)
+        smBody.classList.toggle('first', !markets.length);
+        if (!markets.length) { for (const el of [smTiles, smLegend, smSel, smBands, smLadder, smTable]) U.replace(el); U.replace(smMap, UI.empty('No stop orders on the exchange right now.')); return; }
         const cur = markets.find((x) => x.pid === smMarket) || markets[0]; smMarket = cur.pid;
-        U.replace(smSel, UI.seg(markets.map((x) => ({ v: x.pid, label: x.p.displayTicker })), smMarket, (v) => { smMarket = v; renderStopMap(); }, 'sm'));
+        // across the exchange, within the map's range: what would sell into a fall and buy into a rise (each position
+        // once), and the biggest level among those stops
+        let big = null;
+        for (const x of markets) for (const d of x.map.dots) if (!d.tp && (d.lane === 'sell' ? d.d <= 0 : d.d > 0) && (!big || d.usd > big.d.usd)) big = { x, d };
+        const sells = U.sum(markets, (x) => x.near.sells), buys = U.sum(markets, (x) => x.near.buys);
+        U.replace(smTiles,
+          UI.stat('Stop orders', U.fmtNum(O.length, 0), `${new Set(O.map((l) => l.sid)).size} accounts · ${markets.length} markets`),
+          UI.stat('Would sell in a fall', usdC(sells), `stop-losses and sell stops up to ${mapRange}% below the marks`, sells ? 'neg' : ''),
+          UI.stat('Would buy in a rise', usdC(buys), `stop-losses and buy stops up to ${mapRange}% above the marks`, buys ? 'pos' : ''),
+          UI.stat('Biggest stop on the map', big ? `${big.x.p.baseTokenName} ${big.d.lane === 'sell' ? '▼' : '▲'}${NB}${usdC(big.d.usd)}` : '—',
+            big ? `${big.d.lane === 'sell' ? 'sells' : 'buys'} at ${big.d.exact ? '' : '≈'}${U.fmtPrice(big.d.price, big.x.p.tickSize)} · ${pctS(big.d.d)}` : `no stop within ${mapRange}% of its mark`));
+        U.replace(smMap, mapRows({ what: 'stops', noun: 'order', cols: 'c2', sel: smMarket, pick: smPick,
+          head: [h('span', { title: `Stop-losses and sell stops up to ${mapRange}% below the mark: what would sell into the order book as the price falls to them, each position once. Take-profits trade against the move and are not counted.` }, '▼ sells'),
+            h('span', { title: `Stop-losses and buy stops up to ${mapRange}% above the mark: what would buy into the order book as the price rises to them, each position once. Take-profits trade against the move and are not counted.` }, '▲ buys')],
+          rows: markets.map((x) => Object.assign(x, { sum: [sumCell('▼', x.near.sells, 'neg'), sumCell('▲', x.near.buys, 'pos')] })),
+          onSel: (pid) => { smMarket = pid; renderStopMap(); showSide(smSide); }, onPick: (id, pid) => { smPick = id; if (pid) smMarket = pid; renderStopMap(); },
+          dotTitle: stopDotTitle, item: (r) => stopItem(r, true) }));
+        U.replace(smLegend, legendKey('sell', 'sells when the price gets there'), legendKey('buy', 'buys'), legendKey('sell tp', 'ring: a take-profit, which trades against the move'),
+          h('span', 'size: the dollars at the level'), h('span', 'an order that cannot fire is only in the list, dimmed'));
         const { ls, fires } = cur, m = cur.mark, tick = cur.p.tickSize;
+        U.replace(smSel, h('span.bold', cur.p.displayTicker), h('span.dim.small', ' · every level by price · click one for its accounts'));
         // the stops that would sell into a fall and buy into a rise near the mark, each position once
         U.replace(smBands, BANDS.map((b) => { const pr = AN.stopPressure(ls, m, b, fires); return h('div.band', { title: `Within ${b}% of the mark: ${U.fmtUsd(pr.sells)} of stops below it would sell into the order book as the price falls to them (longs' stop-losses, sell entry stops) and ${U.fmtUsd(pr.buys)} above it would buy as it rises (shorts' stop-losses, buy entry stops); a stop fires as a market order. Each position counts once, at the exit the price reaches first, as if it moves there step by step; a stop behind its position's liquidation never fires (the liquidation map lists those). Take-profits trade against the move and are not counted.` },
           h('span.k', 'within ' + b + '%'), h('span.neg', '▼' + NB + usdC(pr.sells), h('span.w', ' sells')), h('span.pos', '▲' + NB + usdC(pr.buys), h('span.w', ' buys'))); }));
@@ -490,22 +620,12 @@
         const lad = ladderRows(cur.orders, m, (l) => l.kind + '|' + l.flow);
         const maxUsd = Math.max(1, ...lad.list.map((r) => r.usd));
         const KINDS = { TP: ['TP', 'green'], SL: ['SL', 'red'], ENTRY: ['entry', 'blue'] };
-        // the exit of the same position the price reaches before an order that cannot happen (AN.stopFires)
-        const blocker = (i) => nearest(ls.filter((l) => l.pos === i.pos && l !== i && fires.get(l) > 0 && (i.price > m ? l.price > m && l.price <= i.price : l.price <= m && l.price >= i.price)), i.price);
-        const note = (i) => {
-          const f = fires.get(i);
-          if (f > 0) return f < i.qty * 0.999 ? ' · only ' + U.fmtQty(f, cur.p.lotSize) + ' left by then' : '';
-          const b = blocker(i);
-          return ' · won\'t happen: ' + (!b ? 'the position is closed by then' : b.kind === 'LIQ' ? 'liquidated first at ' + U.fmtPrice(b.price, tick) : 'closed first by its ' + (b.kind === 'TP' ? 'take-profit' : 'stop-loss') + ' at ' + U.fmtPrice(b.price, tick));
-        };
+        const item = stopItem(cur);
         const rowEl = (r) => {
           const dist = m > 0 ? ((r.price - m) / m) * 100 : null;
           const accts = new Set(r.items.map((i) => i.sid)).size;
           const dead = !r.items.some((i) => fires.get(i) > 0);
-          const detail = h('div.smap-detail', { style: { display: 'none' } }, r.items.map((i) => h('div.row.small',
-            h('a.addr', { href: U.accountUrl(i.account, i.sid) }, U.shortAddr(i.account)),
-            h('span.dim', (i.kind === 'ENTRY' ? 'opens ' : 'closes ') + i.posSide + ' · ' + (i.mech === 'limit' ? 'reduce-only limit' : 'stop' + (i.trigger === 'last' ? ' (last px)' : '')) + (i.oco ? ' · OCO' : '') + note(i)),
-            h('span.grow'), h('span.num', U.fmtQty(i.qty, cur.p.lotSize) + ' · ' + U.fmtUsd(i.usd, { compact: true })))));
+          const detail = h('div.smap-detail', { style: { display: 'none' } }, r.items.map(item));
           const title = dead ? 'Won\'t happen: these positions are closed by then (a nearer exit, or their liquidation)' : r.flow === 'sell' ? 'Sells when the price gets here' : 'Buys when the price gets here';
           const el = h('div.lvl', { class: r.flow + (dead ? ' dead' : ''), title, role: 'button', tabindex: 0, 'aria-expanded': 'false', onclick: toggleDetail(detail), onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); } } },
             h('i', { style: { width: (r.usd / maxUsd) * 100 + '%' } }),
@@ -526,7 +646,7 @@
             { key: 'buys', label: '▲ Buys ≤2%', num: true, title: 'Stops within 2% above the mark that would buy into the order book in a rise, each position once', render: (r) => h('span.pos', usdC(r.near2.buys)) },
             { key: 'nsl', label: 'Nearest SL', num: true, title: 'The stop-loss closest to the mark that can fire (one behind its position\'s liquidation never does)', render: (r) => nearCell(r.nearSl, r) },
             { key: 'a', label: 'Accounts', num: true, render: (r) => String(r.accounts) },
-          ], rows: markets, onRow: (r) => { smMarket = r.pid; renderStopMap(); }, rowClass: (r) => (r.pid === smMarket ? 'sel' : ''), phone: { title: 'm', aside: 'a' },
+          ], rows: markets, onRow: (r) => { smMarket = r.pid; renderStopMap(); showSide(smSide); }, rowClass: (r) => (r.pid === smMarket ? 'sel' : ''), phone: { title: 'm', aside: 'a' },
         }));
       }
 
@@ -535,6 +655,22 @@
       // liquidator's pool in the market's currency pays for a jump past that price; when it cannot, Meridian force-closes
       // positions on the winning side (auto-deleveraging). The jump that would drain each pool: AN.liquidatorDrain.
       const jump = (x, up) => (x == null ? h('span.dim', (up ? '▲' : '▼') + NB + '>30%') : h(up ? 'span.pos' : 'span.neg', (up ? '▲' : '▼') + NB + x.toFixed(1) + '%'));
+      /** A liquidation price's line in a list (a level's, a dot's): the account, its side, where its margin is gone and the
+       *  stop-loss that closes it first, its size. mk: its market's entry; withPrice: the liquidation price too. */
+      const liqItem = (mk, withPrice) => {
+        const { ls, fires } = mk, m = mk.mark, tick = mk.p.tickSize, lot = mk.p.lotSize;
+        const stopFirst = (i) => nearest(ls.filter((l) => l.pos === i.pos && l.kind !== 'LIQ' && fires.get(l) > 0 && (i.posSide === 'long' ? l.price <= m && l.price >= i.price : l.price > m && l.price <= i.price)), i.price);
+        return (i) => {
+          const f = fires.get(i), s = f >= i.qty * 0.999 ? null : stopFirst(i);
+          return h('div.row.small',
+            h('a.addr', { href: U.accountUrl(i.account, i.sid) }, U.shortAddr(i.account)),
+            withPrice ? h('span.num', U.fmtPrice(i.price, tick)) : null,
+            h('span.dim', i.posSide + (i.bk != null ? ' · margin gone at ' + U.fmtPrice(i.bk, tick) : '') + (s ? ' · its stop-loss at ' + U.fmtPrice(s.price, tick) + (f > 0 ? ' closes part of it first' : ' closes it first, unless a gap jumps past it') : '')),
+            h('span.grow'), h('span.num', U.fmtQty(i.qty, lot) + ' · ' + U.fmtUsd(i.usd, { compact: true })));
+        };
+      };
+      const liqDotTitle = (r, x) => `${r.p.displayTicker} ${x.exact ? '' : '≈'}${U.fmtPrice(x.price, r.p.tickSize)} (${pctS(x.d)}) · ${x.n} ${x.lane}${x.n === 1 ? '' : 's'} liquidated · ${usdC(x.usd)}`
+        + (x.guarded ? ` · ${x.n === 1 ? 'its stop-loss closes it' : 'their stop-losses close them'} first, unless a gap jumps past` : '');
       function renderLiqMap() {
         if (!sm) return;
         const L = sm.levels.filter((l) => !U.isExcluded(l.account));   // left-out wallets (U.EXCLUDED) are not listed
@@ -549,14 +685,54 @@
           const pool = sm.pools ? sm.pools[String(p.quoteTokenAddress).toLowerCase()] || 0 : null;
           return { pid, p, mark: m, ls, fires, lq, longs: lq.filter((l) => l.posSide === 'long').length, shorts: lq.filter((l) => l.posSide === 'short').length,
             near5: AN.stopPressure(ls, m, 5, fires), nearLong: nearest(reached('long'), m), nearShort: nearest(reached('short'), m),
-            pool, drain: pool == null ? null : AN.liquidatorDrain(allLiq[pid] || [], m, pool), shared: AN.marketCategory(p) === 'crypto' };
+            pool, drain: pool == null ? null : AN.liquidatorDrain(allLiq[pid] || [], m, pool), shared: AN.marketCategory(p) === 'crypto',
+            // on the map: its liquidation prices as dots, and what is liquidated within the map's range, each position once
+            map: AN.levelDots(ls, m, fires, { what: 'liq', range: mapRange, min: mapMin }), near: AN.stopPressure(ls, m, mapRange, fires) };
         }));
         const LQ = L.filter((l) => l.kind === 'LIQ');
         U.replace(lmSummary, `${LQ.length} positions with a liquidation price · ${new Set(LQ.map((l) => l.sid)).size} accounts · ${sm.pools ? 'the liquidator\'s pools read' : 'the liquidator\'s pools could not be read'} · ${sm.scanned} of ${sm.total} accounts checked · at ${U.fmtTime(sm.at)}`);
-        if (!markets.length) { U.replace(lmSel); U.replace(lmBands); U.replace(lmPool); U.replace(lmLadder, UI.empty('No open position has a liquidation price right now.')); U.replace(lmTable); return; }
+        lmBody.classList.toggle('first', !markets.length);
+        if (!markets.length) { for (const el of [lmTiles, lmLegend, lmSel, lmBands, lmPool, lmLadder, lmTable]) U.replace(el); U.replace(lmMap, UI.empty('No open position has a liquidation price right now.')); return; }
         const cur = markets.find((x) => x.pid === lmMarket) || markets[0]; lmMarket = cur.pid;
-        U.replace(lmSel, UI.seg(markets.map((x) => ({ v: x.pid, label: x.p.displayTicker })), lmMarket, (v) => { lmMarket = v; renderLiqMap(); }, 'sm'));
+        // across the exchange, within the map's range: what is liquidated in a fall and in a rise (each position once), the
+        // biggest of those liquidations, and the pool a jump empties first (ADL after that: user 10-18)
+        let big = null, worst = null;
+        for (const x of markets) {
+          for (const d of x.map.dots) if (!d.guarded && (!big || d.usd > big.d.usd)) big = { x, d };
+          if (x.drain) for (const [up, v] of [[false, x.drain.down], [true, x.drain.up]]) if (v != null && (!worst || v < worst.v)) worst = { x, up, v };
+        }
+        U.replace(lmTiles,
+          UI.stat('Positions', U.fmtNum(LQ.length, 0), `${new Set(LQ.map((l) => l.sid)).size} accounts · ${markets.length} markets`),
+          UI.stat('Longs liquidated in a fall', usdC(U.sum(markets, (x) => x.near.liqDown)), `up to ${mapRange}% below the marks`),
+          UI.stat('Shorts liquidated in a rise', usdC(U.sum(markets, (x) => x.near.liqUp)), `up to ${mapRange}% above the marks`),
+          UI.stat('Biggest on the map', big ? `${big.x.p.baseTokenName} ${big.d.lane === 'long' ? '▼' : '▲'}${NB}${usdC(big.d.usd)}` : '—',
+            big ? `${big.d.n === 1 ? 'a ' + big.d.lane : big.d.n + ' ' + big.d.lane + 's'} liquidated at ${big.d.exact ? '' : '≈'}${U.fmtPrice(big.d.price, big.x.p.tickSize)} · ${pctS(big.d.d)}` : `no liquidation within ${mapRange}% of its mark`),
+          UI.stat('Pool drained first', worst ? `${worst.x.p.baseTokenName} ${worst.up ? '▲' : '▼'}${NB}${worst.v.toFixed(1)}%` : sm.pools ? 'none within 30%' : '—',
+            worst ? `a jump there empties its ${usdC(worst.x.pool)} pool, then winning positions are force-closed` : sm.pools ? 'no jump of up to 30% empties a liquidator pool' : 'the liquidator\'s pools could not be read', worst && worst.v <= 5 ? 'neg' : ''));
+        // a market's track also shows where a jump empties the liquidator's pool, when that is within the range
+        const drainMarks = (x) => {
+          if (!x.drain) return null;
+          const at = (v, up) => (v != null && v <= mapRange ? h('i.drain', { style: { left: (50 + ((up ? v : -v) / mapRange) * 50).toFixed(2) + '%' }, title: `A jump of ${up ? '+' : '−'}${v.toFixed(1)}% in one go would empty the liquidator's ${usdC(x.pool)} pool for ${x.p.displayTicker}: after that Meridian force-closes winning positions (auto-deleveraging)` }) : null);
+          return [at(x.drain.down, false), at(x.drain.up, true)];
+        };
+        // a row's third figure: the smaller of the two jumps that empty its pool (the pool itself and both jumps are in the
+        // market's own figures beside the map, and in the table under it)
+        const drainCell = (x) => {
+          const d = x.drain && x.drain.down, u = x.drain && x.drain.up;
+          if (d == null && u == null) return h('span.dim', { title: x.drain ? `No jump of up to 30% empties the liquidator's ${usdC(x.pool)} pool for ${x.p.displayTicker}` : 'The liquidator\'s pools could not be read' }, '—');
+          return u != null && (d == null || u <= d) ? jump(u, true) : jump(d, false);
+        };
+        U.replace(lmMap, mapRows({ what: 'liq', noun: 'liquidation price', cols: 'c3', sel: lmMarket, pick: lmPick,
+          head: [h('span', { title: `Longs liquidated up to ${mapRange}% below the mark as the price falls there, each position once (one whose stop-loss closes it first is left out)` }, '▼ longs'),
+            h('span', { title: `Shorts liquidated up to ${mapRange}% above the mark as the price rises there, each position once (one whose stop-loss closes it first is left out)` }, '▲ shorts'),
+            h('span', { title: 'The smallest jump of the price in one go (a gap at a reopening) that would make the liquidator lose more than its pool for the market; after that Meridian force-closes winning positions (auto-deleveraging). —: none of up to 30%' }, 'pool gone at')],
+          rows: markets.map((x) => Object.assign(x, { marks: drainMarks(x), sum: [sumCell('▼', x.near.liqDown, 'neg'), sumCell('▲', x.near.liqUp, 'pos'), drainCell(x)] })),
+          onSel: (pid) => { lmMarket = pid; renderLiqMap(); showSide(lmSide); }, onPick: (id, pid) => { lmPick = id; if (pid) lmMarket = pid; renderLiqMap(); },
+          dotTitle: liqDotTitle, item: (r) => liqItem(r, true) }));
+        U.replace(lmLegend, legendKey('long', 'liquidated when the price gets there: longs left of the mark, shorts right'), legendKey('long guarded', 'dashed: a stop-loss closes it first, unless a gap jumps past'),
+          h('span', h('i.drain-key'), 'a jump to here empties the liquidator\'s pool'), h('span', 'size: the dollars at the level'));
         const { ls, fires } = cur, m = cur.mark, tick = cur.p.tickSize, base = cur.p.baseTokenName;
+        U.replace(lmSel, h('span.bold', cur.p.displayTicker), h('span.dim.small', ' · every liquidation price · click one for its accounts'));
         // the positions liquidated as the price moves within 1, 2 and 5% of the mark, each once
         U.replace(lmBands, BANDS.map((b) => { const pr = AN.stopPressure(ls, m, b, fires); return h('div.band', { title: `Within ${b}% of the mark: ${U.fmtUsd(pr.liqDown)} of longs below it and ${U.fmtUsd(pr.liqUp)} of shorts above it are liquidated as the price moves there, each position once (one whose stop-loss closes it first is left out, though a gap can jump past the stop). The liquidator takes them over; nothing is sold into the order book.` },
           h('span.k', 'within ' + b + '%'), h('span.neg', '▼' + NB + usdC(pr.liqDown), h('span.w', ' longs')), h('span.pos', '▲' + NB + usdC(pr.liqUp), h('span.w', ' shorts'))); }));
@@ -569,18 +745,12 @@
         // the ladder: every liquidation price by price and side; one its position's stop-loss comes before is dimmed
         const lad = ladderRows(cur.lq, m, (l) => l.posSide);
         const maxUsd = Math.max(1, ...lad.list.map((r) => r.usd));
-        const stopFirst = (i) => nearest(ls.filter((l) => l.pos === i.pos && l.kind !== 'LIQ' && fires.get(l) > 0 && (i.posSide === 'long' ? l.price <= m && l.price >= i.price : l.price > m && l.price <= i.price)), i.price);
+        const item = liqItem(cur);
         const rowEl = (r) => {
           const dist = m > 0 ? ((r.price - m) / m) * 100 : null;
           const accts = new Set(r.items.map((i) => i.sid)).size;
           const dead = !r.items.some((i) => fires.get(i) > 0);
-          const detail = h('div.smap-detail', { style: { display: 'none' } }, r.items.map((i) => {
-            const f = fires.get(i), s = f >= i.qty * 0.999 ? null : stopFirst(i);
-            return h('div.row.small',
-              h('a.addr', { href: U.accountUrl(i.account, i.sid) }, U.shortAddr(i.account)),
-              h('span.dim', i.posSide + (i.bk != null ? ' · margin gone at ' + U.fmtPrice(i.bk, tick) : '') + (s ? ' · its stop-loss at ' + U.fmtPrice(s.price, tick) + (f > 0 ? ' closes part of it first' : ' closes it first, unless a gap jumps past it') : '')),
-              h('span.grow'), h('span.num', U.fmtQty(i.qty, cur.p.lotSize) + ' · ' + U.fmtUsd(i.usd, { compact: true })));
-          }));
+          const detail = h('div.smap-detail', { style: { display: 'none' } }, r.items.map(item));
           const title = dead ? 'Their stop-losses close these positions first, unless a gap jumps past them' : (r.side === 'long' ? 'Longs liquidated when the price falls here' : 'Shorts liquidated when the price rises here') + ': the liquidator takes them over, nothing is sold into the order book';
           const el = h('div.lvl', { class: dead ? 'dead' : null, title, role: 'button', tabindex: 0, 'aria-expanded': 'false', onclick: toggleDetail(detail), onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); } } },
             h('i', { style: { width: (r.usd / maxUsd) * 100 + '%' } }),
@@ -603,9 +773,10 @@
             { key: 'w5', label: 'Liq. ≤5%', num: true, title: 'Positions liquidated within 5% of the mark, ▼ longs below it and ▲ shorts above it, each once', render: (r) => { const d = r.near5.liqDown, u = r.near5.liqUp; return d || u ? h('span', d ? h('span.neg', '▼' + NB + usdC(d)) : null, d && u ? ' ' : null, u ? h('span.pos', '▲' + NB + usdC(u)) : null) : h('span.dim', '—'); } },
             { key: 'pool', label: 'Liquidator pool', num: true, title: 'What Meridian\'s liquidator account holds in the market\'s margin pool (the crypto markets share one)', render: (r) => (r.pool == null ? h('span.dim', '—') : h('span', usdC(r.pool), r.shared ? h('span.xs.dim', ' shared') : null)) },
             { key: 'drain', label: 'Pool drained by', num: true, title: 'The jump of the price, in one go (a gap at a reopening), that would make the liquidator lose more than its pool; after that Meridian force-closes winning positions (auto-deleveraging)', render: (r) => (r.drain ? h('span', jump(r.drain.down, false), ' ', jump(r.drain.up, true)) : h('span.dim', '—')) },
-          ], rows: markets, onRow: (r) => { lmMarket = r.pid; renderLiqMap(); }, rowClass: (r) => (r.pid === lmMarket ? 'sel' : ''), phone: { title: 'm', aside: 'drain' },
+          ], rows: markets, onRow: (r) => { lmMarket = r.pid; renderLiqMap(); showSide(lmSide); }, rowClass: (r) => (r.pid === lmMarket ? 'sel' : ''), phone: { title: 'm', aside: 'drain' },
         }));
       }
+      const renderMaps = () => { renderStopMap(); renderLiqMap(); };
       // scans only while the stop map or the liquidation map is open: at once on opening one (unless the last scan is under
       // 2 minutes old), then every 2 minutes; closing both stops the rescans and keeps what was found
       let smT = null;   // the rescans' stop (U.every: none while the tab is hidden, one when it shows again)

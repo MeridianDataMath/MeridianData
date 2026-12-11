@@ -385,7 +385,22 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   and shorts liquidated within 1, 2 and 5 %; the liquidator's pool for each market, read from
   its balance, and the one-jump move that would cost it more than that pool, after which
   Meridian force-closes winning positions: `AN.bankruptcyPrice`, `AN.liquidatorDrain`); both
-  cards stay closed until opened, and the account list is re-read on every scan;
+  cards stay closed until opened, and the account list is re-read on every scan.
+  Since 2026-12-11 (user: "major improvements"; a ladder of one market's prices at a time showed
+  neither where the money sits nor which market to look at) each card opens with tiles across
+  the exchange (what would sell in a fall and buy in a rise, or the longs and shorts liquidated,
+  within the map's range; the biggest level; the pool a jump drains first) and **the map**:
+  every market a row on one axis, percent from its mark, a dot for the levels at each distance,
+  its size their dollars (`AN.levelDots`: 80 bins across the axis; the largest dot on the map
+  is 26 px). Stop map: red dots sell and green buy when the price gets there, a ring is a
+  take-profit, and an order that cannot fire is left out; liquidation map: amber dots, dashed
+  when a stop-loss closes the position first, and a red dashed line where a jump empties the
+  liquidator's pool. Range ±5, 10, 20 or 50 % and a smallest size ($100, $1K, $10K) are the
+  reader's, shared by both maps and kept while the site is open; arrows at a track's ends mean
+  more beyond the range. A dot opens its accounts under its row; a market's name shows its
+  totals within 1, 2 and 5 % and the ladder of all its levels beside the map (under it on a
+  phone). The per-market table is folded under both (*Every market in numbers*, `UI.fold`),
+  and the scan says how far it is ("210 of 522");
   live trade tape (taker/maker links to the accounts); liquidation feed; funding table (rate
   charged at the last hourly funding, projected next charge, cumulative funding per unit of
   the base asset), and under it the mPerps' *Position fees* (Meridian's docs: Position Fees):

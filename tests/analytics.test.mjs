@@ -187,6 +187,38 @@ test('stop map: each position counts once, at the exits the price reaches first;
   near(assert, tp2.buys, 3 * 102, 1e-9, 'the stop at +3% is outside'); near(assert, tp2.liqUp, 101, 1e-9);
 });
 
+test('the maps\' dots: levels by percent from the mark, each lane its own, what cannot fire left out, the rest summed', () => {
+  const lv = (pos, posQty, kind, price, qty, side) => ({ pos, posQty, kind, price, qty, posSide: side, mech: kind === 'LIQ' ? 'liq' : 'stop',
+    flow: kind === 'ENTRY' ? (side === 'long' ? 'buy' : 'sell') : side === 'long' ? 'sell' : 'buy' });
+  // mark 100. A long (a): a stop-loss at 98, a take-profit at 104, liquidated at 90. A long (b): a stop-loss at 97.9 that
+  // its liquidation at 98.5 comes before. A short (c): a stop-loss at 103, liquidated at 130. An entry stop to buy at 101.
+  const aSl = lv('a', 10, 'SL', 98, 10, 'long'), aTp = lv('a', 10, 'TP', 104, 10, 'long'), aLiq = lv('a', 10, 'LIQ', 90, 10, 'long');
+  const bSl = lv('b', 5, 'SL', 97.9, 5, 'long'), bLiq = lv('b', 5, 'LIQ', 98.5, 5, 'long');
+  const cSl = lv('c', 2, 'SL', 103, 2, 'short'), cLiq = lv('c', 2, 'LIQ', 130, 2, 'short');
+  const entry = { kind: 'ENTRY', price: 101, qty: 3, posSide: 'long', mech: 'stop', flow: 'buy' };
+  const all = [aSl, aTp, aLiq, bSl, bLiq, cSl, cLiq, entry], fires = AN.stopFires(all, 100);
+  const s = AN.levelDots(all, 100, fires, { what: 'stops', range: 10 });
+  // (b's stop-loss never fires: it is not on the map; a liquidation price is no stop)
+  assert.deepEqual(s.dots.map((x) => [x.lane, x.tp, x.price, +x.d.toFixed(6), x.n]), [['sell', false, 98, -2, 1], ['buy', false, 101, 1, 1], ['buy', false, 103, 3, 1], ['sell', true, 104, 4, 1]]);
+  near(assert, s.dots[0].usd, 980, 1e-9); near(assert, s.maxUsd, 1040, 1e-9, 'the largest dot: the take-profit');
+  assert.ok(s.dots.every((x) => x.exact && !x.guarded)); assert.equal(s.dots[0].items[0], aSl, 'a dot keeps its levels');
+  assert.deepEqual(s.beyond, { down: { usd: 0, n: 0 }, up: { usd: 0, n: 0 } });
+  // a narrower range: what is past it is summed at its end, and a size under `min` leaves the map
+  const s2 = AN.levelDots(all, 100, fires, { what: 'stops', range: 2.5, min: 500 });
+  assert.deepEqual(s2.dots.map((x) => x.price), [98], 'the $303 entry stop is under $500');
+  assert.equal(s2.beyond.up.n, 2); near(assert, s2.beyond.up.usd, 206 + 1040, 1e-9); assert.equal(s2.beyond.down.n, 0);
+  // liquidations: every position whole, its side its lane; guarded when a stop-loss closes it first
+  const q = AN.levelDots(all, 100, fires, { what: 'liq', range: 10 });
+  assert.deepEqual(q.dots.map((x) => [x.lane, x.price, x.guarded, x.usd]), [['long', 90, true, 900], ['long', 98.5, false, 492.5]], 'a\'s stop-loss at 98 closes it before 90');
+  assert.equal(q.beyond.up.n, 1); near(assert, q.beyond.up.usd, 260, 1e-9, 'the short\'s liquidation at +30%');
+  // levels in one bin of the axis (20% over 80 bins: 0.25% wide) are one dot at their dollar-weighted distance; lanes apart
+  const near1 = [lv('x', 1, 'SL', 95.02, 1, 'long'), lv('y', 3, 'SL', 95.08, 3, 'long'), lv('z', 1, 'SL', 105.05, 1, 'short')];
+  const g = AN.levelDots(near1, 100, AN.stopFires(near1, 100), { what: 'stops', range: 10 });
+  assert.equal(g.dots.length, 2); assert.equal(g.dots[0].n, 2); assert.equal(g.dots[0].exact, false);
+  near(assert, g.dots[0].d, (-4.98 * 95.02 + -4.92 * 3 * 95.08) / (95.02 + 3 * 95.08), 1e-9); near(assert, g.dots[0].price, 100 * (1 + g.dots[0].d / 100), 1e-9);
+  assert.deepEqual(AN.levelDots(all, 0, fires).dots, [], 'no mark, no map');
+});
+
 test('liquidation map: the bankruptcy price, and the jump that would drain the liquidator\'s pool', () => {
   // an isolated 50x SPY long (k = 1/(2·50) + the 0.005% taker fee): its margin is gone k below its liquidation price
   const ST = '0xspy';

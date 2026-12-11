@@ -114,6 +114,19 @@
   UI.stat = (k, v, sub, cls) => { v = U.kid(v); const len = String(typeof v === 'string' ? v : (v && v.textContent) || '').length; return h('div.stat', h('div.k', U.kid(k)), h('div.v', { class: (cls || '') + (len > 14 ? ' xlong' : len > 12 ? ' long' : ''), title: len > 12 ? String(typeof v === 'string' ? v : v.textContent) : null }, v), sub ? h('div.sub', U.kid(sub)) : null); };
   UI.metric = (k, v, s, cls) => h('div.metric', h('div.k', U.kid(k)), h('div.v', { class: cls || '' }, v), s ? h('div.s', U.kid(s)) : null);
   UI.card = (title, body, extra) => h('div.card.tight', h('div.card-head', h('h2', U.kid(title)), extra || null), body);
+  /** A section whose body stays folded behind its header until opened, on every visit (past competitions, a page's
+   *  tables behind its charts: there for whoever wants them). The body is built when first opened. A card of its own,
+   *  or with card: false a section inside one. */
+  UI.fold = function (title, note, build, o = {}) {
+    const body = h('div', { style: { display: 'none' } }), el = h(o.card === false ? 'div.collapsible.sub-fold' : 'div.card.tight.collapsible');
+    const head = h('button.card-head.toggle-head', { type: 'button', 'aria-expanded': 'false', onclick: () => {
+      const open = !el.classList.contains('open');
+      if (open && !body.firstChild) U.replace(body, build());
+      el.classList.toggle('open', open); body.style.display = open ? '' : 'none'; head.setAttribute('aria-expanded', String(open));
+    } }, h('span.chev', U.icon('chevR')), h('h2', U.kid(title)), note ? h('span.dim.small', U.kid(note)) : null, h('span.grow'), h('span.dim.small.toggle-hint'));
+    U.append(el, [head, body]);
+    return el;
+  };
   UI.loading = (text) => h('div.empty', h('span.loading', h('span.spinner'), text || 'Loading…'));
   UI.error = (err, retry) => h('div.error', h('div', String((err && err.message) || err || 'Error')), retry ? h('div', { style: { marginTop: '8px' } }, h('button.btn.sm', { onclick: retry }, 'Retry')) : null);
   UI.empty = (text) => h('div.empty', U.kid(text));

@@ -1013,6 +1013,43 @@
     return r;
   };
 
+  /** One market's levels as dots for the Dashboard's maps, whose axis every market shares: percent from its mark. The
+   *  levels within `range` percent of the mark are grouped in bins of the axis (2 × range ÷ bins wide) and by lane, a dot
+   *  for each group at its dollar-weighted distance; those beyond are only summed (beyond.down / beyond.up: { usd, n }).
+   *  what 'stops': the orders, each at what of it can fire (fires: AN.stopFires, each position once; one that cannot is
+   *  left out), in the lane of what it does to the book ('sell' | 'buy'), a take-profit (tp: it trades against the move
+   *  that reaches it) apart from the stops that add to the move. what 'liq': the liquidation prices, each at its
+   *  position's whole size, lanes 'long' | 'short'; a dot is `guarded` when a stop-loss closes every position in it
+   *  first (a gap can still jump past the stops). A dot under `min` dollars is left out.
+   *  → { dots: [{ d, price, exact (one price), usd, n, lane, tp, guarded, items }] by distance, beyond, maxUsd } */
+  AN.levelDots = (levels, mark, fires, o = {}) => {
+    const what = o.what || 'stops', range = o.range || 10, bins = o.bins || 80, min = o.min || 0;
+    const beyond = { down: { usd: 0, n: 0 }, up: { usd: 0, n: 0 } };
+    if (!(mark > 0)) return { dots: [], beyond, maxUsd: 0 };
+    const w = (2 * range) / bins, groups = new Map();
+    for (const l of levels) {
+      const liq = l.kind === 'LIQ';
+      if (liq !== (what === 'liq') || !(l.price > 0)) continue;
+      const fired = fires && fires.has(l) ? fires.get(l) : l.qty;
+      const qty = liq ? l.qty : fired;
+      if (!(qty > 0)) continue;
+      const usd = qty * l.price, d = (l.price / mark - 1) * 100;
+      if (Math.abs(d) > range) { const b = d > 0 ? beyond.up : beyond.down; b.usd += usd; b.n++; continue; }
+      const lane = liq ? l.posSide : l.flow, tp = !liq && l.kind === 'TP';
+      const key = Math.round(d / w) + '|' + lane + (tp ? '|tp' : '');
+      let g = groups.get(key);
+      if (!g) groups.set(key, (g = { usd: 0, sum: 0, lane, tp, guarded: liq, lo: l.price, hi: l.price, items: [] }));
+      g.usd += usd; g.sum += d * usd; g.items.push(l);
+      if (l.price < g.lo) g.lo = l.price; if (l.price > g.hi) g.hi = l.price;
+      if (liq && fired > 0) g.guarded = false;
+    }
+    const dots = [...groups.values()].filter((g) => g.usd >= min).map((g) => {
+      const d = g.sum / g.usd, exact = g.lo === g.hi;
+      return { d, price: exact ? g.lo : mark * (1 + d / 100), exact, usd: g.usd, n: g.items.length, lane: g.lane, tp: g.tp, guarded: g.guarded, items: g.items };
+    }).sort((a, b) => a.d - b.d);
+    return { dots, beyond, maxUsd: dots.reduce((m, x) => Math.max(m, x.usd), 0) };
+  };
+
   /** Where a position's margin is gone, the rest of its pool held where it is (its bankruptcy price): its pool's equity
    *  is 0 there. Meridian's liquidator takes a liquidated position over at that price. For a position alone in its pool
    *  (an mPerp) it is the liquidation price × (1 − k) for a long, × (1 + k) for a short (k: its maintenance rate).
