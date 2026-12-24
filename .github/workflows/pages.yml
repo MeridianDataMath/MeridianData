@@ -69,7 +69,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           ref: ${{ vars.DEPLOY_REF || github.ref }}   # main, unless the variable names the version to go back to
           persist-credentials: false   # no GitHub token left in .git/config for the steps below
@@ -81,7 +81,7 @@ jobs:
           if [ -n "$DEPLOY_REF" ]; then echo "::warning title=DEPLOY_REF is set::this run publishes $DEPLOY_REF, not what was pushed last: delete the repository variable DEPLOY_REF to publish main again"; fi
       # no npm cache: restoring it once stalled this step for ten minutes (run 2834, 2026-10-23), and npm ci below takes
       # under half a minute without it
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
         with:
           node-version: '24'
 
@@ -100,7 +100,7 @@ jobs:
       # not change, so the build reads only the newer windows (A.fundingCharges). Kept by GitHub's cache, never deployed
       # at most two minutes (the download that stalled for ten in run 2834): the build reads the windows itself without it
       - name: Restore the perps cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         timeout-minutes: 2
         continue-on-error: true
         env:
@@ -113,7 +113,7 @@ jobs:
       # the last leaderboard.json a build here wrote (data/cache/leaderboard-last.json): rows to carry over, and the file
       # keep-live sends out when the live one cannot be read either. Its own cache, beside the funding one
       - name: Restore the last leaderboard
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         timeout-minutes: 2
         continue-on-error: true
         env:
@@ -126,7 +126,7 @@ jobs:
       # the last Predict snapshot the gate below accepted: published again when it refuses the newest one. Restored here,
       # before the perps build, whose own end is counted from the job's start: it takes nothing from the time to deploy
       - name: Restore the last accepted Predict snapshot
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         timeout-minutes: 2
         continue-on-error: true
         env:
@@ -147,7 +147,7 @@ jobs:
         if: always()
         timeout-minutes: 2
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:
           path: data/cache/perps-funding.json
           key: perps-funding-${{ github.run_id }}
@@ -156,7 +156,7 @@ jobs:
         if: always()
         timeout-minutes: 2
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:
           path: data/cache/leaderboard-last.json
           key: perps-lb-${{ github.run_id }}
@@ -289,11 +289,11 @@ jobs:
 
       - name: Deploy to Cloudflare
         timeout-minutes: 5
-        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd   # v3.15.0
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0   # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: ${{ steps.tools.outputs.wrangler }}   # the one package-lock.json installed above (the action's default, wrangler 3, cannot deploy an assets-only Worker)
+          wranglerVersion: ${{ steps.tools.outputs.wrangler }}   # the one package-lock.json installed above (otherwise the action installs a version of its own)
           command: deploy
 
       # a few times a day (the gate says when), after the deploy so it holds nothing up
@@ -301,7 +301,7 @@ jobs:
         if: steps.snapshot.outputs.keep == 'true'
         timeout-minutes: 2
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:
           path: data/cache/predict-accepted
           key: predict-accepted-${{ github.run_id }}
@@ -320,17 +320,17 @@ jobs:
       contents: read
       actions: read   # the timer's dispatched runs
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: scripts
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
         with:
           node-version: '24'
       # what the earlier runs found and when they said so (health.json, a few hundred bytes): without it every problem is
       # new again and told at once
       - name: Restore what the last run found
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         timeout-minutes: 1
         continue-on-error: true
         with:
@@ -349,7 +349,7 @@ jobs:
         if: always()
         timeout-minutes: 1
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:
           path: health.json
           key: health-${{ github.run_id }}-${{ github.run_attempt }}
