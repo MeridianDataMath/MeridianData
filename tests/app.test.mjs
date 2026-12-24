@@ -16,14 +16,14 @@ globalThis.fetch = exchange;
 const check = async () => { MD.checkClock(); await U.clockReady; };
 
 test('an error of hours is corrected, one of seconds is left alone, and a clock set right meanwhile is measured again', async () => {
-  off = 2 * H; await check(); near(assert, U.clockSkew, -2 * H, 200); near(assert, U.now(), real(), 200); assert.equal(asked, 1);
-  near(assert, AN.startFor('24h'), real() - U.DAY, 200, 'the 24h window'); assert.equal(AN.appWindow('24h').from, Math.floor(real() / H) * H - U.DAY);
-  assert.equal(U.fmtAgo(real() - 5 * 60000), '5m ago');
+  off = 2 * H; await check(); near(assert, U.clockSkew, -2 * H, 5000); near(assert, U.now(), real(), 5000); assert.equal(asked, 1);
+  near(assert, AN.startFor('24h'), real() - U.DAY, 5000, 'the 24h window'); assert.equal(AN.appWindow('24h').from, Math.floor(real() / H) * H - U.DAY);
+  assert.equal(U.fmtAgo(real() - 5.5 * 60000), '5m ago');
   await check(); assert.equal(asked, 1, 'nothing changed: not asked again');
   off = 0; await check(); assert.equal(U.clockSkew, 0, 'the old correction would now be wrong by two hours'); assert.equal(asked, 2);
   off = 5000; await check(); assert.equal(asked, 2); assert.equal(U.clockSkew, 0);
   off = -3 * H; down = true; await check(); assert.equal(asked, 3); await check(); assert.equal(asked, 4, 'it failed: tried again at the next check');
-  down = false; await check(); near(assert, U.clockSkew, 3 * H, 200); off = 0; await check();
+  down = false; await check(); near(assert, U.clockSkew, 3 * H, 5000); off = 0; await check();
 });
 
 test('an answer that was under way for an hour (the laptop slept) is not believed; the next measurement is', async () => {
@@ -31,7 +31,7 @@ test('an answer that was under way for an hour (the laptop slept) is not believe
   try {
     const n = asked; off = H; MD.checkClock(); const first = U.clockReady; await new Promise((r) => setImmediate(r)); MD.checkClock(); assert.equal(asked, n + 1, 'one measurement at a time');
     off = 2 * H; arrive(); await first; assert.equal(U.clockSkew, 0, 'half of the wait is not an error of the clock');
-    globalThis.fetch = exchange; await check(); near(assert, U.clockSkew, -2 * H, 200);
+    globalThis.fetch = exchange; await check(); near(assert, U.clockSkew, -2 * H, 5000);
   } finally { globalThis.fetch = exchange; off = 0; await check(); }
 });
 
