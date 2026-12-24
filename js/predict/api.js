@@ -207,7 +207,8 @@
    */
   P.predictionsWindowed = async function ({ fromSec, toSec, windows = 6, concurrency = 6, maxPagesPerWindow = 400, signal, onProgress, baseFilter }) {
     toSec = toSec || Math.floor(U.now() / 1000);
-    const span = Math.max(1, toSec - fromSec); const w = Math.ceil(span / windows);
+    const span = Math.max(1, toSec - fromSec + 1); const w = Math.ceil(span / windows);
+    // (the span counts both its ends: without, one in `windows` seconds made one window more, of a single second)
     const ranges = []; for (let s = fromSec; s <= toSec; s += w) ranges.push([s, Math.min(toSec, s + w - 1)]);
     const seen = new Map(); let done = 0; let fetched = 0; let truncated = false;
     const tasks = ranges.map(([a, b]) => async () => {

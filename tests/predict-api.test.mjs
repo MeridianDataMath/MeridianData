@@ -108,6 +108,16 @@ test('P.account: an account older than the exchange\'s 365 days an answer is rea
   } finally { [P.gql, Date.now, U.clockSkew] = keep; }
 });
 
+test('P.predictionsWindowed: as many windows as asked for, whatever the span, and every second in one of them', async () => {
+  const all = P.predictionsAll, got = []; P.predictionsAll = async ({ filter }) => { got.push(filter.createdAt); return []; };
+  try {
+    for (const span of [2399, 2400, 2401]) {
+      got.length = 0; await P.predictionsWindowed({ fromSec: 1000, toSec: 1000 + span, windows: 24 }); assert.equal(got.length, 24, String(span));
+      got.sort((a, b) => a.gte - b.gte); got.forEach((x, i) => assert.equal(x.gte, i ? got[i - 1].lte + 1 : 1000)); assert.equal(got[23].lte, 1000 + span);
+    }
+  } finally { P.predictionsAll = all; }
+});
+
 test('P.predictionsWindowed: its window ends at the exchange\'s now, not this device\'s', async () => {
   const keep = [P.predictionsAll, U.clockSkew]; let to = 0; P.predictionsAll = async ({ filter }) => { to = Math.max(to, filter.createdAt.lte); return []; };
   try { U.clockSkew = 7200000; await P.predictionsWindowed({ fromSec: Math.floor(Date.now() / 1000) - 86400 }); assert.ok(Math.abs(to - (Date.now() + 7200000) / 1000) < 60); } finally { [P.predictionsAll, U.clockSkew] = keep; }
