@@ -31,6 +31,8 @@ MD.api = {
 load(['js/copy/alerts.js']);
 const AL = MD.alerts;
 const live = (k) => (handlers.get(k) || new Set()).size;
+/** Waits until `f` holds, at most 5 s: a busy machine takes longer than any fixed wait (the check after it then says what is off) */
+const until = async (f) => { for (const end = Date.now() + 5000; !f() && Date.now() < end;) await sleep(10); };
 
 test('follow, unfollow, follow again during the set-up: followed, with one live subscription', async () => {
   globalThis.document = globalThis.document || { addEventListener() {}, createElement: () => ({}) };
@@ -38,33 +40,33 @@ test('follow, unfollow, follow again during the set-up: followed, with one live 
   const L = { sid: 'S1', address: '0xabc' };
   AL.follow(L); await sleep(5);
   AL.unfollow('S1'); await sleep(5);
-  AL.follow(L); await sleep(200);
+  AL.follow(L); await until(() => live('OrderFill|S1') && live('SubaccountLiquidation|S1')); await sleep(100);   // (a second one would come right after)
   assert.equal(AL.isFollowed('S1'), true);
   assert.equal(live('OrderFill|S1'), 1, 'one fill subscription');
   assert.equal(live('SubaccountLiquidation|S1'), 1, 'one liquidation subscription');
-  AL.unfollow('S1'); await sleep(5);
+  AL.unfollow('S1'); await until(() => !live('OrderFill|S1'));
   assert.equal(live('OrderFill|S1'), 0, 'unfollowing ends it');
 });
 
 test('a leader whose set-up failed is tried again: the card says so until it listens', async () => {
   const L = { sid: 'S2', address: '0xdef' };
   refFail = 1;
-  AL.follow(L); await sleep(100);
+  AL.follow(L); await until(() => refFail === 0 && AL.waiting() === 1);
   assert.equal(live('OrderFill|S2'), 0, 'the markets did not load: nothing is listening yet');
   assert.equal(AL.waiting(), 1, 'counted as waiting for a retry');
-  AL.sync(); await sleep(200);   // what the retry timer (or the browser coming back online) does
+  AL.sync(); await until(() => live('OrderFill|S2') && AL.waiting() === 0);   // what the retry timer (or the browser coming back online) does
   assert.equal(live('OrderFill|S2'), 1);
   assert.equal(AL.waiting(), 0);
   AL.unfollow('S2'); await sleep(5);
 });
 
 test("after a reconnect the followed leaders' positions are read again", async () => {
-  const L = { sid: 'S3', address: '0x123' };
-  AL.follow(L); await sleep(200);
+  const L = { sid: 'S3', address: '0x123' }, first = posReads;
+  AL.follow(L); await until(() => live('OrderFill|S3') && posReads > first); await sleep(100);
   for (const f of statusFns) f('open');   // the socket was open before the drop
   const before = posReads;
   for (const f of statusFns) { f('closed'); f('connecting'); f('open'); }
-  await sleep(50);
+  await until(() => posReads > before); await sleep(50);   // (a second read would come right after)
   assert.equal(posReads, before + 1, 'one re-read for the one leader listened to');
   AL.unfollow('S3'); await sleep(5);
 });
