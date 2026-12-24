@@ -143,16 +143,16 @@ test('the share page carries the card for unfurlers and sends people on to the p
   assert.throws(() => K.sharePage({ kind: 'a', address: 'x"><script>', title: 't', description: 'd', image: 'i', target: '/' }));
 });
 
-test('the CSP in _headers allows index.html\'s inline script by its hash, and nothing else inline', () => {
+test('the CSP in _headers allows index.html\'s inline scripts by their hashes, and nothing else inline', () => {
   const lines = fs.readFileSync(path.join(root, '_headers'), 'utf8').split(/\r?\n/);
   const block = lines.slice(lines.indexOf('/*') + 1); const end = block.findIndex((l) => /^\S/.test(l) && !l.startsWith('#'));
   const csp = block.slice(0, end < 0 ? undefined : end).map((l) => /^\s+Content-Security-Policy:\s*(.+)$/.exec(l)).filter(Boolean).map((m) => m[1]);
   assert.equal(csp.length, 1, 'one policy for /*');
   const dir = Object.fromEntries(csp[0].split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
-  const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g, '\n');   // (a browser reads every line end as \n, also in a Windows checkout)
   const inline = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${crypto.createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
-  assert.equal(inline.length, 1);
-  assert.deepEqual(dir['script-src'], ["'self'", ...inline], 'script-src carries the hash of the inline script as it is now');
+  assert.equal(inline.length, 2, 'the share links\' redirect, and the reload when a file of the page did not come');
+  assert.deepEqual(dir['script-src'], ["'self'", ...inline], 'script-src carries the hashes of the inline scripts as they are now');
   assert.deepEqual(dir['style-src'], ["'self'"]);
   assert.doesNotMatch(csp[0], /unsafe-inline|unsafe-eval/);
   assert.doesNotMatch(index, /\sstyle=|\son[a-z]+=/i, 'no inline style or handler in index.html');

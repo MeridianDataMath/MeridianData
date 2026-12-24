@@ -7,12 +7,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { pick, problems, usage, excludedWallets, MAX_FILES, MAX_AGE, NEAR, NAME } from '../scripts/check-snapshot.mjs';
 import { keepLeaderboard, keepFx } from '../scripts/keep-live.mjs';
-import { versionPage, unversioned, buildId, stampBuild } from '../scripts/version-assets.mjs';
+import { versionPage, unversioned, buildId, stampBuild, nameFor, toKeep, main as nameAssets } from '../scripts/version-assets.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'md-deploy-'));
 const put = (dir, rel, text) => { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
@@ -217,23 +218,67 @@ test('the deploy action is told the wrangler that npm ci installed (any other on
   }
 });
 
-test('every page asks for the site\'s scripts and stylesheets by their content (?v=), or the deploy stops', () => {
-  const H = { 'js/app.js': 'aaaaaaaaaa', 'css/app.css': 'bbbbbbbbbb', 'js/share.js': 'cccccccccc' };
-  const hashOf = (p) => H[p] || null;
-  const page = '<link rel="stylesheet" href="css/app.css"><script defer src="js/app.js"></script><script src="/js/share.js?v=old"></script><a href="https://x.com/js/app.js">x</a><img src="assets/logo.svg">';
-  const out = versionPage(page, hashOf);
-  assert.equal(out, '<link rel="stylesheet" href="css/app.css?v=bbbbbbbbbb"><script defer src="js/app.js?v=aaaaaaaaaa"></script><script src="/js/share.js?v=cccccccccc"></script><a href="https://x.com/js/app.js">x</a><img src="assets/logo.svg">');
+test('every page asks for the site\'s scripts and stylesheets by a name made of their content, or the deploy stops', () => {
+  const H = { 'js/app.js': 'aaaaaaaaaa', 'css/app.css': 'bbbbbbbbbb', 'js/share.js': 'cccccccccc', 'vendor/chart.umd.js': 'dddddddddd' };
+  const nameOf = (p) => (H[p] ? nameFor(p, H[p]) : /\.[0-9a-f]{10}\./.test(p) ? p : null);
+  const page = '<link rel="stylesheet" href="css/app.css"><script defer src="js/app.js"></script><script src="/js/share.js?v=old"></script><template><script src="vendor/chart.umd.js"></script></template><a href="https://x.com/js/app.js">x</a><img src="assets/logo.svg">';
+  const out = versionPage(page, nameOf);
+  assert.equal(out, '<link rel="stylesheet" href="css/app.bbbbbbbbbb.css"><script defer src="js/app.aaaaaaaaaa.js"></script><script src="/js/share.cccccccccc.js"></script><template><script src="vendor/chart.umd.dddddddddd.js"></script></template><a href="https://x.com/js/app.js">x</a><img src="assets/logo.svg">');
+  const there = Object.fromEntries(Object.entries(H).map(([p, h]) => [nameFor(p, h), h])), hashOf = (p) => there[p] || null;
   assert.deepEqual(unversioned(out, hashOf), []);
-  assert.equal(versionPage(out, hashOf), out, 'a second run changes nothing');
-  // the deploy's build id: from the versions index.html loads, in its <meta name="md-build"> (the lazy loader compares it)
-  const idx = '<meta name="md-build" content="dev">' + out;
+  assert.equal(versionPage(out, nameOf), out, 'a second run changes nothing');
+  // the deploy's build id: from the names index.html loads, in its <meta name="md-build"> (the lazy loader compares it)
+  const idx = '<meta name="md-build" content="dev">' + out, other = idx.replace('aaaaaaaaaa', '0000000000');
   const id = buildId(idx); assert.match(id, /^[0-9a-f]{12}$/);
-  assert.equal(buildId(idx.replace(/\?v=[0-9a-f]+/, '?v=0000000000')), buildId(idx.replace(/\?v=[0-9a-f]+/, '?v=0000000000')), 'the same versions, the same id');
-  assert.notEqual(buildId(idx.replace(/\?v=[0-9a-f]+/, '?v=0000000000')), id, 'a file changed: another id');
+  assert.equal(buildId(other), buildId(other.replace('defer ', '')), 'the same names, the same id');
+  assert.notEqual(buildId(other), id, 'a file changed: another id');
   assert.match(stampBuild(idx, id), new RegExp('<meta name="md-build" content="' + id + '">'));
   assert.throws(() => stampBuild(out, id), /no <meta name="md-build">/);
-  assert.deepEqual(unversioned(page, hashOf), ['css/app.css (want ?v=bbbbbbbbbb)', 'js/app.js (want ?v=aaaaaaaaaa)', 'js/share.js?v=old (want ?v=cccccccccc)']);
-  assert.throws(() => versionPage('<script src="js/gone.js"></script>', hashOf), /js\/gone\.js is referenced but not there/);
+  // a reference without its content in the name, with a leftover ?v=, to a file that is not there, or whose content is another
+  assert.deepEqual(unversioned(page, (p) => H[p] || null), ['css/app.css (want css/app.bbbbbbbbbb.css)', 'js/app.js (want js/app.aaaaaaaaaa.js)', 'js/share.js?v=old (want js/share.cccccccccc.js)', 'vendor/chart.umd.js (want vendor/chart.umd.dddddddddd.js)']);
+  assert.deepEqual(unversioned(out, (p) => (p.startsWith('js/app') ? 'eeeeeeeeee' : p.startsWith('css') ? null : hashOf(p))), ['css/app.bbbbbbbbbb.css (not there)', 'js/app.aaaaaaaaaa.js (its content is eeeeeeeeee)']);
+  assert.throws(() => versionPage('<script src="js/gone.js"></script>', nameOf), /js\/gone\.js is referenced but not there/);
+});
+
+/** A host with these files: { path: body, or a function that answers }; everything else is a 404, or its page when `page` */
+const host = (files, page) => { const asked = []; const f = async (url) => {
+  const p = new URL(url).pathname.slice(1); asked.push(p); const x = files[p];
+  if (typeof x === 'function') return x();
+  if (x === undefined) return page ? new Response('<!doctype html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('Not found', { status: 404 });
+  return new Response(x, { headers: { 'content-type': p.endsWith('.json') ? 'application/json' : 'text/javascript' } });
+}; f.asked = asked; return f; };
+const h10 = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 10);
+const site = (dir, app) => { put(dir, 'dist/js/app.js', app); put(dir, 'dist/js/pages/tax.js', 'tax'); put(dir, 'dist/js/share.js', 'share'); put(dir, 'dist/css/app.css', 'body{}'); put(dir, 'dist/css/licence.txt', 'text');
+  put(dir, 'dist/index.html', '<meta name="md-build" content="dev"><link rel="stylesheet" href="css/app.css"><script defer src="js/app.js"></script><template id="lazy-tax"><script src="js/pages/tax.js"></script></template>'); put(dir, 'dist/a/0x1/index.html', '<script src="/js/share.js" defer></script>'); };
+const list = (dir) => fs.readdirSync(path.join(dir, 'dist'), { recursive: true }).map((f) => String(f).replace(/\\/g, '/')).filter((f) => /\.(js|css|txt)$/.test(f)).sort();
+const release = async (dir, fetchImpl, now) => { const said = []; const code = await nameAssets(['--dist', path.join(dir, 'dist'), '--site', 'https://x.test/'], { fetchImpl, now, env: {}, log: (s) => said.push(s), pause: 0 }); return { code, said: said.join('\n'), assets: JSON.parse(fs.readFileSync(path.join(dir, 'dist/data/assets.json'), 'utf8')) }; };
+
+test('the first release with such names keeps the plain ones for pages opened before it; the next ones take over what earlier releases served', async () => {
+  const T = Date.UTC(2026, 11, 24, 16), one = tmp(); site(one, 'app 1');
+  const a = await release(one, host({}, true), T);   // a host that answers a missing file with its page, as this one did
+  assert.equal(a.code, 0); assert.match(a.said, /no list of scripts yet: the 4 plain names stay/);
+  const N1 = ['css/app.' + h10('body{}') + '.css', 'js/app.' + h10('app 1') + '.js', 'js/pages/tax.' + h10('tax') + '.js', 'js/share.' + h10('share') + '.js'], P = ['css/app.css', 'js/app.js', 'js/pages/tax.js', 'js/share.js'];
+  assert.deepEqual(list(one), [...N1, ...P, 'css/licence.txt'].sort()); assert.deepEqual(Object.keys(a.assets.files).sort(), [...N1, ...P].sort()); assert.ok(Object.values(a.assets.files).every((t) => t === T));
+  assert.ok(fs.readFileSync(path.join(one, 'dist/index.html'), 'utf8').includes(`<script defer src="${N1[1]}">`)); assert.ok(fs.readFileSync(path.join(one, 'dist/a/0x1/index.html'), 'utf8').includes(`src="/${N1[3]}"`));
+  // half an hour later, js/app.js changed: its old name and the plain ones come from the live site, with their last use
+  const live = (dir) => Object.fromEntries([...list(dir), 'data/assets.json'].map((f) => [f, fs.readFileSync(path.join(dir, 'dist', f), 'utf8')]));
+  const two = tmp(); site(two, 'app 2'); const b = await release(two, host(live(one)), T + DAY / 48), N2 = 'js/app.' + h10('app 2') + '.js';
+  assert.match(b.said, /5 files of the last 14 days' releases stay served/); assert.deepEqual(list(two), [...N1, N2, ...P, 'css/licence.txt'].sort());
+  assert.equal(fs.readFileSync(path.join(two, 'dist', N1[1]), 'utf8'), 'app 1'); assert.equal(b.assets.files[N1[1]], T); assert.equal(b.assets.files[N2], T + DAY / 48); assert.equal(b.assets.files[N1[0]], T + DAY / 48, 'still in use');
+  // two weeks on they are gone; what the release before used is not
+  const three = tmp(); site(three, 'app 3'); const c = await release(three, host(live(two)), T + 14 * DAY + 60000);
+  assert.deepEqual(list(three), [N2, 'js/app.' + h10('app 3') + '.js', N1[0], N1[2], N1[3], 'css/licence.txt'].sort()); assert.equal(c.assets.files['js/app.js'], undefined);
+});
+
+test('a file of an earlier release goes out only with the content its name says; none of it stops a deploy', async () => {
+  const T = Date.UTC(2026, 11, 24, 16), good = 'js/app.' + h10('old') + '.js', bent = 'js/api.' + h10('other') + '.js', files = { [good]: T - DAY, [bent]: T - DAY, 'js/gone.0123456789.js': T - DAY, 'js/../../x.0123456789.js': T, '../x.js': T, 'data/x.js': T, 'js/late.0123456789.js': T - 15 * DAY, 'js/note.txt': T };
+  const dir = tmp(); site(dir, 'app'); const f = host({ 'data/assets.json': JSON.stringify({ v: 1, files }), [good]: 'old', [bent]: 'changed on the way' });
+  const r = await release(dir, f, T); assert.equal(r.code, 0); assert.match(r.said, /1 files of the last 14 days/); assert.match(r.said, /::warning::2 not taken over: /); assert.match(r.said, /not the content its name says/);
+  assert.ok(list(dir).includes(good)); assert.ok(!list(dir).includes(bent)); assert.deepEqual(f.asked.filter((p) => !/^(data\/assets\.json|js\/(app|api|gone)\.[0-9a-f]{10}\.js)$/.test(p)), [], 'only plain paths under js, css and vendor are asked for');
+  // the list itself cannot be read, three times: said, and the release goes out with its own files only (no plain names: the site may well have a list)
+  let n = 0; const down = tmp(); site(down, 'app'); const d = await release(down, host({ 'data/assets.json': () => { n++; return new Response('x', { status: 503 }); } }), T);
+  assert.equal(d.code, 0); assert.equal(n, 3); assert.match(d.said, /::warning::the live site's list of scripts was not read \(HTTP 503\)/); assert.equal(list(down).length, 5);
+  assert.deepEqual(toKeep({ files: Object.fromEntries(Array.from({ length: 700 }, (_, i) => ['js/a' + i + '.js', T - i])) }, new Set(), T).length, 500, 'a list that grew out of hand is cut');
 });
 
 test('the version step hands the build id to the health job; without a place for it the deploy goes on', () => {
@@ -253,7 +298,7 @@ test('the workflow: what one step hands to another, and the way back', () => {
   assert.match(deploy, /uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+ref: \$\{\{ vars\.DEPLOY_REF \|\| github\.ref \}\}/); assert.ok(!/^\s+ref:/m.test(health));
   // the outputs the health job reads, each from the step whose script writes it
   assert.match(deploy, /build: \$\{\{ steps\.assets\.outputs\.build \}\}\n\s+refused: \$\{\{ steps\.snapshot\.outputs\.refused \}\}/);
-  assert.match(step('Versioned scripts and stylesheets'), /id: assets\n\s+run: node scripts\/version-assets\.mjs --dist dist/);
+  assert.match(step('Scripts and stylesheets named by their content'), /id: assets\n\s+run: node scripts\/version-assets\.mjs --dist dist --site https:\/\/meridian\.thedatahub\.xyz\n/);
   const gateStep = step('Add the Predict snapshot (data/predict.json, bettors/, questions/, slips/)'); assert.match(gateStep, /id: snapshot\n/);
   for (const n of ['build', 'refused']) assert.ok(health.includes(`\${{ needs.deploy.outputs.${n} }}`), n);
   // the accepted snapshot: one folder in all three places, restored before the gate and kept after the deploy, never published

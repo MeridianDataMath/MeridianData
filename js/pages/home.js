@@ -15,7 +15,7 @@
   async function loadSummary(ctx) {
     try {
       const r = await fetch('data/home.json', { cache: 'no-cache', signal: ctx.signal });
-      // an unknown path answers with index.html (the site's not-found handling), so only JSON counts
+      // only JSON counts: a missing file is a 404, on some hosts their own page
       if (r.ok && /json/.test(r.headers.get('content-type') || '')) { const j = await r.json(); if (j && (j.lb || j.predict)) return j; }
     } catch (e) { if (isAbort(e)) throw e; }
     await MD.need('predict');   // P.loadSnapshot is in the Predict pages' scripts

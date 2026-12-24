@@ -13,7 +13,7 @@ const ask = async (p, init) => {
 };
 
 test('a missing file is a 404 that no browser and no cache keeps, whatever kind of file it is', async () => {
-  for (const p of ['/js/app.0123456789.js', '/js/pages/nofile.js?v=1', '/css/old.css', '/vendor/chart.umd.js', '/data/bettors/0x' + 'a'.repeat(40) + '.json', '/data/nothing', '/cards/a/0x1.png', '/assets/fonts/x.woff2', '/robots.txt', '/.env', '/wp-login.php', '/favicon.ico']) {
+  for (const p of ['/js/app.0123456789.js', '/js/pages/nofile.js?v=1', '/css/old.css', '/vendor/chart.umd.js', '/data/bettors/0x' + 'a'.repeat(40) + '.json', '/data/nothing', '/cards/a/0x1.png', '/assets/fonts/x.woff2', '/sitemap.xml', '/.env', '/wp-login.php', '/favicon.ico']) {
     const { res, asked, text } = await ask(p);
     assert.equal(res.status, 404, p); assert.equal(text, 'Not found\n', p); assert.equal(asked.length, 0, p + ': the assets would answer with the page');
     assert.equal(res.headers.get('cache-control'), 'no-store', p); assert.match(res.headers.get('content-type'), /^text\/plain/, p); assert.equal(res.headers.get('x-content-type-options'), 'nosniff', p);

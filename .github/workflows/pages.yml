@@ -209,7 +209,7 @@ jobs:
       - name: Assemble the site (dist/)
         run: |
           mkdir -p dist
-          cp -r index.html css js vendor assets _headers _redirects dist/
+          cp -r index.html css js vendor assets _headers _redirects robots.txt dist/
           # the copy agent is the owner's, set up on the site run locally only: its page asks for a wallet signature and its
           # files are a program to run, which Google's Safe Browsing took for a phishing kit on 2026-11-25 ("pages that try to
           # trick visitors into sharing personal info or downloading software"). The public site carries neither, and the
@@ -217,6 +217,7 @@ jobs:
           rm -f dist/js/pages/copyagent.js
           sed -i '/id="lazy-copyagent"/d' dist/index.html
           if grep -rlE 'eth_signTypedData|eth_requestAccounts' dist/js || grep -nE 'id="lazy-copyagent"|pages/copyagent\.js' dist/index.html; then echo "::error::the public site must not ask for a wallet signature or carry the copy agent"; exit 1; fi
+          rm -rf dist/js/dev   # test helpers no page loads
           cp -r data dist/ && rm -rf dist/data/cache   # the build caches stay out of the site
           echo "dist: $(find dist -type f | wc -l) files, $(du -sh dist | cut -f1)"
 
@@ -243,12 +244,13 @@ jobs:
         timeout-minutes: 12
         continue-on-error: true
 
-      # every page's scripts and stylesheets asked for with ?v=<hash of the file>, so _headers can let browsers keep them a
-      # year; a reference left without its version fails the run (it would be held a year after its file changed)
-      - name: Versioned scripts and stylesheets
+      # every script and stylesheet under a name made of its content (js/app.<hash>.js), so _headers can let browsers keep
+      # them a year; a page that asks for one otherwise fails the run. What the releases of the last two weeks served is
+      # taken over from the live site, so a page opened before this deploy still finds its own files
+      - name: Scripts and stylesheets named by their content
         id: assets
-        run: node scripts/version-assets.mjs --dist dist
-        timeout-minutes: 2
+        run: node scripts/version-assets.mjs --dist dist --site https://meridian.thedatahub.xyz
+        timeout-minutes: 3
 
       # Cloudflare takes at most 20,000 files in one version of the Worker's assets: said plainly here rather than as a
       # wrangler failure halfway through the upload, and early, from 70 % of it on

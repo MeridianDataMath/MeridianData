@@ -134,7 +134,7 @@
   };
   /** Fetch a snapshot file by relative path (served next to the site; the deploy copies the "snapshots" branch into data/). */
   P.SNAPSHOT_BASES = ['data/'];
-  // A file that is not there is null: the site answers it with its own page (index.html, status 200) or a 404. One that
+  // A file that is not there is null: a 404, or on some hosts their own page (status 200) in its place. One that
   // could not be read (no connection, a server error, a download cut off) throws, so a page can say so and offer a Retry
   // rather than "no activity for this address".
   // One read of a file for a minute, shared by every caller: the wallet lookup, the bettor page, the account's Predict tab

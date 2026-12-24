@@ -284,7 +284,7 @@
   const jsonOf = async (io, url, init) => {
     const r = await io.fetch(url, Object.assign({}, init, { signal: timed(init && init.signal) }));
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    // Cloudflare answers a path it does not have with index.html (200): only JSON is a file
+    // only JSON is a file (some hosts answer a path they do not have with their own page)
     if (!/json/i.test((r.headers && r.headers.get && r.headers.get('content-type')) || '')) throw new Error('not published');
     return r.json();
   };

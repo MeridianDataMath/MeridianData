@@ -8,10 +8,10 @@
    *  resolves once every one has run. A failed load can be tried again. Without its template (a test page) it is taken
    *  as loaded. */
   const groups = {};
-  // A page left open across a deploy names the old deploy's files (?v= of its own index.html), and the host answers any ?v
-  // with today's file (a removed one with the site's page, which the browser then keeps a year as that script): its lazy
-  // groups would run new code on the old page's core. The deploy's build id (index.html's <meta name="md-build">) is
-  // compared with the live one before a group loads, and after one fails: a newer deploy reloads the page instead.
+  // A page left open across a deploy names the old deploy's files. They stay served for two weeks (scripts/
+  // version-assets.mjs), so its lazy groups still fit its core; but whoever opens another page of the site after a while
+  // should get today's: the deploy's build id (index.html's <meta name="md-build">) is compared with the live one before
+  // a group loads on a page open for more than ten minutes, and after one fails: a newer deploy reloads the page instead.
   // The live id is read again after 5 s (kept a minute, a deploy landing inside it was missed, and the re-check after a
   // failed load always got the old answer: Retry failed for the rest of the minute), and given 10 s: no answer is
   // "unknown", the group loads. Chart.js is not checked: a vendor file that cannot mix with the site's code, and loaded
@@ -26,17 +26,29 @@
     return (liveP = fetch('./', { cache: 'no-cache', signal }).then((r) => (r.ok ? r.text() : '')).then((t) => { const m = /<meta name="md-build" content="([^"]*)">/.exec(t); return m ? m[1] : null; }, () => null));
   };
   const outdated = async (fresh) => { const mine = pageBuild(); if (!mine || mine === 'dev' || typeof fetch !== 'function') return false; const live = await liveBuild(fresh); return !!live && live !== mine; };
-  const CHECKED = (name) => name !== 'charts';
+  const CHECKED = (name) => name !== 'charts', FRESH_MS = 10 * 60000;
+  const openFor = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Infinity);
+  // Every file of a group is there before the first one runs (they build on each other), and one that does not come is
+  // asked for twice more: for some seconds after a deploy a part of Cloudflare's network can be without a file the new page
+  // names. The script tags then take them from the browser's cache.
+  const fetched = async (src) => {
+    for (const wait of [0, 1500, 5000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      try { const r = await fetch(src); if (r.ok && !/text\/html/i.test(r.headers.get('content-type') || '')) { await r.arrayBuffer(); return; } } catch (_) {}
+    }
+    throw new Error('Part of the site did not load (' + src + '): check the connection and try again');
+  };
   const reload = () => { try { U.toast('A newer version of the site is out: loading it'); } catch (_) {} location.reload(); return new Promise(() => {}); };
   MD.need = (name) => groups[name] || (groups[name] = (async () => {
     const tpl = typeof document !== 'undefined' && document.getElementById ? document.getElementById('lazy-' + name) : null;
     const srcs = tpl && tpl.content ? Array.from(tpl.content.querySelectorAll('script')).map((s) => s.getAttribute('src')) : [];
     if (!srcs.length) return;
-    if (CHECKED(name) && await outdated()) return reload();
+    if (CHECKED(name) && openFor() > FRESH_MS && await outdated()) return reload();
+    await Promise.all(srcs.map(fetched));
     await new Promise((resolve, reject) => {
       let left = srcs.length;
       for (const src of srcs) {
-        const s = document.createElement('script'); s.src = src; s.async = false;   // they run in the order given
+        const s = document.createElement('script'); s.src = src; s.async = false; s.dataset.need = name;   // they run in the order given (data-need: index.html's own watch leaves them to this)
         s.onload = () => { if (--left === 0) resolve(); };
         s.onerror = () => reject(new Error('Part of the site did not load (' + src + '): check the connection and try again'));
         document.head.appendChild(s);

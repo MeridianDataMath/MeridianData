@@ -9,10 +9,10 @@ import { judge, main, leaderboardProblem, SNAPSHOT_MAX, TIMER_MAX, LB_MAX } from
 
 const H = 3600000, M = 60000, NOW = Date.UTC(2026, 11, 24, 12, 14);
 const answer = (status, type, body) => ({ ok: status < 400, status, headers: { get: (k) => (k === 'content-type' ? type : null) }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
-const json = (o) => answer(200, 'application/json', o), PAGE = '<!doctype html><meta name="md-build" content="abc123def456"><script defer src="js/app.js?v=1"></script>';
+const json = (o) => answer(200, 'application/json', o), PAGE = '<!doctype html><meta name="md-build" content="abc123def456"><script defer src="js/app.0123456789.js"></script>';
 /** A site in good order, `over` replacing an address: a function of the request's options, or an answer */
 const goodSite = (over = {}) => Object.assign({
-  '/': answer(200, 'text/html; charset=utf-8', PAGE), '/js/app.js': answer(200, 'text/javascript', 'MD'),
+  '/': answer(200, 'text/html; charset=utf-8', PAGE), '/js/app.0123456789.js': answer(200, 'text/javascript', 'MD'),
   '/data/predict-status.json': json({ builtAt: NOW - 9 * M, health: { complete: true, failed: [] } }),
   '/data/home.json': json({ builtAt: NOW - 4 * M, lb: { builtAt: NOW - 5 * M, cov: { rows: 500, carried: 0 } } }),
   '/data/leaderboard.json': json({ rows: [] }), '/data/predict.json': json({ agg: {} }),
@@ -135,13 +135,13 @@ test('after a deploy that succeeded the live site is the one deployed, with a mi
   const old = answer(200, 'text/html', PAGE.replace('abc123def456', '000000000000'));
   const late = await run(goodSite({ '/': (n) => (n < 4 ? old : answer(200, 'text/html', PAGE)) }), { edge: 60000 }); assert.equal(late.code, 0, late.log); assert.equal(late.asked['/'], 4);
   const stuck = await run(goodSite({ '/': old })); assert.equal(stuck.code, 1); assert.match(stuck.log, /::error::the site is not as this run deployed it: index\.html carries build 000000000000, not this run's abc123def456/);
-  const js = await run(goodSite({ '/js/app.js': answer(200, 'text/html', PAGE), '/data/predict.json': answer(200, 'application/json', '{"x') }));
-  assert.match(js.log, /::error::the site is not as this run deployed it: js\/app\.js: text\/html came back instead of javascript; data\/predict\.json: /);
+  const js = await run(goodSite({ '/js/app.0123456789.js': answer(200, 'text/html', PAGE), '/data/predict.json': answer(200, 'application/json', '{"x') }));
+  assert.match(js.log, /::error::the site is not as this run deployed it: js\/app\.0123456789\.js: text\/html came back instead of javascript; data\/predict\.json: /);
   // a deploy that failed leaves the last version live: that is not compared, and the snapshot's age says the deploys may be at fault
   const failed = await run(goodSite({ '/': old, '/data/predict-status.json': json({ builtAt: NOW - 3 * H }) }), { args: ['--deploy', 'failure', '--build', ''] });
   assert.equal(failed.asked['/'], undefined); assert.match(failed.log, /::error::the Predict snapshot on the site is 3\.0 h old, and this run's deploy did not succeed \(failure\)/);
   // an older version's scripts (DEPLOY_REF) pass no build id: the files are still checked
-  const noId = await run(goodSite({ '/': old }), { args: ['--deploy', 'success', '--build', ''] }); assert.equal(noId.code, 0, noId.log); assert.equal(noId.asked['/js/app.js'], 1);
+  const noId = await run(goodSite({ '/': old }), { args: ['--deploy', 'success', '--build', ''] }); assert.equal(noId.code, 0, noId.log); assert.equal(noId.asked['/js/app.0123456789.js'], 1);
 });
 
 test('a refused snapshot is one alarm with its reason, not a second one about its age', async () => {
@@ -196,4 +196,11 @@ test('the leaderboard on the site goes stale: its file not rebuilt, or most of i
   assert.match(lev.what, /none of the builds since 3\.0 h ago built most of them/); assert.equal(lev.age, 3 * H);
   assert.equal(leaderboardProblem({ builtAt: now - 10 * 60000, fullAt: now - H, cov: { rows: 380, carried: 300, oldest: now - 5 * H } }, now), null, 'a build mostly its own an hour ago: fine');
   assert.equal(leaderboardProblem(null, now), null); assert.equal(leaderboardProblem({}, now), null);
+});
+
+test('the script the live page names is the one asked for: by its content now, by its plain name in a release from before (DEPLOY_REF)', async () => {
+  const old = await run(goodSite({ '/': answer(200, 'text/html', PAGE.replace('app.0123456789.js', 'app.js?v=1')), '/js/app.js': answer(200, 'text/javascript', 'MD') }));
+  assert.equal(old.code, 0, old.log); assert.equal(old.asked['/js/app.js'], 1); assert.equal(old.asked['/js/app.0123456789.js'], undefined);
+  const none = await run(goodSite({ '/': answer(200, 'text/html', PAGE.replace(/<script.*/, '')) })); assert.equal(none.code, 1); assert.match(none.log, /index\.html names no js\/app/);
+  const gone = await run(goodSite({ '/js/app.0123456789.js': answer(404, 'text/plain', 'Not found') })); assert.equal(gone.code, 1); assert.match(gone.log, /js\/app\.0123456789\.js: /);
 });

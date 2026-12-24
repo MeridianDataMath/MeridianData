@@ -23,8 +23,7 @@
       return best;
     },
     /** Fetch the snapshot published next to the site (built by GitHub Actions); resolves null if absent. Re-checks at most
-     *  once a minute unless forced. Absent is a 404 or the site's page served in its place (the host answers a missing file
-     *  with index.html). A read that fails (no answer, a 5xx, a cut-off body) is not "absent": P._remoteErr holds it, the
+     *  once a minute unless forced. Absent is a 404, or a page served in its place (some hosts answer a missing file so). A read that fails (no answer, a 5xx, a cut-off body) is not "absent": P._remoteErr holds it, the
      *  snapshot read before stays in use, and the page offers a Retry rather than a browser build, the thousands of
      *  requests only a missing file justifies */
     async loadRemote(force) {

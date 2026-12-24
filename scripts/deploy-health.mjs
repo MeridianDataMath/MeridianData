@@ -14,8 +14,8 @@
  *     and the published file goes out again), or most of its rows have been carried from earlier builds for that long
  *   - the Cloudflare timer (cron/) has not dispatched the deploy for over 75 minutes (its Worker stopped, or its GitHub
  *     token expired)
- * After a deploy that succeeded also, with a minute for Cloudflare's edge: index.html carries this run's build, js/app.js
- * answers as JavaScript, leaderboard.json and predict.json as JSON; and whether the deploy refused the newest Predict
+ * After a deploy that succeeded also, with a minute for Cloudflare's edge: index.html carries this run's build, the js/app
+ * it names answers as JavaScript, leaderboard.json and predict.json as JSON; and whether the deploy refused the newest Predict
  * snapshot (scripts/check-snapshot.mjs) and published the last accepted one instead.
  * A problem is told when it is first seen, again after 6 hours, then once a day while it lasts; the runs between only log
  * it and stay green (GitHub mails every red run, and 48 mails a day are read by nobody). What was told when is kept between
@@ -91,7 +91,7 @@ export function judge(prev, found, now) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim().slice(0, 600);   // a line of the log starting with "::" is a command to GitHub
 /** One address, asked up to `tries` times with a pause between (a hiccup of the runner's network is no outage). kind: what
- *  its content type must name, as the host answers a missing file with the site's page and status 200.
+ *  its content type must name, as a host may answer a missing file with a page and status 200.
  *  → { body } (parsed for 'json'), or { error } in words */
 async function read(url, kind, { fetchImpl, pause, tries = 3, headers = {} }) {
   let error = '';
@@ -149,9 +149,11 @@ export async function checkSite({ site, deploy, build, refused, runsUrl, token, 
       settle(async () => {
         const { body, error } = await ask('', 'html', 1); if (error) return `index.html: ${error}`;
         const id = (/<meta name="md-build" content="([^"]*)">/.exec(body) || [])[1];
-        return build && id !== build && `index.html carries build ${oneLine(id || 'none')}, not this run's ${build}`;
+        if (build && id !== build) return `index.html carries build ${oneLine(id || 'none')}, not this run's ${build}`;
+        const app = (/ src="\/?(js\/app(?:\.[0-9a-f]{10})?\.js)(?:\?[^"]*)?"/.exec(body) || [])[1]; if (!app) return 'index.html names no js/app';
+        const script = await ask(app, 'javascript', 1); return script.error && `${app}: ${script.error}`;
       }),
-      ...[['js/app.js', 'javascript'], ['data/leaderboard.json', 'json'], ['data/predict.json', 'json']].map(([rel, kind]) => settle(async () => { const { error } = await ask(rel, kind, 1); return error && `${rel}: ${error}`; })),
+      ...[['data/leaderboard.json', 'json'], ['data/predict.json', 'json']].map(([rel, kind]) => settle(async () => { const { error } = await ask(rel, kind, 1); return error && `${rel}: ${error}`; })),
     ])).filter(Boolean);
     found.live = bad(wrong.length && `the site is not as this run deployed it: ${wrong.join('; ')}`);
     if (!wrong.length) log(`the deploy is live${build ? ': build ' + build : ''}`);

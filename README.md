@@ -67,12 +67,23 @@ to ntfy, and one message more when a problem is over.
 
 Every scheduled run keeps the schedule on (`keepalive`). The perps build stops after 10 minutes whatever it waits on. A new run waits for the one in progress instead of
 cancelling it. The timer itself (`cron/`) deploys from `.github/workflows/cron.yml` when it changes.
-Every page asks for the site's scripts and stylesheets with `?v=<the file's hash>`
-(`scripts/version-assets.mjs`, after the cards; a reference left without it fails the run), so
-`_headers` lets browsers keep `js/`, `css/` and `vendor/` a year without asking again. `index.html` also
-carries the deploy's build id (`<meta name="md-build">`): a page left open across a deploy compares it with the
-live one before it loads a part of the site on demand (and after one fails to load), and reloads when they differ,
-so it never runs a new deploy's scripts on an old page (the host answers any `?v=` with today's file).
+
+**Names made of the content.** The deploy names every script and stylesheet by what is in it
+(`js/app.js` → `js/app.<hash>.js`, `scripts/version-assets.mjs`, after the cards) and points every page to
+those names; a page that asks for one otherwise fails the run. One name is one content for good, so `_headers`
+lets browsers keep `js/`, `css/` and `vendor/` a year without asking again. For some seconds after a deploy
+one part of Cloudflare's network already has the new page while another still lacks its new files:
+* a file that is not there is a 404 nobody keeps (`worker/site.js`), never the site's page in its place;
+* the page watches its own files (the second inline script in `index.html`): when one does not come it loads itself
+  again after 2, 5, 10 and 20 seconds, then says that a part did not load. A part loaded on demand (`MD.need` in
+  `js/router.js`) is asked for twice more, and none of its scripts runs before all of them are there;
+* what the releases of the last two weeks served stays served: `data/assets.json` on the live site lists those files
+  with the last time a release used them, and each deploy takes them over from there, checking that the content is
+  what the name says. So a page opened before a deploy finds its own files.
+
+`index.html` also carries the deploy's build id (`<meta name="md-build">`): a page open for more than ten
+minutes compares it with the live one before it loads a part on demand, any page after such a load failed, and
+reloads when they differ.
 
 * **Cloudflare** (recommended; works from a **private** repo, free): a Worker with static assets
   named `meridiandatahub` (`wrangler.jsonc`). Its few lines of code (`worker/site.js`) run only for a
@@ -2291,10 +2302,11 @@ scripts/check-snapshot.mjs  the deploy's gate for the Predict snapshot: publishe
 scripts/keep-live.mjs   the deploy: what a build failed to write (the leaderboard, an exchange-rate source) from the live site
 scripts/deploy-health.mjs  after the deploy: fails the run when the live site does not answer as it should, or its data or the timer
                         has stopped: when first seen, after six hours, then daily
-scripts/version-assets.mjs  the deploy: ?v=<hash> on every page's scripts and stylesheets (kept a year by browsers)
+scripts/version-assets.mjs  the deploy: every script and stylesheet named by its content (kept a year by browsers), the last two weeks' files kept
 js/copy/sim.js          copy simulator engine: fills → position episodes → a copier's replay
 js/copy/paper.js        paper copy: a virtual account mirroring a leader live, kept in localStorage
 js/copy/alerts.js       leader alerts: followed accounts, WebSocket classification, toast / notification / ntfy
+robots.txt              every page may be read (without it Cloudflare serves a text of its own there)
 worker/site.js          the site's Worker, asked only for what has no file: 404 for a file, index.html for a page's address
 agent/copy-agent.mjs    the copy agent (runs on the user's machine): keygen, link, run [--dry], status
 agent/package.json      its one dependency (ethers 6.18.0, pinned with package-lock.json); config.example.json documents every setting

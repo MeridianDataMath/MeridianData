@@ -168,7 +168,7 @@
       h('div.row.wrap', { style: { gap: '8px', marginTop: '10px' } }, btnX, btnShare, btnCopy, btnDl),
       note);
     const modal = MD.ui.modal({ title: o.title, body, wide: true });
-    // is the card published? Its URL answers with the image; a missing file gets the site's page (the SPA fallback)
+    // is the card published? Its URL answers with the image; a missing file is a 404, on some hosts a page
     if (o.card) fetch(o.card, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok && /^image\//.test(r.headers.get('content-type') || '')).catch(() => false).then((ok) => {
       ready = ok;
       note.textContent = ok ? 'Paste the link in Discord, X, Telegram or anywhere else: it shows this card, no click needed. The image is made in your browser.'
