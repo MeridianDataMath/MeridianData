@@ -8,8 +8,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const realTimeout = globalThis.setTimeout, realImmediate = globalThis.setImmediate, RealDate = Date;
-// (from noon UTC today on, whatever the time is: an hour that crosses midnight UTC starts the agent's day over, and with it its loss of the day)
-let now = Math.floor(RealDate.now() / 864e5) * 864e5 + 12 * 36e5, seq = 0; const timers = new Set();
+// (from the last noon UTC on, whatever the time is: an hour that crosses midnight UTC starts the agent's day over, and with it
+// its loss of the day. A noon that has passed: a clock ahead of the files' own times would take a lock just written for an old one)
+const H12 = 12 * 36e5; let now = Math.floor((RealDate.now() - H12) / 864e5) * 864e5 + H12, seq = 0; const timers = new Set();
 const timer = (f, ms, every, args) => { const t = { n: ++seq, at: now + Math.max(0, Number(ms) || 0), every: every ? Math.max(1, Number(ms) || 0) : 0, f, args, ref: () => t, unref: () => t }; timers.add(t); return t; };
 globalThis.setTimeout = (f, ms, ...a) => timer(f, ms, false, a); globalThis.setInterval = (f, ms, ...a) => timer(f, ms, true, a);
 globalThis.clearTimeout = globalThis.clearInterval = (t) => { timers.delete(t); };
