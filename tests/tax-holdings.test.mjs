@@ -11,7 +11,7 @@ import path from 'node:path';
 import { load, near, root } from './_load.mjs';
 import { perps, events, ledger } from './_tax-fixture.mjs';
 
-const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/holdings.js', 'js/tax/exports.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/holdings.js', 'js/tax/exports.js']);
 const U = MD.util, P = MD.predict, T = MD.tax, HO = T.holdings, PR = T.predict, FU = T.funding, F = T.fills, PER = T.periods, EX = T.exports, LO = T.lots;
 const DAY = 86400000, HOUR = 3600000, LATER = Date.UTC(2030, 0, 1);
 const at = (s) => Date.parse(s);
@@ -95,7 +95,7 @@ test('load.upnl reads one small bucket per instant (now: the last two hours), ke
 // ---------- perps at an instant, synthetic ----------
 // a subaccount with the USD pool and an mPerp pool (XAUUSD: cannot be deposited, a product's quote token)
 const REF = {
-  byId: { btc: { id: 'btc', displayTicker: 'BTC-USD', baseTokenName: 'BTC', quoteTokenAddress: '0xa1' }, xau: { id: 'xau', displayTicker: 'XAU-USD', baseTokenName: 'XAU', quoteTokenAddress: '0xa2' } },
+  byId: { btc: { id: 'btc', displayTicker: 'BTC-USD', baseTokenName: 'BTC', marginMode: 'CROSS', quoteTokenAddress: '0xa1' }, xau: { id: 'xau', displayTicker: 'XAU-USD', baseTokenName: 'XAU', marginMode: 'ISOLATED', quoteTokenAddress: '0xa2' } },
   tokenById: { usd: { id: 'usd', name: 'USD', address: '0xa1', depositEnabled: true }, xaup: { id: 'xaup', name: 'XAUUSD', address: '0xa2', depositEnabled: false } },
 };
 const D0 = at('2026-09-01T00:00:00Z');
@@ -137,7 +137,7 @@ test('cash per margin pool is the reconciliation\'s opening and closing balance;
   assert.equal(a.perps.funding, null, 'no trade detail yet: the funding not settled is not known'); assert.equal(a.perps.equityNet, null);
   near(assert, b.perps.cash, 829, 1e-9); near(assert, b.perps.upnl, -25, 1e-9, 'the bucket\'s row only'); near(assert, b.perps.equity, 804, 1e-9);
   assert.deepEqual(b.perps.pools.map((p) => [p.name, p.mPerp, p.cash, p.upnl, p.equity, p.open]), [['USD', false, 649, -40, 609, 1], ['XAUUSD', true, 180, 15, 195, 1]], 'USD first, then the mPerp pools');
-  assert.equal(b.perps.posFees, null, 'position fees not settled: not recorded for a past instant');
+  assert.equal(b.perps.posFees, null, 'nor are the position fees not settled');
   // with the trade detail: the funding charged before the end and settled after it, per position and per pool
   const H2 = HO.build({ period: P0, now: LATER, money: USD, ref: REF, led, positions: POS, reads, D, live: [], prep: null });
   const b2 = H2.instants[1].perps;
@@ -153,6 +153,42 @@ test('cash per margin pool is the reconciliation\'s opening and closing balance;
   near(assert, led.totals.deposits, 100, 1e-9); near(assert, led.totals.withdrawals, 301, 1e-9); near(assert, led.totals.net, 30, 1e-9);
   near(assert, ch.price, 804 - 1000 - 100 + 301, 1e-9); near(assert, ch.price, ch.result + ch.dUpnl + ch.unexplained, 1e-9);
   near(assert, ch.net, 801.5 - 1000 - 100 + 301, 1e-9);
+});
+
+test('the position fees not settled at a past instant: each open mPerp position\'s charges since its last fill, from the archive\'s list, in its pool and in the net equity', async () => {
+  const { P0, led, S, reads } = synth(), A = MD.api, saved = { positions: A.positions, page: A.page, fundingCharges: A.fundingCharges, history: A.history };
+  // the XAU short was charged 9 in all; a second one, closed on day 2, never was; charges every hour, those of day 2 after 01:00
+  // (its last fill before the end) not settled by the end
+  const positions = [POS[0], Object.assign({ positionFeeAccruedUsd: '9' }, POS[1])], f = (id, t, side, productId) => ({ id, createdAt: t, side, productId, filled: '1', price: '3500', feeUsd: '0', type: 'MARKET' });
+  const fills = [f('1', D0 + 10 * HOUR, '0', 'btc'), f('2', D0 + DAY + 3 * HOUR, '1', 'xau'), f('3', D0 + 2 * DAY + HOUR, '1', 'xau')];
+  const charge = (t, x, positionId = 'px') => ({ positionId, productId: 'xau', time: t, positionFeeCharge: String(x) });
+  const charges = [charge(D0 + 2 * DAY + 0.5 * HOUR, 5), charge(D0 + 2 * DAY + HOUR, 0.25), charge(D0 + 2 * DAY + 2 * HOUR, 1.5), charge(D0 + 2 * DAY + 20 * HOUR, 2.25), charge(D0 + 2 * DAY + 20 * HOUR, 7, 'other'), charge(P0.end, 4)];
+  let asked = [], down = false;
+  A.positions = async () => Object.assign(positions.slice(), { truncated: false }); A.fundingCharges = async () => []; A.history = async () => [];
+  A.page = async (base, path, q) => {
+    if (path === '/v1/order/fill') return Object.assign(fills.filter((x) => x.createdAt > q.createdAfter && x.createdAt < q.createdBefore), { truncated: false });
+    if (path !== '/v1/subaccount/position-fee') return Object.assign([], { truncated: false });
+    asked.push(q); if (down) throw new Error('HTTP 503'); return Object.assign(charges.filter((c) => c.time >= q.startTime && c.time <= q.endTime), { truncated: false });
+  };
+  try {
+    const o = { start: P0.start, end: P0.end, ref: REF, dayRows: BALANCE, heldAt: HO.instants(P0, LATER).filter((x) => !x.now).map((x) => x.t) };
+    down = true; const e0 = await T.load.events('fees', o); assert.equal(e0.heldFees.get(P0.end).error, 'HTTP 503'); assert.deepEqual(e0.failed, [], 'the files of the fills lack nothing');
+    // read again (a read that failed is not kept), 5 hours a request and no further back than the last fill; nothing is asked
+    // for at the start, where nothing was open
+    down = false; asked = []; const ev = await T.load.events('fees', o);
+    assert.equal(asked.length, 5); assert.ok(asked.every((q) => q.endTime - q.startTime === 5 * HOUR && q.endTime > D0 + 2 * DAY + HOUR && q.endTime <= P0.end));
+    assert.equal(ev.heldFees.get(P0.start).net, 0); near(assert, ev.heldFees.get(P0.end).net, 3.75, 1e-12); assert.equal(ev.heldFees.get(P0.end).byPos.get('px').last, D0 + 2 * DAY + HOUR);
+    asked = []; assert.equal(await T.load.events('fees', o), ev); assert.deepEqual(asked, [], 'kept for the tab');
+    const D = { reps: null, funding: { S } }, H = HO.build({ period: P0, now: LATER, money: USD, ref: REF, led, positions, reads, D, heldFees: ev.heldFees, live: [], prep: null }), [a, b] = H.instants.map((x) => x.perps);
+    assert.equal(a.posFees, 0); near(assert, b.posFees, 3.75, 1e-12); assert.deepEqual(b.pools.map((p) => [p.name, p.posFees]), [['USD', 0], ['XAUUSD', 3.75]]); assert.deepEqual(b.open.map((r) => [r.positionId, r.posFees]), [['pb', 0], ['px', 3.75]]);
+    near(assert, b.equityNet, 804 - 2.5 - 3.75, 1e-9); near(assert, H.change.net, 804 - 2.5 - 3.75 - 1000 - 100 + 301, 1e-9); near(assert, b.equity, 804, 1e-9, 'price only stays');
+    const rows = Object.fromEntries(HO.rows(H, USD)); assert.equal(rows['Perps position fees accrued, not settled at period end'], '3.75'); assert.equal(rows['Perps equity at period end, net of unsettled funding and position fees'], '797.75');
+    const file = EX.build('holdings', { H, period: P0, tz: 'UTC', money: USD, fname: (k) => k, warnings: [] }), note = file.sections[0].columns.find((c) => c[0] === 'Note')[1];
+    assert.match(note(file.sections[0].rows.find((r) => r.x.key === 'end' && /^Perps position fees/.test(r.item))), /^charged since each open mPerp position's last fill before the instant/);
+    // what could not be read stays unknown, and the net equity is then before it
+    const H0 = HO.build({ period: P0, now: LATER, money: USD, ref: REF, led, positions, reads, D, heldFees: e0.heldFees, live: [], prep: null }).instants[1].perps; assert.equal(H0.posFees, null); near(assert, H0.equityNet, 801.5, 1e-9);
+    asked = []; assert.match((await T.load.heldFees('fees', P0.end, [{ id: 'px', productId: 'xau', last: P0.end - 121 * DAY }])).error, /no fill for more than 120 days/); assert.deepEqual(asked, []);
+  } finally { Object.assign(A, saved); }
 });
 
 test('the positions open at an instant from the positions list: sizes only where the position has not changed since', () => {
@@ -375,7 +411,7 @@ test('the summary rows and the Holdings file: both instants, perps and Predict, 
   const eq = main.rows.find((r) => r.x.key === 'end' && r.item === 'Perps equity (cash + unrealized, price only)');
   assert.deepEqual([col('USD')(eq), col('EUR')(eq), col('Rate date (ECB)')(eq), col('Time (UTC)')(eq)], ['804', T.n6(804 * rEnd), '2026-09-03', '2026-09-04 00:00:00 UTC']);
   const pf = main.rows.find((r) => r.x.key === 'end' && r.item === 'Perps position fees accrued, not settled');
-  assert.deepEqual([col('USD')(pf), col('EUR')(pf), col('Note')(pf)], ['', '', 'not recorded for a past instant'], 'blank, never 0, where a value is not known');
+  assert.deepEqual([col('USD')(pf), col('EUR')(pf), col('Note')(pf)], ['', '', 'the charges could not be read'], 'blank, never 0, where a value is not known');
   assert.ok(main.rows.some((r) => r.item === 'Predict decided, not claimed: payouts of wins'));
   assert.ok(main.rows.some((r) => /^USDe lots held: cost \(wrapping as a disposal\)$/.test(r.item)));
   assert.equal(file.sections[1].rows.length, 2, 'the two positions open at the end');

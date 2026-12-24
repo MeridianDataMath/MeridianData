@@ -1,9 +1,10 @@
 // Tax center loading (T.load): a read that failed is not kept for the tab as if the range were complete.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './_load.mjs';
+import { load, near } from './_load.mjs';
+import { perps } from './_tax-fixture.mjs';
 
-const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/exports.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/exports.js']);
 const A = MD.api, T = MD.tax;
 const calls = { charges: 0, history: 0 };
 let failCharges = true, failHour = true;
@@ -30,6 +31,32 @@ test('trade detail: funding charges that failed are read again by the next load,
   assert.equal(calls.charges, 2, 'read again'); assert.equal(b.charges.length, 1); assert.deepEqual(b.failed, []);
   const c = await T.load.events('sid', { start, end, ref, dayRows: [] });
   assert.equal(calls.charges, 2, 'complete now: kept for the tab'); assert.equal(c, b);
+});
+
+/** the position fees of a period (T.fills.disposals' fees) as T.load.events reads them from a captured account d, whose answers stand in for the exchange's; asked: the days read hour by hour */
+async function feesOf(d, P, days) {
+  const was = Object.assign({}, A), asked = [], inR = (rows, o) => rows.filter((r) => Number(r.time) >= o.start && Number(r.time) < o.end);
+  Object.assign(A, { positions: async () => d.positions, positionFills: async (id) => d.pfOf(id), fundingCharges: async () => [], page: async (base, p) => Object.assign(p === '/v1/order/fill' ? d.fills.slice() : [], { truncated: false }),
+    history: async (kind, sid, o) => { if (o.resolution === 'hour1') asked.push(new Date(o.start + 3600000).toISOString().slice(0, 10)); return inR(o.resolution === 'hour1' ? d.hour : d.balance, o); } });
+  try {
+    T.cache.clear(); const ev = await T.load.events(d.sid, { start: P.start, end: P.end, ref: d.ref, days, dayRows: d.balance.filter((r) => Number(r.time) < P.end) }); assert.deepEqual(ev.failed, []);
+    return Object.assign(T.fills.disposals(ev, { ledger: { days: [], totals: { realized: 0, C: { realized: 0 } } }, period: P, ref: d.ref, tz: P.tz }).fees, { asked });
+  } finally { Object.assign(A, was); }
+}
+
+test('a period that ends inside a UTC day: a position fee settled later that day is not in it (0x8ddb…: 10.58 at 07:54 UTC, the New York day ends at 04:00)', async () => {
+  const d = perps('perps-0x8ddb-xau-position-fees.json'), P = { start: Date.UTC(2026, 8, 1, 4), end: Date.UTC(2026, 8, 26, 4), tz: 'America/New_York' };
+  const cut = await feesOf(d, P), all = await feesOf(d, { start: P.start, end: Date.UTC(2026, 8, 27, 4), tz: P.tz });
+  assert.deepEqual(cut.asked, ['2026-09-26'], 'the hours of the day the end cuts');
+  assert.deepEqual([cut.unmatched, cut.inP], [[], []], 'neither attributed nor missing'); near(assert, all.inP.reduce((a, s) => a + s.amount, 0), 10.57990724, 1e-6, 'a day later it is in the period'); assert.deepEqual(all.unmatched, []);
+});
+
+test('a month that starts inside a UTC day: that day\'s position fees are told apart by its hours, for one position too (0x2f46…: 0.147 settled at 00:19, with 25 more fills to 17:12)', async () => {
+  const d = perps('perps-0x2f46-to-2026-10-01.json'), spy = d.products.find((p) => /SPY/.test(JSON.stringify(p))).id, D28 = Date.UTC(2026, 8, 28), HOUR = 3600000; d.positions = d.positions.filter((p) => p.productId === spy);
+  const P = { start: Date.UTC(2026, 8, 25), end: Date.UTC(2026, 9, 1), tz: 'UTC' }, seg = (t0, t1) => ({ day: D28, t0, t1, realizedPnl: 0 }), at = (fees) => fees.list.filter((s) => s.t >= D28 && s.t < D28 + 24 * HOUR && s.amount > 1e-9).map((s) => new Date(s.t).toISOString().slice(11, 16));
+  const whole = await feesOf(d, P), cut = await feesOf(d, P, [seg(D28, D28 + 6 * HOUR), seg(D28 + 6 * HOUR, D28 + 24 * HOUR)]);
+  assert.ok(!whole.asked.includes('2026-09-28') && at(whole).length > 20, 'a day in one month: shared by its fills, without a read more');
+  assert.ok(cut.asked.includes('2026-09-28')); assert.deepEqual(at(cut), ['00:19', '00:41', '00:46', '00:51', '00:58'], 'all of it before the cut, in the hour it settled in'); near(assert, cut.byPos.get(d.positions.find((p) => p.id.includes('a351')).id), whole.byPos.get(d.positions.find((p) => p.id.includes('a351')).id), 1e-9);
 });
 
 test('archive: an hourly read that failed is read again, a complete archive is kept', async () => {

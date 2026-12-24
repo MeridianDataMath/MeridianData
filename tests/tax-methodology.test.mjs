@@ -10,7 +10,7 @@ import zlib from 'node:zlib';
 import { load, near, root } from './_load.mjs';
 import { perps, events, ledger } from './_tax-fixture.mjs';
 
-const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/holdings.js', 'js/tax/summary.js', 'js/tax/methodology.js', 'js/tax/zip.js', 'js/tax/exports.js', 'js/tax/ui.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/holdings.js', 'js/tax/summary.js', 'js/tax/methodology.js', 'js/tax/zip.js', 'js/tax/exports.js', 'js/tax/ui.js']);
 const U = MD.util, P = MD.predict, T = MD.tax, M = T.methodology, Z = T.zip, S = T.summary, EX = T.exports, PR = T.predict, F = T.fills;
 const DAY = 86400000, LATER = Date.UTC(2030, 0, 1);
 const USD = T.fx.money(null, 'UTC');
@@ -58,6 +58,11 @@ test('the record names the wallet, the period in local time and UTC, the zone, t
   assert.match(get(m, 'USDe lots'), /^not computed/);
   assert.equal(get(m, 'Completeness'), 'no truncated read, failed check or netted day was found');
   assert.equal(get(m, 'Generated (UTC)'), '2026-10-03 09:30:00'); assert.equal(get(m, 'Site version'), T.VERSION);
+  // a wallet with several subaccounts: the ones not in this report, by their IDs, and Predict in each of their reports
+  assert.equal(get(m, 'Other subaccounts'), undefined, 'one subaccount: nothing to say');
+  const more = M.build(base({ others: ['01a0-2', '01a0-3'] }));
+  assert.match(get(more, 'Other subaccounts'), /^not in this report, each has its own \(choose it at the top of the page\): 01a0-2, 01a0-3\. Meridian Predict belongs to the wallet.*count it once$/);
+  assert.deepEqual(more.map((r) => r[0]).slice(3, 6), ['Subaccount', 'Other subaccounts', 'Predict wallet']);
   // no treatment is named as the law: every reading is described as what this report does, or computed side by side
   const text = m.map((r) => r[1]).join(' ');
   assert.doesNotMatch(text, /\byou (must|should)\b|\bis taxable\b|\bthe correct\b/i);
@@ -176,8 +181,17 @@ test('by class: each disposal\'s credits − debits is its net under both readin
   // a fee rebate is a credit; a position-fee credit too
   const f = S.flows({ gross: -2, openFee: -0.5, closeFee: 0.2, fundingIn: -1, posFeeIn: -0.25, net: -1.7, netAll: -2.45 }, 'inside');
   near(assert, f.credits, 0.3 + 0.25, 1e-12); near(assert, f.debits, 2 + 1, 1e-12); near(assert, f.credits - f.debits, -2.45, 1e-12);
-  assert.equal(S.classOf({ baseTokenName: 'HYPE' }), 'Crypto perps'); assert.equal(S.classOf({ baseTokenName: 'XAG' }), 'Commodity mPerps'); assert.equal(S.classOf({ baseTokenName: 'QQQ' }), 'Equity-ETF mPerps');
-  assert.equal(S.classOf({ baseTokenName: 'DOGE', displayTicker: 'DOGE-USD' }), 'Other · DOGE-USD');
+});
+
+test('a market\'s class is the category the site files it under: a coin listed later is a crypto perp without a list to keep', () => {
+  const prod = (base, marginMode) => ({ baseTokenName: base, displayTicker: base + '-USD', marginMode });
+  // the markets of today and one nobody has listed yet
+  for (const b of ['BTC', 'ETH', 'SOL', 'HYPE', 'NEAR', 'ZEC', 'VVV', 'ENA', 'LIT', 'NEWCOIN']) assert.equal(S.classOf(prod(b, 'CROSS')), 'Crypto perps', b);
+  assert.deepEqual(['XAU', 'XAG', 'SPY', 'QQQ'].map((b) => S.classOf(prod(b, 'ISOLATED'))), ['Commodity mPerps', 'Commodity mPerps', 'Equity-ETF mPerps', 'Equity-ETF mPerps']);
+  // a stock or a currency is neither: by its ticker; a market the product list does not have is not guessed
+  assert.deepEqual([prod('NVDA', 'ISOLATED'), prod('EUR', 'ISOLATED'), null].map(S.classOf), ['Other · NVDA-USD', 'Other · EUR-USD', 'Other · ?']);
+  const want = { crypto: 'Crypto perps', commodities: 'Commodity mPerps', indices: 'Equity-ETF mPerps' };
+  for (const b of ['BTC', 'ZEC']) assert.equal(S.classOf(prod(b, 'CROSS')), want[MD.analytics.marketCategory(prod(b, 'CROSS'))]);
 });
 
 test('Predict as a class: proceeds − costs = the Realized PnL tile under every basis, gains and losses apart (G09, G11)', () => {

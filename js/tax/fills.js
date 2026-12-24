@@ -11,14 +11,11 @@
   const ORDER_TYPES = new Set(['MARKET', 'LIMIT']);
   const byTime = (a, b) => a.t - b.t || (a.id && b.id ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : 0);
 
-  /** The class a market's results are summed in: by its base token. */
-  F.classOf = (prod) => {
-    const b = String((prod && (prod.baseTokenName || prod.displayTicker)) || '').toUpperCase().replace(/-.*$/, '');
-    if (['BTC', 'ETH', 'SOL', 'HYPE'].includes(b)) return 'Crypto perps';
-    if (['XAU', 'XAG'].includes(b)) return 'Commodity mPerps';
-    if (['SPY', 'QQQ'].includes(b)) return 'Equity-ETF mPerps';
-    return 'Other · ' + ((prod && prod.displayTicker) || b || '?');
-  };
+  /** The class a market's results are summed in: by the category the site files the market under everywhere
+   *  (AN.marketCategory), so a newly listed coin needs no second list here; a market of any other category goes by its
+   *  ticker. */
+  const CLASS_OF = { crypto: 'Crypto perps', commodities: 'Commodity mPerps', indices: 'Equity-ETF mPerps' };
+  F.classOf = (prod) => (prod && CLASS_OF[MD.analytics.marketCategory(prod)]) || 'Other · ' + ((prod && (prod.displayTicker || prod.baseTokenName)) || '?');
 
   /** One fill, from /v1/order/fill (src 'order') or /v1/position/fill (src 'position', which carries realizedPnl). */
   F.norm = (f, src) => ({
@@ -31,7 +28,8 @@
   /**
    * Every fill to its position. orderFills: /v1/order/fill rows; posFills: Map(positionId → /v1/position/fill rows) for
    * the positions read directly (liquidated, deleveraged, or failing their check), which stand for that position: the
-   * order fills they repeat are taken out first, by instant, market and side. The rest is a sweep per market over the
+   * order fills they repeat are taken out first, by instant, market and side, and lend them their id and maker flag
+   * (several fills can share all three: the one of the same price and quantity comes first). The rest is a sweep per market over the
    * positions sorted by opening: a fill goes to the position whose life [createdAt, updatedAt] (to now while open)
    * holds it. Positions on one market never overlap, except at the instant one closes and the next opens: there a
    * reducing fill closes the old one up to what it still holds and the rest opens the new one (an order fill split in
@@ -47,14 +45,20 @@
     const key = (t, pid, side) => t + '|' + pid + '|' + side;
     const idx = new Map();
     for (const f of left) { const k = key(f.t, f.productId, f.side); let l = idx.get(k); if (!l) idx.set(k, (l = [])); l.push(f); }
+    for (const l of idx.values()) l.sort(byTime);
+    const repeats = [];   // the own fills that are order fills, each with the order fills of its instant, market and side
     for (const [pid, list] of posFills) {
       const p = pById.get(pid); if (!p) continue;
       const own = (list || []).map((f) => Object.assign(F.norm(f, 'position'), { productId: p.productId, positionId: pid })).sort(byTime);
       byPos.set(pid, own);
-      for (const f of own) {
-        if (!ORDER_TYPES.has(f.type)) continue;
-        let q = f.qty;
-        for (const o of (idx.get(key(f.t, p.productId, f.side)) || []).sort(byTime)) { if (q <= EPS) break; const take = Math.min(q, o.left); o.left -= take; q -= take; }
+      for (const f of own) if (ORDER_TYPES.has(f.type)) repeats.push({ f, q: f.qty, at: idx.get(key(f.t, p.productId, f.side)) || [] });
+    }
+    // the same price and quantity; a part of one at its price (a fill split between two positions); whatever is left there
+    for (const fits of [(f, o) => o.price === f.price && Math.abs(o.left - f.qty) <= EPS, (f, o) => o.price === f.price, () => true]) {
+      for (const x of repeats) for (const o of x.at) {
+        if (x.q <= EPS) break; if (!(o.left > EPS) || !fits(x.f, o)) continue;
+        const take = Math.min(x.q, o.left); o.left -= take; x.q -= take;
+        if (!x.f.id) Object.assign(x.f, { id: o.id, orderId: o.orderId, isMaker: o.isMaker, split: x.f.qty < o.qty - EPS });
       }
     }
     const sweep = new Map(), fillsOf = new Map();
@@ -239,7 +243,8 @@
    * ref, tz, fx(usd, t)}. Every position the period touches is replayed from its first fill, with the funding and
    * position fees settled at each of its fills. Returns {rows (all disposals of those positions, ascending), inP (the
    * period's, by exact instant), reps: Map(positionId → replay), failed (positions whose replay does not give the
-   * exchange's totals), unchecked (positions that changed after the data ends), unassigned (fills in the period no
+   * exchange's totals), byPos (Map(positionId → its fills in the order they apply: a row's n is a place in it)),
+   * unchecked (positions that changed after the data ends), unassigned (fills in the period no
    * position holds), day (F.dayCheck), outside {usd, C, shift} (the ledger's realized PnL less the disposals': 0 when
    * everything reconciles; shift: what the hour a boundary cuts moves), funding {S (T.funding.settle), fig
    * (T.funding.figures), inP (settlements in the period by exact instant), chargedIn, unsettledEnd, byPos: Map(id →
@@ -251,21 +256,24 @@
     const DAY = 86400000;
     const posById = new Map(ev.positions.map((p) => [p.id, p]));
     const asg = F.assign(ev.fills, ev.posFills, ev.positions);
+    // each position's fills in the order they apply (F.applyOrder): a disposal's n counts in it, and the exports look a
+    // fill's disposal up by its place in this list
+    for (const [pid, fs] of asg.byPos) asg.byPos.set(pid, F.applyOrder(fs, String((posById.get(pid) || {}).side)));
     const closeOf = (pid) => { const p = posById.get(pid); return p && U.num(p.size) === 0 ? U.num(p.updatedAt) : null; };
     const S = ev.charges ? FU.settle(ev.charges, FU.fillTimes(asg.byPos), closeOf) : null;
     const buckets = FU.feeBuckets(T.ledger.residuals(ev.pre || [], ref, DAY, ev.resFrom), ev.pfHours, ref);
-    const PF = FU.posFees(buckets, asg.byPos, ev.positions, ref);
-    const fBy = S ? FU.byPosition(S.list) : new Map(), pBy = FU.byPosition(PF.list);
     const truncP = new Set((ev.truncated && ev.truncated.posFills) || []);
+    const complete = (p) => !(ev.truncated && ev.truncated.fills) && !truncP.has(p.id) && U.num(p.createdAt) >= ev.from && U.num(p.updatedAt) < ev.to;   // every fill of it is read
+    const PF = FU.posFees(buckets, asg.byPos, ev.positions, ref, new Map((ev.touched || ev.positions).filter((p) => complete(p) && p.positionFeeAccruedUsd != null).map((p) => [p.id, U.num(p.positionFeeAccruedUsd)])));
+    const fBy = S ? FU.byPosition(S.list) : new Map(), pBy = FU.byPosition(PF.list);
     const reps = new Map(), rows = [], failed = [], mismatch = [];
     let unchecked = 0, openFeesEnd = 0, openFeesEndC = 0;
     for (const p of ev.touched || ev.positions) {
       const fs = asg.byPos.get(p.id) || [];
-      const complete = !(ev.truncated && ev.truncated.fills) && !truncP.has(p.id) && U.num(p.createdAt) >= ev.from && U.num(p.updatedAt) < ev.to;
-      const r = F.replay(p, fs, { funding: fBy.get(p.id), fee: pBy.get(p.id) }, { prod: ref.byId ? ref.byId[p.productId] : null, tz, complete, fx });
+      const whole = complete(p), r = F.replay(p, fs, { funding: fBy.get(p.id), fee: pBy.get(p.id) }, { prod: ref.byId ? ref.byId[p.productId] : null, tz, complete: whole, fx });
       reps.set(p.id, r);
       if (r.check.ok === false) failed.push(p); else if (r.check.ok == null) unchecked++;
-      if (complete && Math.abs((PF.byPos.get(p.id) || 0) - U.num(p.positionFeeAccruedUsd)) > 1e-6) mismatch.push(p);
+      if (whole && Math.abs((PF.byPos.get(p.id) || 0) - U.num(p.positionFeeAccruedUsd)) > 1e-6) mismatch.push(p);
       for (const x of r.rows) rows.push(x);
       // opening fees of increases not yet closed at the period end: paid, but not part of any disposal of the period (in
       // the report currency each at the date it was paid)

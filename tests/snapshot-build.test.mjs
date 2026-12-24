@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './_load.mjs';
-import { fullAtOf, publicCash, prevDrift, needsRebuild, mergeRows, stalestFirst, publishProblem, completeTrades, mergeRaw, settledRaw, fullRead, cachedPrices, needsPrice, REPRICE_PER_RUN, carryStandings, mergeTransfers, mergeBalances, CARRY_MAX_MS, claimCandidates, claimPlan, claimEntries, claimReads, balanceCall, capClaims, escrowReads, escrowSum, CLAIM_RECHECK_MS, CLAIM_REFRESH, compactCompetition, COMP_STANDINGS, compactMatch, hotRows, hotFilter, HOT_WINDOWS, readHot, stakeByGroup, hotStakes, legacyCycle, legacyStandings, legacyCompetitions, LEGACY_PAYOUTS, cashPlan, cashTransfers, cashBalances, cashFrom, CASH_STALE_MS } from '../scripts/build-snapshot.mjs';
+import { readPayouts, payoutPage, payoutRows, fullAtOf, publicCash, prevDrift, needsRebuild, mergeRows, stalestFirst, publishProblem, completeTrades, mergeRaw, settledRaw, fullRead, cachedPrices, needsPrice, REPRICE_PER_RUN, carryStandings, mergeTransfers, mergeBalances, CARRY_MAX_MS, claimCandidates, claimPlan, claimEntries, claimReads, balanceCall, capClaims, escrowReads, escrowSum, CLAIM_RECHECK_MS, CLAIM_REFRESH, compactCompetition, COMP_STANDINGS, compactMatch, hotRows, hotFilter, HOT_WINDOWS, readHot, stakeByGroup, hotStakes, legacyCycle, legacyStandings, legacyCompetitions, LEGACY_PAYOUTS, cashPlan, cashTransfers, cashBalances, cashFrom, CASH_STALE_MS } from '../scripts/build-snapshot.mjs';
 
 const MD = globalThis.MD;   // the builder loaded util, api, analytics and Predict into this process
 MD.router = MD.router || { pages: {} }; MD.ui = MD.ui || {};
@@ -389,6 +389,42 @@ test('cash read since the last build merges into what was kept: transfers once e
   const day = (d, v) => ({ timestamp: new Date(T + d * D).toISOString(), amount: wei(v) });
   assert.deepEqual(cashBalances([day(1, 0), day(0, 0)], T, false).map((x) => x[1]), [0, 0]);
   assert.deepEqual(cashBalances([day(1, 0), day(0, 0)], T), []);
+});
+
+test('payouts of the protocol\'s contract: the newest since the last build, then the older ones where it stopped, each once; a failed read keeps what is whole', async () => {
+  const P = MD.predict, H = 3600000, T = Date.UTC(2026, 9, 20), out = (a) => a === WL(9);
+  // the contract's transfers, newest first, one an hour: every third a stake that went in, one payout to a wallet left out
+  const node = (h, to = WL(1), v = 10 + h) => ({ from: h % 3 ? P.ESCROW.toUpperCase().replace('0X', '0x') : WL(4), to: h % 3 ? to : P.ESCROW, value: wei(v), timestamp: new Date(T + h * H).toISOString(), transactionHash: '0x' + h });
+  const list = (n) => Array.from({ length: n }, (_, i) => node(n - 1 - i, n - 1 - i === 4 ? WL(9) : WL(1)));
+  assert.deepEqual(payoutRows([node(1, WL(2).toUpperCase().replace('0X', '0x'), 1.23456789), node(3), node(4, WL(9))], out), [[T + H, WL(2), 1.234568, '0x1']]);
+  // the API's pages of 4; its cursor is the last row's own (rows added later do not move it)
+  let asked = [], fail = null;
+  const api = (l) => async (cur) => { asked.push(cur); if (fail && fail(cur)) throw new Error('429'); const i = cur == null ? 0 : l.findIndex((x) => x.transactionHash === cur) + 1; const nodes = l.slice(i, i + 4); return { nodes, next: i + 4 < l.length ? nodes[nodes.length - 1].transactionHash : null }; };
+  const hours = (st) => st.rows.map((r) => (r[0] - T) / H), want = (a, b) => Array.from({ length: a - b + 1 }, (_, i) => a - i).filter((h) => h % 3 && h !== 4);
+  // a first build with 3 pages of 24 rows: the newest 12
+  const one = await readPayouts(api(list(24)), null, 3, out);
+  assert.equal(one.error, null); assert.deepEqual([one.state.done, one.state.to, one.state.from, one.state.cursor], [false, T + 23 * H, T + 12 * H, '0x12']); assert.deepEqual(hours(one.state), want(23, 12));
+  // the next one, 5 rows later: what is new, then on from where the first stopped, to the end of its pages
+  asked = []; const two = await readPayouts(api(list(29)), JSON.parse(JSON.stringify(one.state)), 4, out);
+  assert.deepEqual(asked, [null, '0x25', '0x12', '0x8']); assert.deepEqual(hours(two.state), want(28, 4)); assert.deepEqual([two.state.to, two.state.from, two.state.done], [T + 28 * H, T + 4 * H, false]);
+  // a page that fails while it goes on: what was read stays, said; the build after it finishes the list, each payout once
+  fail = (cur) => cur === '0x25'; const cut = await readPayouts(api(list(29)), one.state, 4, out);
+  assert.equal(cut.error.message, '429'); assert.deepEqual(cut.state, one.state, 'the new ones that do not reach the kept ones yet are read again');
+  fail = (cur) => cur === '0x8'; const part = await readPayouts(api(list(29)), one.state, 9, out); assert.equal(part.error.message, '429'); assert.deepEqual(hours(part.state), want(28, 8)); assert.equal(part.state.cursor, '0x8');
+  fail = null; asked = []; const all = await readPayouts(api(list(29)), part.state, 9, out); assert.deepEqual(hours(all.state), want(28, 0)); assert.equal(all.state.done, true); assert.equal(all.error, null);
+  asked = []; const again = await readPayouts(api(list(30)), all.state, 9, out); assert.deepEqual(asked, [null]); assert.deepEqual(hours(again.state), want(29, 0)); assert.equal(again.state.done, true);
+  // a build that failed on its second page kept little: the next one's new pages reach further back and take its place, each payout once
+  fail = (cur) => cur === '0x20'; const early = await readPayouts(api(list(24)), null, 9, out); assert.deepEqual(hours(early.state), want(23, 20));
+  fail = null; assert.deepEqual(hours((await readPayouts(api(list(26)), early.state, 9, out)).state), want(25, 0));
+  // more new ones than a build reads: the list starts anew rather than with a hole in it; nothing read at all: no state
+  const anew = await readPayouts(api(list(60)), all.state, 2, out); assert.deepEqual([anew.state.from, anew.state.done], [T + 52 * H, false]); assert.deepEqual(hours(anew.state), want(59, 52));
+  fail = () => true; assert.deepEqual((await readPayouts(api(list(9)), null, 2, out)).state, null); assert.deepEqual((await readPayouts(api(list(9)), { v: 0, rows: [] }, 2, out)).state, null);
+  // the page as the API answers it: the contract's own transfers, never counted
+  const gql = P.gql, seen = []; P.gql = async (q, v) => { seen.push([q, v]); return { collateralTransfers: { pageInfo: { hasNextPage: seen.length < 2, endCursor: 'c1' }, nodes: [node(1)] } }; };
+  try { assert.equal((await payoutPage(null)).next, 'c1'); assert.deepEqual(await payoutPage('c1'), { nodes: [node(1)], next: null }); } finally { P.gql = gql; }
+  assert.deepEqual(seen.map((x) => [x[1].a, x[1].after, /totalCount/.test(x[0])]), [[P.ESCROW, null, false], [P.ESCROW, 'c1', false]]);
+  // before the launch there is nothing to pay
+  fail = null; const late = P.LAUNCH_SEC; P.LAUNCH_SEC = (T + 20 * H) / 1000; try { assert.equal((await readPayouts(api(list(24)), null, 9, out)).state.from, T + 16 * H); } finally { P.LAUNCH_SEC = late; }
 });
 
 test('prices at bet by condition id: a combo the API lists in another order keeps each price on its leg', () => {

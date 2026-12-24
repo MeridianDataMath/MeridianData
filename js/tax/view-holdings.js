@@ -25,7 +25,7 @@
     // deferred: the trade detail waits to be asked for (a big period: view-perps' Load trade detail)
     const st = { reads: null, upnlFailed: !ctx.upnl, ev: null, D: null, detailErr: null, deferred: false, pred: undefined, lots: null };
     const live = (ctx.positions || []).filter((p) => U.num(p.size) !== 0);
-    const model = () => HO.build({ period, now: ctx.now, money, ref: ctx.ref, led: ctx.led, positions: ctx.positions || [], reads: st.reads, upnlFailed: st.upnlFailed, D: st.D, live, prep: st.pred ? st.pred.prep : null, lots: st.lots });
+    const model = () => HO.build({ period, now: ctx.now, money, ref: ctx.ref, led: ctx.led, positions: ctx.positions || [], reads: st.reads, upnlFailed: st.upnlFailed, D: st.D, heldFees: st.ev ? st.ev.heldFees : null, live, prep: st.pred ? st.pred.prep : null, lots: st.lots });
     const amber = (...kids) => h('div.small', { style: { marginTop: '8px', color: 'var(--amber)' } }, ...kids);
     const dim = (...kids) => h('div.small.dim', { style: { marginTop: '8px' } }, ...kids);
     const fmtC = (v, o) => money.fmt(v, o);
@@ -47,7 +47,7 @@
     const count = (n, w) => sub(plural(n, w));
 
     const draw = () => {
-      const H = model(), [a, b] = H.instants;
+      const H = model(), [a, b] = H.instants, netOf = 'net of unsettled funding' + (H.perps && H.instants.every((x) => x.perps.posFees != null) ? ' and position fees' : '');   // as the file names it
       const pending = (what) => (what === 'upnl' ? (H.upnlState === 'loading' ? 'loading…' : 'could not be loaded') : st.D || st.detailErr ? 'not available' : st.deferred ? 'needs the trade detail' : 'loading…');
       const rows = [];
       if (H.perps) {
@@ -57,9 +57,9 @@
           { k: 'Perps cash balance', title: 'MeridianUSD in every margin pool at the instant (the archive\'s level; the balance reconciliation\'s opening and closing balance)', v: (x) => amt(x.perps.cash, x) },
           { k: 'Unrealized PnL (price only)', title: 'The exchange archive\'s figure at the instant: before funding charged and not settled, and before mPerp position fees accrued', v: (x) => amt(x.perps.upnl, x, { sign: true, na: naUp(x) }) },
           { k: 'Funding charged, not settled', title: 'Charged every hour while a position is open and settled at its next fill: received (+) or paid (−) but not yet in the balance at the instant' + (b.now ? '; now, the exchange\'s own figure per open position' : ''), v: (x) => amt(x.perps.funding, x, { sign: true, na: naFund(x) }) },
-          { k: 'Position fees accrued, not settled (mPerps)', title: 'Known now only (the exchange\'s figure per open position): the archive keeps no field for them, so a past instant\'s equity is before them', v: (x) => (x.now ? amt(x.perps.posFees, x) : h('span.dim.num-note', 'not recorded')) },
+          { k: 'Position fees accrued, not settled (mPerps)', title: 'Charged on an open mPerp position since its last fill before the instant (the next fill settles them into the balance)' + (b.now ? '; now, the exchange\'s own figure per open position' : ''), v: (x) => amt(x.perps.posFees, x, { na: st.D ? 'could not be read' : naFund(x) }) },
           { k: 'Equity (cash + unrealized, price only)', bold: true, v: (x) => amt(x.perps.equity, x, { na: naUp(x) }) },
-          { k: 'Equity, net of unsettled funding', title: 'Cash + unrealized PnL + funding charged and not settled; now also less the position fees accrued (as the account page has it)', v: (x) => amt(x.perps.equityNet, x, { na: x.perps.equity == null ? naUp(x) : naFund(x) }) },
+          { k: 'Equity, ' + netOf, title: 'Cash + unrealized PnL + funding charged and not settled − position fees accrued and not settled (now, the account page\'s equity)', v: (x) => amt(x.perps.equityNet, x, { na: x.perps.equity == null ? naUp(x) : naFund(x) }) },
           { k: 'Positions open', v: (x) => h('span.num', String(x.perps.open.length)) });
       }
       if (st.pred === undefined) rows.push({ k: 'Meridian Predict', v: () => h('span.dim.num-note', 'loading…') });
@@ -91,7 +91,7 @@
       const chAmt = (u, c) => (C && c == null ? h('span.dim', T.fx.NO_RATE) : h('b', { class: 'num ' + U.pnlClass(u) }, fmtC(C ? c : u, { sign: true })));
       const changeEl = ch ? h('div.small', { style: { marginTop: '10px' } }, 'Change in perps equity over the period, deposits and withdrawals taken out: ',
         ch.price == null ? h('span.dim', 'price only ' + pending('upnl')) : h('span', 'price only ', chAmt(ch.price, ch.priceC)),
-        ' · ', ch.net == null ? h('span.dim', 'net of unsettled funding ' + (ch.price == null ? pending('upnl') : 'not available')) : h('span', 'net of unsettled funding ', chAmt(ch.net, ch.netC)),
+        ' · ', ch.net == null ? h('span.dim', netOf + ' ' + (ch.price == null ? pending('upnl') : 'not available')) : h('span', netOf + ' ', chAmt(ch.net, ch.netC)),
         ch.price == null ? null : h('span.dim', ` · in USD ${U.fmtUsd(ch.price, { sign: true, dp: 2 })} = net result ${U.fmtUsd(ch.result, { sign: true, dp: 2 })} + change in unrealized PnL ${U.fmtUsd(ch.dUpnl, { sign: true, dp: 2 })}` + (Math.abs(ch.unexplained) >= 0.005 ? ` + balance change without a ledger entry ${U.fmtUsd(ch.unexplained, { sign: true, dp: 2 })}` : '') + (C ? `; in ${C} each equity at its instant's rate, deposits and withdrawals at their own dates` : ''))) : null;
 
       // per margin pool, both instants
@@ -136,6 +136,7 @@
       if (H.perps && st.detailErr) notes.push(amber('The trade detail did not load: positions changed since an instant have no size here, and the funding charged and not settled at a past instant is not available.'));
       else if (H.perps && st.deferred) notes.push(dim('The trade detail is not loaded yet (Load trade detail, in the perps card above): until it is, positions changed since an instant have no size here, and the funding charged and not settled at a past instant is not shown.'));
       if (H.perps && st.D && !st.D.funding.S) notes.push(amber('The hourly funding charges could not be read: the funding not settled at a past instant is not available.'));
+      for (const x of feesUnread()) notes.push(amber(x[0].toUpperCase() + x.slice(1) + '.'));
       if (st.predFailed) notes.push(amber('The Meridian Predict data did not load: what this wallet holds there is not included.'));
       else if (st.pred === null) notes.push(dim('No Meridian Predict record for this wallet: nothing held there.'));
       if (!st.lots) notes.push(dim('The USDe lots held at each instant appear here once the USDe lots card is built (it asks for a lot method and a scope).'));
@@ -165,6 +166,8 @@
     };
     // the instants whose unrealized-PnL read failed (by name), when the others were read
     const upnlFailedAt = () => (st.reads ? HO.instants(period, ctx.now).filter((x, i) => st.reads[i] && st.reads[i].error).map((x) => x.label.toLowerCase()) : []);
+    // the past instants whose position fees could not be read, in words
+    const feesUnread = () => (ctx.led && st.ev && st.ev.heldFees ? HO.instants(period, ctx.now).filter((x) => !x.now && (st.ev.heldFees.get(x.t) || {}).error).map((x) => 'the mPerp position fees charged and not settled at the ' + x.label.toLowerCase() + ' could not be read (' + st.ev.heldFees.get(x.t).error + '): the equity net of unsettled funding there is before them') : []);
     const warnings = () => {
       const w = [];
       if (ctx.led && st.upnlFailed) w.push('the archive\'s unrealized PnL could not be read: no equity at the instants');
@@ -174,7 +177,8 @@
       else if (ctx.led && st.D) w.push(...EX.eventWarnings({ ev: st.ev, D: st.D }));
       // still loading, or waiting to be asked for: a file saved now lacks what it brings, and says so
       else if (ctx.led) w.push('the trade detail had not loaded: positions changed since an instant have no size, and funding not settled at a past instant is missing');
-      if (st.pred && st.pred.prep) { const cov = T.predict.coverageNote(st.pred.prep); if (cov && cov.blocking) w.push(cov.text); }
+      w.push(...feesUnread());
+      if (st.pred && st.pred.prep) w.push(...T.predict.gaps(st.pred.prep, { pw: st.pred.pw, period, claims: true }));
       if (st.predFailed) w.push('the Meridian Predict data did not load: its holdings are missing');
       return w;
     };

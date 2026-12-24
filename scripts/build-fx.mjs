@@ -9,8 +9,9 @@
  *   data/fx/index.json       — which of these this run wrote, their date range, source URL and fetch time
  * Most central banks cannot be read from a visitor's browser (no CORS), so the page (js/tax/fx.js) reads these files
  * and falls back to frankfurter.dev (the ECB's rates) when one is missing (and to DefiLlama itself for USDe). GET only:
- * one request per source (NBP: one per 367 days, its limit), each with a 15 s timeout and two retries, from a fixed
- * start date so the URLs stay the same from run to run (DefiLlama's names a span that grows by a day a day). Every
+ * one request per source (NBP: one per 367 days, its limit; DefiLlama: one per 365, it refuses more than 500 points),
+ * each with a 15 s timeout and two retries, from a fixed start date so the URLs stay the same from run to run (DefiLlama's
+ * newest names a span that grows by a day a day). Every
  * series is checked (positive, ascending dates, no gap over 10 days, no day-to-day move over
  * 20 %) and a source that fails is left out with a warning while the others are still written; files are written
  * atomically (a temporary file, then a rename). Exit code 0 unless --strict, so a central bank that is down never
@@ -39,6 +40,8 @@ export const NBP_URL = (from, to) => `https://api.nbp.pl/api/exchangerates/rates
 export const BOC_URL = (from) => `https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?start_date=${from}`;
 /** USDe on Ethereum, the token DefiLlama prices (the same coin as FX.USDE in js/tax/fx.js) */
 export const LLAMA_COIN = 'ethereum:0x4c9EDD5852cd905f086C759E8383e09bff1E68B3';
+/** DefiLlama refuses a chart of more than 500 points: its price is read in pieces of a year, joined by parseLlama. */
+export const LLAMA_DAYS = 365;
 /** DefiLlama's daily chart from `from` to `today` (span: the number of daily points, two spare so today is in) */
 export const LLAMA_URL = (from, today) => `https://coins.llama.fi/chart/${LLAMA_COIN}?start=${Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10)) / 1000}&span=${Math.round((Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10)) - Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10))) / 86400000) + 2}&period=1d&searchWidth=600`;
 
@@ -114,19 +117,21 @@ export function parseBoc(json) {
   return { dates, rates: dates.map((d) => out.get(d)) };
 }
 
-/** DefiLlama's chart answer for one coin: {dates, prices (USD per token)}, each point dated by the UTC midnight it is
- *  nearest to (DefiLlama stamps them within minutes of it, either side), one per date. Throws without that coin. */
+/** DefiLlama's chart answer for one coin (or its answers for one range after the other): {dates, prices (USD per token)},
+ *  each point dated by the UTC midnight it is nearest to (DefiLlama stamps them within minutes of it, either side), one
+ *  per date. Throws without that coin; a piece without it (a range that starts today, before today's point) is skipped
+ *  when another has it: a hole or a stale end is for `check` to refuse. */
 export function parseLlama(json) {
-  const coin = json && json.coins ? Object.values(json.coins)[0] : null;
-  if (!coin || !Array.isArray(coin.prices)) throw new Error('DefiLlama: no price series in the answer');
+  const coins = [].concat(json).map((j) => (j && j.coins ? Object.values(j.coins)[0] : null)).filter((c) => c && Array.isArray(c.prices));
+  if (!coins.length) throw new Error('DefiLlama: no price series in the answer');
   const by = new Map();
-  for (const p of coin.prices) {
+  for (const p of coins.flatMap((c) => c.prices)) {
     const ts = num(p.timestamp), v = num(p.price);
     if (ts == null || v == null) continue;
     by.set(keyOf(Math.round((ts * 1000) / DAY) * DAY), v);
   }
   const dates = Array.from(by.keys()).sort();
-  return { dates, prices: dates.map((d) => by.get(d)), symbol: coin.symbol || null };
+  return { dates, prices: dates.map((d) => by.get(d)), symbol: coins.map((c) => c.symbol).find((s) => s && s !== 'USDe') || coins[0].symbol || null };
 }
 
 /**
@@ -157,7 +162,8 @@ export function check(dates, values, { floor = FLOOR, today = keyOf(Date.now()) 
   return bad;
 }
 
-/** [from, to] in pieces of at most `max` days, both ends inclusive (NBP answers at most 367 days per request). */
+/** [from, to] in pieces of at most `max` days, both ends inclusive (NBP answers at most 367 days per request, DefiLlama
+ *  at most 500: LLAMA_DAYS). */
 export function chunks(from, to, max = 367) {
   const out = [];
   for (let a = dayMs(from), z = dayMs(to); a <= z; a += max * DAY) out.push([keyOf(a), keyOf(Math.min(a + (max - 1) * DAY, z))]);
@@ -224,8 +230,9 @@ export const SOURCES = [
     // not an exchange rate: the USDe lots' market valuation (a page that cannot read it values USDe at par)
     id: 'usde', file: 'usde-usd.json',
     async build({ get: g, floor, today }) {
-      const url = LLAMA_URL(floor, today);
-      const s = parseLlama(JSON.parse(await g(url, { accept: 'application/json' })));
+      const urls = chunks(floor, today, LLAMA_DAYS).map(([a, b]) => LLAMA_URL(a, b)), parts = [], url = urls[urls.length - 1];
+      for (const u of urls) parts.push(JSON.parse(await g(u, { accept: 'application/json' })));
+      const s = parseLlama(parts);
       if (s.symbol && s.symbol !== 'USDe') throw new Error('DefiLlama: not USDe (' + s.symbol + ')');
       const bad = check(s.dates, s.prices, { floor, today });
       if (bad.length) throw new Error('DefiLlama: ' + bad.slice(0, 3).join('; '));

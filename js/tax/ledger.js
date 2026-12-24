@@ -69,6 +69,18 @@
     return out.sort((a, b) => a.t0 - b.t0);
   };
 
+  /** The realized PnL of each UTC day within [from, to], all pools together, from the daily balance rows: [{t0, t1,
+   *  realizedPnl}], ascending. Rows before `from` are only each pool's starting point, as in L.build. */
+  L.realizedDays = (rows, from, to) => {
+    const by = new Map();
+    for (const list of Object.values(U.groupBy(rows || [], tokOf))) {
+      list.sort((a, b) => U.num(a.time) - U.num(b.time));
+      let prev = null;
+      for (const r of list) { const t = U.num(r.time); if (t >= from && t + DAY <= to) by.set(t, (by.get(t) || 0) + delta(r, prev).realizedPnl); prev = r; }
+    }
+    return Array.from(by).sort((a, b) => a[0] - b[0]).map(([t0, realizedPnl]) => ({ t0, t1: t0 + DAY, realizedPnl }));
+  };
+
   /** Split UTC day D at the boundaries inside it, from its hourly rows (balance from the hour before D, volume). An hour
    *  counts in the part it starts in, so a boundary at :30 or :45 (India, Adelaide, Newfoundland) leaves the hour across
    *  it on the earlier side. Null when the hours do not add up to the day's own row, pool by pool (a missing or late
@@ -123,7 +135,7 @@
    * for a whole day), fallback, realizedPnl, fee, pfees, funding, deposit, withdrawal, wfee, volume, net, balance (level at
    * its end), tm (the instant its currency rate is read at: its middle, on the local date that holds most of it), C}.
    * mPerp position fees (pfees) are the residual of the mPerp pools only: the exchange books them into the balance when it
-   * settles them, at a fill that increases, reduces or closes the position, and the archive has no field for them. The
+   * settles them, at a fill that increases, reduces or closes the position, and these rows have no field for them. The
    * USD pool's residual stays a real check (poolDiffs) instead of being booked as a fee.
    */
   L.build = function ({ balance = [], volume = [], hour = null, ref = null, period, fx = null }) {

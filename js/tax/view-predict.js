@@ -9,6 +9,24 @@
   const VPR = (T.viewPredict = {});
   const MODE_LBL = 'Results dated at';
 
+  // a wallet's USDe transfers, newest first, the protocol's payouts among them (no totalCount: it takes the API seconds)
+  const Q_PAID = 'query Paid($h: Address!, $c: Int, $first: Int!, $after: String) { collateralTransfers(first: $first, after: $after, filter: { account: $h, chainId: $c }, orderBy: { field: TIMESTAMP, direction: DESC }) { pageInfo { hasNextPage endCursor } nodes { from to value timestamp transactionHash } } }';
+  /** When the payouts of the wallet's wins arrived (n.paid), live, for those its snapshot file does not date (settled, or
+   *  with the winning tokens gone from the wallet: the API does not call every win settled that it paid): its transfers
+   *  from the protocol's contract, read back to the earliest of these wins, at most 40 pages (P.matchPayouts; null: none to
+   *  look up). traded(n): a win paid through the tokens the wallet traded, dated by the ledger. */
+  VPR.payouts = async function (norms, w, o = {}) {
+    const P = MD.predict, wins = norms.filter((n) => (n.won ? n.predictor : n.lost ? n.counterparty : null) === w && (n.settled ? n.settledAt : n.toClaim === false) && !n.paid && !n.toClaim && !(o.traded && o.traded(n)));
+    if (!wins.length) return null;
+    const first = Math.min(...wins.map((n) => n.settledAt || P.decidedAt(n))) - 60000, rows = []; let after = null, back = Infinity;
+    for (let i = 0; i < 40 && back > first; i++) {
+      const c = (await P.gql(Q_PAID, { h: w, c: P.CHAIN, first: P.PAGE, after }, { signal: o.signal })).collateralTransfers;
+      for (const x of c.nodes) { back = Date.parse(x.timestamp); if (String(x.from).toLowerCase() === P.ESCROW) rows.push([back, w, P.usd(x.value), x.transactionHash]); }
+      if (!c.pageInfo.hasNextPage) back = 0; else after = c.pageInfo.endCursor;
+    }
+    return P.matchPayouts(wins, rows, { from: back > first ? back : 0 });
+  };
+
   /** The wallet's record for the page (network): {pw (the Predict wallet), live, prep, lastAll (the exchange's stats row
    *  of right now, live), builtAt} or {pw, live, missing: true} when the snapshot has no file for it. */
   VPR.load = async function (addr, o = {}) {
@@ -26,10 +44,12 @@
       // can hit (a window as long as the period would show the period's last day as 'now', and a year of it is refused:
       // 'Too many buckets (366)')
       const nowSec = Math.floor(U.now() / 60000) * 60;
-      const [acct, raw, tf] = await Promise.all([
+      const [acct, raw, tf, claims] = await Promise.all([
         P.account(w, { interval: 'DAY', fromSec: nowSec - 2 * 86400, toSec: nowSec, ttl: 60000, signal: o.signal }).catch((e) => { if (T.isAbort(e)) throw e; return null; }),
         P.predictionsOf(w, { maxPages: 40, signal: o.signal }),
-        P.snapshotFile('bettors/' + w + '.json', { signal: o.signal }).catch(() => null)]);
+        P.snapshotFile('bettors/' + w + '.json', { signal: o.signal }).catch(() => null),
+        // the winning tokens it still holds, as the app's Claim card reads them (a list cut short, or not read: the file's)
+        P.claimableOf(w, { signal: o.signal, maxPages: 40 }).then((r) => (r.truncated ? null : r)).catch((e) => { if (T.isAbort(e)) throw e; return null; })]);
       const lastAll = acct && acct.history.length ? acct.history[acct.history.length - 1] : null;
       // wins paid by a claim on a twin prediction (same token) count as claimed then, as in the snapshot
       // (P.markTokenClaims); claims the snapshot saw through another wallet's twin, and the source-market times, come
@@ -38,6 +58,10 @@
       if (pw.error && !norms.length && !(tf && tf.predictions && tf.predictions.length)) throw unknown();
       const fileNorms = tf && Array.isArray(tf.predictions) ? tf.predictions.map(P.unslim) : [];
       PR.mergeSnapshot(norms, fileNorms);
+      if (claims) P.applyClaims(norms, w, P.claimRows(claims));
+      // (a read of the payouts that fails leaves those wins dated by their settlement, which the report names)
+      const tradedPc = new Set(((tf && tf.trades) || []).map((t) => t.pc).filter(Boolean));
+      await VPR.payouts(norms, w, { signal: o.signal, traded: (n) => tradedPc.has(n.pc) }).catch((e) => { if (T.isAbort(e)) throw e; });
       const truncated = !!raw.truncated;
       let all = norms, cutoff = null;
       if (truncated && fileNorms.length) {
@@ -47,12 +71,12 @@
         const seen = new Set(norms.map((n) => n.id));
         all = norms.concat(fileNorms.filter((n) => !seen.has(n.id) && n.t < cutoff));
       }
-      const prep = PR.prepare({ norms: all, trades: (tf && tf.trades) || [], rd: tf ? tf.rd : undefined, rows: truncated && tf ? tf.rows : null, rowsFmt: tf ? tf.rowsFmt : null, truncated, total: raw.total != null ? raw.total : raw.length, newest: raw.length, cutoff, addr: w, live: true, builtAt: tf ? tf.builtAt : null });
+      const prep = PR.prepare({ norms: all, trades: (tf && tf.trades) || [], rd: tf ? tf.rd : undefined, rows: truncated && tf ? tf.rows : null, rowsFmt: tf ? tf.rowsFmt : null, truncated, total: raw.total != null ? raw.total : raw.length, newest: raw.length, cutoff, addr: w, live: true, builtAt: tf ? tf.builtAt : null, cash: tf ? tf.cash : null });
       return { pw, live, prep, lastAll, builtAt: tf ? tf.builtAt : null };
     }
     const f = await P.snapshotFile('bettors/' + w + '.json', { signal: o.signal });
     if (!f) { if (pw.error) throw unknown(); return { pw, live, missing: true }; }
-    const prep = PR.prepare({ norms: f.predictions.map(P.unslim), trades: f.trades || [], rd: f.rd, rows: f.rows, rowsFmt: f.rowsFmt, truncated: !!f.truncated, total: f.total, newest: f.newest, addr: w, live: false, builtAt: f.builtAt });
+    const prep = PR.prepare({ norms: f.predictions.map(P.unslim), trades: f.trades || [], rd: f.rd, rows: f.rows, rowsFmt: f.rowsFmt, truncated: !!f.truncated, total: f.total, newest: f.newest, addr: w, live: false, builtAt: f.builtAt, cash: f.cash });
     return { pw, live, prep, lastAll: null, builtAt: f.builtAt };
   };
 
@@ -92,11 +116,13 @@
 
     const cmp = PR.compare(prep, period, money);
     const cov = PR.coverageNote(prep), makerNote = PR.makerText(prep);
-    // what a file says when it cannot be whole: the period figures (totals) or the per-prediction list (file)
+    // what a file says when it cannot be whole: the period figures (totals: payouts without a date of their own count under
+    // the claim basis only) or a list that goes by the claim under every basis: the per-prediction record (file: every date
+    // is in it) and what is not claimed by the period's end (tail)
     // (and a snapshot built before an ended period's end: every Predict file is then incomplete)
-    const late = PR.snapshotNote(prep, period);
-    const join = (...a) => a.filter(Boolean).join(' · ') || null;
-    const notes = { totals: join(cov && cov.blocking ? cov.text : null, late), file: join(PR.fileNote(prep), late) };
+    const join = (a) => a.filter(Boolean).join(' · ') || null;
+    const claimNote = join([PR.payoutNote(prep, period), PR.goneNote(prep, period)]);
+    const notesOf = (mode) => ({ totals: join(PR.gaps(prep, { pw, period, claims: mode === 'claim' })), tail: join(PR.gaps(prep, { pw, period, claims: true })), file: join([PR.fileNote(prep), PR.snapshotNote(prep, period), PR.walletNote(pw), claimNote]) });
     const sel = h('select.input.sm.no-print', { style: { width: 'auto' }, 'aria-label': MODE_LBL, title: MODE_LBL + ': the date a result is booked at (sales and matched sets are always booked on their own dates)' },
       PR.MODES.map((m) => h('option', { value: m }, PR.MODE_LABEL[m])));
     // print hides the select: the basis in force is written beside its label instead
@@ -130,7 +156,7 @@
         UI.stat('Wagered', money.fmt(F.wageredC), 'stakes or maker collateral placed in period' + (money.rates ? ', each at its own date\'s rate' : '')),
         sp ? UI.stat('Paid by a sponsor', money.fmt(F.sponsoredC), 'of the stakes placed in period, not this wallet\'s cost' + (F.sponsoredWon > 0.005 ? ` · ${money.fmt(F.sponsoredWonC)} of the winnings is the sponsor\'s part of won stakes` : '')) : null,
         UI.stat('Predictions', String(F.placed), `placed in period · ${PR.countsLabel(mode)}: ${counts}`),
-        tl.n ? UI.stat(tl.title, money.fmt(tl.pnlC, { sign: true }), `${tl.won} won · ${tl.lost} lost` + (tl.void ? ` · ${tl.void} void` : '') + (tl.booked ? ' · booked in period, in the total, not claimed (paid out) yet' : ' · decided in period, not in the total until claimed (paid out)'), U.pnlClass(tl.pnl)) : null,
+        tl.n ? UI.stat(tl.title, money.fmt(tl.pnlC, { sign: true }), `${tl.won} won · ${tl.lost} lost` + (tl.void ? ` · ${tl.void} void` : '') + (tl.due > 0.005 ? ` · ${money.fmt(tl.dueC)} to collect` : '') + (tl.booked ? ' · booked in period, in the total, not claimed (paid out) yet' : ' · decided in period, not in the total until claimed (paid out)'), U.pnlClass(tl.pnl)) : null,
         S.sales || S.sets || S.buys ? UI.stat('Secondary market', money.fmt(S.pnlC, { sign: true }), secParts.join(' · '), U.pnlClass(S.pnl)) : null,
         // amounts of right now have no date of their own: the latest rate, named in the tile
         live ? UI.stat('Claimable now', lastAll ? money.now(lastAll.claimable) : '—', lastAll ? 'won, not yet claimed (paid out)' + money.nowTag() : 'the exchange\'s account stats did not answer') : UI.stat('Open stakes now', money.now(PR.openStakes(prep)), 'this wallet\'s collateral in undecided predictions and the position tokens it holds on undecided picks, at cost' + money.nowTag()),
@@ -150,14 +176,15 @@
       // the files come from the exports registry (js/tax/exports.js, section 'predict'), under the basis chosen here;
       // a site report starts with the report's methodology (its Completeness row says what it misses), a tax-tool file
       // with the tool's header; either says it is incomplete in its name (-INCOMPLETE) and in the toast
-      const fctx = { prep, fig: F, mode, period, tz, money, fname, notes };
+      const fctx = { prep, fig: F, mode, period, tz, money, fname, notes: notesOf(mode) };
       const save = (d) => { const f = EX.build(d.id, fctx); TUI.save(f, f.kind === 'tool' ? null : ctx.methodology ? ctx.methodology(f) : f.warnings.length ? [['Completeness', f.warnings.join('; ')]] : null); };
       const offered = EX.offered('predict', fctx);
+      const dated = claimNote && claimNote + (mode === 'claim' ? '.' : '. Under this basis only the claim figure here and what is listed as not claimed go by it.');
       const cmpLine = h('div.small.dim', { style: { margin: '0 0 10px' } }, 'Realized PnL in this period by date basis: ',
         ...PR.MODES.flatMap((m, i) => [i ? ' · ' : null, h(m === mode ? 'b' : 'span', m + ' ', h('span', { class: 'num ' + U.pnlClass(cmp[m].pnl) }, money.fmt(cmp[m].pnlC, { sign: true })))]).filter(Boolean),
         ` · this report books results ${PR.modeText(mode, prep)}`);
       U.replace(body,
-        cmpLine, tiles,
+        cmpLine, dated ? h('div.small', { style: { color: 'var(--amber)', marginBottom: '10px' } }, dated) : null, tiles,
         h('div', { style: { margin: '14px 0' } }, h('div.card.tight', tbl)),
         h('div.metric-list.no-print', offered.map((d) => TUI.exBtn(EX.text(d.label, fctx), EX.text(d.sub, fctx), () => save(d), true)),
           ctx.importNotes && offered.some((d) => d.kind === 'tool') ? TUI.exBtn('Import notes (methodology.txt)', 'How the Koinly and CoinTracking files are made (UTC, tags, the date basis), with this report\'s methodology.', ctx.importNotes, true) : null));

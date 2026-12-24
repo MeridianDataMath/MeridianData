@@ -26,7 +26,7 @@
   /** the select's options, and the words a file or tile uses for each basis */
   PR.MODE_LABEL = { claim: 'claim: claimed, paid out (default)', claimable: 'claimable: decided, settled on Meridian', verdict: 'verdict: source market resolved' };
   PR.MODE_TEXT = {
-    claim: 'when claimed (paid out): a win or void when this wallet claims it, a loss when the counterparty claims the pool, tokens held to the verdict when this wallet redeems them',
+    claim: 'when claimed (paid out): a win or void when its payout arrives, a loss when its prediction is closed on-chain (as a rule by the counterparty\'s claim), tokens held to the verdict when this wallet redeems them',
     claimable: 'when decided (settled on Meridian), the moment they became claimable',
     verdict: 'when the source market resolved them, or when decided on Meridian where that time is not known',
   };
@@ -44,7 +44,7 @@
   /** PR.MODE_TEXT for a wallet's record (prep): on the claim basis without redemption times, how held tokens are dated. */
   PR.modeText = (mode, prep) => {
     mode = PR.modeOf(mode);
-    return mode === 'claim' && prep && !prep.rd && paysHeld(prep) ? 'when claimed (paid out): a win or void when this wallet claims it, a loss when the counterparty claims the pool, tokens held to a winning verdict ' + HELD_NO_RD : PR.MODE_TEXT[mode];
+    return mode === 'claim' && prep && !prep.rd && paysHeld(prep) ? 'when claimed (paid out): a win or void when its payout arrives, a loss when its prediction is closed on-chain (as a rule by the counterparty\'s claim), tokens held to a winning verdict ' + HELD_NO_RD : PR.MODE_TEXT[mode];
   };
   /** How the claim basis dates tokens held to a winning verdict, for the methodology: null without a record. */
   PR.heldClaimText = (prep) => (!prep ? null : prep.rd ? 'by this wallet\'s own redemption (its burn of the tokens, read from Robinhood Chain), else its own claim on that side' : paysHeld(prep) ? HELD_NO_RD : null);
@@ -52,8 +52,9 @@
   /** Live rows (from the API) take from the wallet's snapshot file what the API does not give them: the claims of
    *  predictions paid through a twin prediction of another wallet on the same token (the snapshot sees every wallet's
    *  claims and marks them, P.markTokenClaims; live, only this wallet's predictions are seen, so its losses claimed that
-   *  way would read unclaimed for good), each leg's source-market resolution (vt) and the snapshot's decision time.
-   *  fileNorms: the file's predictions, unslimmed. Returns how many claims were taken from the file. */
+   *  way would read unclaimed for good), each leg's source-market resolution (vt), the snapshot's decision time, when each
+   *  payout arrived (pa), whether its winner still held the winning tokens (tc: the live balances, read after this, win)
+   *  and whether anyone traded them (pc). fileNorms: the file's predictions, unslimmed. Returns how many claims were taken from the file. */
   PR.mergeSnapshot = (norms, fileNorms) => {
     const byId = new Map((fileNorms || []).map((f) => [f.id, f]));
     let k = 0;
@@ -61,24 +62,41 @@
       const f = byId.get(n.id); if (!f) continue;
       (n.picks || []).forEach((leg, i) => { const g = f.picks && f.picks[i]; if (g && g.verdictAt && !leg.verdictAt) leg.verdictAt = g.verdictAt; });
       if (!n.decidedAt && f.decidedAt) n.decidedAt = f.decidedAt;
+      if (!n.paid && f.paid) n.paid = f.paid;
+      if (n.toClaim == null && f.toClaim != null) n.toClaim = f.toClaim;
+      if (f.pcTraded) n.pcTraded = true;
       if (n.unclaimed && f.settled && f.settledAt && f.settledAt >= n.t) { n.settled = true; n.unclaimed = false; n.settledAt = f.settledAt; n.viaToken = true; if (!n.stx && f.stx) n.stx = f.stx; k++; }
     }
     return k;
   };
 
+  // When a result was claimed: a win or a void's refund (self) when its payout arrived (n.paid: P.matchPayouts), and not yet
+  // while the wallet still holds the winning tokens (n.toClaim): anyone's transaction can settle a prediction on-chain, so
+  // the settlement is no claim. Where no payout was found its date stands in (exact: false, named among the report's gaps,
+  // PR.payoutNote). A loss: when that transaction settled the pool for the other side; the API does not call every
+  // prediction settled that it paid (0xe3a1…: two wins, 104.14 USDe), and there the winner's payout is what closed it.
+  const claimOf = (n, self) => {
+    if (self && n.toClaim) return null;
+    const by = self ? 'self' : 'counterparty';
+    if (n.paid && (self || !n.settled)) return { t: n.paid.t, by, exact: true, paid: true, tx: n.paid.tx || '' };
+    return n.settled && n.settledAt ? { t: n.settledAt, by, exact: !self, tx: n.stx || '' } : null;
+  };
   /** A prediction's dates from the wallet's side (x: an item of prepare's mine): placed; claimable {t, exact} (P.decidedAt:
    *  exact from the legs' own settlement times, else estimated); verdict {t, exact} (P.sourceVerdictAt: exact with every
-   *  leg's source time); claim {t, by: 'self' | 'counterparty'} (whoever won claims: this wallet for its win or a void's
-   *  refund, the counterparty for this wallet's loss). Null where not there yet. */
+   *  leg's source time); claim {t, by: 'self' | 'counterparty', exact, paid (dated by a payout), tx} (whoever won claims: this wallet for its win
+   *  or a void's refund, dated by the payout; the counterparty for this wallet's loss). Null where not there yet. gone: no
+   *  claim is known although the winning tokens are no longer the winner's and it did not sell them, so there is nothing
+   *  left to claim either (PR.goneNote). */
   PR.dates = (x) => {
     const P = MD.predict; const n = x.n || x;
     if (!n.decided) return { placed: n.t, claimable: null, verdict: null, claim: null };
-    const wonW = x.wonW != null ? x.wonW : n.won;
+    const wonW = x.wonW != null ? x.wonW : n.won, claim = claimOf(n, wonW || n.nd);
     return {
       placed: n.t,
       claimable: { t: P.decidedAt(n), exact: !!(P.legVerdictAt(n) || n.decidedAt) },
       verdict: P.sourceVerdictAt(n),
-      claim: n.settled && n.settledAt ? { t: n.settledAt, by: wonW || n.nd ? 'self' : 'counterparty' } : null,
+      claim,
+      gone: !claim && n.toClaim === false && !(wonW ? x.traded : n.pcTraded),
     };
   };
   /** When an item is booked under a basis (null: not yet, in claim mode while nobody has claimed). */
@@ -92,10 +110,10 @@
    * rows / rowsFmt (the file's compact row for every prediction, P.taxRows, when it keeps only the newest), truncated,
    * total (predictions in all), newest (how many of them are loaded), cutoff (ms: rows count for predictions placed
    * before it, the loaded ones from it; Infinity when the rows are the snapshot's own), addr (the Predict wallet), live,
-   * builtAt}.
+   * builtAt, cash (the file's: PR.transfers)}.
    * Returns {addr, mine: [{n, role, stakeW, sponsored, pnlW, wonW, lostW, ndW, held, notSold, traded}], L (P.ledger), items
    * (what is booked: the loaded predictions, or the rows plus the loaded ones placed from cutoff), sponsored (what sponsors
-   * paid of its stakes in all), coverage}.
+   * paid of its stakes in all), transfers (PR.transfers), coverage}.
    * mine covers both roles, a bet against itself left out (it moves no money); stakeW is the wallet's own collateral
    * (sponsored, beside it, is not its money: 0 for most) and pnlW its result, signed for its role. held: the share the verdict settles (a traded prediction: the tokens not sold
    * or matched); notSold: the share not sold (a matched set still holds its tokens).
@@ -112,21 +130,37 @@
       const x = { n, role: mk ? 'maker' : 'bettor', stakeW: mk ? n.cp : P.ownStake(n), sponsored: mk ? 0 : n.sponsored || 0, pnlW: mk ? P.makerPnl(n) : n.pnl, wonW: mk ? n.lost : n.won, lostW: mk ? n.won : n.lost, ndW: n.nd, held: bp ? (bp.atRisk != null ? bp.atRisk : bp.held) : 1, notSold: bp ? bp.held : 1, traded: !!bp };
       return x;
     });
-    const itemOf = (x) => { const d = PR.dates(x); return { t: x.n.t, stakeW: x.stakeW, sponsored: x.sponsored, pnlW: x.pnlW, res: !x.n.decided ? 'open' : x.ndW ? 'void' : x.wonW ? 'won' : 'lost', maker: x.role === 'maker', claimable: d.claimable, verdict: d.verdict, claim: d.claim, traded: x.traded, pc: x.n.pc || null, x }; };
+    const itemOf = (x) => { const d = PR.dates(x); return { t: x.n.t, stakeW: x.stakeW, sponsored: x.sponsored, pnlW: x.pnlW, res: !x.n.decided ? 'open' : x.ndW ? 'void' : x.wonW ? 'won' : 'lost', maker: x.role === 'maker', claimable: d.claimable, verdict: d.verdict, claim: d.claim, gone: !!d.gone, traded: x.traded, held: x.notSold, pc: x.n.pc || null, x }; };
     const okRows = !!(o.truncated && Array.isArray(o.rows) && o.rows.length && o.rowsFmt === P.ROWS_FMT);
     const cutoff = okRows ? (o.cutoff != null ? o.cutoff : Infinity) : -Infinity;
     const items = [];
-    if (okRows) for (const r of o.rows) { if (!(r[0] < cutoff)) continue; const d = P.fromTaxRow(r); items.push(Object.assign(d, { claim: d.claim != null ? { t: d.claim, by: d.res === 'lost' ? 'counterparty' : 'self' } : null, x: null })); }
+    // a prediction whose tokens the wallet traded has its full record in the file whatever its age (found by its time and
+    // whole stake, to the rows' rounding): that says how much of it was sold and on which picks, which its row does not
+    const sold = new Map(); if (okRows) for (const x of mine) if (x.traded) sold.set(x.n.t, (sold.get(x.n.t) || []).concat(x));
+    const recordOf = (d) => (d.traded ? (sold.get(d.t) || []).find((x) => Math.abs(x.stakeW + x.sponsored - d.stakeW - (d.sponsored || 0)) < 2e-4) : null);
+    if (okRows) for (const r of o.rows) { if (!(r[0] < cutoff)) continue; const d = P.fromTaxRow(r), rec = recordOf(d); if (rec) items.push(itemOf(rec)); else items.push(Object.assign(d, { claim: d.claim != null ? { t: d.claim, by: d.res === 'lost' ? 'counterparty' : 'self', exact: d.res === 'lost' || !!d.paid, tx: '' } : null, x: null })); }
     for (const x of mine) if (x.n.t >= cutoff) items.push(itemOf(x));
     const roles = { bettor: mine.filter((x) => x.role === 'bettor').length, maker: mine.filter((x) => x.role === 'maker').length };
     if (okRows) { roles.bettor = items.filter((it) => !it.maker).length; roles.maker = items.filter((it) => it.maker).length; }
-    return { addr, mine, L, items, sponsored: U.sum(items, (it) => it.sponsored || 0), rd: o.rd || null, live: !!o.live, coverage: { truncated: !!o.truncated, rows: okRows, loaded: (o.norms || []).length, total: o.total != null ? o.total : (o.norms || []).length, newest: o.newest != null ? o.newest : (o.norms || []).length, roles, builtAt: o.builtAt || null, live: !!o.live } };
+    return { addr, mine, L, items, sponsored: U.sum(items, (it) => it.sponsored || 0), rd: o.rd || null, transfers: PR.transfers(o.cash, L.trades), live: !!o.live, coverage: { truncated: !!o.truncated, rows: okRows, loaded: (o.norms || []).length, total: o.total != null ? o.total : (o.norms || []).length, newest: o.newest != null ? o.newest : (o.norms || []).length, roles, builtAt: o.builtAt || null, live: !!o.live } };
+  };
+
+  /** The USDe that reached and left the Predict wallet by transfer, as the snapshot last read them (the file's cash: {at, xf
+   *  [[ms, USDe (+ in, − out), other address, tx], …], xfN, xfMore, bh [[ms, USDe], …]}), without the payments of its token
+   *  trades (the ledger has those: same transaction): {at (when read), list [{t, amount, tx}] ascending, cut (older ones are
+   *  not in the file), bh (its balance day by day; a wallet that held nothing on any day has an empty history: 0 when
+   *  read)}; null when the snapshot has not read them yet. */
+  PR.transfers = (cash, trades) => {
+    if (!cash || !Array.isArray(cash.xf)) return null;
+    const lc = (s) => String(s || '').toLowerCase(), paid = new Set((trades || []).map((t) => lc(t.tx)).filter(Boolean));
+    return { at: cash.at || null, list: cash.xf.filter((x) => !(x[3] && paid.has(lc(x[3])))).map((x) => ({ t: x[0], amount: x[1], tx: x[3] || '' })).sort((a, b) => a.t - b.t), cut: !!cash.xfMore || cash.xfN > cash.xf.length, bh: Array.isArray(cash.bh) && cash.bh.length ? cash.bh : cash.at ? [[cash.at, 0]] : [] };
   };
 
   /**
    * The wallet's USDe in and out of its Predict wallet, by exact instant (the USDe lots, T.lots): [{t, kind, amount (+
-   * in, − out), what, id, tx}], ascending. Out: every placement's own stake or collateral ('stake'), every position token
-   * bought ('buy'). In: a win's payout and a void's refund when this wallet claims them ('payout', 'refund'); a token
+   * in, − out), what, id, tx}], ascending. Its transfers ('received', 'sent'; move: true) come and go between it and the
+   * wallet outside Meridian: they are not spent. Out: every placement's own stake or collateral ('stake'), every position token
+   * bought ('buy'). In: a win's payout and a void's refund when they arrived ('payout', 'refund'); a token
    * sale ('sale'); tokens held to the verdict when this wallet redeems them ('redeem': P.ledger's verdict at its claimAt,
    * the wallet's own burn), and a matched set with them ('set'), else at the pick configuration's first own burn or own
    * claim. A loss pays nothing (the stake left at the placement); what is decided and not claimed or redeemed is not
@@ -134,15 +168,16 @@
    */
   PR.cash = (prep) => {
     const out = [], addr = prep.addr, L = prep.L, rd = prep.rd || null;
-    const idOf = (it) => (it.x ? it.x.n.id : ''), txOf = (it) => (it.x ? it.x.n.tx || '' : ''), stxOf = (it) => (it.x ? it.x.n.stx || '' : '');
+    const idOf = (it) => (it.x ? it.x.n.id : ''), txOf = (it) => (it.x ? it.x.n.tx || '' : '');
+    for (const x of prep.transfers ? prep.transfers.list : []) out.push({ t: x.t, kind: x.amount > 0 ? 'received' : 'sent', move: true, amount: x.amount, what: x.amount > 0 ? 'transfer into the Predict wallet' : 'transfer out of the Predict wallet', id: '', tx: x.tx });
     const ownClaim = new Map();
     for (const it of prep.items) {
       if (it.stakeW > EPS) out.push({ t: it.t, kind: 'stake', amount: -it.stakeW, what: (it.maker ? 'maker collateral' : 'stake') + ' placed', id: idOf(it), tx: txOf(it) });
       if (it.res === 'open' || !it.claim || it.claim.by !== 'self') continue;
       if (it.pc) ownClaim.set(it.pc, Math.min(ownClaim.has(it.pc) ? ownClaim.get(it.pc) : Infinity, it.claim.t));
       if (it.traded) continue;
-      if (it.res === 'won') out.push({ t: it.claim.t, kind: 'payout', amount: it.stakeW + it.pnlW, what: 'payout claimed', id: idOf(it), tx: stxOf(it) });
-      else if (it.res === 'void') out.push({ t: it.claim.t, kind: 'refund', amount: it.stakeW, what: 'void refund claimed', id: idOf(it), tx: stxOf(it) });
+      if (it.res === 'won') out.push({ t: it.claim.t, kind: 'payout', amount: it.stakeW + it.pnlW, what: 'payout claimed', id: idOf(it), tx: it.claim.tx });
+      else if (it.res === 'void') out.push({ t: it.claim.t, kind: 'refund', amount: it.stakeW, what: 'void refund claimed', id: idOf(it), tx: it.claim.tx });
     }
     for (const tr of L.trades) {
       if (tr.buyer === addr && tr.seller !== addr) out.push({ t: tr.t, kind: 'buy', amount: -tr.paid, what: 'position tokens bought', id: tr.pid || tr.pc || '', tx: tr.tx || '' });
@@ -174,6 +209,52 @@
     if (!at || c.live || !period || period.ongoing || !(at < period.end)) return null;
     return `the Meridian Predict snapshot was built at ${new Date(at).toISOString().replace('T', ' ').slice(0, 16)} UTC, before the period ended: what happened after that is not in these figures`;
   };
+  /** What the lookup of the address's Predict wallet (P.wallets.predictAddress) leaves out of the record, in words, or
+   *  null: the wallet could not be looked up, or the address placed predictions of its own beside its wallet's. */
+  PR.walletNote = (pw) => (!pw ? null : pw.error ? 'the Predict wallet of this address could not be looked up: only predictions placed from the address itself are in' : pw.also ? 'the address itself has Meridian Predict predictions of its own, beside those of its Predict wallet: they are not in these figures' : null);
+  /** The payouts dated by the transaction that settled them on-chain, because the snapshot has no payout for them (one
+   *  from before it read payouts, or a list that does not reach them yet): the money can have arrived later, or be waiting
+   *  still. {n, usd}; before: only those dated before it. */
+  PR.undated = (prep, before = Infinity) => {
+    let n = 0, usd = 0;
+    for (const it of prep.items) if (!it.traded && it.claim && !it.claim.exact && it.claim.t < before) { n++; usd += it.res === 'won' ? it.stakeW + it.pnlW : it.stakeW; }
+    for (const e of prep.L.events) if (e.kind === 'verdict' && e.cash > DUST && e.claimAt != null && e.claimAt < before && !(prep.rd && prep.rd[e.pc + '|' + e.side])) { n++; usd += e.cash; }
+    return { n, usd };
+  };
+  /** PR.undated in words, null when there is none: a gap of every figure and file that goes by the claim. Those dated
+   *  before the period count too, and are told apart: the money of one can have arrived in it. */
+  PR.payoutNote = (prep, period) => {
+    const x = PR.undated(prep, period ? period.end : Infinity); if (!x.n) return null;
+    const one = x.n === 1, early = period ? PR.undated(prep, period.start).n : 0, before = !early ? '' : one ? ', before the period' : early === x.n ? ', all before the period' : `, ${U.fmtNum(early, 0)} of them before the period`;
+    return `${U.fmtNum(x.n, 0)} payout${one ? '' : 's'} (${U.fmtNum(x.usd, 2)} USDe${before}) dated by the transaction that closed the prediction on-chain, as the snapshot has no payout transfer for ${one ? 'it' : 'them'} (yet): the money may have arrived later`;
+  };
+  /** The results no claim is known for although there is nothing left to claim (PR.dates' gone), decided before the
+   *  period's end, in words, or null: no basis but the claim leaves them out, and what they pay is not "to collect". Those
+   *  of the last hour are not named: live, the balances are read beside the predictions, and a result decided in between
+   *  looks the same. */
+  PR.goneNote = (prep, period) => {
+    const end = Math.min(period ? period.end : Infinity, U.now() - 3600000), l = prep.items.filter((it) => it.gone && !it.traded && it.claimable && it.claimable.t < end); if (!l.length) return null;
+    const won = l.filter((it) => it.res === 'won'), lost = l.filter((it) => it.res === 'lost'), usd = (a, f) => U.fmtNum(U.sum(a, f), 2) + ' USDe';
+    const parts = [won.length ? `${U.fmtNum(won.length, 0)} win${won.length === 1 ? '' : 's'} (payout ${usd(won, (it) => it.stakeW + it.pnlW)})` : null, lost.length ? `${U.fmtNum(lost.length, 0)} loss${lost.length === 1 ? '' : 'es'} (${usd(lost, (it) => it.stakeW)})` : null].filter(Boolean);
+    return parts.join(' and ') + ' decided, whose winning tokens are no longer held but for which the snapshot has neither a payout transfer nor a transaction that closed them (yet): they are not booked as claimed';
+  };
+  /** What is missing from the wallet's transfers (PR.transfers), in words, or null: they were not read yet, there are more
+   *  than the file keeps, or they were read before an ended period's end. */
+  PR.transfersNote = (prep, period) => {
+    const x = prep.transfers, lost = 'USDe sent out of it still counts as held there, and what arrived in it counts only once it is spent';
+    if (!x) return 'the snapshot has not read the transfers of the Predict wallet yet: ' + lost;
+    if (x.cut) return `the snapshot keeps only the newest transfers of the Predict wallet (from ${x.list.length ? utc(x.list[0].t) : 'none'} on): before that, ${lost}`;
+    return x.at && period && !period.ongoing && x.at < period.end ? `the transfers of the Predict wallet were read at ${utc(x.at)}, before the period ended: later ones are not in these lots` : null;
+  };
+  const utc = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  /** Everything this report knows to be missing from the wallet's Predict record, each in words: a record cut short, a
+   *  snapshot older than the period's end, predictions under another address; for whatever goes by the claim (o.claims),
+   *  payouts without a date of their own and results without a known claim; for the USDe lots (o.transfers), what its transfers lack. o: {pw
+   *  (P.wallets.predictAddress), period, claims, transfers}. */
+  PR.gaps = (prep, o = {}) => {
+    const cov = PR.coverageNote(prep);
+    return [cov && cov.blocking ? cov.text : null, PR.snapshotNote(prep, o.period), PR.walletNote(o.pw), o.claims ? PR.payoutNote(prep, o.period) : null, o.claims ? PR.goneNote(prep, o.period) : null, o.transfers ? PR.transfersNote(prep, o.period) : null].filter(Boolean);
+  };
   /** The note every per-prediction file carries when it cannot list every prediction (null when it can). */
   PR.fileNote = (prep) => {
     const c = prep.coverage; if (!c.truncated) return null;
@@ -199,7 +280,7 @@
       ev.push({ t: it.t, kind: 'placed', stake: it.stakeW + (it.sponsored || 0), sponsored: it.sponsored || 0, pnl: 0, ref: it });
       if (it.res === 'open') continue;
       const ve = it.traded && it.pc ? verdictOf.get(it.pc) : null;
-      if (it.traded && !ve && it.held != null && it.held <= 1e-6) continue;   // sold in full before the verdict
+      if (it.traded && (!ve || dustVerdict(ve)) && it.held != null && it.held <= 1e-6) continue;   // sold in full before the verdict (what the files' rounding leaves is no holding)
       const t = ve ? whenVerdict(ve, mode) : PR.when(it, mode); if (t == null) continue;
       if (it.traded) { ev.push({ t, kind: it.res, count: 1, ledger: true, pnl: 0, ref: it }); continue; }
       const e = { t, kind: it.res, count: 1, pnl: it.res === 'void' ? 0 : it.pnlW, payout: 0, cost: it.stakeW, winGain: 0, lostStake: 0, refund: 0, ref: it };
@@ -250,7 +331,7 @@
    * winGain; each with ...C in the report currency), placed, won, lost, void (own
    * predictions booked), held (token positions held to the verdict, booked), buys}, days and months (local, each with
    * the same fields; days carry cumPnl and cumPnlC, the in-period cumulative), and tail {items, title, booked, pnl, pnlC,
-   * won, lost, void, n}. winGain − lostStakes + ledgerGains + ledgerLosses = pnl.
+   * won, lost, void, n, due, dueC (what its wins and voids pay)}. winGain − lostStakes + ledgerGains + ledgerLosses = pnl.
    */
   PR.figures = (events, tail, period, money, tz) => {
     const TZ = T.tz; const { start, end } = period;
@@ -277,8 +358,8 @@
     const months = new Map();
     for (const r of days) { const k = r.key.slice(0, 7); let m = months.get(k); if (!m) { m = Object.assign({ key: k, label: MON[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), t: r.t }, zero()); months.set(k, m); } sum([r], m); }
     const totals = sum(days, zero());
-    const ti = tail ? tail.items : [];
-    const tl = { items: ti, title: tail ? tail.title : '', booked: tail ? tail.booked : false, n: ti.length, pnl: U.sum(ti, (x) => x.pnl), pnlC: U.sum(ti, (x) => money.fx(x.pnl, x.booked != null ? x.booked : x.t)), won: ti.filter((x) => x.won).length, void: ti.filter((x) => x.void).length };
+    const ti = tail ? tail.items : [], due = (x) => (x.kind === 'held-verdict' ? x.ref.cash || 0 : x.ref.gone ? 0 : x.won ? x.ref.stakeW + x.ref.pnlW : x.void ? x.ref.stakeW : 0);   // due: what there is to collect
+    const tl = { items: ti, title: tail ? tail.title : '', booked: tail ? tail.booked : false, n: ti.length, pnl: U.sum(ti, (x) => x.pnl), pnlC: U.sum(ti, (x) => money.fx(x.pnl, x.booked != null ? x.booked : x.t)), won: ti.filter((x) => x.won).length, void: ti.filter((x) => x.void).length, due: U.sum(ti, due), dueC: U.sum(ti, (x) => money.fx(due(x), x.booked != null ? x.booked : x.t)) };
     tl.lost = tl.n - tl.won - tl.void;
     return Object.assign(totals, { days, months: Array.from(months.values()), tail: tl });
   };
@@ -405,7 +486,7 @@
     return [
       'Both sides of every prediction count: as the bettor, a win collects the market maker\'s collateral and a loss forfeits the stake; as the market maker, a win collects the bettor\'s stake and a loss forfeits the maker collateral.',
       mode === 'claim'
-        ? 'This report books results when claimed (paid out): a win or a void\'s refund when this wallet claims it, a loss when the counterparty claims the pool. That claim is the other side\'s transaction and moves none of this wallet\'s money (the stake left it when the prediction was placed).'
+        ? 'This report books results when claimed (paid out): a win or a void\'s refund when its payout arrives in this wallet, a loss when its prediction is closed on-chain, as a rule by the counterparty\'s claim. That is the other side\'s transaction and moves none of this wallet\'s money (the stake left it when the prediction was placed). A win whose tokens this wallet still holds is not collected, so it is not booked yet.'
         : mode === 'claimable'
           ? 'This report books results when decided (settled on Meridian), the moment they became claimable, whether or not they were claimed (paid out) later.'
           : 'This report books results when the source market resolved them (the leg that decided them), or when decided on Meridian where that time is not known, whether or not they were claimed (paid out) later.',
@@ -490,7 +571,7 @@
       if (!(inP(n.t) || inP(dec) || inP(claim) || inP(booked) || openAtEnd)) continue;
       const sold = x.traded && (x.notSold < 1e-6 || (ve0 && !ve)) && (lastSale.get(n.pc) != null ? lastSale.get(n.pc) : Infinity) < end;
       // a traded prediction's status follows its tokens (the ledger's verdict), as its Booked date does, never its own claim
-      const status = sold ? 'sold' : dec == null || dec >= end ? 'open' : ve ? PR.tokenStatus(prep, ve, end) : claim != null && claim < end ? 'claimed' : 'decided, not claimed';
+      const status = sold ? 'sold' : dec == null || dec >= end ? 'open' : ve ? PR.tokenStatus(prep, ve, end) : claim != null && claim < end ? 'claimed' : d.gone ? 'decided, claim not known' : 'decided, not claimed';
       rows.push({ x, n, d, res, dec, claim, booked, status });
     }
     rows.sort((a, b) => a.n.t - b.n.t);
@@ -504,7 +585,7 @@
       ['Placed (UTC)', (r) => iso(r.n.t)], ...loc(tz, 'Placed', (r) => r.n.t),
       ['Decided: settled on Meridian, claimable from (UTC)', (r) => iso(r.dec)], ['Decided time', (r) => (r.d.claimable ? (r.d.claimable.exact ? 'exact' : 'estimated') : '')],
       ['Source market resolved (UTC)', (r) => iso(r.d.verdict && r.d.verdict.t)], ['Source resolution time', (r) => (r.d.verdict ? (r.d.verdict.exact ? 'exact' : 'not known: when decided on Meridian or earlier') : '')],
-      ['Claimed, paid out (UTC)', (r) => iso(r.claim)], ['Claimed by', (r) => (r.d.claim ? (r.d.claim.by === 'self' ? 'this wallet' : 'the counterparty') : '')],
+      ['Claimed, paid out (UTC)', (r) => iso(r.claim)], ['Claimed by', (r) => (r.d.claim ? (r.d.claim.by === 'self' ? 'this wallet' : 'the counterparty') : '')], ['Claim dated by', (r) => (!r.d.claim ? '' : r.d.claim.paid ? (r.d.claim.by === 'self' ? 'the payout' : 'the payout to the counterparty') : 'the transaction that closed it on-chain' + (r.d.claim.by === 'self' && !r.x.traded ? ' (no payout found)' : ''))],
       ['Booked (UTC)', (r) => iso(r.booked)], ...loc(tz, 'Booked', (r) => r.booked), ['Date basis', () => PR.MODE_FILE[mode]],
       ['Status at period end', (r) => r.status],
       ['Picks', (r) => picksText(r.n)], ['Legs', (r) => r.n.legs], ['Category', (r) => r.n.cat || ''],
@@ -519,7 +600,7 @@
       ...ccyAt(money, 'Net at the decision', (r) => (r.dec != null ? net(r) : null), (r) => r.dec),
       ...ccyAt(money, 'Net at the source resolution', (r) => (r.d.verdict ? net(r) : null), (r) => r.d.verdict.t),
       ...ccyAt(money, 'Net at the claim', (r) => (r.claim != null ? net(r) : null), (r) => r.claim),
-      ['Prediction ID', (r) => r.n.id], ['Pick configuration ID', (r) => r.n.pc || ''], ['Placement tx', (r) => r.n.tx || ''], ['Claim tx', (r) => r.n.stx || ''],
+      ['Prediction ID', (r) => r.n.id], ['Pick configuration ID', (r) => r.n.pc || ''], ['Placement tx', (r) => r.n.tx || ''], ['Claim tx', (r) => (r.d.claim ? r.d.claim.tx : '')],
       // the last column, and only in the file of a wallet that has any: the own stake and the cost are without it
       ...(rows.some((r) => r.x.sponsored > 0) ? [['Stake paid by a sponsor USD (not in the own stake or the cost)', (r) => n6(r.x.sponsored)]] : []),
     ];
@@ -578,7 +659,7 @@
         return { t: it.t, exact: it.exact, booked: it.booked, placed: null, picks: e.q || '', src: 'position tokens held (secondary market)', side: sideText(e.side), tokens: e.tokens, cost: e.cost, value: e.cash, result: it.won ? 'won' : 'lost', pnl: it.pnl, id: e.pc || '', claimAt: it.claimAt };
       }
       const r = it.ref, n = r.x ? r.x.n : null;
-      const value = it.kind === 'won' ? r.stakeW + r.pnlW : it.kind === 'void' ? r.stakeW : 0;
+      const value = r.gone ? 0 : it.kind === 'won' ? r.stakeW + r.pnlW : it.kind === 'void' ? r.stakeW : 0;
       return { t: it.t, exact: it.exact, booked: it.booked, placed: r.t, picks: n ? picksText(n) : '', src: 'own prediction', side: r.maker ? 'market maker' : 'bettor', tokens: null, cost: r.stakeW, value, result: it.kind, pnl: it.pnl, id: n ? n.id : '', claimAt: it.claimAt };
     });
     // under a booked basis the booking can fall before the decision (the source market resolved first): both are given

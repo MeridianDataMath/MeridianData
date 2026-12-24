@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, near } from './_load.mjs';
 
-const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/ledger.js', 'js/tax/fills.js', 'js/tax/funding.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/ledger.js', 'js/tax/fills.js', 'js/tax/funding.js']);
 const L = MD.tax.ledger, PER = MD.tax.periods;
 const DAY = 86400000, HOUR = 3600000, LATER = Date.UTC(2030, 0, 1);
 const USD = 'tok-usd', XAU = 'tok-xau';

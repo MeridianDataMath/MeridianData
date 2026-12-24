@@ -1,8 +1,8 @@
 /* MeridianDataHub — Tax center holdings at an instant: what the wallet held at the period's start and at its end (now,
    for a period still running), for rules that ask for values at a date (a wealth or box-3 return, a year-end value).
    Perps, per margin pool: the cash balance (the archive's level, the one the balance reconciliation uses), the
-   unrealized PnL (the archive's figure: price only), the funding charged and not yet settled, equity both ways, and the
-   positions open (size and average entry from the fills' replay). Meridian Predict at cost (T.predict.holdingsAt), and
+   unrealized PnL (the archive's figure: price only), the funding and the position fees charged and not yet settled, equity
+   both ways, and the positions open (size and average entry from the fills' replay). Meridian Predict at cost (T.predict.holdingsAt), and
    the USDe lots once they are built. Each value in USD and in the report currency at the rate of the local day before
    the instant. Records, not advice: none of these values is in any total of the report. Pure: no DOM, no network (the
    card is view-holdings; the archive's unrealized PnL is read by T.load.upnl). */
@@ -96,13 +96,13 @@
   /**
    * The perps subaccount at instant t. o: {t, now (t is now), levels ({tokenId: level}: the ledger's opening or closing
    * levels), upnl (HO.upnlOf's result; null: not read), unsettled (T.funding.unsettledAt at t; null: the charges could
-   * not be read), live (now: the open positions, whose fundingUsd and positionFeeUsd are the exchange's own unsettled
+   * not be read), fees (T.load.heldFees at t; null or {error}: not read), live (now: the open positions, whose fundingUsd and positionFeeUsd are the exchange's own unsettled
    * funding and position fees, as the account page has them), open (HO.openAt), positions (all, to place a charge's
    * position in its pool), ref}.
    * Returns {t, now, pools: [{tokenId, name, mPerp, cash, upnl, funding (+ received), posFees (+ paid), equity, equityNet,
    * open}], cash, upnl, funding, posFees, equity (cash + unrealized, price only), equityNet (also net of the unsettled
-   * funding, and of the position fees where known), open, fundingFrom ('exchange' | 'charges' | null)}. upnl, funding and
-   * the equities are null where not known; posFees is known only now (the archive keeps no field for them).
+   * funding, and of the position fees where known), open, fundingFrom ('exchange' | 'charges' | null)}. upnl, funding,
+   * posFees and the equities are null where not known.
    */
   HO.perpsAt = (o) => {
     const ref = o.ref || {}, pool = HO.poolOf(ref), mp = T.ledger.mPerpPools(ref);
@@ -132,12 +132,14 @@
       funding = o.unsettled.net; fundingFrom = 'charges';
       for (const x of o.unsettled.byPos.values()) { const tok = pool.get(x.productId || prodOf.get(x.positionId)); if (tok) at(tok).funding += x.amount; }
     }
-    // each open position's own part: its unsettled funding; now also the exchange's unrealized PnL and position fees
+    const fees = !o.live && o.fees && !o.fees.error ? o.fees : null;
+    if (fees) { posFees = fees.net; for (const x of fees.byPos.values()) { const tok = pool.get(x.productId); if (tok) at(tok).posFees += x.amount; } }
+    // each open position's own part: its unsettled funding and position fees; now also the exchange's unrealized PnL
     for (const r of open) {
       const p = liveOf.get(r.positionId), u = o.unsettled ? o.unsettled.byPos.get(r.positionId) : null;
       r.funding = p ? -U.num(p.fundingUsd) : o.unsettled ? (u ? u.amount : 0) : null;
       r.upnl = p ? U.num(p.unrealizedPnl) : null;
-      r.posFees = p ? U.num(p.positionFeeUsd) : null;
+      r.posFees = p ? U.num(p.positionFeeUsd) : fees ? (fees.byPos.has(r.positionId) ? fees.byPos.get(r.positionId).amount : 0) : null;
     }
     const list = Array.from(pools.values()).filter((x) => Math.abs(x.cash) > EPS || Math.abs(x.upnl) > EPS || Math.abs(x.funding) > EPS || Math.abs(x.posFees) > EPS || x.open)
       .sort((a, b) => (a.mPerp === b.mPerp ? (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) : a.mPerp ? 1 : -1));
@@ -190,7 +192,7 @@
   /**
    * Everything the card and the files show. o: {period, now, money, ref, led (null: no perps subaccount), positions,
    * reads (T.load.upnl's reads, one per instant; null while loading), upnlFailed (the reads failed as a whole), D (the
-   * trade detail; null while loading or when it failed), live (the open positions now), prep (T.predict.prepare; null: no
+   * trade detail; null while loading or when it failed), heldFees (that detail's, by instant), live (the open positions now), prep (T.predict.prepare; null: no
    * Predict record), lots ({runs: {transfer, disposal}, names, method, scope, dep} once built)}.
    * Returns {instants: [{key, t, now, label, rate, perps, perpsC, predict, lots}], change, perps (a subaccount), detail
    * (positions from the fills), upnlState ('loading' | 'ok' | 'failed')}.
@@ -203,7 +205,7 @@
       const row = Object.assign({}, x, { rate: HO.rateAt(money, x.t), perps: null, perpsC: null, predict: null, lots: null });
       if (o.led) {
         const open = HO.openAt({ t: x.t, positions: o.positions, reps: o.D ? o.D.reps : null, ref: o.ref });
-        row.perps = HO.perpsAt({ t: x.t, now: x.now, levels: i === 0 ? o.led.levels.opening : o.led.levels.closing, upnl: o.reads ? HO.upnlOf(o.reads[i]) : null, unsettled: x.now ? null : S ? T.funding.unsettledAt(S.charges, x.t) : null, live: x.now ? (o.live || []) : null, open, positions: o.positions, ref: o.ref });
+        row.perps = HO.perpsAt({ t: x.t, now: x.now, levels: i === 0 ? o.led.levels.opening : o.led.levels.closing, upnl: o.reads ? HO.upnlOf(o.reads[i]) : null, unsettled: x.now ? null : S ? T.funding.unsettledAt(S.charges, x.t) : null, fees: !x.now && o.heldFees ? o.heldFees.get(x.t) : null, live: x.now ? (o.live || []) : null, open, positions: o.positions, ref: o.ref });
         const f = (v) => HO.fxAt(money, v, x.t);
         row.perpsC = { cash: f(row.perps.cash), upnl: f(row.perps.upnl), funding: f(row.perps.funding), posFees: f(row.perps.posFees), equity: f(row.perps.equity), equityNet: f(row.perps.equityNet) };
       }
@@ -244,9 +246,9 @@
         add(`Perps cash balance at ${w}`, p.cash, x);
         add(`Perps unrealized PnL at ${w} (price only, before unsettled funding and position fees)`, p.upnl, x);
         add(`Perps funding charged, not settled at ${w} (+ received)`, p.funding, x);
-        if (x.now) add(`Perps position fees accrued, not settled at ${w}`, p.posFees, x);
+        add(`Perps position fees accrued, not settled at ${w}`, p.posFees, x);
         add(`Perps equity at ${w} (cash + unrealized, price only)`, p.equity, x);
-        add(`Perps equity at ${w}, net of unsettled funding` + (x.now ? ' and position fees' : ''), p.equityNet, x);
+        add(`Perps equity at ${w}, net of unsettled funding` + (p.posFees != null ? ' and position fees' : ''), p.equityNet, x);
         out.push([`Perps positions open at ${w}`, p.open.length, '']);
       }
       if (x.predict) {
@@ -261,7 +263,7 @@
     // in the report currency each equity at its instant's rate and each transfer at its own date's
     if (H.change) {
       out.push(['Perps change in equity over the period, deposits and withdrawals taken out (price only)', n6(H.change.price), C ? n6(H.change.priceC) : '']);
-      out.push(['Perps change in equity over the period, deposits and withdrawals taken out (net of unsettled funding)', n6(H.change.net), C ? n6(H.change.netC) : '']);
+      out.push(['Perps change in equity over the period, deposits and withdrawals taken out (net of unsettled funding, and of position fees where known)', n6(H.change.net), C ? n6(H.change.netC) : '']);
     }
     return out;
   };
@@ -282,7 +284,7 @@
       ['Perps cash balance', 'the archive\'s balance per margin pool at the instant (the levels the balance reconciliation uses; a boundary inside an hour reads the end of that hour)'],
       ['Perps unrealized PnL', 'the archive\'s unrealized PnL per margin pool at the instant (its end-of-bucket figure, price only: before funding charged and not settled, and before mPerp position fees accrued); now, its newest bucket'],
       ['Perps unsettled funding', 'funding charged before the instant and settled after it (each hourly charge settles at its position\'s next fill); now, the exchange\'s own figure per open position'],
-      ['Perps position fees not settled', 'known now only (the exchange\'s figure per open position): the archive keeps no field for them, so a past instant\'s equity is before them'],
+      ['Perps position fees not settled', 'each open mPerp position\'s charges (the archive\'s list) since its last fill before the instant, which settled the earlier ones; now, the exchange\'s own figure per open position. Where they could not be read the value is blank and the equity net of unsettled funding is before them'],
       ['Positions open', H.detail ? 'size and average entry at the instant from the replay of each position\'s fills' : 'from the positions list: a position changed since the instant has no size there (the trade detail gives it)'],
       ['Change in equity', 'equity at the end − equity at the start − deposits + withdrawals (their fees included); equals the period\'s net result + the change in unrealized PnL + any balance change the ledger has no entry for'],
       ['Meridian Predict', 'at cost: open predictions at the wallet\'s own stake or collateral, position tokens on undecided picks at their average cost (the wallet\'s ledger replayed to the instant); decided before the instant (by the decision time, settled on Meridian) and not claimed by it: a win\'s payout, a void\'s refund, losses counted, tokens held to the verdict at what they pay. What an open prediction is worth at the instant is not known here'],
@@ -311,7 +313,7 @@
         for (const pl of p.pools) if (pl.upnl != null) add(x, 'Perps unrealized PnL (price only)', pl.name + ' pool', pl.upnl);
         add(x, 'Perps unrealized PnL (price only)', 'all pools', p.upnl, p.upnl == null ? 'the archive\'s unrealized PnL ' + na : 'before funding charged and not settled, and before position fees accrued');
         add(x, 'Perps funding charged, not settled (+ received)', 'all pools', p.funding, p.funding == null ? 'the funding charges could not be read' : p.fundingFrom === 'exchange' ? 'the exchange\'s figure per open position' : 'charged before the instant, settled after it');
-        add(x, 'Perps position fees accrued, not settled', 'all pools', p.posFees, p.posFees == null ? 'not recorded for a past instant' : 'the exchange\'s figure per open position');
+        add(x, 'Perps position fees accrued, not settled', 'all pools', p.posFees, p.posFees == null ? 'the charges could not be read' : x.now ? 'the exchange\'s figure per open position' : 'charged since each open mPerp position\'s last fill before the instant, settled after it');
         add(x, 'Perps equity (cash + unrealized, price only)', 'all pools', p.equity);
         add(x, 'Perps equity, net of unsettled funding' + (p.posFees != null ? ' and position fees' : ''), 'all pools', p.equityNet, p.posFees == null && p.equityNet != null ? 'before position fees accrued and not settled' : '');
         add(x, 'Perps positions open', '', null, '', p.open.length);
@@ -345,7 +347,7 @@
         ['Opened (UTC)', (r) => iso(r.r.opened)], ...(tz === 'UTC' ? [] : [['Opened (' + tz + ')', (r) => TZ.fmt(r.r.opened, tz, 'iso')]]),
         ['Funding charged, not settled USD (+ received; now: the exchange\'s)', (r) => n6(r.r.funding)],
         ['Unrealized PnL USD (now only: the exchange\'s, price only)', (r) => n6(r.r.upnl)],
-        ['Position fees not settled USD (now only: the exchange\'s)', (r) => n6(r.r.posFees)],
+        ['Position fees not settled USD (now: the exchange\'s)', (r) => n6(r.r.posFees)],
         ['Position ID', (r) => r.r.positionId]],
       rows: pos,
     };

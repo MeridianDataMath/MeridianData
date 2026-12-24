@@ -33,6 +33,7 @@
     prices: ['Polymarket\'s prices at the moment of each bet', 'the newest predictions show no vig yet'],
     'settlement-times': ['when wins were decided', 'the pages estimate it from the questions\' end'],
     redemptions: ['when wallets cashed in tokens they had bought', 'the tax center dates those claims by the latest one it knows'],
+    payouts: ['when the payouts of the newest wins arrived', 'the tax center dates them by their settlement for now'],
     claims: ['the winnings still to claim, by token balance', 'every win Meridian does not mark as claimed counts instead, which can read too high'],
     'claims-onchain': ['the on-chain check of the winnings still to claim', 'Meridian\'s own balances stand unchecked'],
     'condition-counts': ['how many questions Meridian lists', 'the count is left out'],

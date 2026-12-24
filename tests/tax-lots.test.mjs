@@ -8,7 +8,7 @@ import path from 'node:path';
 import { load, near, root, cpu } from './_load.mjs';
 import { perps, events as fixtureEvents } from './_tax-fixture.mjs';
 
-const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/summary.js', 'js/tax/exports.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/summary.js', 'js/tax/exports.js']);
 const P = MD.predict, T = MD.tax, LO = T.lots, PR = T.predict, EX = T.exports, FX = T.fx;
 const DAY = 86400000, HOUR = 3600000;
 const USD = FX.money(null, 'UTC');
@@ -162,6 +162,9 @@ test('UK pooling runs with one pool for everything only: a move between pools ne
   const scope = (o) => Object.fromEntries(LO.describe(Object.assign({ res, period: per, tz: 'UTC', money: USD, now: per.end }, o)))['Scope of the data'];
   assert.match(scope({}), /and its Predict wallet;/);
   assert.match(scope({ predFailed: true }), /and not its Predict wallet \(the Meridian Predict data did not load\)/);
+  // a wallet with several subaccounts: "one pool" is one for what this report sees, and the scope of the data names the rest
+  assert.doesNotMatch(scope({}), /other subaccounts/); assert.match(scope({ others: ['s-2', 's-3'] }), /nor what the wallet holds in its other subaccounts \(s-2, s-3\): each has lots of its own in its own report$/);
+  assert.match(uk.Scope, /^one pool: every unit this report sees \(the perps subaccount, the Predict wallet and the wallet outside Meridian\)/);
 });
 const U = (l, f) => l.reduce((a, x) => a + f(x), 0);
 
@@ -191,7 +194,7 @@ test('usdeEvents: opening lots in the report currency, in USD, or in another cur
   assert.equal(LO.cleanLot({ at: 'x', date: '2026-01-01', units: -1, cost: 1 }), null);
 });
 
-test('usdeEvents: each pool\'s events against the ledger\'s balance, now or at the last whole UTC day before a past cutoff', () => {
+test('usdeEvents: each pool\'s events against the ledger\'s balance at the last whole UTC day before the cutoff, in a running period too', () => {
   const ref = { byId: { x: { id: 'x', displayTicker: 'BTC-USD', quoteTokenAddress: '0xAA' } }, tokenById: { u: { id: 'u', address: '0xaa', name: 'USD', depositEnabled: true } } };
   const d1 = Date.UTC(2026, 6, 1), d2 = d1 + DAY, d3 = d2 + DAY;
   const Dp = { byPos: new Map(), unassigned: [], rows: [{ t: d2 + HOUR, productId: 'x', gross: 5, ticker: 'BTC-USD', long: true, positionId: 'p' }, { t: d3 + HOUR, productId: 'x', gross: -2, ticker: 'BTC-USD', long: true, positionId: 'p' }], funding: { S: { list: [] } }, fees: { list: [], unmatched: [] } };
@@ -199,8 +202,15 @@ test('usdeEvents: each pool\'s events against the ledger\'s balance, now or at t
   const dayRows = [{ time: d1, tokenId: 'u', balance: '100' }, { time: d2, tokenId: 'u', balance: '105' }, { time: d3, tokenId: 'u', balance: '103' }];
   const past = LO.usdeEvents({ perps: { D: Dp, ev, ref, dayRows }, tz: 'UTC', money: USD, cutoff: d3 + 12 * HOUR, now: d3 + 40 * DAY });
   assert.deepEqual(past.check.map((c) => [c.name, c.events, c.ledger, c.at]), [['USD', 105, 105, d3]], 'events before 3 Jul against the row of 2 Jul');
-  const live = LO.usdeEvents({ perps: { D: Dp, ev, ref, dayRows }, tz: 'UTC', money: USD, cutoff: d3 + 12 * HOUR, now: d3 + 12 * HOUR });
-  assert.deepEqual(live.check.map((c) => [c.events, c.ledger, c.diff]), [[103, 103, 0]], 'the level now');
+  // a fill after the fills were read and before the balance was: today's row has it, the events do not
+  const live = LO.usdeEvents({ perps: { D: Dp, ev, ref, dayRows: dayRows.slice(0, 2).concat([{ time: d3, tokenId: 'u', balance: '90' }]) }, tz: 'UTC', money: USD, cutoff: d3 + 12 * HOUR, now: d3 + 12 * HOUR });
+  assert.deepEqual(live.check.map((c) => [c.events, c.ledger, c.diff, c.at]), [[105, 105, 0, d3]], 'not the level now: a fill between two reads is no gap');
+  assert.equal(LO.offText(live.check), null);
+  // minutes into a new UTC day the day before may still be written: it is left for later
+  assert.deepEqual(LO.usdeEvents({ perps: { D: Dp, ev, ref, dayRows }, tz: 'UTC', money: USD, cutoff: d3 + 5 * 60000, now: d3 + 5 * 60000 }).check.map((c) => [c.events, c.ledger, c.at]), [[100, 100, d2]]);
+  // a pool that is off by a cent or more is named, as the card and the files say it
+  const less = LO.usdeEvents({ perps: { D: Object.assign({}, Dp, { rows: Dp.rows.slice(1) }), ev, ref, dayRows }, tz: 'UTC', money: USD, cutoff: d3 + 12 * HOUR, now: d3 + 40 * DAY });
+  assert.match(LO.offText(less.check), /^the perps flows here do not add up to the exchange's balance in: USD pool [-−]\$5\.00 \(/);
   assert.equal(live.names['pool:0xaa'], 'USD');
   assert.deepEqual(live.events.map((e) => [e.kind, e.dir, e.loc || e.from + '>' + e.to]), [['deposit', 'move', 'out>pool:0xaa'], ['gain', 'in', 'pool:0xaa'], ['loss', 'out', 'pool:0xaa']]);
 });
@@ -274,6 +284,48 @@ test('PR.cash: the Predict wallet\'s USDe; with everything claimed and redeemed 
   // nothing is USDe before it is claimed or redeemed
   const open = PR.prepare({ norms: [mk({ id: 'q1', predictor: W, counterparty: X, stake: 3, cp: 3, t: T0, verdict: 'PREDICTOR_WINS', decidedAt: T0 + DAY })], trades: [], addr: W });
   assert.deepEqual(PR.cash(open).map((c) => c.kind), ['stake']);
+});
+
+test('transfers of the Predict wallet are moves: their units keep their lots, never a disposal under either reading; the payment of a token trade counts once', () => {
+  const T0 = Date.UTC(2026, 7, 3), far = B(7);
+  const lost = mk({ id: 's1', predictor: W, counterparty: X, stake: 100, cp: 100, t: T0 + DAY, verdict: 'COUNTERPARTY_WINS', decidedAt: T0 + 2 * DAY, claimedAt: T0 + 2 * DAY + HOUR }), other = mk({ id: 's9', predictor: B(3), counterparty: X, stake: 5, cp: 15, t: T0 + DAY });
+  const buy = Object.assign(trade({ t: T0 + 2 * DAY, seller: B(3), buyer: W, tokens: 20, paid: 9, n: other }), { tx: '0xBuy' });
+  // as the wallet file has them: newest first, what the trade paid among them under the trade's own transaction
+  const cash = { at: T0 + 5 * DAY, xfN: 3, xf: [[T0 + 4 * DAY, -300, far, '0xout'], [T0 + 2 * DAY, -9, B(3), '0xbuy'], [T0, 500, far, '0xin']], bh: [[T0 - DAY, 0], [T0 + 5 * DAY, 91]] };
+  const of = (c) => PR.prepare({ norms: [lost, other], trades: [buy], addr: W, cash: c }), prep = of(cash), ended = { start: T0, end: T0 + 5 * DAY }, opening = [{ at: 'predict', date: '2026-07-01', units: 500, cost: 450, ccy: 'USD' }];
+  assert.deepEqual(PR.cash(prep).map((c) => [c.kind, c.amount, !!c.move]), [['received', 500, true], ['stake', -100, false], ['buy', -9, false], ['sent', -300, true]]);
+  const events = (p) => LO.usdeEvents({ cash: PR.cash(p), transfers: p.transfers, opening, tz: 'UTC', money: USD, cutoff: T0 + 6 * DAY });
+  // a lot entered as in the Predict wallet waits outside for the transfer that brings it in: it would count twice
+  const x = events(prep);
+  assert.deepEqual(x.events.map((e) => [e.kind, e.dir, e.loc || e.from + '>' + e.to, e.units]), [['opening', 'in', 'out', 500], ['received', 'move', 'out>predict', 500], ['stake', 'out', 'predict', 100], ['buy', 'out', 'predict', 9], ['sent', 'move', 'predict>out', 300]]);
+  for (const reading of LO.READINGS) for (const scope of LO.SCOPES) {
+    const r = LO.run(x.events, { method: 'fifo', scope, reading, tz: 'UTC' }), msg = reading + ' ' + scope;
+    assert.deepEqual(r.disposals.map((d) => [d.kind, d.units, +d.costUsd.toFixed(6), new Date(d.pieces[0].acqT).toISOString().slice(0, 10)]), [['stake', 100, 90, '2026-07-01'], ['buy', 9, 8.1, '2026-07-01']], msg);
+    near(assert, U(r.pools, (p) => p.units), 391, 1e-9, msg + ': what was sent out is still the wallet\'s'); assert.equal(r.uncovered.n, 0, msg);
+  }
+  assert.deepEqual(LO.facts(x.events, T0, T0 + 6 * DAY).wraps, 0, 'no deposit or withdrawal');
+  // the wallet's flows against its recorded balance: 500 − 100 − 9 − 300
+  assert.deepEqual(x.predict, { at: T0 + 5 * DAY, events: 91, balance: 91, diff: 0 }); assert.equal(LO.predictOffText(x.predict), null); assert.equal(PR.transfersNote(prep, ended), null);
+  const less = events(of(Object.assign({}, cash, { bh: [[T0 + 5 * DAY, 141]] })));
+  assert.match(LO.predictOffText(less.predict), /^the Predict wallet's flows here are 50\.00 USDe below its recorded balance of 2026-08-08 /);
+  // a recorded balance runs behind (0xf449…: a 50 USDe stake placed 24 minutes before it was not in it): the flows agree with
+  // it where they stood there in the six hours before, not a day before, and a balance they never stood at is still a gap
+  const late = (h, b) => events(of(Object.assign({}, cash, { bh: [[T0 + 4 * DAY + h * HOUR, b]] }))).predict;
+  assert.deepEqual([late(0.4, 391), late(5, 391), late(0, 391)].map((p) => [p.events, p.diff, LO.predictOffText(p)]), [[391, 0, null], [391, 0, null], [391, 0, null]]);
+  assert.match(LO.predictOffText(late(7, 391)), /300\.00 USDe below/); assert.match(LO.predictOffText(late(0.4, 241)), /150\.00 USDe below/, 'the gap as it is at that time'); assert.deepEqual(late(5, 91).events, 91);
+  assert.deepEqual(of(Object.assign({}, cash, { bh: [] })).transfers.bh, [[T0 + 5 * DAY, 0]], 'a history left out held nothing on any day');
+  // what the file lacks is named: transfers older than it keeps (the lot then stays where it was entered, nothing is compared),
+  // none read yet, or read before the period was over
+  const cut = of(Object.assign({}, cash, { xfN: 9 })), y = events(cut);
+  assert.equal(y.events[0].loc, LO.PREDICT); assert.equal(y.predict, null); assert.match(PR.transfersNote(cut, ended), /^the snapshot keeps only the newest transfers of the Predict wallet \(from 2026-08-03 00:00 UTC on\)/);
+  assert.match(PR.transfersNote(of(undefined), ended), /^the snapshot has not read the transfers of the Predict wallet yet: USDe sent out of it still counts as held there/);
+  assert.match(PR.transfersNote(prep, { start: T0, end: T0 + 9 * DAY }), /^the transfers of the Predict wallet were read at 2026-08-08 00:00 UTC, before the period ended/);
+  assert.equal(PR.transfersNote(prep, { start: T0, end: T0 + 9 * DAY, ongoing: true }), null, 'a running period: the card says when they were read');
+  assert.deepEqual(PR.gaps(of(undefined), { period: ended, claims: true }), [], 'only the lots go by them'); assert.equal(PR.gaps(of(undefined), { period: ended, transfers: true }).length, 1);
+  // and the lots' own methodology says how they are read
+  const res = LO.run(x.events, { method: 'fifo', scope: 'pool', tz: 'UTC' }), rows = (c) => Object.fromEntries(LO.describe(Object.assign({ res, events: x.events, period: { start: T0, end: T0 + 6 * DAY, startText: 'a', endText: 'b' }, tz: 'UTC', money: USD, pw: W, now: T0 + 7 * DAY }, c)));
+  assert.match(rows({ transfers: prep.transfers })['Transfers of the Predict wallet'], /^2 in or out, read 2026-08-08 00:00 UTC: moves between it and the wallet outside Meridian under both readings, never a disposal/);
+  assert.match(rows({})['Transfers of the Predict wallet'], /^not in the snapshot/); assert.equal('Transfers of the Predict wallet' in rows({ pw: null }), false);
 });
 
 test('PR.cash on four real wallets (snapshot files): stakes, purchases and sales as the record has them, every amount a number', () => {
@@ -394,6 +446,21 @@ test('FX.usde: the published file when the deploy wrote one; DefiLlama from the 
   assert.equal(seen.filter(([u]) => u.startsWith('https://coins')).length, 1, 'the second read within the hour is cached');
   assert.ok(seen.length > n);
   for (const [, m] of seen) assert.ok(!m || m === 'GET');
+  T.cache.clear();
+});
+
+test('FX.usde from DefiLlama itself past 500 days: a year at a time, as the deploy reads it', async () => {
+  const seen = [], now = Date.UTC(2027, 9, 14, 6);
+  const fetchL = async (url) => {
+    if (/^data\/fx\//.test(url)) return { ok: true, status: 200, headers: { get: () => 'text/html' }, json: async () => { throw new Error('html'); } };
+    const q = new URL(url).searchParams, start = +q.get('start'), span = +q.get('span'), prices = []; seen.push([start, span]);
+    for (let t = start; prices.length < span && t * 1000 < now; t += 86400) prices.push({ timestamp: t + 20, price: 0.999 + (t % 7) / 1e4 });
+    return { ok: span <= 500, status: span <= 500 ? 200 : 400, json: async () => ({ coins: { x: { symbol: 'USDe', prices } } }) };
+  };
+  T.cache.clear();
+  const px = await FX.usde({ tz: 'UTC', now, fetch: fetchL, storage: null });
+  assert.equal(px.via, 'defillama'); assert.equal(px.table.d.length, 501); assert.deepEqual([px.table.d[0], px.latest.date], ['2026-06-01', '2027-10-14']);
+  assert.deepEqual(seen, [[Date.UTC(2026, 5, 1) / 1000, 366], [Date.UTC(2027, 5, 1) / 1000, 137]]);
   T.cache.clear();
 });
 

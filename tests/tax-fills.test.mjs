@@ -9,7 +9,7 @@ import path from 'node:path';
 import { load, near, root } from './_load.mjs';
 import { perps, events, ledger } from './_tax-fixture.mjs';
 
-const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/exports.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/exports.js']);
 const U = MD.util, T = MD.tax, F = T.fills, PER = T.periods;
 const at = (s) => Date.parse(s);
 const LATER = Date.UTC(2030, 0, 1);
@@ -299,6 +299,51 @@ test('the event loader: liquidated positions read from their own fills, a closed
     assert.equal(asked[1], e1.to - 1, 'the second read starts where the first ended');
     assert.equal(e2.fills.length, d.fills.length, 'no fill lost or doubled');
     assert.equal(calls.positionFills.length, 2, 'the liquidated position read once per range');
+  } finally { Object.assign(A, saved); }
+});
+
+test('the event loader: a position that went on after a past period is read from its own fills where its replay is a guess or a day is off, up to the period\'s end and no further', async () => {
+  const A = MD.api, saved = { positions: A.positions, page: A.page, pageOne: A.pageOne, fundingCharges: A.fundingCharges, positionFills: A.positionFills, history: A.history };
+  const P = utc('2026-10-10', '2026-10-12'), t = (s) => at('2026-10-' + s + ':00Z');
+  const one = (id, side, a, b, productId, size = 0, totals = {}) => pos(id, side, t(a), t(b), size, Object.assign({ productId }, totals));
+  // btc: a long of 3 closed on the 9th by a sale of 5, which opened a short of 2; its opening is older than what is read
+  const positions = [one('older', '0', '08T10:00', '09T12:00', 'btc', 0, { totalIncreaseQuantity: '3', totalDecreaseQuantity: '3', totalIncreaseNotional: '270', realizedPnl: '30' }), one('flipped', '1', '09T12:00', '15T00:00', 'btc'), one('fine', '0', '09T08:00', '16T00:00', 'eth', 1), one('gap', '0', '08T20:00', '13T09:00', 'sol')];
+  const f = (id, s, side, qty, price, productId, pnl) => fill(id, t(s), side, qty, price, 0, { productId, realizedPnl: pnl == null ? null : String(pnl) });
+  const own = {
+    flipped: [f('b1', '09T12:00', '1', 2, 100, 'btc'), f('b2', '10T03:00', '1', 2, 110, 'btc'), f('b3', '11T05:00', '0', 1, 102, 'btc', 3), f('b4', '13T05:00', '0', 1, 100, 'btc', 5), f('b5', '14T05:00', '0', 1, 100, 'btc', 5), f('b6', '15T00:00', '0', 1, 100, 'btc', 5)],
+    gap: [f('s1', '08T20:00', '0', 10, 10, 'sol'), f('s2', '09T20:00', '0', 10, 12, 'sol'), f('s3', '12T10:00', '1', 5, 13, 'sol', 10), f('s4', '13T09:00', '1', 15, 13, 'sol', 30)],
+  };
+  // the order fills (no realized PnL on them): the sale of 5 whole, and one fill of the sol position missing
+  const orders = [f('a1', '08T10:00', '0', 3, 90, 'btc'), f('b1', '09T12:00', '1', 5, 100, 'btc'), own.flipped[1], own.flipped[2], own.gap[0], own.gap[2], f('e1', '09T08:00', '0', 2, 50, 'eth'), f('e2', '11T09:00', '1', 1, 57, 'eth')].map(({ realizedPnl, ...x }) => x);
+  const rows = [['08', 0], ['09', 30], ['10', 30], ['11', 40], ['12', 50]].map(([d, realizedPnl]) => ({ time: t(d + 'T00:00'), tokenId: 'usd', realizedPnl, balance: realizedPnl }));
+  const ref = { byId: Object.fromEntries(['btc', 'eth', 'sol'].map((id) => [id, { id, quoteTokenAddress: '0xusd' }])), tokenById: { usd: { id: 'usd', address: '0xusd', depositEnabled: true, name: 'USD' } } };
+  const led = T.ledger.build({ balance: rows, volume: [], ref, period: P }), asked = [], whole = [];
+  A.positions = async () => Object.assign(positions.slice(), { truncated: false });
+  A.page = async (base, path, q) => Object.assign(path === '/v1/order/fill' ? orders.filter((x) => x.createdAt > q.createdAfter && x.createdAt < q.createdBefore) : [], { truncated: false });
+  A.pageOne = async (base, path, q, o) => { asked.push([path, q.positionId, q.order, o.cursor]); const l = own[q.positionId], i = U.num(o.cursor); return { rows: l.slice(i, i + 2), hasNext: i + 2 < l.length, nextCursor: String(i + 2) }; };
+  A.fundingCharges = async () => []; A.history = async () => []; A.positionFills = async (id) => { whole.push(id); return []; };
+  try {
+    const o = { start: P.start, end: P.end, ref, dayRows: rows, days: led.days }, detail = (ev) => F.disposals(ev, { ledger: led, period: P, ref, tz: 'UTC' });
+    const ev = await T.load.events('later', o), D = detail(ev);
+    // the guess first; then the 12th alone is off, and only the position with fills that day is read (the eth one has none)
+    const path = '/v1/position/fill';
+    assert.deepEqual(asked, [[path, 'flipped', 'asc', null], [path, 'flipped', 'asc', '2'], [path, 'gap', 'asc', null], [path, 'gap', 'asc', '2']], 'oldest first, no page after the one that passes the end');
+    assert.deepEqual(whole, []); assert.deepEqual(Array.from(ev.posFills, ([id, l]) => [id, l.map((x) => x.id)]), [['flipped', ['b1', 'b2', 'b3']], ['gap', ['s1', 's2', 's3']]]);
+    assert.deepEqual(D.day.bad, []); assert.deepEqual(D.inP.map((r) => [r.positionId, r.gross]), [['flipped', 3], ['fine', 7], ['gap', 10]]); assert.equal(D.reps.get('flipped').sizeAt(P.end), 3);
+    // without the ledger's days only the guess is read: the 12th stays off, and is named
+    const D1 = detail(await T.load.events('no-days', Object.assign({}, o, { days: null }))); assert.deepEqual(D1.day.bad.map((b) => new Date(b.seg.t0).toISOString().slice(0, 10)), ['2026-10-12']);
+    // the whole history for the USDe lots checks its days itself (T.ledger.realizedDays); it holds the long's opening, so the
+    // sale is split right and only the fill that is missing costs a read
+    A.history = async () => rows; asked.length = 0;
+    const L = await T.load.lifetime('life', { first: t('08T10:00'), end: P.end, ref }); assert.deepEqual(asked.map((x) => x[1]), ['gap', 'gap']); assert.deepEqual(L.D.inP.filter((r) => r.positionId === 'gap').map((r) => r.gross), [10]);
+    assert.deepEqual(T.ledger.realizedDays(rows, t('10T00:00'), t('12T12:00')), [{ t0: t('10T00:00'), t1: t('11T00:00'), realizedPnl: 0 }, { t0: t('11T00:00'), t1: t('12T00:00'), realizedPnl: 10 }], 'whole days within the span only');
+    // a real account over a past stretch with positions open at its end: its days add up, so nothing more is asked for
+    const d = perps('perps-0x2f46-to-2026-10-01.json'), Q = utc('2026-09-01', '2026-09-24'); asked.length = 0;
+    A.positions = async () => Object.assign(d.positions.slice(), { truncated: false }); A.positionFills = async (id) => Object.assign(d.pfOf(id), { truncated: false }); A.history = async () => d.balance;
+    A.page = async (base, path2, q) => Object.assign(path2 === '/v1/order/fill' ? d.fills.filter((x) => U.num(x.createdAt) > q.createdAfter && U.num(x.createdAt) < q.createdBefore) : [], { truncated: false });
+    const lq = ledger(MD, d, Q), e2 = await T.load.events(d.sid + '-sep', { start: Q.start, end: Q.end, ref: d.ref, dayRows: d.balance, days: lq.days });
+    assert.ok(e2.touched.filter((p) => U.num(p.updatedAt) >= Q.end).length >= 5, 'positions that went on after it'); assert.deepEqual(asked, []);
+    assert.deepEqual(F.disposals(e2, { ledger: lq, period: Q, ref: d.ref, tz: 'UTC' }).day.bad, []);
   } finally { Object.assign(A, saved); }
 });
 

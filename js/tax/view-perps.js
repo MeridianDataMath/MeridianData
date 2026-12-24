@@ -74,8 +74,8 @@
     const openNow = positions.filter((p) => U.num(p.size) !== 0);
     const openAtEnd = current ? openNow : positions.filter((p) => U.num(p.createdAt) < end && (U.num(p.size) !== 0 || U.num(p.updatedAt) >= end));
     // now, as on the account page: net of unsettled funding and position fees. A period that has ended takes the
-    // archive's unrealized PnL at its end instead (ctx.upnlEnd, price only: the archive keeps no unsettled funding or
-    // position fees); the tile line and the Holdings card read them, never Net result or the reconciliation
+    // archive's unrealized PnL at its end instead (ctx.upnlEnd, price only: before unsettled funding and position
+    // fees); the tile line and the Holdings card read them, never Net result or the reconciliation
     const openUpnl = U.sum(openNow, (p) => U.num(p.unrealizedPnl) - U.num(p.fundingUsd) - U.num(p.positionFeeUsd));
     let upnlEnd = ctx.upnlEnd ? undefined : null;   // undefined while it loads, null when it could not be read
 
@@ -141,7 +141,8 @@
         out.push(amber('Realized PnL outside the disposals: ', h('b', fmtC(X.outside.C, { sign: true })), `. The exchange's ledger has ${fmtC(TC.realized, { sign: true })} for the period; the disposals add up to ${fmtC(X.gainsC + X.lossesC, { sign: true })}.`
           + (D.day.bad.length ? ` The UTC days that do not reconcile: ${daysTxt}.` : '') + (Math.abs(X.outside.shift) >= 0.01 ? ` Fills in the hour a boundary cuts in its middle count by their exact time here and by the hour in the ledger (${U.fmtUsd(-X.outside.shift, { sign: true, dp: 2 })}).` : '')));
       }
-      if (D.fees.bad.length || D.fees.unmatched.length) out.push(amber(`Position fees of ${plural(D.fees.bad.length || D.fees.unmatched.length, 'UTC day')} could not be matched to the fills of their pool, so the position fees inside those disposals are incomplete; the Fees figures above come from the ledger and are complete.`));
+      // (by the ledger's days, as the files say it: an hour's fee without a fill can be from before a period that starts inside that hour)
+      if (D.fees.bad.length) out.push(amber(`Position fees of ${plural(D.fees.bad.length, 'UTC day')} could not be matched to the fills of their pool, so the position fees inside those disposals are incomplete; the Fees figures above come from the ledger and are complete.`));
       if (D.funding.fig.fallback.length) out.push(amber(`${plural(D.funding.fig.fallback.length, 'day')} netted per day: settlement detail unavailable (${D.funding.S ? 'the settlements found do not add up to the exchange\'s ledger' : 'the hourly funding charges could not be read'}), so received and paid there are that day's net.`));
       if (w.length) out.push(amber('Incomplete trade detail: ' + w.join('; ') + '. The ledger figures above are complete; the per-disposal tables and exports are marked.'));
       U.replace(checksEl, ...out);
@@ -200,7 +201,7 @@
       const otherCols = cols('Section'); otherCols[0] = { key: 'c', label: 'Section', render: (x) => h('div', x.label, folded(x)) };
       U.replace(classWrap, ...tables,
         other.length ? h('div', h('div.small.dim', { style: { margin: '0 0 6px' } }, 'Other sections, each on its own: not summed with perps or with each other'), h('div.card.tight', tableRoles(UI.table({ phone: false, cols: otherCols, rows: other })))) : null,
-        h('div.dim.small', { style: { marginTop: '8px' } }, 'Each perps disposal (a reduction, partial close, liquidation or auto-deleverage) is counted once, on its own date, after its own trading fees. Proceeds and costs are its cash flows, not notional: credits are a positive result (and, inside, funding received), debits a negative result and its fees (and, inside, funding paid and position fees). Gains add up the positive results, losses the negative ones. Both readings of funding and position fees are shown and neither is marked as the one that applies. Meridian Predict: proceeds are what each result paid (a loss pays nothing), costs its stake, collateral or average cost. Classes by the market\'s base token; which box or line a class goes in is not said here.'));
+        h('div.dim.small', { style: { marginTop: '8px' } }, 'Each perps disposal (a reduction, partial close, liquidation or auto-deleverage) is counted once, on its own date, after its own trading fees. Proceeds and costs are its cash flows, not notional: credits are a positive result (and, inside, funding received), debits a negative result and its fees (and, inside, funding paid and position fees). Gains add up the positive results, losses the negative ones. Both readings of funding and position fees are shown and neither is marked as the one that applies. Meridian Predict: proceeds are what each result paid (a loss pays nothing), costs its stake, collateral or average cost. Classes are this site\'s market categories (every cross-margin market is a crypto perp); which box or line a class goes in is not said here.'));
     };
 
     // ---- monthly / quarterly ----
@@ -375,12 +376,12 @@
       const ac = new AbortController(); const stop = () => ac.abort();
       ctx.signal.addEventListener('abort', stop); ctx.onCleanup(() => ctx.signal.removeEventListener('abort', stop));
       const prog = TUI.progress(evLine, stop);
-      const say = (s) => prog.set('Loading trade detail: ' + [s.fillPages ? `fills ${plural(s.fillPages, 'page')}` + (s.fillRows ? ` (${U.fmtNum(s.fillRows, 0)})` : '') : 'fills…', s.posTotal ? `positions ${s.posDone}/${s.posTotal}` : null, s.fundTotal ? `funding ${s.fundDone}/${s.fundTotal}` : null].filter(Boolean).join(' · '));
+      const say = (s) => prog.set('Loading trade detail: ' + [s.fillPages ? `fills ${plural(s.fillPages, 'page')}` + (s.fillRows ? ` (${U.fmtNum(s.fillRows, 0)})` : '') : 'fills…', s.posTotal ? `positions ${s.posDone}/${s.posTotal}` : null, s.fundTotal ? `funding ${s.fundDone}/${s.fundTotal}` : null, s.feeTotal ? `position fees ${s.feeDone}/${s.feeTotal}` : null].filter(Boolean).join(' · '));
       say({ fillPages: 0 });
       // a fiscal year still running is kept under its own end (the next year's start), not under now, so a later report of
       // it (a currency change, a remount) reads only what happened since (T.load.events' extension) instead of all of it
       const keyEnd = mode === 'year' && period.ongoing ? T.periods.fyStart(period.preset, period.year + 1, tz) : null;
-      evPromise = T.load.events(sid, { start, end, keyEnd, ref, dayRows: ctx.arch.balance, signal: ac.signal, progress: say }).then((x) => {
+      evPromise = T.load.events(sid, { start, end, keyEnd, ref, dayRows: ctx.arch.balance, days: led.days, heldAt: T.holdings.instants(period, now).filter((x) => !x.now).map((x) => x.t), signal: ac.signal, progress: say }).then((x) => {
         ev = x; D = F.disposals(ev, { ledger: led, period, ref, tz, fx: money.fx });
         // every report-currency total from the same events, each at its own local date (the ledger's whole-day
         // conversion stays only where the detail does not add up): the tiles, months, quarters, summary and holdings

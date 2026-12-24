@@ -9,7 +9,7 @@ import path from 'node:path';
 import { load, near, root } from './_load.mjs';
 import { perps, events, ledger } from './_tax-fixture.mjs';
 
-const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/holdings.js', 'js/tax/summary.js', 'js/tax/methodology.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/holdings.js', 'js/tax/summary.js', 'js/tax/methodology.js']);
 const U = MD.util, T = MD.tax, S = T.summary, M = T.methodology, F = T.fills, FU = T.funding;
 const DAY = 86400000, LATER = Date.UTC(2030, 0, 1);
 const USD = T.fx.money(null, 'UTC');

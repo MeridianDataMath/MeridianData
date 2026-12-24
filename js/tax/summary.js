@@ -11,7 +11,7 @@
 
   /** the classes in the order the tables list them; any other market is 'Other · <ticker>', after them */
   S.CLASSES = ['Crypto perps', 'Commodity mPerps', 'Equity-ETF mPerps'];
-  /** A market's class, by its base token (BTC, ETH, SOL, HYPE · XAU, XAG · SPY, QQQ). */
+  /** A market's class: the site's own category of the market (T.fills.classOf). */
   S.classOf = (prod) => T.fills.classOf(prod);
   S.READINGS = ['separate', 'inside'];
   S.READING_LABEL = { separate: 'Funding and position fees as separate items', inside: 'Funding and position fees inside the result' };
@@ -157,7 +157,7 @@
   S.classNotes = () => [
     ['Gains and losses by class', 'each perps disposal counted once, on its own date, after its own trading fees; proceeds and costs are its cash flows (credits: a positive result, funding received when inside; debits: a negative result, fees, funding paid and position fees when inside), not notional; gains are the sum of the positive results, losses of the negative ones; both readings of funding and position fees are given, neither marked as the one that applies'],
     ['Predict in the classes', 'per result booked in the period under each date basis: proceeds are what it paid (a win\'s payout, a void\'s refund, a sale\'s price; a loss pays nothing), costs the wallet\'s own stake, collateral or average cost'],
-    ['Classes', 'by the market\'s base token: BTC, ETH, SOL, HYPE: crypto perps; XAU, XAG: commodity mPerps; SPY, QQQ: equity-ETF mPerps; any other market by its ticker; perps, Predict and USDe lots are never summed together'],
+    ['Classes', 'by the category this site files the market under: every cross-margin market is a crypto perp (a newly listed coin included); an mPerp (isolated margin) is a commodity mPerp (gold, silver) or an equity-ETF mPerp (SPY, QQQ) by its base asset; any other market by its ticker; perps, Predict and USDe lots are never summed together'],
   ];
   /** The 'Gains and losses by class' file (a site report). ctx: as S.classRows, plus fname and warnings. */
   S.classFile = (ctx) => ({ name: ctx.fname('gains-losses-by-class'), sections: [{ title: 'Gains and losses by class', columns: classColumns(ctx.money), rows: S.classRows(ctx) }], warnings: (ctx.warnings || []).slice(), extra: S.classNotes() });

@@ -248,15 +248,17 @@
     name: 'DefiLlama USDe/USD daily price (USDe on Ethereum, 0x4c9e…68b3)', short: 'DefiLlama',
     rule: 'the price at 00:00 UTC of each local date, or of the last date before it',
   };
-  /** DefiLlama's chart answer as {dates, prices}: each point dated by the UTC midnight it is nearest to (DefiLlama
-   *  stamps them within minutes of it, either side), one per date, ascending. */
+  /** DefiLlama's chart answer (or its answers for one range after the other) as {dates, prices}: each point dated by the
+   *  UTC midnight it is nearest to (DefiLlama stamps them within minutes of it, either side), one per date, ascending. */
   FX.fromLlama = (raw) => {
-    const coin = raw && raw.coins ? Object.values(raw.coins)[0] : null;
     const by = new Map();
-    for (const p of (coin && coin.prices) || []) {
-      const ts = Number(p.timestamp) * 1000, v = Number(p.price);
-      if (!Number.isFinite(ts) || !(v > 0)) continue;
-      by.set(new Date(Math.round(ts / 86400000) * 86400000).toISOString().slice(0, 10), v);
+    for (const a of [].concat(raw)) {
+      const coin = a && a.coins ? Object.values(a.coins)[0] : null;
+      for (const p of (coin && coin.prices) || []) {
+        const ts = Number(p.timestamp) * 1000, v = Number(p.price);
+        if (!Number.isFinite(ts) || !(v > 0)) continue;
+        by.set(new Date(Math.round(ts / 86400000) * 86400000).toISOString().slice(0, 10), v);
+      }
     }
     const dates = Array.from(by.keys()).sort();
     return { dates, prices: dates.map((d) => by.get(d)) };
@@ -401,7 +403,7 @@
 
   /**
    * The USDe/USD daily price (the lots' market valuation): the file the deploy publishes (data/fx/usde-usd.json), else
-   * DefiLlama read from the browser, cached in sessionStorage as {at, raw} for an hour (one small GET). o: {tz, now,
+   * DefiLlama read from the browser, cached in sessionStorage as {at, raw} for an hour (one small GET a year). o: {tz, now,
    * signal, fetch, storage}. Returns FX.usdePrices(…) with via 'file' or 'defillama'; throws when neither can be read
    * (the card then values at par and says so).
    */
@@ -424,10 +426,14 @@
     let raw = null;
     try { const c = io.storage ? JSON.parse(io.storage.getItem(key) || 'null') : null; if (c && c.raw && typeof c.at === 'number' && io.now - c.at < HOUR) raw = c.raw; } catch (_) {}
     if (!raw) {
-      const span = Math.round((TZ.keyMs(today) - TZ.keyMs(S.floor)) / 86400000) + 2;
-      const r = await io.fetch(`https://coins.llama.fi/chart/${S.coin}?start=${TZ.keyMs(S.floor) / 1000}&span=${span}&period=1d&searchWidth=600`, { signal: io.signal });
-      if (!r.ok) throw new Error('DefiLlama answered ' + r.status);
-      raw = await r.json();
+      // a year at a time, as scripts/build-fx.mjs reads it: DefiLlama refuses a chart of more than 500 points
+      raw = [];
+      for (let a = S.floor; a <= today; a = TZ.addDays(a, 365)) {
+        const last = TZ.addDays(a, 364), span = Math.round((TZ.keyMs(last < today ? last : today) - TZ.keyMs(a)) / 86400000) + 2;
+        const r = await io.fetch(`https://coins.llama.fi/chart/${S.coin}?start=${TZ.keyMs(a) / 1000}&span=${span}&period=1d&searchWidth=600`, { signal: io.signal });
+        if (!r.ok) throw new Error('DefiLlama answered ' + r.status);
+        raw.push(await r.json());
+      }
       try { if (io.storage) io.storage.setItem(key, JSON.stringify({ at: io.now, raw })); } catch (_) {}
     }
     return FX.usdePrices(FX.usdeTable(FX.fromLlama(raw)), tz, { via: 'defillama', fetchedAt: new Date(io.now).toISOString(), notes });

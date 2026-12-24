@@ -161,6 +161,38 @@ test('buildAll: a source that fails (or fails its checks) is left out; the other
   fs.rmSync(out, { recursive: true, force: true });
 });
 
+/** DefiLlama as it answers: a point a day from `start`, `span` of them, none after `now`; a chart of more than 500 is refused. */
+const llamaAt = (now, seen = []) => async (url) => {
+  const res = (status, body) => ({ ok: status === 200, status, text: async () => JSON.stringify(body) });
+  if (!url.startsWith('https://coins.llama.fi/')) return res(500, {});
+  const q = new URL(url).searchParams, start = +q.get('start'), span = +q.get('span'), prices = []; seen.push([start, span]);
+  if (span > 500) return res(400, { message: 'too many points' });
+  for (let t = start; prices.length < span && t * 1000 < now; t += 86400) prices.push({ timestamp: t + 20, price: 0.999 + (t % 7) / 1e4 });
+  return res(200, { coins: prices.length ? { [LLAMA_COIN]: { symbol: 'USDe', prices } } : {} });
+};
+test('the USDe price past 500 days: read in pieces of a year and joined; DefiLlama refuses it in one', async () => {
+  const quiet = { wait: async () => {}, log: () => {}, warn: () => {} };
+  const run = async (today, now) => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fx-')), seen = [];
+    const r = await buildAll({ out, today, now, fetchImpl: llamaAt(now, seen), ...quiet });
+    const file = r.index.files.usde ? JSON.parse(fs.readFileSync(path.join(out, 'usde-usd.json'), 'utf8')) : null;
+    fs.rmSync(out, { recursive: true, force: true });
+    return { file, seen, failed: r.failed.usde, meta: r.index.files.usde };
+  };
+  // 14 Oct 2027: the 501st day from the floor
+  const a = await run('2027-10-14', Date.UTC(2027, 9, 14, 6));
+  assert.equal(a.failed, undefined);
+  assert.deepEqual([a.meta.from, a.meta.to, a.meta.count], ['2026-06-01', '2027-10-14', 501], 'every day once, the pieces\' seam too');
+  assert.deepEqual(a.seen, [[Date.UTC(2026, 5, 1) / 1000, 366], [Date.UTC(2027, 5, 1) / 1000, 137]]);
+  assert.equal(a.file.prices.length, 501);
+  // the day a new piece starts, before DefiLlama has that day's point: its answer is empty, the file runs to the day before
+  const b = await run('2027-06-01', Date.UTC(2027, 4, 31, 23, 59, 50));
+  assert.equal(b.failed, undefined); assert.equal(b.seen.length, 2); assert.equal(b.meta.to, '2027-05-31');
+  // one piece that names another coin is refused, as a single answer is
+  const other = JSON.parse(JSON.stringify(LLAMA)); Object.values(other.coins)[0].symbol = 'USDC';
+  assert.equal(parseLlama([LLAMA, other]).symbol, 'USDC'); assert.equal(parseLlama([LLAMA, LLAMA]).symbol, 'USDe');
+});
+
 test('the default floor is a few weeks before Meridian Predict launched', () => {
   assert.equal(FLOOR, '2026-06-01');
 });

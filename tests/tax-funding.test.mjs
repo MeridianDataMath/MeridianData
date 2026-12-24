@@ -4,10 +4,12 @@
 // to the archive's settled funding, and each closed position's to the exchange's own totals.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, near } from './_load.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { load, near, root } from './_load.mjs';
 import { perps, events, ledger } from './_tax-fixture.mjs';
 
-const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/exports.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/exports.js']);
 const U = MD.util, T = MD.tax, F = T.fills, FU = T.funding, PER = T.periods, EX = T.exports;
 const at = (s) => Date.parse(s);
 const H = 3600000, DAY = 86400000, LATER = Date.UTC(2030, 0, 1);
@@ -97,6 +99,41 @@ test('position fees: an hour with fills of two positions is split by notional; a
   assert.equal(PF.byPos.get('P3'), undefined, 'a USD-pool position pays none of the XAU pool\'s fees');
   assert.deepEqual(PF.unmatched.map((b) => b.amount), [0.2]);
   assert.deepEqual(PF.list.map((s) => [s.positionId, s.t - t0]), [['P1', 60000], ['P2', 120000], ['P2', 5 * H]]);
+});
+
+test('two positions in one hour (a flip closes one and opens the next): the exchange\'s total per position tells their fees apart (0x4dde…: 1.14 was split 0.57 and 0.57, all of it the closed one\'s)', () => {
+  const ref = { byId: { xau: { id: 'xau', quoteTokenAddress: '0xT' } }, tokenById: { tx: { id: 'tx', name: 'XAUUSD', address: '0xt' } } }, t0 = at('2026-09-01T10:00:00Z'), day = at('2026-09-01T00:00:00Z'), MIN = 60000;
+  const pos = (id, from, to) => ({ id, productId: 'xau', side: 0, createdAt: from, updatedAt: to || 0, size: to ? '0' : '1' }), f = (pid, t, qty) => ({ positionId: pid, t, qty, price: 1000, fee: 0, side: '0' });
+  // A closes at 10:04:59 and B opens a second later, is reduced at 10:50 (charged every 15 minutes, it settles its own then) and closes at 12:10, as C opens
+  const A = pos('A', t0 - 9 * H, t0 + 299000), B = pos('B', t0 + 300000, t0 + 130 * MIN), C = pos('C', t0 + 130 * MIN + 1000), fills = { A: [f('A', t0 - 9 * H, 2), f('A', t0 + 299000, 2)], B: [f('B', t0 + 300000, 3), f('B', t0 + 50 * MIN, 1), f('B', t0 + 130 * MIN, 2)], C: [f('C', t0 + 130 * MIN + 1000, 5), f('C', t0 + 170 * MIN, 1)] };
+  const h = (n, amount) => ({ t0: t0 + n * H, t1: t0 + (n + 1) * H, tokenId: 'tx', amount }), of = (ids) => new Map(ids.map((id) => [id, fills[id]])), parts = (PF) => Object.fromEntries(Array.from(PF.byPos, ([id, v]) => [id, +v.toFixed(6)])), total = (o) => new Map(Object.entries(o));
+  const hours = [h(0, 1.144482), h(2, 0.75)];
+  // from A's total B's part of the first hour, from B's its part of the last, and the rest there is C's, still open
+  const PF = FU.posFees(hours, of(['A', 'B', 'C']), [A, B, C], ref, total({ A: 1.1, B: 0.644482 })); assert.deepEqual(parts(PF), { A: 1.1, B: 0.644482, C: 0.15 }); assert.deepEqual(PF.unmatched, []);
+  near(assert, U.sum(PF.list.filter((x) => x.positionId === 'B' && x.t < t0 + H), (x) => x.amount), 0.044482, 1e-9);
+  assert.deepEqual(parts(FU.posFees([{ t0: day, t1: day + DAY, tokenId: 'tx', amount: 1.894482 }], of(['A', 'B', 'C']), [A, B, C], ref, total({ A: 1.1, B: 0.644482 }))), { A: 1.1, B: 0.644482, C: 0.15 }, 'in a day whose hours could not be read too');
+  assert.deepEqual(parts(FU.posFees([h(0, 1.144482)], of(['A', 'B']), [A, B], ref, total({ A: 1.144482, B: 0 }))), { A: 1.144482 });
+  // no total, or one that cannot be (more than the hour holds): the one open when the hour began
+  for (const k of [undefined, total({ B: 7 })]) assert.deepEqual(parts(FU.posFees([h(0, 1.144482)], of(['A', 'B']), [A, B], ref, k)), { A: 1.144482 });
+  // A closed before the first fill read: B has its own part, the rest is nobody's here
+  const cut = FU.posFees([h(0, 1.144482)], of(['B']), [A, B], ref, total({ B: 0.044482 })); assert.deepEqual(parts(cut), { B: 0.044482 }); assert.deepEqual(cut.unmatched.map((b) => [b.t0, +b.amount.toFixed(6)]), [[t0, 1.1]]);
+  assert.deepEqual(FU.posFees([h(0, 1.144482)], of(['B']), [A, B], ref).unmatched.map((b) => b.amount), [1.144482]);
+  // opened and closed within one hour, alone in it: its own
+  const S = pos('S', t0 + MIN, t0 + 55 * MIN); assert.deepEqual(parts(FU.posFees([h(0, 0.2)], new Map([['S', [f('S', t0 + MIN, 1), f('S', t0 + 55 * MIN, 1)]]]), [S], ref)), { S: 0.2 });
+  // the hours of a day are needed where the fills were read for a part of it, too
+  const one = of(['A']), b = [{ t0: day, t1: day + DAY, tokenId: 'tx', amount: 1 }];
+  assert.deepEqual(FU.feeDays(b, one, [A], ref), []); assert.deepEqual(FU.feeDays(b, one, [A], ref, { from: day, to: day + DAY, split: new Set([day + DAY]) }), []);
+  assert.deepEqual(FU.feeDays(b, one, [A], ref, { from: day + H }), [day], 'from the opening of the first position on'); assert.deepEqual(FU.feeDays(b, one, [A], ref, { from: day - DAY, to: day + 4 * H }), [day], 'to the period\'s end');
+});
+
+test('a period that starts inside an hour: the fee a position closed before it settled in that hour is not missing from it, in the files or on the page', () => {
+  const ref = { byId: { xau: { id: 'xau', quoteTokenAddress: '0xT' } }, tokenById: { tx: { id: 'tx', name: 'XAUUSD', address: '0xt' } } }, day = at('2026-09-01T00:00:00Z'), P = { start: at('2026-09-01T18:30:00Z'), end: at('2026-09-03T18:30:00Z'), tz: 'Asia/Kolkata' };
+  const row = (t, amount) => ({ time: t, tokenId: 'tx', balance: String(amount) }), hours = Array.from({ length: 25 }, (_, i) => row(day + (i - 1) * H, i - 1 < 18 ? 100 : 98.86));   // 1.14 settled between 18:00 and 19:00, by a position closed at 18:10
+  const ev = { positions: [], touched: [], from: P.start, to: P.end, fills: [], transfers: [], posFills: new Map(), charges: [], pre: [row(day - DAY, 100), row(day, 98.86)], resFrom: day, pfHours: new Map([[day, hours]]), truncated: { positions: false, fills: false, transfers: false, charges: false, posFills: [] }, failed: [] };
+  const seg = (t0, t1) => ({ day: Math.floor(t0 / DAY) * DAY, t0, t1, realizedPnl: 0, pfees: 0, fee: 0, funding: 0, deposit: 0, withdrawal: 0, wfee: 0, volume: 0 });
+  const D = T.fills.disposals(ev, { ledger: { days: [seg(day + 19 * H, day + DAY), seg(day + DAY, day + 2 * DAY), seg(day + 2 * DAY, day + 2 * DAY + 19 * H)], totals: { realized: 0, C: { realized: 0 } } }, period: P, ref, tz: P.tz });
+  assert.deepEqual([D.fees.unmatched.map((b) => +b.amount.toFixed(2)), D.fees.bad], [[1.14], []]); assert.deepEqual(T.exports.eventWarnings({ ev, D }), []);
+  assert.match(fs.readFileSync(path.join(root, 'js/tax/view-perps.js'), 'utf8'), /if \(D\.fees\.bad\.length\) out\.push\(amber\(`Position fees of/, 'the page goes by the same check');
 });
 
 test('0x2f46 and 0x8ddb: position fees go to the right positions, hour by hour where two of a pool were filled the same day', () => {

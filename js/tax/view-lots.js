@@ -16,7 +16,8 @@
   VL.saveOpening = (addr, list) => (list.length ? U.storage.set(VL.storeKey(addr), list) : U.storage.del(VL.storeKey(addr)));
 
   /**
-   * card: the card's element; ctx: {addr, sa (the subaccount; null for a Predict-only wallet), ref, period, money, fname,
+   * card: the card's element; ctx: {addr, sa (the subaccount; null for a Predict-only wallet), others (the IDs of the
+   * wallet's other subaccounts), ref, period, money, fname,
    * params (the link's lot, lscope, px, dep), predict() → a promise of the Predict card's data (view-predict's load:
    * {pw, prep} or {missing}) or null, signal, onCleanup, onResult({runs, names, method, scope, dep, valuation, opening (how many
    * lots entered), warnings, files() → {ectx, extra} (the files' context and the lots' own methodology rows)}) (called
@@ -83,7 +84,7 @@
       drawLots(); go();
     };
     const lotsEd = h('details', { style: { margin: '8px 0' }, open: opening.length ? true : null }, lotsSum,
-      h('div.small.dim', { style: { margin: '8px 0' } }, 'Deposits (and the Predict wallet\'s spending beyond what it received here) draw on these first, by the method chosen, with their dates and cost; without them, USDe enters at its value at the moment it arrives, and what it cost you before is not in these figures. The cost is in the report currency (' + ccy + ') or in USD. Saved in this browser for this wallet only; nothing is sent anywhere.'),
+      h('div.small.dim', { style: { margin: '8px 0' } }, 'Deposits and transfers into the Predict wallet (and its spending beyond what it received) draw on these first, by the method chosen, with their dates and cost; without them, USDe enters at its value at the moment it arrives, and what it cost you before is not in these figures. The cost is in the report currency (' + ccy + ') or in USD. Saved in this browser for this wallet only; nothing is sent anywhere.'),
       lotsBody, h('div.row.wrap.no-print', { style: { rowGap: '8px', marginTop: '8px' } }, atIn, dateIn, unitsIn, costIn, h('button.btn.sm', { onclick: addLot }, 'Add')));
     drawLots();
 
@@ -119,7 +120,7 @@
       return dataP;
     };
     const getPrices = () => {
-      if (!priceP) { priceP = FX.usde({ tz, signal: ctx.signal }).catch((e) => { priceP = null; if (T.isAbort(e)) throw e; return { failed: e.message }; }); }
+      if (!priceP) { priceP = FX.usde({ tz, now: U.now(), signal: ctx.signal }).catch((e) => { priceP = null; if (T.isAbort(e)) throw e; return { failed: e.message }; }); }
       return priceP;
     };
 
@@ -143,24 +144,28 @@
       const res = L.runs[dep], alt = L.runs[dep === 'transfer' ? 'disposal' : 'transfer'];
       return {
         ectx: { res, alt, events: L.x.events, names: L.x.names, period, tz, money, fname, preset: period.preset, warnings: L.warnings },
-        extra: LO.describe({ res, events: L.x.events, period, tz, money, addr, sid: sa ? sa.id : null, pw: L.pw, predFailed: L.predFailed, valuation: valuation(L), opening, skipped: L.x.skipped, early: L.x.early, cutoff: L.cutoff, dataNotes: L.warnings, now: Date.now() }),
+        extra: LO.describe({ res, events: L.x.events, period, tz, money, addr, sid: sa ? sa.id : null, others: ctx.others, pw: L.pw, transfers: L.transfers, predFailed: L.predFailed, valuation: valuation(L), opening, skipped: L.x.skipped, early: L.x.early, cutoff: L.cutoff, dataNotes: L.warnings, now: Date.now() }),
       };
     };
     const build = (data, prices) => {
       const now = U.now(), cutoff = Math.min(end + AHEAD, now);
       const priced = prices && !prices.failed ? prices : null;
-      const cash = data.pred ? T.predict.cash(data.pred.prep) : null;
+      const pred = data.pred ? data.pred.prep : null, cash = pred ? T.predict.cash(pred) : null, transfers = pred ? pred.transfers : null;
       const P0 = data.perps;
-      const x = LO.usdeEvents({ perps: P0 ? { D: P0.D, ev: P0.ev, ref, dayRows: P0.dayRows } : null, cash, opening, tz, price: priced ? (t) => priced.at(t) : () => 1, money, cutoff });
+      const x = LO.usdeEvents({ perps: P0 ? { D: P0.D, ev: P0.ev, ref, dayRows: P0.dayRows } : null, cash, transfers, opening, tz, price: priced ? (t) => priced.at(t) : () => 1, money, cutoff });
       const o = { method, scope, tz, cutoff, at: [start, end] };
       const runs = { transfer: LO.run(x.events, Object.assign({ reading: 'transfer' }, o)), disposal: LO.run(x.events, Object.assign({ reading: 'disposal' }, o)) };
       const warnings = [];
-      if (P0) warnings.push(...EX.eventWarnings({ ev: P0.ev }));
-      const cov = data.pred ? T.predict.coverageNote(data.pred.prep) : null;
-      if (cov && cov.blocking) warnings.push(cov.text);
+      // (the replay's own checks too; the funding and position fees netted per day are the balance check's)
+      if (P0) warnings.push(...EX.eventWarnings({ ev: P0.ev, D: P0.D }, { netted: false, whole: true }));
+      if (P0 && P0.ev.truncated && P0.ev.truncated.transfers) warnings.push('more transfers than could be read');
+      const off = LO.offText(x.check); if (off) warnings.push(off);
+      const cov = pred ? T.predict.coverageNote(pred) : null;
+      if (pred) warnings.push(...T.predict.gaps(pred, { pw: data.pred.pw, period, claims: true, transfers: true }));
+      const offP = LO.predictOffText(x.predict); if (offP) warnings.push(offP);
       // a Predict load that failed leaves its flows out: said, and the files marked incomplete (not "no Predict record")
       if (data.predFailed) warnings.push('the Meridian Predict data did not load: its USDe flows are missing');
-      return { x, runs, priced, priceFail: prices && prices.failed ? prices.failed : null, cutoff, now, warnings, pw: data.pred && data.pred.pw ? data.pred.pw.address : null, cov, predMissing: !data.pred && !data.predFailed, predFailed: !!data.predFailed };
+      return { x, runs, priced, priceFail: prices && prices.failed ? prices.failed : null, cutoff, now, warnings, transfers, pw: data.pred && data.pred.pw ? data.pred.pw.address : null, cov, predMissing: !data.pred && !data.predFailed, predFailed: !!data.predFailed };
     };
     const valuation = (L) => (L.priced ? { kind: 'market', name: FX.USDE.name, rule: FX.USDE.rule, fetchedAt: (L.priced.via === 'file' ? 'published by this site, ' : 'DefiLlama directly, ') + (L.priced.fetchedAt || '?') } : { kind: 'par' });
     const draw = () => {
@@ -185,11 +190,13 @@
       for (const s of L.x.skipped) notes.push(amber('Opening lot not used: ' + LO.lotText(s) + ' (another currency than this report\'s ' + ccy + ' or USD).'));
       for (const s of L.x.early || []) notes.push(amber('Opening lot ' + LO.earlyText(ccy)(s) + '.'));
       for (const t of L.x.notes) notes.push(amber(t));
-      const off = L.x.check.filter((c) => Math.abs(c.diff) >= 0.01);
-      if (off.length) notes.push(amber('The perps flows here do not add up to the exchange\'s balance in: ' + off.map((c) => `${c.name} pool ${U.fmtUsd(c.diff, { sign: true, dp: 2 })}`).join(', ') + ' (a change the ledger has no entry for, or detail that could not be read; see the balance reconciliation above).'));
-      else if (L.x.check.length) notes.push(dim('The perps flows add up to the exchange\'s balance in every pool.'));
+      if (L.x.check.length && !LO.offText(L.x.check)) notes.push(dim('The perps flows add up to the exchange\'s balance in every pool.'));
+      // the Predict wallet's own transfers: known up to when they were read
+      if (L.transfers) notes.push(dim(`Transfers of the Predict wallet (${U.fmtNum(L.transfers.list.length, 0)}` + (L.transfers.at ? ', read ' + TZ.fmt(L.transfers.at, tz, 'datetime') : '') + ') are moves between it and the wallet outside Meridian, never a disposal: a payment to someone else cannot be told from one to a wallet of your own.' + (L.x.predict && !LO.predictOffText(L.x.predict) ? ' With them its flows add up to its recorded balance.' : '')));
+      if (L.transfers && !L.transfers.cut && opening.some((x) => x.at === LO.PREDICT)) notes.push(dim('Opening lots entered as in the Predict wallet count as held outside Meridian until one of its transfers brings them in.'));
       if (L.warnings.length) notes.push(amber('Incomplete: ' + L.warnings.join('; ') + '.'));
       if (L.predMissing) notes.push(dim('No Meridian Predict record for this wallet: Predict flows are not included.'));
+      if (ctx.others && ctx.others.length) notes.push(dim(`This wallet has ${plural(ctx.others.length, 'other subaccount')}: what is held there is not in these lots, each has its own in its own report.`));
       if (L.cov && !L.cov.blocking) notes.push(dim(L.cov.text));
 
       // both deposit readings, period totals side by side (neither marked as the one that applies)

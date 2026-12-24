@@ -227,7 +227,8 @@ Rev. Rul. 66-7 month-end reading), funding
 received and paid per settlement with the per-day fallback, what is charged and not yet settled,
 mPerp position fees split hour by hour, both readings of funding and position fees, the
 Disposals and Funding settlements files, and the event loader (reading to the end of the hour an India period
-ends in, which the ledger counts whole; `load.span` not reading again what another read of the tab covers, done
+ends in, which the ledger counts whole; a position that went on after a past period read from its own fills only where
+its replay is a guess or a day is off, no further than the period; `load.span` not reading again what another read of the tab covers, done
 or still running, so the USDe lots' whole history after the period's trade detail asks only for the rest, while a
 failed, cancelled or truncated read, or an open one for transfers, is read afresh; `load.detailSize`, the size above
 which the trade detail waits to be asked for), on three real subaccounts captured
@@ -235,11 +236,12 @@ once with GET requests (`tests/fixtures/tax/`: a market maker with many partial 
 liquidated account, an XAU short with position fees). Its Predict record (`tax-predict`: both
 roles, the three date bases, the gross split, the decided-not-claimed tail and, at a period
 boundary, the booked-not-yet-claimed one by each basis's own booking, the record's statuses (a
-traded prediction's from its tokens) and dates, the claim basis's words without redemption
+traded prediction's from its tokens) and dates, a win dated by its payout and not while its tokens are held, in full
+records, compact rows and older files alike, the claim basis's words without redemption
 times, the itemised secondary market, the daily ledger's in-period cumulative, the tile's
 words) and its exports (`tax-exports`: the registry, a report's methodology rows against a tool
 file's bare header, the perps daily ledger from its first active day, blank converted cells,
-and the Predict files on four wallets' snapshot files kept in `tests/fixtures/tax/predict-*`,
+a position's own fills told from others of the same millisecond, and the Predict files on four wallets' snapshot files kept in `tests/fixtures/tax/predict-*`,
 where the record plus the secondary-market file give the Realized PnL tile under every basis,
 period and zone, in USD and EUR; the Koinly and CoinTracking files' exact headers, tags, UTC times
 and order, their sums against the ledger with the real transfers of 0x2f46… in
@@ -258,10 +260,13 @@ the UK's same-day, 30-day and s104 matching on a worked example in London dates 
 for everything only (a move out of a pool and a spend from it on one day never come up short), the
 three scopes and both deposit readings (a conversion between pools a move of lots in each, never a
 disposal), opening lots and what no lot covers, the events of a real account with position fees and
-of the Predict wallets, the USDe/USD price, the files with the Form 1040 fact line at their head and
-in the summary file, and 50,000 events in well under a second per run). Its holdings at an instant (`tax-holdings`: which archive bucket holds the
+of the Predict wallets, their transfers as moves and the check against the recorded balance,
+the USDe/USD price, the files with the Form 1040 fact line at their head and
+in the summary file, and 50,000 events in well under a second per run; `tax-cards`: the card on a stand-in page
+from a real account's rows, what it and its files say of a fill, a payout or a transfer that is missing, and the live read
+of a wallet's payouts). Its holdings at an instant (`tax-holdings`: which archive bucket holds the
 levels at a UTC midnight, a local midnight, a boundary inside an hour, a day the ledger kept whole
-and now; cash per pool as the reconciliation has it, equity both ways, the funding not settled per
+and now; cash per pool as the reconciliation has it, equity both ways, the funding and the position fees not settled per
 position and pool, equity now as the account page has it, the change in equity identity, the
 positions open at an instant from the replay against the positions list on a real subaccount,
 Predict at an instant on a worked book and four real wallets, the rate of the local day before the
@@ -627,7 +632,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       `continue-on-error`, so a central bank that is down never blocks a deploy): one GET of the ECB's SDMX API for
       every currency from 2026-06-01 (`EXR/D..EUR.SP00.A`, csvdata), NBP's table A for USD in pieces of at most 367
       days (with each table's number), the Bank of Canada's Valet series, and DefiLlama's daily USDe/USD price (the
-      USDe lots' market valuation, not an exchange rate); a 15 s timeout and two retries each, from fixed start
+      USDe lots' market valuation, not an exchange rate) in pieces of 365 days (it refuses more than 500 points; the
+      page does the same when it reads DefiLlama itself); a 15 s timeout and two retries each, from fixed start
       dates so the URLs stay the same between runs. Each series is checked (real ascending dates, positive values,
       no gap over 10 days, no day-to-day move over 20 %) and a source that fails is left out with a warning while
       the others are written atomically; `data/fx/index.json` lists each file's range, URL and fetch time. `data/`
@@ -684,9 +690,10 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     Adelaide, Newfoundland) counts in the period it starts in, as the page says. The hours must add up to the day's
     own row, pool by pool; a day whose hours do not (or cannot be read) is kept whole on the side holding most of
     it, and named. The archive's `endTime` is inclusive, so rows at or after the end are dropped. mPerp position
-    fees have no field in the archive: they are the balance change of an mPerp pool (a token that cannot be
+    fees have no field in these rows: they are the balance change of an mPerp pool (a token that cannot be
     deposited and is some product's quote token) that no other entry explains, booked when the exchange settles them
-    (at a fill of the position); the USD pool's own residual stays a reconciliation difference instead, and an mPerp
+    (at a fill of the position); the archive also lists each charge (`/v1/subaccount/position-fee`), but at most 5 hours
+    to a request, so that list serves only for what is charged and not settled at a past instant (*Holdings* below); the USD pool's own residual stays a reconciliation difference instead, and an mPerp
     residual that is a credit or comes on a day without a fill is named. Opening and closing balances are the pools'
     levels at the period's instants, so the **balance reconciliation** (opening + deposits − withdrawals + result =
     closing) is exact unless the exchange changed a non-mPerp pool without an entry, which it names.
@@ -697,15 +704,21 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     detail**, the parts that need it (the Holdings card's funding not settled at a past instant too) say it is not
     loaded yet, and an export that needs it (the summary, the ZIP, the per-fill files) starts it; the summary files
     build their holdings rows only once it is in. Once started it runs with a progress line
-    (`Loading trade detail: fills n pages · positions i/N · funding j/M`) and **Cancel**, GET only and paced (pages
+    (`Loading trade detail: fills n pages · positions i/N · funding j/M`, and the position fees where any are read) and **Cancel**, GET only and paced (pages
     one after another, everything else four at a time; a 429 is waited out): the positions (up to 100 pages); every
     order fill from the opening of the earliest position the period touches (opened before its end, open or changed
-    since its start) to the end of the hour the period ends in (up to 500 pages: each position replays from its
-    first fill, and the ledger's last hour is whole); the period's transfers and the hourly funding charges of the
+    since its start) to the end of the hour the period ends in (up to 500 pages, newest first: each position replays
+    from its first fill, and the ledger's last hour is whole; with more fills than that, the page and every per-fill
+    file name the date they reach back to, and that a shorter period can be read whole); the period's transfers and the hourly funding charges of the
     same range; `/v1/position/fill` four at a time for liquidated and deleveraged positions (their LIQUIDATION and
-    DELEVERAGE fills are not order fills) and for any position whose replay does not give the exchange's totals; the
-    daily ledger before the period when an mPerp position opened before it; and the hourly ledger only of the UTC
-    days on which two or more positions of one mPerp pool were filled. Kept for the tab (`MD.tax.cache`): a range
+    DELEVERAGE fills are not order fills) and for any position whose replay does not give the exchange's totals. A
+    position that went on after a past period has no totals of that moment, so it is read there too, oldest fill first and
+    only as far as the period, where its replay is in doubt: the fill that opened it also closed one that does not replay,
+    or a UTC day on which it has fills does not add up to the ledger (0x2f46…, 13–23 Oct 2026, 13 such positions: 4
+    more requests on 428, for one of them, and 12 days that were off by $25.73 in all add up; ordinary accounts need
+    none). Then the daily ledger before the period when an mPerp position opened before it, and the hourly ledger only of the UTC
+    days on which two or more positions of one mPerp pool were filled. Last, for the holdings at the period's start and
+    end, the position fees charged since the last fill of the mPerp positions open there. Kept for the tab (`MD.tax.cache`): a range
     whose last hour ended more than 5 minutes ago is reused, one still running is extended with what happened since.
     Every export that needs it waits on the same load, with its button's spinner. If it is cancelled or fails, the
     ledger figures stay, the parts that need it say so, funding falls back to each day's net, and **Load again**
@@ -713,6 +726,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   * *Disposals* (`fills.js`) – every fill goes to its position: a sweep per market over the positions sorted by
     opening (positions on one market never overlap, except at the instant one closes and the next opens; there a
     fill closes the old one up to what it still holds and opens the new one with the rest, its fee split pro rata).
+    The fills read from a position itself carry no id: each is matched to the order fill it repeats, by instant,
+    market and side, the one of the same price and quantity first, and takes its id and maker flag.
     Each position is replayed from its first fill at **average entry**, the exchange's own method: an increase moves
     the average, a reduction books (exit − average) × quantity, sign flipped for a short. One **disposal** per
     reducing fill (a reduction, partial close, liquidation or auto-deleverage), on its own date: quantity, average
@@ -726,7 +741,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     disposals* (0.01 or more), with the UTC days that do not reconcile and what the hour a boundary cuts moves. *By
     market* comes from the disposals; *Closed positions* stays a whole-life summary per position fully closed in the
     period. FIFO or LIFO inside a position would split a result differently between periods: the page says it uses
-    the exchange's average entry, and the fills file lists every fill.
+    the exchange's average entry, and the fills file lists every fill, each result once (its column adds up to the
+    disposals).
   * *Funding and position fees* (`funding.js`) – Meridian charges funding every hour and moves it into the balance
     at the position's next fill. Each hourly charge settles at the position's first fill at or after it (the close,
     when no loaded fill follows; an open position keeps its charges unsettled), so the charges between two fills
@@ -736,8 +752,12 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     funding; a day that does not add up (unreadable or missing charges) falls back to its own net and the page says
     `n days netted per day: settlement detail unavailable`. Two lines for information, in no total: funding charged
     in the period, and the part of it settled after it (or not yet). mPerp **position fees**: each bucket's residual
-    in an mPerp pool goes to that pool's fills in it, by notional (from the hourly ledger where two positions of a
-    pool were filled the same UTC day). **Both readings, side by side**, neither marked as the one that applies:
+    in an mPerp pool goes to that pool's fills in it, by notional. The days on which two positions of a pool were filled,
+    and those the period's end, a month's start or the first position's opening cuts, are read hour by hour, so what was
+    settled after the period is not in it. Where two positions still share an hour (a flip closes one and opens the next
+    within seconds), the exchange's own total per position (`positionFeeAccruedUsd`) tells their parts apart, and without
+    one the hour is the position's that was open when it began. Each position's sum is then that total (29 positions of 6
+    accounts checked); which of its fills on one day settled how much is not known, hence by notional. **Both readings, side by side**, neither marked as the one that applies:
     funding and position fees as separate items on their settlement dates (the tiles, the results table, the funding
     settlements file), or inside each disposal's result (those settled since the position opened, shared by quantity
     closed: the *Net, inside* columns).
@@ -747,8 +767,10 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     deposit fees, deposits, withdrawals. With every amount known they add up to the balance change (deposits −
     withdrawals + net result). Below it, for information: funding charged in the period and its part settled later,
     and the opening fees on positions still open at the end (in the report currency each at the date it was paid).
-  * *Gains and losses by class* (`summary.js`) – classes by the market's base token: BTC, ETH, SOL and HYPE are
-    crypto perps; XAU and XAG commodity mPerps; SPY and QQQ equity-ETF mPerps; any other market `Other · <ticker>`.
+  * *Gains and losses by class* (`summary.js`) – classes by the category the site files a market under
+    (`AN.marketCategory`, as on the Dashboard): every cross-margin market is a crypto perp, a newly listed coin
+    included; an mPerp is a commodity (XAU, XAG) or an equity-ETF one (SPY, QQQ) by its base asset; any other market
+    `Other · <ticker>`.
     Per class: disposals (with a gain / with a loss), proceeds, costs, gains (the sum of the positive results),
     losses (of the negative ones) and net, in USD and the report currency (each disposal's parts at their own dates),
     and the perps total; one table per reading of funding and position fees. Each disposal counts on its own cash
@@ -769,8 +791,11 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     * **Perps, per margin pool and in total**: the cash balance (the ledger's own levels at the instant, so the
       reconciliation's balances); the unrealized PnL, price only (the archive's figure); the funding charged and not
       settled (from the trade detail's charges; now, the exchange's own `fundingUsd`); the position fees accrued and
-      not settled, now only (the archive keeps no field for them); equity = cash + unrealized, and equity net of the
-      unsettled funding (and now of those fees: the account page's equity); the positions open (held just before the
+      not settled (each open mPerp position's charges since its last fill, which settled the earlier ones, read by the
+      trade detail in windows of 5 hours: `load.heldFees`; now, the exchange's own `positionFeeUsd`; 0xa6b9…, 11 Oct 2026
+      00:00 Berlin: $237.56 on an XAU short, what its pool settled at the next fill on 12 Oct); equity = cash +
+      unrealized, and equity net of the unsettled funding and those fees (now, the account page's equity; a read that
+      failed, or a position without a fill for more than 120 days, is named and the net equity there is before them); the positions open (held just before the
       instant), with size, average entry and opening date from the replay.
     * **Change in perps equity, deposits and withdrawals taken out**: equity at the end − equity at the start −
       deposits + withdrawals, price only and net of unsettled funding; in USD it equals the net result + the change
@@ -788,8 +813,15 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   * *Meridian Predict* (`predict.js`, card `view-predict.js`) – the wallet's Predict wallet (the smart account the
     address owns), from the API where it answers this site, else the published snapshot (its file also brings the
     secondary market, the wallet's own redemptions, each leg's source-market resolution time and, for a big maker, a
-    compact row for every prediction). Live, the claims the snapshot saw through another wallet's twin prediction
-    and the source times are merged in from the file, so live and snapshot give the same claim-basis total.
+    compact row for every prediction). Live, the claims the snapshot saw through another wallet's twin prediction,
+    the source times and the payout dates are merged in from the file, so live and snapshot give the same claim-basis
+    total; which winning tokens the wallet still holds comes from the API, and a payout the file does not date yet from
+    the wallet's own transfers (`viewPredict.payouts`). What the record lacks is said wherever it counts, on the cards, in
+    the methodology and in each file it touches, whose name then ends in `-INCOMPLETE` (`PR.gaps`): a record cut short, a
+    snapshot from before the period's end, a Predict wallet that could not be looked up, an address with predictions of
+    its own beside its Predict wallet's, payouts without a date of their own and results without a known claim (whatever
+    goes by the claim; under the other bases that is the record and the list of what is not claimed) and transfers that
+    were not read (the USDe lots).
     * **Both sides.** Every prediction the wallet is part of counts from its own side (a bet against itself is left
       out: it moves no money). As the bettor, its own stake against the maker's collateral; as the market maker, its
       collateral against the bettor's whole stake. Wagered is the wallet's own collateral, a bettor's with what a
@@ -802,10 +834,22 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       the tax treatment to a tax adviser. Nothing changes in the report of any other wallet.
     * **Market makers.** A market maker's report adds up the predictions listed on this site and says so in the same two
       places (`PR.makerText`): its total is to be compared with the exchange's own account history before use.
-    * **Date basis** (a select in the card, `pdate=`): *claim* (the default): a win or a void's refund when this
-      wallet claims it, a loss when the counterparty claims the pool (a note says that claim is the other side's
-      transaction and moves none of this wallet's money), tokens held to the verdict when this wallet redeems them
-      (its own burn, from the snapshot's `rd`; while its file has no `rd`, its own claim on that side, else the
+    * **Date basis** (a select in the card, `pdate=`): *claim* (the default): a win or a void's refund when its payout
+      arrives, a loss when its prediction is closed on-chain, as a rule by the counterparty's claim (a note says that
+      this is the other side's transaction and moves none of this wallet's money). Anyone's transaction can settle a
+      prediction, and the winner collects it with that one or later (on 24 Dec 2026, 107 of 285 wins were paid by a later
+      one, 5 of them over a day later), so a win is dated by the transfer that paid it (`P.matchPayouts`: the protocol's
+      contract pays the pots of all the wallet's predictions on a token at once, in the settling transaction or in the
+      first one after it with that amount), and one whose winning tokens are still in the wallet is not collected: it
+      stays out of the total, and the tile and its file say how many there are and how much there is to collect. Where
+      no payout is known, as in a file from before the snapshot read them, the settling transaction's date stands in, and
+      the report says for how many and how much (`PR.payoutNote`). The API does not call every prediction settled that it
+      paid (0xe3a1…: two wins, 104.14 USDe): there the winner's payout dates the win and the other side's loss alike.
+      Where none is known although the winning tokens are gone from the winner, who did not sell them, the result is not
+      booked as claimed: the record reads *decided, claim not known*, nothing of it counts as to collect, and the report
+      names it (`PR.goneNote`). Tokens held to the verdict count when this wallet redeems them
+      (its own burn, from the snapshot's `rd`, and not while it still holds them; while its file has no `rd`, its own
+      claim on that side, else the
       latest claim on that pick configuration by any wallet, which the card's line, its note and the methodology
       say);
       *claimable*: when Meridian settled the result (`P.decidedAt`, exact or estimated, flagged); *verdict*: when
@@ -815,7 +859,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       *claimed (paid out)*, *source market resolved*; never a bare "settled".
     * **Tiles**: Realized PnL (with what it is made of: claimed predictions, secondary-market sales, matched sets,
       bought tokens redeemed), winnings (payout − own stake of won predictions), payouts, lost stakes, wagered,
-      predictions placed and won · lost · void booked, the results not claimed by the period's end (under claim,
+      predictions placed and won · lost · void booked (one sold in full before the verdict is none of them), the results not claimed by the period's end with
+      what there is to collect (under claim,
       those decided in the period, outside the total; under the other two, *Booked, not yet claimed*: those the
       basis books in the period, inside it, so a result resolved at the source just before the period and decided
       on Meridian in it is the previous period's under the verdict basis; each listed at its decision), the secondary
@@ -839,8 +884,9 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     * **Choices, none preselected**: a method (FIFO; LIFO; a moving average, holding periods counted first in, first
       out; UK pooling: same local day first (s105), then the next 30 days, earliest first (s106A), then the s104
       pool) and a scope (per pool: each margin pool, the Predict wallet and the wallet outside Meridian apart; per
-      wallet: the subaccount's pools together; or one pool for everything); the card says the choice is the reader's
-      and recommends none. UK pooling runs with one pool for everything only (`lots.scopesFor`): the page reads the
+      wallet: the subaccount's pools together; or one pool for everything this report sees; a wallet's other
+      subaccounts have lots of their own in their own reports, which the card and the lots' methodology say); the card
+      says the choice is the reader's and recommends none. UK pooling runs with one pool for everything only (`lots.scopesFor`): the page reads the
       s104 pool as one per person for each asset, not one per wallet or margin pool, so with it the other scopes are
       greyed out, a link asking for one of them gets one pool, and the card, the lots' methodology and the files say
       so. Valuation: at par (1 USDe = 1 USD, first) or at market (DefiLlama's daily USDe/USD price at 00:00 UTC of
@@ -848,19 +894,31 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     * **Events** (`lots.usdeEvents`): perps, in the pool of each market's quote token: the gross of every disposal
       fill, every fill's fee, each funding and position-fee settlement and transfer fee; deposits, withdrawals and
       conversions as moves. Predict (`predict.cash`), in the Predict wallet: every placement's stake or collateral
-      out, a win's payout and a void's refund in when this wallet claims them, token sales in and purchases out,
+      out, a win's payout and a void's refund in when they arrive, token sales in and purchases out,
       tokens held to the verdict in when this wallet redeems them (as the claim basis dates them); a loss pays nothing, and what is
-      decided and not claimed is not USDe yet. Each perps pool's events must add up to the exchange's balance of it,
-      which the card states (or names the pools that do not).
+      decided and not claimed is not USDe yet. What was sent to the Predict wallet or out of it (`cash` in its file, as last
+      read by the snapshot, without the payments of its token trades, which are in the trades: same transaction) moves
+      units from and to the wallet outside Meridian; a transfer to someone else cannot be told from one to a wallet of
+      the reader's own, which the card and the lots' methodology say. With them the flows are compared with the
+      wallet's last recorded balance (`cash.bh`): more than 1 USDe apart is a gap, named like the others (a payout or a
+      transfer the snapshot lacks, or money that the protocol's own contracts moved, a market maker's vault for example,
+      which the API leaves out of the list). The exchange records a balance some time after it was one, so the flows agree
+      with it when they stood there at any moment of the six hours before. Each perps pool's events must add up to the exchange's balance of it
+      at the end of the last whole UTC day (a fill between two reads is no gap), which the card states. A pool that is
+      off by a cent or more, a position whose fills do not reproduce the exchange's totals and anything not read are
+      named on the card and in both files, whose names then end in `-INCOMPLETE`.
     * **Both readings of deposits and withdrawals**, side by side: as transfers (lots move in and out, no gain), or
       wrapping as a disposal plus an acquisition at its value. Conversions between pools move no token on chain (the
-      pools are internal balances of the same MeridianUSD), so the lots read them as moves under both readings and in
-      every scope, never as disposals: their units keep their lots, acquisition dates and cost (in the per-pool scope
+      pools are internal balances of the same MeridianUSD), and a transfer of the Predict wallet moves the same USDe, so the
+      lots read both as moves under both readings and in every scope, never as disposals:
+      their units keep their lots, acquisition dates and cost (in the per-pool scope
       they move to the other pool; elsewhere both pools share one set of lots). The card, the info card and the
       lots' methodology (`Conversions between pools`) state this as the page's reading.
     * **Opening lots**: USDe acquired before it reached Meridian (where held: outside Meridian or in the Predict
       wallet; date; units; total cost in the report currency or USD), entered in the card and kept in this browser
-      only (`localStorage` `md.tax.lots.<address>`, never sent anywhere). What they do not cover enters at its value
+      only (`localStorage` `md.tax.lots.<address>`, never sent anywhere). One entered as in the Predict wallet waits outside
+      Meridian for the transfer that brings it in, where all of that wallet's transfers are known (it would count twice).
+      What they do not cover enters at its value
       and is said so.
     * **Results**: the fact line `USDe disposed of in the period: yes/no (N fee payments, M other)` (deposits and
       withdrawals counted apart, conversions not at all), for the US Form 1040 digital-asset question and stated
@@ -904,7 +962,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     | Perps: Koinly universal CSV | tool | event | `Date, Sent Amount, Sent Currency, Received Amount, Received Currency, Fee Amount, Fee Currency, Net Worth Amount, Net Worth Currency, Tag, Description, TxHash` |
     | Perps: CoinTracking CSV | tool | event | `Type, Buy Amount, Buy Cur., Sell Amount, Sell Cur., Fee, Fee Cur., Exchange, Trade-Group, Comment, Date` |
     | Predict daily ledger | report | local day | date, basis, realized PnL, winnings, payouts, lost stakes, void refunds, ledger gains and losses, secondary market, cumulative in the period (the last row is the tile), wagered, placed, won / lost / void booked, token positions held to the verdict (+ CCY) |
-    | Predict record (all statuses) | report | prediction | side, placed, decided (exact or estimated), source resolved (flag), claimed and by whom, booked, basis, status at the period end (open, decided not claimed, claimed, sold; a traded prediction's from its tokens, as its booked date: tokens redeemed, decided redemption not confirmed (dated by another wallet's claim), decided tokens not redeemed), picks, legs, category, own and counterparty collateral, odds, result, share held, payout, cost, net, where its PnL is booked, whether in the period's total, the net at each of the three dates (+ CCY each), prediction and pick configuration IDs, placement and claim tx |
+    | Predict record (all statuses) | report | prediction | side, placed, decided (exact or estimated), source resolved (flag), claimed, by whom and by what it is dated (the payout, or the transaction that closed it on-chain), booked, basis, status at the period end (open, decided not claimed, decided claim not known, claimed, sold; a traded prediction's from its tokens, as its booked date: tokens redeemed, decided redemption not confirmed (dated by another wallet's claim), decided tokens not redeemed), picks, legs, category, own and counterparty collateral, odds, result, share held, payout, cost, net, where its PnL is booked, whether in the period's total, the net at each of the three dates (+ CCY each), prediction and pick configuration IDs, placement and claim tx |
     | Predict secondary market | report | trade, set or held position | times, kind (bought, sold, held to verdict, both sides held), dated by, prediction, side, counterparty, tokens, price, amount, average cost, realized PnL (+ CCY), IDs, tx; no total rows |
     | Predict decided, not claimed (*booked, not yet claimed* under the other bases: what the basis books in the period) | report | result | decided (exact or estimated), booked (the other bases), placed, picks, source, side, tokens, cost, claimable, result, PnL at the decision (+ CCY), claimed after the period, whether in the period's total, basis, ID |
     | Predict · Koinly universal CSV, Predict · CoinTracking CSV | tool | result, sale or set | the tools' headers as above |
@@ -926,7 +984,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       keeps its date from UTC−10 to UTC+13), and the file says so. Rows a tool would skip as exact duplicates are
       merged, amounts added. Predict Koinly and CoinTracking: one row per result booked under the card's basis, sale
       and matched set (`realized gain`; `Derivatives / Futures Profit|Loss` in Trade-Group `Predict`), the wallet's
-      own claim transaction or the trade's as TxHash, adding up to the Realized PnL tile. The perps and Predict
+      payout transaction or the trade's as TxHash, adding up to the Realized PnL tile. The perps and Predict
       files are separate, so importing both counts nothing twice. Neither file has been test-imported into either
       tool: whether CoinTracking reads these column names and how either tool treats each type could not be checked
       without an account.
@@ -944,7 +1002,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     * **The exports card** says, from the registry, which files add the report currency beside each amount, which
       add only the net, which have none, and which are per event, per UTC day, per position or period totals.
   * *Methodology, import notes and the ZIP* (`methodology.js`, `zip.js`) – one record per report, as key, value
-    rows: report, disclaimer, wallet, subaccount (its ID), Predict wallet, report link, period (local and the
+    rows: report, disclaimer, wallet, subaccount (its ID), the wallet's other subaccounts (their IDs: each has a report
+    of its own, and Meridian Predict, which belongs to the wallet, is the same in all of them), Predict wallet, report link, period (local and the
     exact UTC instants), fiscal year, time zone, report currency, rate source, rate rule (with the holiday rule and
     the date convention), latest rate and rate notes, how times count, USDe valuation, perps disposals, perps fees,
     proceeds and costs, funding and position fees (both readings), holding period, Meridian Predict (the basis used
@@ -1756,9 +1815,17 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       `P.ledger(norms, trades, addr, rd)` then dates held winnings by the wallet's own burn
       (else its earliest own claim, else not redeemed), and without `rd` keeps the older rule
       (its own claim on that side, else the latest claim on the pick configuration);
+    - each win's `pa`: when its payout arrived, 1 with the transaction that settled it, else `[ms, tx]`; left out while
+      none is known. The builder reads them from the transfers of the protocol's contract (`P.ESCROW`), which the API
+      lists newest first (some 48,000 by 24 Dec 2026, the stakes among them): each build what is new since the last one,
+      then the older ones from where the last build stopped, 150 pages in all (`PAYOUT_PAGES`, under a minute), so the
+      first builds reach back to the launch bit by bit. They are kept in `data/cache/predict-payouts.json`
+      (`readPayouts`), and matched to the wins by `P.matchPayouts`;
     - in a truncated file, `rows` with `rowsFmt: 1`: `[t, stakeW, pnlW, code, claimable s,
       verdict s, claim s, traded]` for every prediction of the wallet, either role (`P.taxRows`), `stakeW` and `pnlW` on
-      its own money, with what a sponsor paid of the stake as a ninth element on a row that has any;
+      its own money, with what a sponsor paid of the stake as a ninth element on a row that has any; a win's claim is
+      its payout's (+32 in the code says so) and 0 while its tokens are still held (+64: the winner's tokens are gone and
+      no claim is known);
     - trade rows carry `vt` where every leg's source time is known.
     Each new step runs in its own `try`/`catch`: a failure leaves its field out and never stops
     the snapshot.

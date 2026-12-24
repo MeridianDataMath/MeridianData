@@ -879,6 +879,57 @@ async function readCash(active, first) {
   return cache;
 }
 
+// ---------------------------------------------------------------- payouts
+// When each win's money arrived: anyone can settle a prediction, and the protocol's contract (P.ESCROW) pays when its winner
+// claims, so the contract's own transfers date the wins (P.matchPayouts; the tax center's claim basis). The API lists them
+// newest first with the stakes that went in: some 1,930 pages by 24 Dec 2026. A build reads what is new since the last one,
+// then goes on with the older ones where the last build stopped, PAYOUT_PAGES pages in all; kept beside the price cache.
+const payoutFile = path.join(path.dirname(cacheFile), 'predict-payouts.json');
+export const PAYOUT_PAGES = 150;
+/** The payouts among the contract's transfers: [ms, winner, USDe, tx]. */
+export const payoutRows = (nodes, out = outWallet) => (nodes || []).filter((x) => String(x.from || '').toLowerCase() === P.ESCROW)
+  .map((x) => [Date.parse(x.timestamp), String(x.to || '').toLowerCase(), Math.round(P.usd(x.value) * 1e6) / 1e6, x.transactionHash || null]).filter((r) => r[0] && r[2] > 0 && !out(r[1]));
+/**
+ * The payouts kept so far (kept: {v, to, from (ms: every one between the two is in rows), cursor (where the older ones go
+ * on), done (nothing older is left), rows}, null at first) with at most `pages` more pages of the list. page(cursor) →
+ * {nodes, next}. Returns {state, error}: a read that fails leaves what is whole (state) and says so.
+ */
+export async function readPayouts(page, kept, pages = PAYOUT_PAGES, out = outWallet) {
+  const old = kept && kept.v === 1 && Array.isArray(kept.rows) && kept.to > 0 ? kept : null, launch = P.LAUNCH_SEC * 1000;
+  let left = pages, error = null, st = { v: 1, to: 0, from: 0, cursor: null, done: false, rows: [] };
+  const next = async () => {
+    left--; const p = await page(st.cursor), at = (p.nodes || []).map((x) => Date.parse(x.timestamp)).filter(Boolean);
+    if (at.length) { if (!st.to) st.to = at[0]; st.from = at[at.length - 1]; }
+    st.rows.push(...payoutRows(p.nodes, out)); st.cursor = p.next || null; st.done = !p.next || (st.from > 0 && st.from < launch);
+  };
+  // the newest ones, back to an hour before the last build's newest (one the API lists late is still found)
+  const met = () => !!old && st.from > 0 && st.from < old.to - 3600000;
+  try { while (left > 0 && !st.done && !met()) await next(); } catch (e) { error = e; }
+  // (what a read cut off cannot join to the kept ones is dropped: the next build reads it again; more new ones than a build
+  // reads start the list anew, and so do those that reach further back than the kept ones, of a build that failed early:
+  // joined, what lies between the two would be read again from the kept cursor and stand in the list twice)
+  if (old && !st.done && (met() || error)) st = !met() ? old : st.from < old.from ? st : Object.assign({}, old, { to: st.to, rows: st.rows.filter((r) => r[0] > st.from).concat(old.rows.filter((r) => r[0] <= st.from)) });
+  try { while (left > 0 && !st.done && !error) await next(); } catch (e) { error = e; }
+  return { state: st.to ? st : null, error };
+}
+/** One page of the contract's transfers (no totalCount: the API takes 20 s to count them). */
+export async function payoutPage(after) {
+  const c = (await P.gql('query($a: Address!, $c: Int, $first: Int!, $after: String) { collateralTransfers(first: $first, after: $after, filter: { account: $a, chainId: $c }, orderBy: { field: TIMESTAMP, direction: DESC }) { pageInfo { hasNextPage endCursor } nodes { from to timestamp transactionHash value } } }', { a: P.ESCROW, c: P.CHAIN, first: P.PAGE, after: after || null })).collateralTransfers;
+  return { nodes: c.nodes, next: c.pageInfo.hasNextPage ? c.pageInfo.endCursor : null };
+}
+async function attachPayouts(norms, trades) {
+  let kept = null; try { kept = JSON.parse(fs.readFileSync(payoutFile, 'utf8')); } catch (_) {}
+  const { state, error } = await readPayouts(payoutPage, kept);
+  if (state) {
+    try { writeAtomic(payoutFile, JSON.stringify(state)); } catch (e) { console.warn('  predict: the payout cache was not saved:', e.message); }
+    // a wallet that traded a pick configuration's tokens is paid for its balance, not for its pots (rd dates those)
+    const traded = new Set(); for (const t of trades || []) if (t.pc) for (const a of [t.seller, t.buyer]) traded.add(a + '|' + String(t.pc).toLowerCase());
+    const r = P.matchPayouts(norms, state.rows, { from: state.done ? 0 : state.from, traded: (w, pc) => traded.has(w + '|' + pc) });
+    console.log(`  predict: ${state.rows.length} payouts kept, from ${new Date(state.from).toISOString().slice(0, 10)} on${state.done ? '' : ' (the older ones in later builds)'}: of ${r.wins} wins since then ${r.same} paid by the transaction that settled them, ${r.later} by a later one, ${r.none} not found`);
+  }
+  if (error) throw error;
+}
+
 // ---------------------------------------------------------------- Predict
 /** A build's predictions when it reads only what can have changed: the settled ones kept from the last build (`kept`, by
  *  id: a settled prediction's own fields do not change any more) under those read now (`fresh`, which win). Raw nodes,
@@ -1075,6 +1126,9 @@ async function buildPredict() {
   if (claims) { try { claimOnChain = await checkClaimsOnChain(norms, claims); } catch (e) { lost('claims-onchain', e, 'on-chain read of the claimable positions failed, the API\'s balances stand'); } }
   const agg = P.aggregate(norms.concat(taken), { tapeSize: 25, trades, claims: claims ? claims.of : null });   // the Overview's tape shows 25
   if (claims) { agg.claimAt = claims.at; if (claimOnChain) agg.claimOnChain = true; }
+  // when each win's money arrived (pa in the wallet files, the claim time of a truncated file's rows; after the balances: a
+  // win still held is not paid yet)
+  try { await attachPayouts(norms, trades); } catch (e) { lost('payouts', e, 'the payouts were not all read, the tax center dates those wins by their settlement'); }
   if (agg.secondary) console.log(`  predict: secondary market ${agg.secondary.trades} trades (${agg.secondary.mapped} mapped), ${agg.secondary.volume.toFixed(2)} USDe; to bettors ${agg.secondary.toBettors.toFixed(2)}, makers ${agg.secondary.toMakers.toFixed(2)}, others ${agg.secondary.toOthers.toFixed(2)}`);
   console.log(`  predict: vig coverage ${agg.vig.coverage.withAtBet}/${agg.vig.coverage.total} predictions have a source price at bet time`);
   let counts = null;

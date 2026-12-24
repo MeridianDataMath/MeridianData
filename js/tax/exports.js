@@ -70,11 +70,16 @@
     return i < 0 ? [] : days.slice(i);
   };
   /** What makes the per-fill files incomplete, in words (empty when nothing does). ctx: {ev (load.events), D (F.disposals)};
-   *  o.netted false: without the UTC days netted per day (a file that lists those days as daily totals names them itself). */
+   *  o.netted false: without the UTC days netted per day (a file that lists those days as daily totals names them itself);
+   *  o.whole: the caller reads the account's whole history (the USDe lots), which a shorter period does not shorten. */
   EX.eventWarnings = (ctx, o = {}) => {
     const ev = ctx.ev || {}, D = ctx.D, tr = ev.truncated || {}, out = [];
     if (tr.positions) out.push('the exchange returned only the newest positions');
-    if (tr.fills) out.push('more order fills than could be read (500 pages)');
+    // read newest first: what is missing is everything before the oldest fill read
+    if (tr.fills) {
+      const t = (ev.fills || []).reduce((m, f) => Math.min(m, U.num(f.createdAt)), Infinity);
+      out.push('more order fills than could be read (500 pages)' + (Number.isFinite(t) ? ': they reach back to ' + new Date(t).toISOString().replace('T', ' ').slice(0, 16) + ' UTC, so results before that are missing and those of positions opened before it are incomplete' : '') + (o.whole ? '' : '; a shorter period (a quarter or a month at a time) can be read whole'));
+    }
     if (tr.posFills && tr.posFills.length) out.push(tr.posFills.length + ' position(s) with more fills than could be read');
     for (const f of ev.failed || []) out.push('could not read ' + f);
     if (tr.charges && !(ev.failed || []).some((f) => /^funding charges/.test(f))) out.push('could not read the funding charges');
@@ -275,7 +280,7 @@
   /**
    * Meridian Predict's results booked in the period under the report's date basis (T.predict.book), one per result,
    * sale, matched set or tokens held to the verdict, as tax-tool events: [{t, kind: 'predict', amount (the result),
-   * what, tx (the wallet's own claim transaction, or the trade's)}], oldest first; they add up to the Realized PnL tile.
+   * what, tx (the transaction that paid the wallet, or the trade's)}], oldest first; they add up to the Realized PnL tile.
    * ctx: {prep, mode, period}.
    */
   EX.predictToolEvents = (c) => {
@@ -286,7 +291,7 @@
       const it = e.kind === 'won' || e.kind === 'lost' || e.kind === 'void' ? e.ref : null, n = it && it.x ? it.x.n : null;
       let q = n ? (n.picks || []).map((k) => (k.yes ? 'YES ' : 'NO ') + k.q).join(' | ') : e.ref && e.ref.q ? e.ref.q : '';
       if (q.length > 160) q = q.slice(0, 157) + '…';
-      const tx = it ? (it.claim && it.claim.by === 'self' && n && n.stx ? n.stx : '') : e.kind === 'sale' && e.ref && e.ref.trade ? e.ref.trade.tx || '' : '';
+      const tx = it ? (it.claim && it.claim.by === 'self' ? it.claim.tx || '' : '') : e.kind === 'sale' && e.ref && e.ref.trade ? e.ref.trade.tx || '' : '';
       out.push({ t: e.t, kind: 'predict', amount: e.pnl, fee: 0, tx, daily: false,
         what: 'Meridian Predict: ' + words[e.kind] + (it ? ' as ' + (it.maker ? 'market maker' : 'bettor') : '') + (q ? ' · ' + q : '') + (n ? ' · prediction ' + n.id : e.ref && e.ref.pc ? ' · pick configuration ' + e.ref.pc : '') });
     }
@@ -579,24 +584,24 @@
     sub: 'Every order fill in the period, plus liquidation and auto-deleveraging fills, with price, quantity, fee, maker flag (order fills), position, and the realized PnL of every reducing fill.',
     build(c) {
       const { tz, ev, D, ref } = c, start = c.period.start, end = c.period.end;
-      // every order fill of the period once (a fill split between two positions is one row), plus the liquidation and
-      // deleverage fills read from their positions; the realized PnL of each reducing fill from the replay
-      const byId = new Map(), byKey = new Map(), key = (t, pid, side) => t + '|' + pid + '|' + side;
-      const add = (m, k, r) => { const x = m.get(k) || { pnl: 0, ids: new Set(), n: 0 }; x.pnl += r.gross; x.ids.add(r.positionId); x.n++; m.set(k, x); };
-      for (const r of D.rows) { if (r.fillId) add(byId, r.fillId, r); else if (r.src === 'position') add(byKey, key(r.t, r.productId, r.long ? '1' : '0'), r); }
-      const pidOf = new Map(); for (const [pid, fs] of D.byPos) for (const f of fs) if (f.id) { const s = pidOf.get(f.id) || new Set(); s.add(pid); pidOf.set(f.id, s); }
-      const posById = new Map(ev.positions.map((p) => [p.id, p]));
+      // every order fill of the period once (a fill split between two positions is one row), plus the fills read from their
+      // positions that are in no order (liquidation and deleverage); the realized PnL of each reducing fill from the replay,
+      // each disposal in one row
+      const byId = new Map(), rowAt = new Map(), pidOf = new Map();
+      for (const r of D.rows) { if (r.fillId) byId.set(r.fillId, (byId.get(r.fillId) || 0) + r.gross); else rowAt.set(r.positionId + '|' + r.n, r); }
       const list = ev.fills.filter((f) => U.num(f.createdAt) >= start && U.num(f.createdAt) < end).map((f) => Object.assign({}, f));
-      for (const [pid, fs] of ev.posFills) {
-        const p = posById.get(pid); if (!p) continue;
-        for (const f of fs) if ((f.type === 'LIQUIDATION' || f.type === 'DELEVERAGE') && U.num(f.createdAt) >= start && U.num(f.createdAt) < end) list.push(Object.assign({}, f, { productId: p.productId, isMaker: null, orderId: '', id: '', positionId: pid }));
-      }
+      for (const p of ev.positions) (D.byPos.get(p.id) || []).forEach((f, i) => {
+        if (f.id) { const s = pidOf.get(f.id) || new Set(); s.add(p.id); pidOf.set(f.id, s); return; }
+        if (f.src !== 'position' || f.t < start || f.t >= end) return;
+        const r = rowAt.get(p.id + '|' + (i + 1));
+        list.push({ createdAt: f.t, productId: p.productId, side: f.side, type: f.type, filled: f.qty, price: f.price, feeUsd: f.fee, reduceOnly: f.reduceOnly, isMaker: null, orderId: '', id: '', positionId: p.id, pnl: r ? r.gross : null });
+      });
       list.sort((a, b) => U.num(a.createdAt) - U.num(b.createdAt));
-      const pnlOf = (f) => { const a = f.id ? byId.get(f.id) : null, b = byKey.get(key(U.num(f.createdAt), f.productId, String(f.side))); return a || b ? (a ? a.pnl : 0) + (b ? b.pnl : 0) : null; };
+      const pnlOf = (f) => (f.id ? (byId.has(f.id) ? byId.get(f.id) : null) : f.pnl);
       const columns = [['Time (UTC)', (f) => EX.iso(f.createdAt)], ...EX.loc(tz, 'Time', (f) => U.num(f.createdAt)), ['Market', (f) => (ref.byId[f.productId] ? ref.byId[f.productId].displayTicker : f.productId)], ['Side', (f) => U.sideName(f.side)], ['Order type', (f) => f.type],
         ['Quantity', (f) => n6(f.filled)], ['Price', (f) => n6(f.price)], ['Notional USD', (f) => n6(U.num(f.filled) * U.num(f.price))], ['Fee USD', (f) => n6(f.feeUsd)], ['Realized PnL USD', (f) => { const v = pnlOf(f); return v == null ? '' : n6(v); }],
         ['Maker', (f) => (f.isMaker == null ? '' : f.isMaker ? 'yes' : 'no')], ['Reduce only', (f) => (f.reduceOnly ? 'yes' : 'no')],
-        ['Position ID', (f) => (f.positionId || Array.from(new Set([...(pidOf.get(f.id) || []), ...((byKey.get(key(U.num(f.createdAt), f.productId, String(f.side))) || {}).ids || [])])).join(' + '))], ['Order ID', (f) => f.orderId || ''], ['Fill ID', (f) => f.id || '']];
+        ['Position ID', (f) => f.positionId || Array.from(pidOf.get(f.id) || []).join(' + ')], ['Order ID', (f) => f.orderId || ''], ['Fill ID', (f) => f.id || '']];
       return { name: c.fname('fills'), columns, rows: list, warnings: EX.eventWarnings(c) };
     },
   });
@@ -652,7 +657,8 @@
 
   // ---------- Meridian Predict ----------
   // ctx: {prep (T.predict.prepare), fig (T.predict.figures under mode), mode, period, tz, money, fname, notes: {totals
-  // (the period figures are incomplete), file (the per-prediction files list only the loaded predictions)}}. Every file
+  // (the period figures are incomplete), tail (what is listed as not claimed goes by the claim under every basis), file
+  // (the per-prediction files list only the loaded predictions)}}. Every file
   // follows the date basis chosen on the card; the record plus the secondary-market file add up to the Realized PnL tile.
   const PR = () => T.predict;
   const warn = (file, note) => Object.assign(file, { warnings: note ? [note] : [] });
@@ -679,7 +685,7 @@
     label: (c) => (c.fig.tail.booked ? 'Predict booked, not yet claimed' : 'Predict decided, not claimed'),
     when: (c) => c.fig.tail.n > 0,
     sub: (c) => 'Every result decided (settled on Meridian) in the period and not claimed (paid out) by its end, own predictions and token positions held to the verdict: picks, cost, the amount claimable and the PnL at the decision. ' + (c.fig.tail.booked ? 'Already in the realized figures above under this basis.' : 'Not in the realized figures above under this basis.'),
-    build: (c) => warn(PR().unclaimedFile(c.prep, c, c.fig.tail), c.notes && c.notes.totals),
+    build: (c) => warn(PR().unclaimedFile(c.prep, c, c.fig.tail), c.notes && (c.notes.tail || c.notes.totals)),
   });
   const predictSub = (c, tool) => `One row per result booked in the period under this card's date basis (${booked(c)}), sale and matched set, in UTC (import as UTC), adding up to the Realized PnL tile; USDe; ${tool}. Separate from the perps files: import both.`;
   EX.define('predict-koinly', {

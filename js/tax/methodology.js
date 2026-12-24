@@ -9,9 +9,12 @@
   const MD = window.MD; const U = MD.util; const T = MD.tax; const TZ = T.tz;
   const M = (T.methodology = {});
   const iso = (t) => new Date(U.num(t)).toISOString().replace('T', ' ').slice(0, 19);
+  /** A wallet with several subaccounts: which ones this report leaves out, and that Predict is in each of their reports. */
+  M.othersText = (ids) => 'not in this report, each has its own (choose it at the top of the page): ' + ids.join(', ') + '. Meridian Predict belongs to the wallet, not to a subaccount: it is the same in each of these reports, so count it once';
 
   /**
-   * The record. ctx: {title, addr, sid (the subaccount, by its ID only: no name in any file), pw ({address, via} or an address: the Predict wallet; null: not looked
+   * The record. ctx: {title, addr, sid (the subaccount, by its ID only: no name in any file), others (the IDs of the
+   * wallet's other subaccounts, which this report does not cover), pw ({address, via} or an address: the Predict wallet; null: not looked
    * up), link (this report's address), period (T.periods.resolve), money (T.fx.money), perps (the wallet has a perps
    * subaccount), predict ({mode, live, builtAt, held (T.predict.heldClaimText), sponsor (T.predict.sponsorText), maker (T.predict.makerText)} | {missing: true} | {failed: true} |
    * null while loading), lots ({method, scope, dep, valuation {kind, name, rule}, opening (how many lots entered)} once
@@ -28,6 +31,7 @@
       ['Disclaimer', T.DISCLAIMER],
       ['Wallet', ctx.addr || ''],
       ['Subaccount', ctx.sid ? ctx.sid : 'none: this wallet has no Meridian perps subaccount'],
+      ...(ctx.others && ctx.others.length ? [['Other subaccounts', M.othersText(ctx.others)]] : []),
       ['Predict wallet', pw ? pw + (ctx.pw && ctx.pw.error ? ' (the address itself: its Predict wallet could not be looked up)' : ctx.pw && ctx.pw.via ? ' (the smart account the wallet owns, from which the Meridian app places predictions)' : '') : pr && pr.failed ? 'not known (the Predict data did not load)' : 'not looked up yet'],
       ['Report link', ctx.link || ''],
       ['Period', P.label + ': ' + P.startText + ' → ' + P.endText + ' (the end is the first instant after the period)'],
@@ -47,7 +51,8 @@
       ['Holding period', 'held over a year when sold on or after the day after the anniversary of the acquisition, in local dates in ' + tz + ' (the anniversary of 29 Feb is 28 Feb); a disposal averaged over several increases counts from the last of them, which is stricter than counting from the position\'s opening; the Form 8949 statement\'s Part also follows the IRS\'s month-end ruling (Rev. Rul. 66-7, read for one year): an acquisition on the last day of a month is held more than a year only from the first day of the 13th month after it, so an increase on 28 Feb 2027 sold on 29 Feb 2028 is Part I there and held over a year elsewhere'],
     );
     rows.push(['Meridian Predict', !pr ? 'loading' : pr.failed ? 'not available (the Predict data did not load)' : pr.missing ? 'no Meridian Predict record for this wallet'
-      : 'both sides of every prediction (as the bettor and as the market maker); results dated ' + PR.MODE_FILE[PR.modeOf(pr.mode)] + ' in this report; also computed beside it: ' + PR.MODES.filter((m) => m !== PR.modeOf(pr.mode)).map((m) => PR.MODE_FILE[m]).join(' and ') + '; secondary-market sales and matched sets on their own dates under every basis; the secondary market at the wallet\'s average cost'
+      : 'both sides of every prediction (as the bettor and as the market maker); results dated ' + PR.MODE_FILE[PR.modeOf(pr.mode)] + ' in this report; also computed beside it: ' + PR.MODES.filter((m) => m !== PR.modeOf(pr.mode)).map((m) => PR.MODE_FILE[m]).join(' and ') + '; on the claim basis a win or a refund counts when its payout arrived (not while this wallet still holds the winning tokens) and a loss when its prediction was closed on-chain'
+        + '; secondary-market sales and matched sets on their own dates under every basis; the secondary market at the wallet\'s average cost'
         + (pr.held ? '; on the claim basis, position tokens held to a winning verdict are dated ' + pr.held : '') + (pr.sponsor || pr.maker ? '. ' + [pr.sponsor, pr.maker].filter(Boolean).join(' ') : '')]);
     if (pr && !pr.failed && !pr.missing) rows.push(['Meridian Predict data', pr.live ? 'the Predict API, live' + (pr.builtAt ? '; source times, claims through twin predictions and redemptions from the published snapshot built ' + iso(pr.builtAt) + ' UTC' : '') : 'the published snapshot' + (pr.builtAt ? ', built ' + iso(pr.builtAt) + ' UTC' : '')]);
     rows.push(['USDe lots', lots ? `${LO.METHOD_LABEL[lots.method]}; ${LO.SCOPE_LABEL[lots.scope].toLowerCase()}; both deposit readings computed (${LO.READINGS.map((r) => LO.READING_LABEL[r].toLowerCase()).join(' and ')}), the page showing ${LO.READING_LABEL[lots.dep].toLowerCase()}; ${lots.opening ? lots.opening + ' opening lot(s) entered' : 'no opening lots entered'}` : 'not computed (on request on the page: choose a lot method and a scope)']);

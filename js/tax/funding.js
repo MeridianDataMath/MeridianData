@@ -1,8 +1,10 @@
 /* MeridianDataHub — Tax center funding and position fees, per position and per settlement. Meridian charges funding every
    hour but moves it into the balance only at a fill of the position (an increase, a reduction or the close): each
    hourly charge settles at the position's first fill at or after it (checked hour by hour against the archive on every
-   account tried). mPerp position fees settle the same way; the archive has no field for them, so each bucket's residual
-   in an mPerp pool goes to that pool's fills in the bucket, by notional. Received and paid are kept apart, per
+   account tried). mPerp position fees settle the same way; the archive's balance rows have no field for them (its list of
+   the charges covers 5 hours a request: T.load.heldFees reads it for the fees not settled at an instant), so each
+   bucket's residual in an mPerp pool goes to that pool's fills in the bucket, told apart by the exchange's own total per
+   position where two were filled in it. Received and paid are kept apart, per
    settlement, never netted across positions or days. Pure: no DOM, no network. */
 (function () {
   const MD = window.MD; const U = MD.util; const T = MD.tax;
@@ -134,11 +136,13 @@
   };
   const inBucket = (l, t0, t1) => { const out = []; if (!l.ts) return out; for (let i = lb(l.ts, t0); i < l.length && l[i].t < t1; i++) out.push(l[i]); return out; };
 
-  /** The UTC days among day buckets on which two or more positions of the pool were filled: their hours are needed to
-   *  tell the positions' fees apart (load.events reads them). */
-  FU.feeDays = (dayBuckets, byPos, positions, ref) => {
+  /** The UTC days among day buckets whose hours are needed to tell the pool's fees apart (load.events reads them): two or
+   *  more of its positions were filled that day; or the fills were not read for the whole of it (o.from, o.to: what was
+   *  read), so some of its fees can belong to a fill after the period, or to a position closed before the first one read;
+   *  or a month of the report starts inside it (o.split: the days the period's ledger cuts), so each part needs its own. */
+  FU.feeDays = (dayBuckets, byPos, positions, ref, o = {}) => {
     const pf = poolFills(byPos, positions, ref), out = new Set();
-    for (const b of dayBuckets) { const fs = inBucket(pf.get(b.tokenId) || [], b.t0, b.t1); if (new Set(fs.map((f) => f.positionId)).size >= 2) out.add(b.t0); }
+    for (const b of dayBuckets) { const fs = inBucket(pf.get(b.tokenId) || [], b.t0, b.t1); if (b.t0 < o.from || b.t1 > o.to || (o.split && o.split.has(b.t0)) || new Set(fs.map((f) => f.positionId)).size >= 2) out.add(b.t0); }
     return Array.from(out).sort((a, b) => a - b);
   };
 
@@ -156,22 +160,53 @@
   };
 
   /**
-   * Position fees per position and fill. buckets: FU.feeBuckets; byPos: F.assign's map. Each bucket's amount goes to the
-   * pool's fills inside it, split by notional (a bucket with one position's fills is that position's). Returns {list:
-   * [{positionId, productId, t, amount (+ = paid)}] ascending, unmatched: [buckets with no fill], byPos: Map(positionId
-   * → total)}.
+   * Position fees per position and fill. buckets: FU.feeBuckets; byPos: F.assign's map; known: Map(positionId → the
+   * exchange's own total, positionFeeAccruedUsd) of the positions whose fills are all in byPos. Each bucket's amount goes
+   * to the pool's positions with a fill in it (and to one that closed in it before the first fill read, whose part stays
+   * unmatched). Where two share one (a flip closes a position and opens the next within seconds), a known total less that
+   * position's other buckets is its part, and the rest the other's; where no total tells, it is the part of the one that
+   * was open when the bucket began, with all that was charged since its last fill to settle. A position's part is split
+   * over its fills in the bucket by notional. Returns {list: [{positionId, productId, t, amount (+ = paid)}] ascending,
+   * unmatched: [{t0, t1, tokenId, amount}], byPos: Map(positionId → total)}.
    */
-  FU.posFees = (buckets, byPos, positions, ref) => {
-    const pf = poolFills(byPos, positions, ref), agg = new Map(), unmatched = [], tot = new Map();
-    for (const b of buckets) {
-      const fs = inBucket(pf.get(b.tokenId) || [], b.t0, b.t1);
-      if (!fs.length) { unmatched.push(b); continue; }
-      const N = U.sum(fs, (f) => f.notional);
-      for (const f of fs) {
-        const v = N > 0 ? b.amount * f.notional / N : b.amount / fs.length;
-        const k = f.positionId + '|' + f.t;
-        let x = agg.get(k); if (!x) agg.set(k, (x = { positionId: f.positionId, productId: f.productId, t: f.t, amount: 0 }));
-        x.amount += v; tot.set(f.positionId, (tot.get(f.positionId) || 0) + v);
+  FU.posFees = (buckets, byPos, positions, ref, known = new Map()) => {
+    const pf = poolFills(byPos, positions, ref), agg = new Map(), unmatched = [], tot = new Map(), poolOf = FU.poolOf(ref), of = new Map();
+    const opened = new Map(positions.map((p) => [p.id, U.num(p.createdAt)])), unread = positions.filter((p) => poolOf.has(p.productId) && U.num(p.size) === 0 && !(byPos.get(p.id) || []).length);
+    // each bucket's positions with their fills in it, and each one's part of it as far as it is told
+    const all = buckets.map((b) => {
+      const x = { b, fills: new Map(), part: new Map() }, add = (id, f) => { let l = x.fills.get(id); if (!l) x.fills.set(id, (l = [])); if (f) l.push(f); };
+      for (const f of inBucket(pf.get(b.tokenId) || [], b.t0, b.t1)) add(f.positionId, f);
+      for (const p of unread) if (poolOf.get(p.productId) === b.tokenId && U.num(p.updatedAt) >= b.t0 && U.num(p.updatedAt) < b.t1) add(p.id);
+      for (const id of x.fills.keys()) { if (!of.has(id)) of.set(id, []); of.get(id).push(x); }
+      return x;
+    });
+    const rest = (x) => x.b.amount - U.sum(Array.from(x.part.values()), (v) => v), notional = (l) => U.sum(l, (f) => f.notional);
+    for (let left = all.filter((x) => x.fills.size); left.length; left = left.filter((x) => x.part.size < x.fills.size)) {
+      let told = false;
+      for (const x of left) {
+        const ids = Array.from(x.fills.keys()).filter((id) => !x.part.has(id));
+        if (ids.length === 1) { x.part.set(ids[0], rest(x)); told = true; continue; }
+        for (const id of ids) {
+          if (!known.has(id) || of.get(id).some((y) => y !== x && !y.part.has(id))) continue;
+          const v = known.get(id) - U.sum(of.get(id), (y) => y.part.get(id) || 0), r = rest(x);
+          if (v < -EPS || v > r + EPS) continue;   // more than the bucket holds: no total to go by
+          x.part.set(id, Math.min(Math.max(v, 0), r)); told = true; break;
+        }
+      }
+      if (told) continue;
+      const x = left[0], open = Array.from(x.fills.keys()).filter((id) => !x.part.has(id)), old = open.filter((id) => opened.get(id) < x.b.t0), ids = old.length ? old : open, r = rest(x), N = U.sum(ids, (id) => notional(x.fills.get(id)));
+      for (const id of open) x.part.set(id, !ids.includes(id) ? 0 : N > 0 ? r * notional(x.fills.get(id)) / N : r / ids.length);
+    }
+    for (const x of all) {
+      if (!x.fills.size) { unmatched.push(x.b); continue; }
+      for (const [id, part] of x.part) {
+        if (Math.abs(part) < 1e-9) continue;
+        const fs = x.fills.get(id), N = notional(fs); if (!fs.length) { unmatched.push(Object.assign({}, x.b, { amount: part })); continue; }
+        for (const f of fs) {
+          const v = N > 0 ? part * f.notional / N : part / fs.length, k = id + '|' + f.t;
+          let y = agg.get(k); if (!y) agg.set(k, (y = { positionId: id, productId: f.productId, t: f.t, amount: 0 }));
+          y.amount += v; tot.set(id, (tot.get(id) || 0) + v);
+        }
       }
     }
     return { list: Array.from(agg.values()).sort((a, b) => a.t - b.t), unmatched, byPos: tot };

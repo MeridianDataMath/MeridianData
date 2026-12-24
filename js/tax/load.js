@@ -163,27 +163,61 @@
     return { auto: !truncated && touched.length <= LD.AUTO.positions && days <= LD.AUTO.days, touched: touched.length, days, truncated };
   };
 
+  /** How long before an instant an open mPerp position's last fill may lie for its unsettled fees to be read there: the
+   *  archive lists the charges 5 hours to a request. */
+  LD.FEE_DAYS = 120;
+  /** The mPerp position fees charged and not settled at instant t: each open position's charges since its last fill before
+   *  t, which settled what was charged until then. held: [{id, productId, last (that fill's time)}]; o: {ttl, signal,
+   *  onProgress}. Returns {byPos: Map(positionId → {positionId, productId, amount (+ = paid)}), net}, nothing asked for
+   *  where none is held, or {error: why it could not be read}. */
+  LD.heldFees = async (sid, t, held, o = {}) => {
+    const byPos = new Map(held.map((x) => [x.id, { positionId: x.id, productId: x.productId, amount: 0, last: x.last }]));
+    const from = Math.min(t, ...held.map((x) => x.last));
+    if (t - from > LD.FEE_DAYS * DAY) return { error: 'a position had no fill for more than ' + LD.FEE_DAYS + ' days' };
+    let rows = [];
+    if (held.length) try { rows = await A.positionFeeCharges(sid, from, { end: t, ttl: o.ttl, signal: o.signal, onProgress: o.onProgress }); } catch (e) { if (T.isAbort(e)) throw e; return { error: e.message }; }
+    if (!rows) return { error: 'too many charges' };
+    for (const c of rows) { const x = byPos.get(c.positionId); if (x && U.num(c.time) > x.last && U.num(c.time) < t) x.amount += U.num(c.positionFeeCharge); }
+    return { byPos, net: U.sum(Array.from(byPos.values()), (x) => x.amount) };
+  };
+
+  /** A position's own fills before `to`, oldest first (the list takes no time bound): one that went on long after a past
+   *  period costs only the pages it had by then. */
+  const fillsBefore = async (id, to, o) => {
+    const rows = []; let cursor = null, pages = 0;
+    do {
+      const r = await A.pageOne(A.BASE, '/v1/position/fill', { positionId: id, order: 'asc' }, { cursor, limit: A.MAX_LIMIT, ttl: o.ttl, signal: o.signal });
+      rows.push(...r.rows);
+      cursor = r.hasNext && r.nextCursor && !r.rows.some((f) => U.num(f.createdAt) >= to) ? r.nextCursor : null;
+    } while (cursor && ++pages < 50);
+    return Object.assign(rows.filter((f) => U.num(f.createdAt) < to), { truncated: !!cursor });
+  };
+
   /**
    * Everything the per-disposal tables need, for one subaccount and period. GET only, paced: positions (up to 100
    * pages); every order fill from the opening of the earliest position the period touches to its end (up to 500 pages,
    * so each position replays from its first fill); the period's transfers (fills and transfers through LD.span: what
    * another range of this tab read is not read again); the hourly funding charges of the same range;
    * the position's own fills (/v1/position/fill, four at a time) for liquidated and deleveraged positions, whose
-   * liquidation and deleverage fills are not order fills, and for any position whose replay does not reproduce the
-   * exchange's totals; the daily ledger before the period when an mPerp position opened before it (its position fees),
-   * and the hourly ledger of the UTC days on which two or more positions of one mPerp pool were filled (to tell their
-   * fees apart). o: {start, end, ref, dayRows (load.archive's balance rows), signal, progress(state)}, state: {fillPages,
-   * fillRows, posDone, posTotal, fundDone, fundTotal}. Kept for the tab: a range whose last hour ended more than 5
+   * liquidation and deleverage fills are not order fills, for any position whose replay does not reproduce the
+   * exchange's totals; a position that went on after the period has no totals to check that against, and is read so where
+   * its opening is a guess (one fill closed another position and opened it) or where a UTC day's disposals do not add up
+   * to the ledger; the daily ledger before the period when an mPerp position opened before it (its position fees),
+   * and the hourly ledger of the UTC days on which two or more positions of one mPerp pool were filled, or whose fills
+   * were read in part (to tell their fees apart: FU.feeDays). o: {start, end, ref, dayRows (load.archive's balance rows), days (the period ledger's segments, to check
+   * the disposals against; left out: not checked here), heldAt (the past instants to read the unsettled position fees
+   * at: LD.heldFees), signal, progress(state)}, state: {fillPages,
+   * fillRows, posDone, posTotal, fundDone, fundTotal, feeDone, feeTotal}. Kept for the tab: a range whose last hour ended more than 5
    * minutes ago is reused as it is; one still running is extended with what happened since the last read.
    * Returns {positions, touched, from, to (the data's end: the end of the hour the period ends in, or now), fills,
    * transfers (the period's, by exact instant), hourTransfers (with those of the hour its end cuts, for the per-day
    * checks), posFills: Map, charges (null: not readable), pre (daily rows, the period's included), resFrom (the first day
-   * the mPerp residuals count from), pfHours: Map(day → hourly rows), truncated: {positions, fills, transfers, charges,
+   * the mPerp residuals count from), pfHours: Map(day → hourly rows), heldFees: Map(instant → LD.heldFees), truncated: {positions, fills, transfers, charges,
    * posFills: [ids]}, failed: [what could not be read]}.
    */
   LD.events = async function (sid, o) {
     const now = U.now(), signal = o.signal, F = T.fills, FU = T.funding;
-    const state = { fillPages: 0, fillRows: 0, posDone: 0, posTotal: 0, fundDone: 0, fundTotal: 0 };
+    const state = { fillPages: 0, fillRows: 0, posDone: 0, posTotal: 0, fundDone: 0, fundTotal: 0, feeDone: 0, feeTotal: 0 };
     const tell = (x) => { Object.assign(state, x); if (o.progress) o.progress(Object.assign({}, state)); };
     // the ledger counts an hour a boundary cuts in its middle (India, Adelaide, Newfoundland) in the period it starts in:
     // fills, charges and transfers are read to the end of the hour the period ends in, so each UTC day's checks see what
@@ -192,8 +226,8 @@
     const endH = Math.ceil(o.end / HOUR) * HOUR, to = Math.min(endH, now);
     // o.keyEnd: the end a running range is kept under (a fiscal year's next start: its end, now, moves on every report)
     const key = ['events', sid, o.start, o.keyEnd || o.end].join('|');
-    const hit = T.cache.get(key);
-    if (hit && hit.closed) return hit.value;
+    const hit = T.cache.get(key), heldAt = o.heldAt || [];
+    if (hit && hit.closed && heldAt.every((t) => hit.value.heldFees.has(t))) return hit.value;
     tell({});
     const ttl = LD.freshTtl({ end: o.end }, now);
     const positions = await A.positions(sid, { maxPages: 100, ttl, signal });
@@ -229,17 +263,38 @@
     for (const p of want) if (prev && prev.posFills.has(p.id) && U.num(p.updatedAt) < prev.to) { posFills.set(p.id, prev.posFills.get(p.id)); if (prev.truncated.posFills.includes(p.id)) truncated.posFills.push(p.id); }
     if (prev) for (const f of prev.failed) if (/^the daily ledger before/.test(f)) failed.push(f);   // not read again: still missing
     const read = want.filter((p) => !posFills.has(p.id));
-    tell({ posTotal: read.length, posDone: 0 });
-    const res = await U.pLimit(read.map((p) => () => A.positionFills(p.id, { maxPages: 50, ttl, signal })), 4, (d) => tell({ posDone: d }));
-    const ab = res.find((r) => !r.ok && T.isAbort(r.error)); if (ab) throw ab.error;
-    res.forEach((r, i) => {
-      if (!r.ok) { failed.push('fills of position ' + read[i].id.slice(0, 8) + ' (' + r.error.message + ')'); return; }
-      if (r.value.truncated) truncated.posFills.push(read[i].id);
-      posFills.set(read[i].id, r.value);
-    });
+    const readOwn = async (list, get) => {
+      const done = state.posTotal; tell({ posTotal: done + list.length, posDone: done });
+      const res = await U.pLimit(list.map((p) => () => get(p.id)), 4, (d) => tell({ posDone: done + d }));
+      const ab = res.find((r) => !r.ok && T.isAbort(r.error)); if (ab) throw ab.error;
+      res.forEach((r, i) => {
+        if (!r.ok) { failed.push('fills of position ' + list[i].id.slice(0, 8) + ' (' + r.error.message + ')'); return; }
+        if (r.value.truncated) truncated.posFills.push(list[i].id);
+        posFills.set(list[i].id, r.value);
+      });
+    };
+    await readOwn(read, (id) => A.positionFills(id, { maxPages: 50, ttl, signal }));
+    let A1 = F.assign(fills, posFills, positions);
+    // a position that went on after a past period ended has no totals to hold its replay against. Two things tell that it
+    // needs its own list as well: the fill that opened it also closed one that does not replay (how much of the fill opened
+    // this one is then a guess), and a UTC day, over by now, whose disposals do not add up to the ledger: there whichever
+    // of them has fills that day
+    const later = async (test) => {
+      const more = truncated.fills ? [] : touched.filter((p) => !complete(p) && !posFills.has(p.id) && test(p));
+      if (more.length) { await readOwn(more, (id) => fillsBefore(id, to, { ttl, signal })); A1 = F.assign(fills, posFills, positions); }
+    };
+    await later((p) => positions.some((q) => q.id !== p.id && q.productId === p.productId && U.num(q.updatedAt) === U.num(p.createdAt)
+      && F.replay(q, A1.byPos.get(q.id) || [], null, { complete: true }).check.ok === false));
+    if (o.days && touched.some((p) => !complete(p) && !posFills.has(p.id))) {
+      const rows = [], at = F.segmentOf(o.days);
+      for (const p of touched) for (const x of F.replay(p, A1.byPos.get(p.id) || [], null).rows) rows.push(x);
+      const bad = new Set(F.dayCheck(rows, o.days).bad.filter((b) => b.seg.t1 <= now).map((b) => b.i));
+      if (bad.size) await later((p) => (A1.byPos.get(p.id) || []).some((f) => bad.has(at(f.t))));
+    }
 
     // position fees: the daily ledger from before the period when an mPerp position opened before it, then the hours of
-    // the days on which two or more positions of one pool were filled
+    // the days on which two or more positions of one pool were filled, and of those the period's end, a month's start or
+    // the first position's opening cuts
     const pools = FU.poolOf(o.ref), archFrom = o.dayRows && o.dayRows.length ? Math.min(...o.dayRows.map((r) => U.num(r.time))) : Math.floor(o.start / DAY) * DAY - DAY;
     // residuals count from resFrom: every pool needs a row before it as the starting point (the day before the earliest
     // position, read here, or the archive's first row)
@@ -249,16 +304,27 @@
       try { pre = await A.history('balance', sid, { start: fromDay - DAY, end: archFrom, resolution: 'day1', signal, ttl: CLOSED }); resFrom = fromDay; }
       catch (e) { if (T.isAbort(e)) throw e; failed.push('the daily ledger before the period (' + e.message + ')'); }
     }
-    const A1 = F.assign(fills, posFills, positions);
     const dayRows = pre.filter((r) => U.num(r.time) < archFrom).concat(o.dayRows || []);
-    const days = FU.feeDays(T.ledger.residuals(dayRows, o.ref, DAY, resFrom), A1.byPos, positions, o.ref).filter((D) => D < now);
+    const split = new Set((o.days || []).filter((s) => s.t1 - s.t0 < DAY).map((s) => s.day));
+    const days = FU.feeDays(T.ledger.residuals(dayRows, o.ref, DAY, resFrom), A1.byPos, positions, o.ref, { from, to: endH < now ? endH : Infinity, split }).filter((D) => D < now);
     const pfHours = new Map();
     const hres = await U.pLimit(days.map((D) => async () => { pfHours.set(D, await A.history('balance', sid, { start: D - HOUR, end: Math.min(D + DAY, now), resolution: 'hour1', signal, ttl: CLOSED })); }), 4);
     const hab = hres.find((r) => !r.ok && T.isAbort(r.error)); if (hab) throw hab.error;
     if (hres.some((r) => !r.ok)) failed.push('the hourly ledger of ' + hres.filter((r) => !r.ok).length + ' day(s) with position fees');
 
-    const value = { positions, touched, from, to, fills, transfers: tr, hourTransfers, posFills, charges, pre: dayRows, resFrom, pfHours, truncated, failed, loadedAt: now };
-    T.cache.set(key, { closed: !failed.length && charges != null && endH < now - CLOSED, value });   // that hour over too: nothing more can come; and every read came back
+    // the position fees charged and not settled at the instants asked for: of the mPerp positions open there that were ever
+    // charged one (a read that fails leaves only the holdings without them, so it is not among `failed`)
+    const heldFees = new Map();
+    for (const t of heldAt) {
+      const kept = prev && prev.heldFees.get(t); if (kept && !kept.error) { heldFees.set(t, kept); continue; }
+      const held = touched.filter((p) => pools.has(p.productId) && U.num(p.positionFeeAccruedUsd) + U.num(p.positionFeeUsd) > 0 && U.num(p.createdAt) < t && (U.num(p.size) !== 0 || U.num(p.updatedAt) >= t))
+        .map((p) => ({ id: p.id, productId: p.productId, last: (A1.byPos.get(p.id) || []).reduce((m, f) => (f.t < t ? Math.max(m, f.t) : m), U.num(p.createdAt)) }));
+      heldFees.set(t, await LD.heldFees(sid, t, held, { ttl, signal, onProgress: (d, n) => tell({ feeDone: d, feeTotal: n }) }));
+    }
+
+    const value = { positions, touched, from, to, fills, transfers: tr, hourTransfers, posFills, charges, pre: dayRows, resFrom, pfHours, heldFees, truncated, failed, loadedAt: now };
+    const whole = !failed.length && charges != null && !Array.from(heldFees.values()).some((x) => x.error);
+    T.cache.set(key, { closed: whole && endH < now - CLOSED, value });   // that hour over too: nothing more can come; and every read came back
     return value;
   };
 
@@ -276,7 +342,7 @@
     const tell = (x) => { if (o.progress) o.progress(x); };
     tell({ stage: 'ledger' });
     const dayRows = await A.history('balance', sid, { start: start - DAY, end: Math.min(o.end, now), resolution: 'day1', signal: o.signal, ttl: CLOSED });
-    const ev = await LD.events(sid, { start, end: o.end, ref: o.ref, dayRows, signal: o.signal, progress: (s) => tell(Object.assign({ stage: 'events' }, s)) });
+    const ev = await LD.events(sid, { start, end: o.end, ref: o.ref, dayRows, days: T.ledger.realizedDays(dayRows, start, Math.min(o.end, now)), signal: o.signal, progress: (s) => tell(Object.assign({ stage: 'events' }, s)) });
     // T.fills.disposals checks each UTC day against a period ledger; over the lifetime there is none, so none is checked
     const none = { days: [], totals: { realized: 0, C: { realized: 0 } } };
     const D = T.fills.disposals(ev, { ledger: none, period: { start, end: Math.min(o.end, now), tz: 'UTC' }, ref: o.ref, tz: 'UTC' });

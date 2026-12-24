@@ -25,7 +25,7 @@
   LO.SCOPE_TEXT = {
     pool: 'per pool: each margin pool of the perps subaccount (USD and every mPerp pool), the Predict wallet and the wallet outside Meridian keep their own lots',
     wallet: 'per wallet: the perps subaccount (all its pools together), the Predict wallet and the wallet outside Meridian keep their own lots',
-    global: 'one pool: every unit, wherever it is held, in a single set of lots',
+    global: 'one pool: every unit this report sees (the perps subaccount, the Predict wallet and the wallet outside Meridian) in a single set of lots',
   };
   LO.READINGS = ['transfer', 'disposal'];
   LO.READING_LABEL = { transfer: 'Deposits as transfers', disposal: 'Wrapping as a disposal' };
@@ -68,7 +68,8 @@
     gain: 'realized gain', loss: 'realized loss', fee: 'trading fee', rebate: 'fee rebate', funding: 'funding', posfee: 'position fee',
     tfee: 'transfer fee', deposit: 'deposit (wraps USDe into MeridianUSD)', withdraw: 'withdrawal (unwraps MeridianUSD)', convert: 'conversion between pools',
     stake: 'Predict stake or collateral', payout: 'Predict payout', refund: 'Predict refund', sale: 'Predict token sale', buy: 'Predict token purchase',
-    redeem: 'Predict tokens redeemed', set: 'Predict matched set redeemed', opening: 'opening lot (entered)', topup: 'from outside Meridian',
+    redeem: 'Predict tokens redeemed', set: 'Predict matched set redeemed', received: 'transfer into the Predict wallet', sent: 'transfer out of the Predict wallet',
+    opening: 'opening lot (entered)', topup: 'from outside Meridian',
   };
   // what is spent on fees: the US fact line counts these apart
   const FEES = new Set(['fee', 'posfee', 'tfee']);
@@ -87,20 +88,25 @@
   LO.earlyText = (ccy) => (x) => LO.lotText(x) + ': dated before the first published rate, so its cost in ' + (x.ccy === 'USD' ? ccy : 'USD') + ' is at the first rate there is (' + x.rate + '), not at its own date\'s';
 
   // ---------- the events ----------
+  const PREDICT_OFF = 1;   // USDe: the Predict wallet's flows and its recorded balance agree to this (the snapshot keeps its amounts rounded)
   /**
    * Every unit in and out, in time order, valued. o: {perps: {D (T.fills.disposals over the account's whole history),
    * ev (T.load.events), ref, dayRows (the daily balance rows, for funding when the charges could not be read)} or null;
-   * cash (T.predict.cash of the Predict record) or null; opening (entered lots); tz; price(t) (USD per USDe: 1 at par);
+   * cash (T.predict.cash of the Predict record) or null; transfers (the record's own, T.predict.transfers: which are known,
+   * and the wallet's balance day by day) or null; opening (entered lots); tz; price(t) (USD per USDe: 1 at par);
    * money (T.fx.money); cutoff (ms: events before it)}.
    * Perps, in the pool of each market's quote token: the gross of every disposal fill (+ a gain, − a loss), every fill's
    * fee (−), funding settlements (±; each UTC day's net from the ledger when the charges could not be read), position-fee
    * settlements (−), transfer fees (−); deposits, withdrawals and conversions between pools as moves. Predict, in the
    * Predict wallet: placements (−), payouts and refunds this wallet claimed (+), token sales (+) and purchases (−), and
-   * tokens redeemed (+). Opening lots at local midnight of their date, at their entered cost.
+   * tokens redeemed (+); what was sent to it or out of it, moves from and to the wallet outside Meridian. Opening lots at
+   * local midnight of their date, at their entered cost; one entered as in the Predict wallet sits outside Meridian where
+   * all of that wallet's transfers are known: one of them brings it in, and it would count twice.
    * Returns {events [{t, dir 'in' | 'out' | 'move', loc | from / to, units, usd, c, px, kind, what, src, id, tx}], names
    * (pool names), skipped (lots entered in another currency than the report's), early (lots dated before the first
    * published rate: their cost's other currency at the first rate, {rate (its date)} added), check (per pool: the events'
-   * net against the ledger's last balance), notes}.
+   * net against the ledger's last balance), predict ({at, events, balance, diff}: the same for the Predict wallet against
+   * its last recorded balance before the cutoff, which can be some hours old; null without one), notes}.
    */
   LO.usdeEvents = (o) => {
     const tz = o.tz || 'UTC', money = o.money || T.fx.money(null, tz), price = o.price || (() => 1), cutoff = o.cutoff != null ? o.cutoff : Infinity;
@@ -166,9 +172,13 @@
       }
     }
     // Meridian Predict: the wallet's own USDe
-    for (const x of o.cash || []) flow(x.t, LO.PREDICT, x.amount, x.kind, x.what || LO.KIND[x.kind] || x.kind, 'predict', { id: x.id || '', tx: x.tx || '' });
+    for (const x of o.cash || []) {
+      const what = x.what || LO.KIND[x.kind] || x.kind, id = x.id || '', tx = x.tx || '', units = Math.abs(x.amount);
+      if (!x.move) flow(x.t, LO.PREDICT, x.amount, x.kind, what, 'predict', { id, tx });
+      else push(Object.assign({ t: x.t, dir: 'move', from: x.amount > 0 ? LO.OUT : LO.PREDICT, to: x.amount > 0 ? LO.PREDICT : LO.OUT, units, kind: x.kind, what, src: 'predict', id, tx }, val(units, x.t)));
+    }
     // opening lots: at their entered cost, from local midnight of their date
-    const early = [];
+    const early = [], wholePredict = !!(o.transfers && !o.transfers.cut);
     for (const raw of o.opening || []) {
       const x = LO.cleanLot(raw); if (!x) continue;
       const t = TZ.midnight(tz, +x.date.slice(0, 4), +x.date.slice(5, 7) - 1, +x.date.slice(8, 10));
@@ -178,27 +188,48 @@
       let k = money.rates ? money.rate(t) : 1;
       if (k == null) { k = money.rates.first.r; early.push(Object.assign({ rate: money.rates.first.label }, x)); }
       const usd = x.ccy === money.ccy ? x.cost / k : x.cost, c = x.ccy === money.ccy ? x.cost : x.cost * k;
-      push({ t, dir: 'in', loc: x.at, units: x.units, usd, c, px: x.units ? usd / x.units : 1, kind: 'opening', what: LO.lotText(x), src: 'entered' });
+      push({ t, dir: 'in', loc: wholePredict ? LO.OUT : x.at, units: x.units, usd, c, px: x.units ? usd / x.units : 1, kind: 'opening', what: LO.lotText(x), src: 'entered' });
     }
     events.sort(LO.order);
-    // each pool's events against the ledger's balance of it: the newest row (the level now) when the events run to now,
-    // else the row of the last whole UTC day before the cutoff, against the events before that day's end
+    // each pool's events against the ledger's balance of it: the row of the last whole UTC day before the cutoff, against
+    // the events before that day's end (events that run to now too: a fill between the read of the fills and that of the
+    // balance would call a whole record incomplete)
     const check = [];
     if (P && P.dayRows && P.dayRows.length) {
-      const now = o.now != null ? o.now : U.now(), live = !(cutoff < now - 10 * 60000);
-      const until = live ? Infinity : Math.floor(cutoff / DAY) * DAY;
+      const now = o.now != null ? o.now : U.now();
+      const until = Math.floor(Math.min(cutoff, now - 10 * 60000) / DAY) * DAY;
       const net = new Map(); const add = (l, v) => net.set(l, (net.get(l) || 0) + v);
       for (const e of events) { if (!(e.t < until)) break; if (e.dir === 'move') { add(e.from, -e.units); add(e.to, e.units); } else if (e.loc !== LO.PREDICT && e.loc !== LO.OUT) add(e.loc, e.dir === 'in' ? e.units : -e.units); }
       const last = new Map();
       for (const r of P.dayRows) {
-        const tm = U.num(r.time); if (!live && tm + DAY > until) continue;
+        const tm = U.num(r.time); if (tm + DAY > until) continue;
         const tok = (P.ref && P.ref.tokenById && P.ref.tokenById[r.tokenId]) || null; const l = tok ? LO.poolLoc(tok.address) : null; if (!l) continue;
         const x = last.get(l); if (!x || tm >= x.t) last.set(l, { t: tm, v: U.num(r.balance) });
       }
-      for (const [l, x] of last) check.push({ loc: l, name: names[l] || l, events: net.get(l) || 0, ledger: x.v, diff: (net.get(l) || 0) - x.v, at: live ? null : until });
+      for (const [l, x] of last) check.push({ loc: l, name: names[l] || l, events: net.get(l) || 0, ledger: x.v, diff: (net.get(l) || 0) - x.v, at: until });
     }
-    return { events, names, skipped, early, check, notes };
+    // and the Predict wallet's against its balance as last recorded before the cutoff, where its transfers are known. The
+    // exchange records a balance some time after it was one (a stake of the last hour is missing from it, on 24 Dec 2026 up
+    // to six hours), so the flows agree with it when they stood there at any moment of those hours
+    let predict = null;
+    const bal = o.transfers && !o.transfers.cut ? o.transfers.bh.filter((x) => x[0] < cutoff).pop() : null;
+    if (bal) {
+      const at = bal[0]; let sum = 0, met = null;
+      const see = () => { if (Math.abs(sum - bal[1]) <= PREDICT_OFF) met = sum; };
+      for (const e of events) { if (e.t > at) break; if (e.src === 'entered') continue; if (e.t > at - 6 * 3600000) see(); sum += e.dir === 'move' ? (e.to === LO.PREDICT ? e.units : 0) - (e.from === LO.PREDICT ? e.units : 0) : e.loc !== LO.PREDICT ? 0 : e.dir === 'in' ? e.units : -e.units; }
+      see(); if (met != null) sum = met;
+      predict = { at, events: sum, balance: bal[1], diff: sum - bal[1] };
+    }
+    return { events, names, skipped, early, check, predict, notes };
   };
+  /** The pools whose events do not add up to the exchange's balance (usdeEvents' check, by a cent or more), in words for
+   *  the card and the files' warnings; null when every pool does. */
+  LO.offText = (check) => {
+    const off = (check || []).filter((c) => Math.abs(c.diff) >= 0.01);
+    return !off.length ? null : 'the perps flows here do not add up to the exchange\'s balance in: ' + off.map((c) => `${c.name} pool ${U.fmtUsd(c.diff, { sign: true, dp: 2 })}`).join(', ') + ' (a change the ledger has no entry for, or detail that could not be read)';
+  };
+  /** The same for the Predict wallet (usdeEvents' predict, by more than 1 USDe: the snapshot keeps its amounts rounded). */
+  LO.predictOffText = (p) => (!p || Math.abs(p.diff) <= PREDICT_OFF ? null : `the Predict wallet's flows here are ${U.fmtNum(Math.abs(p.diff), 2)} USDe ${p.diff > 0 ? 'above' : 'below'} its recorded balance of ${new Date(p.at).toISOString().slice(0, 10)} (the snapshot lacks a payout, a transfer, a sponsor's part of a stake, or money that the protocol's own contracts moved, a market maker's vault for example)`);
   const DIR = { in: 0, move: 1, out: 2 };
   /** Time order; at one instant what comes in first, then moves, then what goes out (a fill's gain pays its fee). */
   LO.order = (a, b) => a.t - b.t || DIR[a.dir] - DIR[b.dir] || (a.n || 0) - (b.n || 0);
@@ -212,7 +243,8 @@
    * A deposit or withdrawal is a move of lots ('transfer') or a disposal plus an acquisition at its value ('disposal'); a
    * conversion between pools is a move of lots under both readings and in every scope (no token moves on chain: the
    * pools are internal balances of the same MeridianUSD), so its lots keep their dates and cost and it is nothing where
-   * both pools share a scope key; drawing on outside USDe for the Predict wallet is always a move (the same token).
+   * both pools share a scope key; a transfer into or out of the Predict wallet, and drawing on outside USDe for it, is always
+   * a move (the same token).
    */
   LO.expand = (events, o) => {
     const scope = o.scope || 'global', reading = LO.readingOf(o.reading);
@@ -240,7 +272,7 @@
         ops.push({ op: 'disp', key: K(ev.loc), t: ev.t, units: ev.units, usd: ev.usd, c: ev.c, ev });
         continue;
       }
-      move(ev, ev.kind === 'convert' || ev.kind === 'topup' || reading === 'transfer' ? 'transfer' : 'wrap');
+      move(ev, reading === 'disposal' && (ev.kind === 'deposit' || ev.kind === 'withdraw') ? 'wrap' : 'transfer');
     }
     return ops;
   };
@@ -469,6 +501,7 @@
   /**
    * The record of how the lots were built, as [key, value] rows (the files' first rows, the card's notes). ctx: {res
    * (the run shown), events (usdeEvents': the period's fact line), period, tz, money, addr, sid, pw (the Predict wallet),
+   * transfers (its transfers as read, T.predict.transfers; null where there are none to read),
    * valuation {kind, name, rule, fetchedAt}, opening (entered lots), skipped, cutoff, dataNotes, now}.
    */
   LO.describe = (ctx) => {
@@ -486,6 +519,7 @@
       ['Lot method', LO.METHOD_TEXT[r.method]], ['Scope', LO.SCOPE_TEXT[r.scope] + (LO.SCOPE_NOTE[r.method] ? ' (' + LO.SCOPE_NOTE[r.method] + ')' : '')],
       ['Deposits and withdrawals', 'this file: ' + LO.READING_TEXT[r.reading] + '; the other reading (' + LO.READING_TEXT[r.reading === 'transfer' ? 'disposal' : 'transfer'] + ') is computed beside it on the page; neither is marked as the one that applies'],
       ['Conversions between pools', 'read as a move, never a disposal, under both readings: a conversion moves no token on chain (the pools are internal balances of the same MeridianUSD), so its units keep their lots, acquisition dates and cost (in the per-pool scope they move to the other pool; in the other scopes both pools share one set of lots)'],
+      ...(ctx.pw && !ctx.predFailed ? [['Transfers of the Predict wallet', ctx.transfers ? `${U.fmtNum(ctx.transfers.list.length, 0)} in or out${ctx.transfers.at ? ', read ' + utc(ctx.transfers.at) : ''}: moves between it and the wallet outside Meridian under both readings, never a disposal, so their units keep their lots, acquisition dates and cost (a transfer to someone else, a payment for example, cannot be told from one to a wallet of your own); the payments of position token trades are in the trades` : 'not in the snapshot (see Completeness)']] : []),
       ['Valuation', v.kind === 'market' ? `${v.name}: ${v.rule}` + (v.fetchedAt ? ` (read ${v.fetchedAt})` : '') + ', then converted at the report currency\'s rate of the local date' : '1 USDe = 1 USD (par), then converted at the report currency\'s rate of the local date'],
       ['Opening lots', lots.length ? lots.map(LO.lotText).join('; ') : 'none entered'],
       ...(ctx.skipped && ctx.skipped.length ? [['Opening lots not used', ctx.skipped.map(LO.lotText).join('; ') + ' (entered in another currency than this report\'s)']] : []),
@@ -493,13 +527,14 @@
       ['Not covered by a lot', r.uncovered.n ? `${U.fmtNum(r.uncovered.n, 0)} arrival(s), ${T.n6(r.uncovered.units)} units, entered at their value at that moment (no opening lot covered them: what they cost is not known here)` : 'none'],
       ...(r.short.n ? [['Disposals without lots', `${U.fmtNum(r.short.n, 0)}, ${T.n6(r.short.units)} units: the lots of their scope held fewer units than its flows put there (a gap in the matching, not in the data); cost taken as their value at that moment`]] : []),
       ...(r.method === 'uk' ? [['UK 30-day rule', 'events read to ' + (ctx.cutoff ? TZ.fmt(ctx.cutoff, tz, 'datetime') + ' ' + tz : '?') + (ctx.res.disposals.some((d) => d.provisional) ? '; disposals whose 30 days run past that can still match later acquisitions (marked provisional)' : '; every 30-day window is complete')]] : []),
-      ['Scope of the data', 'this wallet\'s Meridian perps subaccount (fills, funding and position-fee settlements, transfers) from its first event, and ' + (ctx.predFailed ? 'not its Predict wallet (the Meridian Predict data did not load)' : 'its Predict wallet') + '; USDe held or spent elsewhere is not seen'],
+      ['Scope of the data', 'this wallet\'s Meridian perps subaccount (fills, funding and position-fee settlements, transfers) from its first event, and ' + (ctx.predFailed ? 'not its Predict wallet (the Meridian Predict data did not load)' : 'its Predict wallet') + '; USDe held or spent elsewhere is not seen' + (ctx.others && ctx.others.length ? ', nor what the wallet holds in its other subaccounts (' + ctx.others.join(', ') + '): each has lots of its own in its own report' : '')],
       ...(ctx.dataNotes || []).map((t) => ['Completeness', t]),
       ['Generated (UTC)', new Date(ctx.now != null ? ctx.now : Date.now()).toISOString().replace('T', ' ').slice(0, 19)], ['Site version', T.VERSION],
     ];
     return rows;
   };
 
+  const utc = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
   const iso = (t) => (t == null ? '' : new Date(U.num(t)).toISOString().replace('T', ' ').slice(0, 19) + ' UTC');
   const loc = (tz, name, get) => (tz === 'UTC' ? [] : [[name + ' (' + tz + ')', (r) => { const t = get(r); return t == null ? '' : TZ.fmt(t, tz, 'iso'); }]]);
   const yn = (b) => (b ? 'yes' : 'no');

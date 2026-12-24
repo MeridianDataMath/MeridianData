@@ -36,7 +36,7 @@ export function events(MD, d, start, end, o = {}) {
   const charges = o.charges !== undefined ? o.charges : d.charges.filter((c) => U.num(c.time) >= from - HOUR && U.num(c.time) < to);
   const resFrom = Math.max(Math.floor(U.num(d.createdAt) / DAY) * DAY, Math.floor(from / DAY) * DAY);
   const asg = T.fills.assign(fills, posFills, d.positions);
-  const days = T.funding.feeDays(T.ledger.residuals(d.balance, d.ref, DAY, resFrom), asg.byPos, d.positions, d.ref);
+  const days = T.funding.feeDays(T.ledger.residuals(d.balance, d.ref, DAY, resFrom), asg.byPos, d.positions, d.ref, { from, to: end < d.cutoff ? end : Infinity });
   const pfHours = new Map(days.map((D) => [D, d.hour.filter((r) => U.num(r.time) >= D - HOUR && U.num(r.time) < D + DAY)]));
   return { positions: d.positions, touched, from, to, fills, transfers: [], posFills, charges, pre: d.balance, resFrom, pfHours, truncated: { positions: false, fills: false, transfers: false, charges: charges == null, posFills: [] }, failed: [] };
 }

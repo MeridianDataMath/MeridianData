@@ -104,13 +104,105 @@ test('the date bases: a loss decided 2026-09-30 22:19:05 UTC and claimed by the 
   assert.equal(PR.tail(prep, 'claim', Q3).items.length, 1, 'at the end of Q3 it was decided and not claimed: the tail of Q3 under the claim basis');
   assert.equal(PR.tail(prep, 'claim', Q4).items.length, 0, 'decided in Q3: not Q4\'s tail');
   const d = PR.dates(prep.mine[0]);
-  assert.deepEqual(d.claim, { t: Date.parse('2026-10-01T00:49:00Z'), by: 'counterparty' }, 'the claim that books a loss is the other side\'s');
+  assert.deepEqual(d.claim, { t: Date.parse('2026-10-01T00:49:00Z'), by: 'counterparty', exact: true, tx: '0xsq' }, 'the claim that books a loss is the other side\'s');
   assert.deepEqual(d.claimable, { t: Date.parse('2026-09-30T22:19:05Z'), exact: true });
   assert.deepEqual(d.verdict, { t: Date.parse('2026-09-30T21:58:00Z'), exact: true });
   // in Sydney the decision is already 1 October: a local quarter follows the local date
   const syd = (a, b) => per(a, b, 'Australia/Sydney');
   const Q3s = syd(Date.parse('2026-06-30T14:00:00Z'), Date.parse('2026-09-30T14:00:00Z'));
   assert.equal(figs(prep, 'claimable', Q3s).pnl, 0);
+});
+
+test('P.matchPayouts: each win takes the transfer that paid its pots, in the transaction that settled it or a later one; nothing is guessed', () => {
+  const me = B(20), day = (d, h = 0) => T0 + d * DAY + h * HOUR;
+  const win = (id, stake, cp, dec, claimed, pc) => mk({ id, predictor: me, stake, cp, t: T0, verdict: 'PREDICTOR_WINS', decidedAt: dec, claimedAt: claimed, pc });
+  const same = win('a', 10, 15, day(1), day(1, 1)), late = win('b', 20.12345, 30, day(1), day(1, 2));
+  const twin1 = win('c1', 5, 5, day(2), day(2, 1), 'pc-c'), twin2 = win('c2', 7, 8, day(2), null, 'pc-c');   // one token: one claim pays both
+  const eq1 = win('d1', 10, 30, day(3), day(3, 1)), eq2 = win('d2', 10, 30, day(4), day(4, 1));                 // two pots of the same size
+  const held = win('e', 1, 24, day(1), day(1, 1)); held.toClaim = true;                                            // settled, its tokens still in the wallet
+  const early = win('f', 2, 3, day(-9), day(-8)), none = win('g', 3, 4, day(5), day(5, 1)), sold = win('h', 4, 5, day(1), day(1, 1));
+  const lost = mk({ id: 'l', predictor: me, counterparty: X, stake: 6, cp: 9, t: T0, verdict: 'COUNTERPARTY_WINS', decidedAt: day(1), claimedAt: day(1, 1) }), open = mk({ id: 'o', predictor: me, stake: 1, cp: 1, t: T0 });
+  const norms = [same, late, twin1, twin2, eq1, eq2, held, early, none, sold, lost, open];
+  const pay = [[day(1, 1), me, 25, '0xSa'], [day(1), me, 50.1234, '0xbefore'], [day(9), me, 50.1235, '0xlate'], [day(2, 1), me, 25, '0xsc1'], [day(8), me, 40, '0xsecond'], [day(3, 1) + 4000, me, 40, '0xfirst'], [day(6), X, 7, '0xother'], [day(7), X, 15, '0xx']];
+  const r = P.matchPayouts(norms, pay, { from: T0, traded: (w, pc) => w === me && pc === 'pc-h' });
+  assert.deepEqual(r, { wins: 7, same: 2, later: 4, none: 1 });
+  assert.deepEqual(norms.map((n) => (n.paid ? n.paid.tx : null)), ['0xSa', '0xlate', '0xsc1', '0xsc1', '0xfirst', '0xsecond', null, null, null, null, '0xx', null], 'the maker\'s win on the bet that was lost too');
+  assert.equal(late.paid.t, day(9), 'a payout before the win was settled is another\'s');
+  // the wallet files keep it: 1 with the settling transaction, else its time and transaction; the lists without the claim
+  // transactions stay as they were
+  const back = (n) => P.unslim(JSON.parse(JSON.stringify(P.slim(n, { stx: true }))));
+  assert.equal(P.slim(same, { stx: true }).pa, 1); assert.deepEqual(P.slim(late, { stx: true }).pa, [day(9), '0xlate']); assert.equal(P.slim(none, { stx: true }).pa, undefined); assert.equal(P.slim(late).pa, undefined);
+  assert.deepEqual([same, late, none].map((n) => back(n).paid), [{ t: day(1, 1), tx: '0xsa' }, { t: day(9), tx: '0xlate' }, null]);
+});
+
+test('the claim basis books a win when its payout arrives, and not while its tokens are still held (0x27d7…: 120 USDe settled by someone else)', () => {
+  const me = B(21), at = (d) => T0 + d * DAY;
+  const book = () => {
+    const late = mk({ id: 'late', predictor: me, stake: 10, cp: 15, t: T0, verdict: 'PREDICTOR_WINS', decidedAt: at(1), claimedAt: at(2) }); late.paid = { t: at(40), tx: '0xpaid' };
+    const held = mk({ id: 'held', predictor: me, stake: 20, cp: 100, t: T0, verdict: 'PREDICTOR_WINS', decidedAt: at(1), claimedAt: at(2) }); held.toClaim = true;
+    const plain = mk({ id: 'plain', predictor: me, stake: 4, cp: 4, t: T0, verdict: 'PREDICTOR_WINS', decidedAt: at(1), claimedAt: at(3) });
+    const lost = mk({ id: 'lost', predictor: me, stake: 5, cp: 5, t: T0, verdict: 'COUNTERPARTY_WINS', decidedAt: at(1), claimedAt: at(2) });
+    return [late, held, plain, lost];
+  };
+  const prep = PR.prepare({ norms: book(), trades: [], addr: me }), first = per(T0, at(30)), second = per(at(30), at(60));
+  const F = figs(prep, 'claim', first), G = figs(prep, 'claim', second);
+  assert.deepEqual([F.pnl, F.won, F.lost, F.payouts], [4 - 5, 1, 1, 8], 'the loss and the win dated by its settlement'); assert.deepEqual([G.pnl, G.won, G.payouts], [15, 1, 25], 'the payout that arrived on day 40');
+  assert.deepEqual([F.tail.n, F.tail.pnl, F.tail.due], [2, 115, 145], 'decided, not claimed by the end: how many and how much there is to collect');
+  assert.deepEqual(PR.tail(prep, 'claim', first).items.map((x) => [x.ref.x.n.id, x.claimAt]), [['late', at(40)], ['held', null]]);
+  near(assert, figs(prep, 'claimable', first).pnl, 15 + 100 + 4 - 5, 1e-9, 'the other bases do not go by it');
+  assert.deepEqual(PR.cash(prep).filter((c) => c.kind === 'payout').map((c) => [c.t, c.amount, c.tx]), [[at(3), 8, '0xsplain'], [at(40), 25, '0xpaid']], 'the lots get the money when it came');
+  assert.equal(PR.holdingsAt(prep, at(30)).unclaimed.payout, 145, 'held at the end of the first period: both payouts to come');
+  // the one without a payout is named, wherever the claim counts
+  assert.match(PR.payoutNote(prep, first), /^1 payout \(8\.00 USDe\) dated by the transaction that closed the prediction on-chain/); assert.deepEqual(PR.gaps(prep, { period: first, claims: true }), [PR.payoutNote(prep, first)]); assert.deepEqual(PR.gaps(prep, { period: first }), []);
+  assert.equal(PR.payoutNote(prep, per(T0, at(2))), null, 'dated after the period: not its gap'); assert.match(PR.payoutNote(prep, second), /^1 payout \(8\.00 USDe, before the period\) dated by/, 'its money can have arrived in this one');
+  const f = PR.recordFile(prep, { tz: 'UTC', money: USD, mode: 'claim', period: per(T0, at(60)), fname: (k) => k }), cell = (id, col) => f.columns.find((c) => c[0] === col)[1](f.rows.find((r) => r.n.id === id));
+  assert.deepEqual(['late', 'held', 'plain', 'lost'].map((id) => [cell(id, 'Status at period end'), cell(id, 'Claimed, paid out (UTC)').slice(0, 10), cell(id, 'Claim dated by'), cell(id, 'Claim tx')]),
+    [['claimed', '2026-09-12', 'the payout', '0xpaid'], ['decided, not claimed', '', '', ''], ['claimed', '2026-08-06', 'the transaction that closed it on-chain (no payout found)', '0xsplain'], ['claimed', '2026-08-05', 'the transaction that closed it on-chain', '0xslost']]);
+  // a wallet with more predictions than a file keeps: its rows carry the same, and an older file's say what they lack
+  const rows = P.taxRows(book(), me), cutPrep = (rs) => PR.prepare({ norms: [], trades: [], rows: rs, rowsFmt: P.ROWS_FMT, truncated: true, total: 4, newest: 0, addr: me });
+  assert.deepEqual(rows.map((r) => [r[3] & 32, r[6]]), [[32, sec(at(40))], [0, 0], [0, sec(at(3))], [0, sec(at(2))]]);
+  for (const p of [first, second]) for (const m of PR.MODES) assert.deepEqual([figs(cutPrep(rows), m, p).pnl, figs(cutPrep(rows), m, p).tail.due], [figs(prep, m, p).pnl, figs(prep, m, p).tail.due], m);
+  assert.equal(PR.payoutNote(cutPrep(rows), first), PR.payoutNote(prep, first));
+  const old = rows.map((r, i) => { const x = r.slice(); x[3] &= 31; if (i < 2) x[6] = sec(at(2)); return x; });
+  assert.match(PR.payoutNote(cutPrep(old), first), /^3 payouts \(153\.00 USDe\) dated by the transaction/);
+  assert.match(PR.payoutNote(cutPrep(old), per(at(3), at(30))), /^3 payouts \(153\.00 USDe, 2 of them before the period\) dated/); assert.match(PR.payoutNote(cutPrep(old), second), /^3 payouts \(153\.00 USDe, all before the period\) dated/);
+  // live rows take the payouts and what is held from the wallet's file
+  const live = book().map((n) => Object.assign(n, { paid: null, toClaim: null })); PR.mergeSnapshot(live, book());
+  assert.deepEqual(live.map((n) => [n.paid ? n.paid.t : null, n.toClaim]), [[at(40), null], [null, true], [null, null], [null, null]]);
+});
+
+test('the API does not call every prediction settled that it paid (0xe3a1…: two wins, 104.14 USDe): the payout dates the win and the other side\'s loss; where none is known it is named, not booked and not to collect', () => {
+  const me = B(23), at = (d) => T0 + d * DAY, first = per(T0, at(30)), second = per(at(30), at(60));
+  const open = (id, verdict, stake, cp, o) => Object.assign(mk({ id, predictor: me, stake, cp, t: T0, verdict, decidedAt: at(1) }), { toClaim: false }, o), W1 = 'PREDICTOR_WINS', L1 = 'COUNTERPARTY_WINS';
+  const book = () => [open('won', W1, 10, 15, { paid: { t: at(40), tx: '0xpaid' } }), open('lost', L1, 5, 5, { paid: { t: at(20), tx: '0xthem' } }), open('gone', W1, 4, 6), open('goneLost', L1, 3, 3),
+    open('held', W1, 2, 8, { toClaim: true }), open('sold', L1, 7, 7, { pcTraded: true })];   // (its winner sold the tokens: whoever has them can still claim)
+  const file = () => JSON.parse(JSON.stringify(book().map((n) => P.slim(n, { stx: true })))).map(P.unslim);
+  // live: the API's rows, with what the wallet's file knows
+  const live = book().map((n) => Object.assign(n, { paid: null, toClaim: null, pcTraded: undefined })); PR.mergeSnapshot(live, file());
+  const rows = P.taxRows(book(), me), cut = PR.prepare({ norms: [], trades: [], rows, rowsFmt: P.ROWS_FMT, truncated: true, total: 6, newest: 0, addr: me });
+  const words = /^1 win \(payout 10\.00 USDe\) and 1 loss \(3\.00 USDe\) decided, whose winning tokens are no longer held but for which the snapshot has neither a payout transfer nor a transaction that closed them \(yet\)/;
+  for (const [name, prep] of [['full records', PR.prepare({ norms: book(), trades: [], addr: me })], ['a file', PR.prepare({ norms: file(), trades: [], addr: me })], ['live', PR.prepare({ norms: live, trades: [], addr: me, live: true })], ['compact rows', cut]]) {
+    const F = figs(prep, 'claim', first), G = figs(prep, 'claim', second);
+    assert.deepEqual([F.pnl, F.won, F.lost, G.pnl, G.won, G.lost], [-5, 0, 1, 15, 1, 0], name);
+    assert.deepEqual([F.tail.n, F.tail.due, G.tail.n], [5, 25 + 10, 0], name + ': the payout to come and the tokens it holds are to collect, nothing else');
+    assert.deepEqual(PR.cash(prep).filter((c) => c.kind === 'payout').map((c) => [c.t, c.amount]), [[at(40), 25]], name);
+    const g = PR.gaps(prep, { period: first, claims: true }); assert.equal(g.length, 1, name); assert.match(g[0], words); assert.match(PR.gaps(prep, { period: second, claims: true })[0], words, 'its claim can have come in this one');
+    assert.deepEqual(PR.gaps(prep, { period: first }), [], 'no other basis goes by it'); assert.deepEqual(PR.gaps(prep, { period: per(T0, at(1)), claims: true }), [], 'decided after the period');
+  }
+  const f = PR.recordFile(PR.prepare({ norms: file(), trades: [], addr: me }), { tz: 'UTC', money: USD, mode: 'claim', period: per(T0, at(60)), fname: (k) => k }), cell = (id, c) => col(f, c)(f.rows.find((r) => r.n.id === id));
+  assert.deepEqual(['won', 'lost', 'gone', 'goneLost', 'held', 'sold'].map((id) => ['Status at period end', 'Claimed, paid out (UTC)', 'Claimed by', 'Claim dated by', 'Claim tx'].map((c) => cell(id, c))),
+    [['claimed', '2026-09-12 00:00:00 UTC', 'this wallet', 'the payout', '0xpaid'], ['claimed', '2026-08-23 00:00:00 UTC', 'the counterparty', 'the payout to the counterparty', '0xthem'], ['decided, claim not known', '', '', '', ''], ['decided, claim not known', '', '', '', ''], ['decided, not claimed', '', '', '', ''], ['decided, not claimed', '', '', '', '']]);
+  const u = PR.unclaimedFile(PR.prepare({ norms: book(), trades: [], addr: me }), ctxOf('claim', first)); assert.deepEqual(u.rows.map((r) => [r.id, col(u, 'Claimable USD')(r)]).sort(), [['gone', '0'], ['goneLost', '0'], ['held', '10'], ['sold', '0'], ['won', '25']]);
+  // decided a moment ago: the balances were read beside it, so nothing is missing
+  const now = open('now', W1, 1, 1), just = MD.util.now() - 10 * 60000; now.picks[0].settledAt = just; now.t = just - DAY; assert.deepEqual(PR.gaps(PR.prepare({ norms: [now], trades: [], addr: me }), { claims: true }), []);
+});
+
+test('tokens held to a winning verdict: not redeemed while the balance is there, though the wallet\'s own prediction was settled', () => {
+  const me = B(22), n = mk({ id: 'th', predictor: me, stake: 10, cp: 30, t: T0, verdict: 'PREDICTOR_WINS', decidedAt: T0 + 3 * DAY, claimedAt: T0 + 4 * DAY });
+  const sale = trade({ t: T0 + DAY, seller: me, buyer: BUYER, tokens: 10, paid: 4, n }), claimAt = (rd) => PR.prepare({ norms: [n], trades: [sale], addr: me, rd }).L.events.find((e) => e.kind === 'verdict').claimAt;
+  assert.equal(claimAt({}), T0 + 4 * DAY, 'its own claim, which redeems the whole balance');
+  n.toClaim = true; assert.equal(claimAt({}), null); assert.equal(claimAt(undefined), null);
+  assert.equal(claimAt({ [n.pc + '|P']: T0 + 5 * DAY }), T0 + 5 * DAY, 'a burn of its own is what it is');
 });
 
 test('live and snapshot agree on the claim basis: a loss the maker claimed through another bettor\'s twin prediction (0x9382…)', () => {
@@ -146,6 +238,25 @@ test('a traded loss held to the verdict: the sale on its own date, the rest at t
     near(assert, F.pnl, -7, 1e-9); near(assert, F.ledgerLosses, -7, 1e-9); near(assert, F.lostStakes, 0, 1e-9); near(assert, identity(F), 0, 1e-12);
     assert.equal(F.lost, 1);
   }
+});
+
+test('a device clock that runs ahead: a result is dated by the exchange\'s time (U.now), never after it', () => {
+  const now = Date.now(), n = mk({ id: 'clk', stake: 10, cp: 10, t: now - 2 * DAY, verdict: 'PREDICTOR_WINS', decidedAt: now - DAY });
+  for (const k of n.picks) k.endTime = now - 3600000;   // the last question ends an hour ago by the device, five hours ahead by the exchange
+  n.decidedAt = null; for (const k of n.picks) k.settledAt = null;
+  const U = MD.util;
+  try {
+    U.clockSkew = -6 * 3600000;
+    assert.ok(P.decidedAt(n) <= U.now(), 'a prediction');
+    const L = P.ledger([], [{ t: now - DAY, seller: n.predictor, buyer: W, tokens: 5, paid: 2, pc: n.pc, pid: n.id, side: 'P', q: 'Q', dAt: null, sa: null, vP: 1, vC: 0 }], W);
+    const v = L.events.find((e) => e.kind === 'verdict'); assert.ok(v && v.t <= U.now(), 'tokens held to a verdict without its time');
+  } finally { U.clockSkew = 0; }
+});
+
+test('the Predict wallet\'s gaps in words: it could not be looked up, or the address has predictions of its own beside it', () => {
+  assert.equal(PR.walletNote(null), null); assert.equal(PR.walletNote({ address: W, via: null, also: null, error: null }), null);
+  assert.match(PR.walletNote({ address: W, error: 'HTTP 503' }), /could not be looked up: only predictions placed from the address itself are in$/);
+  assert.match(PR.walletNote({ address: W, also: B(1) }), /^the address itself has Meridian Predict predictions of its own/);
 });
 
 test('never an empty card: a period whose only event is an unclaimed win, or a void (0x65a2…: September)', () => {
@@ -305,6 +416,9 @@ test('the record: a prediction sold in full reads sold after the sale, its PnL i
   assert.deepEqual(tr.rows.map((r) => [r.kind, r.pnl]), [['sold', -7]]);
   assert.equal(col(tr, 'Prediction ID')(tr.rows[0]), 's', 'the trade links to the record');
   near(assert, figs(prep, 'claim', per(T0, T0 + 10 * DAY)).pnl, -7, 1e-9);
+  // sold before the verdict it is neither won nor lost: also where the files' rounding leaves a hair of it, and in a big wallet's compact rows
+  const hair = PR.prepare({ norms: [n], trades: [trade({ t: T0 + DAY, seller: me, buyer: BUYER, tokens: 39.99996, paid: 3, n })], addr: me }), rows = PR.prepare({ norms: [n], trades: prep.L.trades, rows: P.taxRows([n], me, () => true), rowsFmt: P.ROWS_FMT, truncated: true, total: 1, newest: 1, addr: me });
+  for (const [k, x] of [['full', prep], ['hair', hair], ['rows', rows]]) for (const m of PR.MODES) { const F = figs(x, m, per(T0, T0 + 10 * DAY)); assert.deepEqual([F.placed, F.won, F.lost, F.tail.n], [1, 0, 0, 0], k + ' ' + m); near(assert, F.pnl, -7, 1e-3, k + ' ' + m); }
 });
 
 test('the secondary-market file itemises what the tile books: purchases, sales, matched sets and tokens held to the verdict, dated by the basis (0xba3b…)', () => {

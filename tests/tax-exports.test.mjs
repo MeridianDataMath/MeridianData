@@ -8,7 +8,7 @@ import path from 'node:path';
 import { load, near, root } from './_load.mjs';
 import { perps, events, ledger } from './_tax-fixture.mjs';
 
-const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/holdings.js', 'js/tax/summary.js', 'js/tax/methodology.js', 'js/tax/zip.js', 'js/tax/exports.js', 'js/tax/ui.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/holdings.js', 'js/tax/summary.js', 'js/tax/methodology.js', 'js/tax/zip.js', 'js/tax/exports.js', 'js/tax/ui.js']);
 const P = MD.predict, T = MD.tax, PR = T.predict, EX = T.exports;
 const DAY = 86400000;
 const USD = T.fx.money(null, 'UTC');
@@ -328,6 +328,10 @@ test('Meridian Predict tax-tool files: one row per result booked under the card\
   const c = ctxOf(prepOf('maker'), 'claim', period('2026-01-01', '2026-12-31', 'UTC'), USD);
   const won = EX.predictToolEvents(c).filter((e) => / won as market maker/.test(e.what));
   assert.ok(won.length && won.some((e) => /^0x[0-9a-f]{64}$/.test(e.tx)));
+  // one settled by someone else's transaction and collected later: the row carries the payout's, at its time
+  const prep = prepOf('maker'), it = prep.items.find((x) => x.res === 'won' && !x.traded && x.claim), n = it.x.n, t = n.settledAt + 5 * DAY, pay = '0x' + 'ab'.repeat(32); n.paid = { t, tx: pay };
+  const late = PR.prepare({ norms: prep.mine.map((x) => x.n), trades: [], addr: prep.addr }), row = EX.predictToolEvents(ctxOf(late, 'claim', period('2026-01-01', '2026-12-31', 'UTC'), USD)).find((e) => e.what.endsWith('prediction ' + n.id));
+  assert.deepEqual([row.t, row.tx], [t, pay]); assert.notEqual(n.stx, pay);
 });
 
 test('Form 8949 statement: (a) to (h) in order, MM/DD/YYYY, Part I and II by the anniversary rule, both boxes, totals that are the rows\' sums, a check against the ledger (G05)', () => {
@@ -387,6 +391,53 @@ test('Form 8949: a disposal after the anniversary is Part II (boxes F and L), on
   const tot = f.sections[1].rows;
   assert.deepEqual(tot.map((x) => [x.part, x.inside, x.n]), [['I', false, 1], ['I', true, 1], ['II', false, 1], ['II', true, 1]]);
   near(assert, tot[2].h, 10 - 0.2, 1e-9); assert.equal(f.sections[1].columns[0][1](tot[2]), 'Schedule D line 10 (box F or L)');
+});
+
+test('a close listed before the add it applies after, in one millisecond: every file finds the disposal at the fill that closed it', () => {
+  const ref = { byId: { btc: { id: 'btc', displayTicker: 'BTC-USD', baseTokenName: 'BTC', marginMode: 'CROSS' } }, tokenById: {} };
+  // long 1 at 100, then in one millisecond a close of 2 at 110 listed before the add of 1 at 101: the replay applies the
+  // add first (F.applyOrder), so the disposal is the position's third fill, not its second
+  const t0 = Date.UTC(2026, 8, 1, 10), t1 = Date.UTC(2026, 8, 2, 10);
+  const A = { id: 'A', productId: 'btc', side: '0', size: '0', createdAt: t0, updatedAt: t1, totalIncreaseQuantity: '2', totalDecreaseQuantity: '2', totalIncreaseNotional: '201', realizedPnl: '19', isLiquidated: false };
+  const fl = (id, t, side, qty, price, fee) => ({ id, productId: 'btc', createdAt: t, side, filled: String(qty), price: String(price), feeUsd: String(fee), type: 'LIMIT' });
+  const per = T.periods.resolve({ from: '2026-09-01', to: '2026-09-02', tz: 'UTC' }, { now: LATER });
+  const row = (day, fee, realized) => ({ time: Date.UTC(2026, 8, day), tokenId: 'usd', balance: String(realized - fee), realizedPnl: String(realized), tradingFee: String(-fee), realizedFunding: '0', deposit: '0', withdrawal: '0', withdrawalFee: '0', depositFee: '0', conversionIn: '0', conversionOut: '0' });
+  const led = T.ledger.build({ balance: [row(0, 0, 0), row(1, 0.1, 0), row(2, 0.7, 19)], volume: [], ref, period: per });
+  near(assert, led.totals.realized, 19, 1e-9); near(assert, led.totals.fees, 0.7, 1e-9);
+  // (such a position does not replay from the order fills: its own list is read, as MD.tax.load does)
+  const own = [fl('a1', t0, '0', 1, 100, 0.1), fl('a2', t1, '1', 2, 110, 0.4), fl('a3', t1, '0', 1, 101, 0.2)];
+  const ev = { positions: [A], touched: [A], from: t0, to: per.end, fills: own, transfers: [], posFills: new Map([['A', own]]), charges: [], pre: [], resFrom: 0, pfHours: new Map(), truncated: { positions: false, fills: false, transfers: false, charges: false, posFills: [] }, failed: [] };
+  const D = F.disposals(ev, { ledger: led, period: per, ref, tz: 'UTC' });
+  assert.deepEqual(D.inP.map((r) => r.n), [3]); near(assert, D.inP[0].gross, 19, 1e-9); near(assert, D.inP[0].net, 18.3, 1e-9);
+  assert.deepEqual(EX.fillPieces(D, [A]).map((x) => [x.f.id, x.kind]), [['a1', 'increase'], ['a3', 'increase'], ['a2', 'disposal']]);
+  const c = { period: per, tz: 'UTC', money: USD, fname: (k) => k + '.csv', ev, D, led, ref };
+  const f = EX.form8949(c);
+  near(assert, f.check.sumH, 18.3, 1e-9); near(assert, f.check.sumH - f.check.expected, 0, 1e-9, 'the statement\'s check against the ledger closes');
+  assert.deepEqual(EX.transactions(c).filter((x) => x.type === 'trade').map((x) => [x.id, x.realized == null ? null : Math.round(x.realized * 1e6) / 1e6, / · close$/.test(x.what)]).sort(), [['a1', null, false], ['a2', 19, true], ['a3', null, false]]);
+});
+
+test('positions read from their own fills: the fills file lists each result once, at the fill that made it, and every fill with its position', () => {
+  const ref = { byId: { btc: { id: 'btc', displayTicker: 'BTC-USD', baseTokenName: 'BTC', marginMode: 'CROSS' } }, tokenById: {} };
+  // long 2 at 100; two halves sold in one millisecond at 110 and 112; an order of 3 at 120 closes the last 1 and opens a
+  // short of 2, liquidated by two like fills of one millisecond. Both positions are read from their own lists, which
+  // carry the exchange's PnL and no id
+  const t = [0, 1, 2, 3].map((i) => Date.UTC(2026, 8, 1, 10 + i));
+  const pos = (id, side, from, to, qty, notional, pnl, liq) => ({ id, productId: 'btc', side, size: '0', createdAt: from, updatedAt: to, totalIncreaseQuantity: String(qty), totalDecreaseQuantity: String(qty), totalIncreaseNotional: String(notional), realizedPnl: String(pnl), isLiquidated: !!liq });
+  const A = pos('A', '0', t[0], t[2], 2, 200, 31), B = pos('B', '1', t[2], t[3], 2, 240, -20, true);
+  const o = (id, at, side, qty, price, isMaker) => ({ id, orderId: 'o' + id, productId: 'btc', createdAt: at, side, filled: String(qty), price: String(price), feeUsd: '0', type: 'LIMIT', isMaker });
+  const own = (at, side, qty, price, pnl, type = 'LIMIT') => ({ createdAt: at, side, filled: String(qty), price: String(price), feeUsd: '0', realizedPnl: String(pnl), type, reduceOnly: false });
+  const fills = [o('f1', t[0], '0', 2, 100, true), o('f2', t[1], '1', 0.5, 110, true), o('f3', t[1], '1', 0.5, 112, false), o('f4', t[2], '1', 3, 120, false)];
+  // (listed the other way round in the position's own list)
+  const posFills = new Map([['A', [own(t[0], '0', 2, 100, 0), own(t[1], '1', 0.5, 112, 6), own(t[1], '1', 0.5, 110, 5), own(t[2], '1', 1, 120, 20)]], ['B', [own(t[2], '1', 2, 120, 0), own(t[3], '0', 1, 130, -10, 'LIQUIDATION'), own(t[3], '0', 1, 130, -10, 'LIQUIDATION')]]]);
+  const per = T.periods.resolve({ from: '2026-09-01', to: '2026-09-02', tz: 'UTC' }, { now: LATER }), led = T.ledger.build({ balance: [], volume: [], ref, period: per });
+  const ev = { positions: [A, B], touched: [A, B], from: t[0], to: per.end, fills, transfers: [], posFills, charges: [], pre: [], resFrom: 0, pfHours: new Map(), truncated: { positions: false, fills: false, transfers: false, charges: false, posFills: [] }, failed: [] };
+  const D = F.disposals(ev, { ledger: led, period: per, ref, tz: 'UTC' }), c = { period: per, tz: 'UTC', money: USD, fname: (k) => k + '.csv', ev, D, led, ref };
+  assert.deepEqual([D.failed.length, D.unassigned.length, U.sum(D.rows, (r) => r.gross)], [0, 0, 11]);
+  const f = EX.build('perps-fills', c), cell = (r, n) => f.columns.find((x) => x[0] === n)[1](r);
+  assert.deepEqual(f.rows.map((r) => [cell(r, 'Fill ID'), cell(r, 'Quantity'), cell(r, 'Price'), cell(r, 'Realized PnL USD'), cell(r, 'Position ID')]),
+    [['f1', '2', '100', '', 'A'], ['f2', '0.5', '110', '5', 'A'], ['f3', '0.5', '112', '6', 'A'], ['f4', '3', '120', '20', 'A + B'], ['', '1', '130', '-10', 'B'], ['', '1', '130', '-10', 'B']]);
+  // the transactions name the order fill, maker or taker, and the part of one that was split
+  assert.deepEqual(EX.transactions(c).filter((x) => x.type === 'trade').map((x) => [x.id, x.detail.split(' · ')[0], /part of a fill/.test(x.detail)]).sort(), [['B:' + t[3], 'liquidation', false], ['B:' + t[3], 'liquidation', false], ['f1', 'maker', false], ['f2', 'maker', false], ['f3', 'taker', false], ['f4', 'taker', true], ['f4', 'taker', true]]);
 });
 
 test('Form 8949: labelled as one reading (no IRS guidance on perps), Part by Rev. Rul. 66-7 at a month\'s end while Disposals keep the anniversary flag, Part II only from the last increase', () => {
@@ -536,6 +587,15 @@ test('a day netted per day, or whose position fees match no fill, marks the per-
   assert.deepEqual(EX.eventWarnings({ ev: { truncated: {} }, D }, { netted: false }), [], 'a tool file lists those days itself');
   assert.deepEqual(EX.eventWarnings({ ev: { truncated: { charges: true }, failed: [] } }), ['could not read the funding charges']);
   assert.deepEqual(EX.eventWarnings({ ev: { truncated: { charges: true }, failed: ['funding charges (HTTP 503)'] } }), ['could not read funding charges (HTTP 503)'], 'said once');
+});
+
+test('more fills than can be read: the warning says how far back they reach, what that costs and what helps', () => {
+  const fills = [{ createdAt: Date.UTC(2026, 9, 24, 7, 30, 5) }, { createdAt: Date.UTC(2026, 10, 2) }];
+  const [w] = EX.eventWarnings({ ev: { truncated: { fills: true }, fills } });
+  assert.equal(w, 'more order fills than could be read (500 pages): they reach back to 2026-10-24 07:30 UTC, so results before that are missing and those of positions opened before it are incomplete; a shorter period (a quarter or a month at a time) can be read whole');
+  // the USDe lots read the whole history: no shorter period helps them
+  assert.doesNotMatch(EX.eventWarnings({ ev: { truncated: { fills: true }, fills } }, { whole: true })[0], /shorter period/);
+  assert.match(EX.eventWarnings({ ev: { truncated: { fills: true }, fills: [] } })[0], /^more order fills than could be read \(500 pages\); a shorter/);
 });
 
 test('All transactions counts completed transfers only, as the ledger and the tool files do', () => {
