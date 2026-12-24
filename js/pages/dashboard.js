@@ -72,7 +72,7 @@
       const gapBody = h('div', UI.loading('Loading…'));
       const fundBody = h('div.pause-hover');
       const pfBody = h('div.pause-hover');   // the Funding card's mPerp position fees, under the funding table
-      const status = h('span.status-dot'); const statusTxt = h('span.dim.small');
+      const status = h('span.status-dot'); const statusTxt = h('span.dim.small'), via = h('span', 'prices via WebSocket');
       const catSel = h('span.seg-box');   // the Markets' category buttons (renderCatSel); a phone scrolls them sideways
       // stop map and liquidation map elements: both cards are closed on every visit, so the page does not scan every account
       // on load; opening either starts the scan they share (user 10-18: "not load instantly by default … hidden by default")
@@ -137,7 +137,7 @@
       U.append(specsCard, [specsHead, specsBody]);
       if (U.storage.get(SPECS_KEY, false) === true) setSpecs(true);
       U.replace(root, h('div.page', h('div.stack', tiles,
-        h('div.card.tight', h('div.card-head', h('h2', 'Markets'), status, statusTxt, catSel, h('span.grow'), h('span.dim.small', 'prices via WebSocket', h('span.wide-only', ' · sparkline = 7d oracle price · click a column to sort'))), mktBody),
+        h('div.card.tight', h('div.card-head', h('h2', 'Markets'), status, statusTxt, catSel, h('span.grow'), h('span.dim.small', via, h('span.wide-only', ' · sparkline = 7d oracle price · click a column to sort'))), mktBody),
         h('div.grid.cols-2',
           h('div.card.tight.feed-card', h('div.card-head', h('h2', 'Live trades'), h('span.dim.small', 'all markets · click a trade to open the account that took it')), h('div.feed-fill', tradesBody)),
           h('div.stack', h('div.card.tight', h('div.card-head', h('h2', 'Liquidations'), h('span.dim.small', 'latest 20')), liqBody), h('div.card.tight', h('div.card-head', h('h2', 'Market closures (mPerps)'), h('span.dim.small', 'next 7 days')), gapBody))),
@@ -159,7 +159,15 @@
         U.replace(root, h('div.page', h('div.card', UI.error('The markets could not be read from Meridian: ' + ((e && e.message) || e), () => MD.router.reload()))));
         return;
       }
-      const live = {}; // ticker -> ticker ws data
+      const live = {}, liveAt = {}; // ticker -> its last Ticker message's data, and when it came
+      let pricesAt = Date.now(); const mounted = pricesAt;
+      // drawn only while the tab is seen, and once on the return to it (its streams go on: the alerts share the socket)
+      const whileSeen = (fn) => {
+        let missed = false;
+        const back = () => { if (!document.hidden && missed) { missed = false; fn(); } };
+        document.addEventListener('visibilitychange', back); ctx.onCleanup(() => document.removeEventListener('visibilitychange', back));
+        return () => { if (document.hidden) missed = true; else fn(); };
+      };
       const now = Date.now();
       // closures for the next 7 days; refreshRest reloads them, so a page left open keeps its Paused / closed states and
       // sees closures scheduled after it loaded
@@ -362,11 +370,27 @@
         drawSparks();
       }
       function drawSparks() { for (const t of Object.keys(sparkData)) { const cv = sparks[t]; if (cv && cv.isConnected && !cv.__chart) C.sparkline(cv, sparkData[t]); } }
-      const renderMarketsThrottled = U.throttle(() => { renderMarkets(); renderTiles(); }, 1500);
+      const renderMarketsThrottled = U.throttle(whileSeen(() => { renderMarkets(); renderTiles(); }), 1500);
+      const showStatus = () => {
+        const s = A.ws.status, open = s === 'open';
+        status.className = 'status-dot ' + (open ? 'ok' : s === 'connecting' ? 'warn' : 'bad');
+        statusTxt.textContent = open ? 'live' : Date.now() - mounted < 10000 ? s : 'prices at ' + U.fmtTime(pricesAt);
+        via.textContent = open ? 'prices via WebSocket' : 'prices over REST';
+        statusTxt.title = open ? '' : 'No live connection (some networks block it): the prices are read once a minute';
+      };
+      // a market without a tick for a minute (that connection blocked or dropped) is priced over REST; its last tick goes,
+      // so that mark() and the table take the newer figures
+      const pricesWithoutTicks = async () => {
+        const quiet = (p) => !(Date.now() - liveAt[p.ticker] < 60000), list = ref.active.filter(quiet); if (!list.length) return;
+        Object.assign(prices, await A.marketPrices(list.map((p) => p.id), ctx));
+        pricesAt = Date.now(); for (const p of list) if (quiet(p)) delete live[p.ticker];
+        renderMarketsThrottled(); showStatus();
+      };
       renderTiles(); renderMarkets(); loadSparks(); loadPf();
       // products (last funding charge, cumulative funding, open interest, REST volume) and the projected rates
       // change on the exchange every hour or faster; refresh them every minute on a page left open
       const refreshRest = async () => {
+        pricesWithoutTicks().catch(() => {});
         try {
           const r = await A.get(A.BASE + '/v1/product?limit=200', { signal: ctx.signal });   // no ttl: A.ref's 5-minute cache would hand back the same objects
           for (const p of (r && r.data) || []) if (ref.byId[p.id]) Object.assign(ref.byId[p.id], p);   // ref.active and ref.byId hold the same objects
@@ -379,15 +403,15 @@
       ctx.onCleanup(U.every(60000, refreshRest));   // (not while the tab is hidden: U.every)
 
       // ---- the scan both maps share: TP / SL / entry stop levels and liquidation prices of every account, per market ----
-      // What a level does to the market when the price reaches it (flow): closing a long (its TP, SL or liquidation) sells,
-      // closing a short buys; an entry stop buys or sells as it opens. Stops that sell below the mark push a fall further,
+      // (AN.accountLevels, with what each does to the market: its flow.) Stops that sell below the mark push a fall further,
       // those that buy above it a rise: the stop map's bands sum them near the mark, each position once (AN.stopFires,
       // AN.stopPressure). A liquidation goes to Meridian's liquidator, not the book: the liquidation map shows those.
-      const flowOf = (kind, posSide) => (kind === 'ENTRY' ? (posSide === 'long' ? 'buy' : 'sell') : posSide === 'long' ? 'sell' : 'buy');
       const BANDS = [1, 2, 5];   // percent from the mark
       let sm = kept ? MAPS.sm : null, smMarket = kept ? MAPS.smMarket : null, lmMarket = kept ? MAPS.lmMarket : null, smScanning = false;
       let mapRange = MAPS.range, mapMin = MAPS.min;   // the maps' range (percent each side of the mark) and smallest level (USD)
       ctx.onCleanup(() => { Object.assign(MAPS, { sm, smMarket, lmMarket, stop: stopCard.classList.contains('open'), liq: liqCard.classList.contains('open'), left: Date.now(), range: mapRange, min: mapMin }); });
+      // the accounts a scan could not read whole: before, their missing levels looked like none
+      const unread = () => (sm && sm.failed ? h('span', { style: { color: 'var(--amber)' }, title: 'A read of their orders, positions or balances failed: their levels are from the scan before, or missing. Rescan tries them again.' }, `${sm.failed} account${sm.failed === 1 ? '' : 's'} could not be read · `) : null);
       const scanUi = (busy, msg) => { smRescan.disabled = lmRescan.disabled = busy; if (msg) { U.replace(smSummary, msg()); U.replace(lmSummary, msg()); } };
       async function scanStops() {
         if (smScanning) return; smScanning = true;
@@ -401,51 +425,25 @@
           // list stands in when the refresh fails, and with no list at all the scan fails as before
           const accounts = await A.allSubaccounts({ signal: ctx.signal, ttl: 60000 }).then(shownSubs).catch((e) => { if (isAbort(e) || !subs) throw e; return subs; });
           if (accounts.length) subs = accounts;               // the Accounts tile follows on the next render
-          const levels = []; let scanned = 0, skipped = 0, done = 0;
+          const levels = []; let scanned = 0, failed = 0, skipped = 0, done = 0;
           const tick = () => { done++; if (done % 10 === 0 || done === accounts.length) for (const n of counts) n.textContent = done + ' of ' + accounts.length; };
           const scanOne = async (sa) => {
             const k = known[sa.id];
             if (k && k.inactive) { skipped++; return; }       // empty with no positions and no trading volume in the last snapshot → nothing to find
-            const o = { signal: ctx.signal };
-            let ok = true;
-            const pending = await A.pendingOrders(sa.id, o).catch(() => { ok = false; return []; });
-            if (ok) scanned++;                                 // "checked" counts only accounts whose orders were read
-            let positions = [], working = [];
             // every account's open positions, not only those the snapshot saw holding some: a position opened since (the
             // snapshot is half an hour old or more) is on the liquidation map too; its other orders only where there is one
-            positions = await A.openPositions(sa.id, o).catch(() => []);
-            if (positions.length || pending.length) working = await A.openOrders(sa.id, o).catch(() => []);
-            if (!pending.length && !positions.length) return;
-            // the balances give each position its liquidation price (its margin pool's equity against its maintenance margin)
-            const balances = positions.length ? await A.balances(sa.id, o).catch(() => []) : [];
-            const px = {}; for (const p of positions) { const prod = ref.byId[p.productId]; px[p.productId] = { oraclePrice: prod ? mark(prod) : 0 }; }
-            const st = AN.accountState({ balances, positions, ref, prices: px });
-            AN.attachStops(st.positions, working.concat(pending));
-            const used = new Set();
-            const add = (l) => levels.push(Object.assign(l, { flow: flowOf(l.kind, l.posSide), account: sa.account, sid: sa.id }));
-            for (const r of st.positions) {
-              const posSide = r.long ? 'long' : 'short';
-              const pos = sa.id + '|' + r.p.productId, posQty = r.abs;   // its exits share it (AN.stopFires counts it once)
-              for (const [kind, list] of [['TP', r.tp], ['SL', r.sl]]) for (const e of list) {
-                used.add(e.order.id); const qty = e.qty == null ? r.abs : e.qty;
-                add({ productId: r.p.productId, price: e.price, kind, posSide, qty, usd: qty * e.price, mech: e.kind, trigger: e.trigger, oco: e.oco, pos, posQty });
-              }
-              // where the exchange would close the whole position (read with its balances; none without them), and where its
-              // margin is gone: the liquidator takes it over at that price (AN.bankruptcyPrice)
-              if (balances.length && r.trigPrice > 0) add({ productId: r.p.productId, price: r.trigPrice, kind: 'LIQ', posSide, qty: r.abs, usd: r.abs * r.trigPrice, mech: 'liq', pos, posQty, bk: AN.bankruptcyPrice(r) });
-            }
-            for (const od of pending) {                          // stops that open or add to a position
-              if (used.has(od.id) || od.reduceOnly || od.close) continue;
-              const qty = U.num(od.quantity), price = U.num(od.stopPrice); if (!(qty > 0 && price > 0)) continue;
-              add({ productId: od.productId, price, kind: 'ENTRY', posSide: String(od.side) === '0' ? 'long' : 'short', qty, usd: qty * price, mech: 'stop', trigger: AN.orderMeta(od).trigger, oco: false });
-            }
+            const r = await AN.readExits(sa.id, { signal: ctx.signal });
+            // of one that could not be read whole, the last scan's levels stay, else what was read; it is counted apart
+            if (r.ok) scanned++; else failed++;
+            const before = !r.ok && sm ? sm.levels.filter((l) => l.sid === sa.id) : [];
+            levels.push(...(before.length ? before : AN.accountLevels(sa, r, { ref, mark })));
           };
           await U.pLimit(accounts.map((sa) => () => scanOne(sa).finally(tick)), 4);
           if (ctx.signal.aborted) return;
           // the liquidator's margin pools, by currency: what it can lose on the positions it takes over (null: unread)
           const lb = await A.balances(AN.LIQUIDATOR_SID, { signal: ctx.signal }).catch((e) => { if (isAbort(e)) throw e; return null; });
           const pools = lb ? Object.fromEntries(lb.map((b) => [String(b.tokenAddress).toLowerCase(), U.num(b.amount)])) : null;
-          sm = { at: Date.now(), scanned, skipped, total: accounts.length, levels, pools };
+          sm = { at: Date.now(), scanned, failed, skipped, total: accounts.length, levels, pools };
           renderStopMap(); renderLiqMap();   // each falls back to its first market when the one shown has gone
         } catch (e) {
           if (!isAbort(e)) {
@@ -587,7 +585,7 @@
             map: AN.levelDots(ls, m, fires, { what: 'stops', range: mapRange, min: mapMin }), near: AN.stopPressure(ls, m, mapRange, fires) };
         }));
         const O = L.filter((l) => l.kind !== 'LIQ');
-        U.replace(smSummary, `${O.length} orders · ${new Set(O.map((l) => l.sid)).size} accounts · ${sm.scanned} of ${sm.total} accounts checked${sm.skipped ? ` (${sm.skipped} skipped: empty and never traded in the last snapshot)` : ''} · at ${U.fmtTime(sm.at)}`);
+        U.replace(smSummary, unread(), `${O.length} orders · ${new Set(O.map((l) => l.sid)).size} accounts · ${sm.scanned} of ${sm.total} accounts checked${sm.skipped ? ` (${sm.skipped} skipped: empty and never traded in the last snapshot)` : ''} · at ${U.fmtTime(sm.at)}`);
         // (none: the note alone, as while the first scan runs)
         smBody.classList.toggle('first', !markets.length);
         if (!markets.length) { for (const el of [smTiles, smLegend, smSel, smBands, smLadder, smTable]) U.replace(el); U.replace(smMap, UI.empty('No stop orders on the exchange right now.')); return; }
@@ -690,7 +688,7 @@
             map: AN.levelDots(ls, m, fires, { what: 'liq', range: mapRange, min: mapMin }), near: AN.stopPressure(ls, m, mapRange, fires) };
         }));
         const LQ = L.filter((l) => l.kind === 'LIQ');
-        U.replace(lmSummary, `${LQ.length} positions with a liquidation price · ${new Set(LQ.map((l) => l.sid)).size} accounts · ${sm.pools ? 'the liquidator\'s pools read' : 'the liquidator\'s pools could not be read'} · ${sm.scanned} of ${sm.total} accounts checked · at ${U.fmtTime(sm.at)}`);
+        U.replace(lmSummary, unread(), `${LQ.length} positions with a liquidation price · ${new Set(LQ.map((l) => l.sid)).size} accounts · ${sm.pools ? 'the liquidator\'s pools read' : 'the liquidator\'s pools could not be read'} · ${sm.scanned} of ${sm.total} accounts checked · at ${U.fmtTime(sm.at)}`);
         lmBody.classList.toggle('first', !markets.length);
         if (!markets.length) { for (const el of [lmTiles, lmLegend, lmSel, lmBands, lmPool, lmLadder, lmTable]) U.replace(el); U.replace(lmMap, UI.empty('No open position has a liquidation price right now.')); return; }
         const cur = markets.find((x) => x.pid === lmMarket) || markets[0]; lmMarket = cur.pid;
@@ -862,24 +860,27 @@
           h('span.t', U.fmtFeedTime(t.t)), h('span.m', t.ticker), U.sideEl(t.side), h('span.num', U.fmtQty(t.size, t.lot) + ' @ ' + U.fmtPrice(t.price, t.tick)), h('span.grow'), h('span.num.dim', { title: feeTitle(t) }, U.fmtUsd(U.num(t.size) * U.num(t.price))),
           h('span.xs.tm', link('taker', 'taker'), h('span.dim', ' · '), link('maker', 'maker')));   // .tm: left out on a phone (css)
       };
-      const shownTrades = () => trades.filter((t) => !hiddenSids.has(t.taker) && !hiddenSids.has(t.maker)).slice(0, SHOW);   // (U.EXCLUDED)
-      const renderTrades = () => { const v = shownTrades(); U.replaceLive(tradesBody, v.length ? v.map((t, i) => tradeRow(t, t._new && i < 5)) : UI.empty('No trades yet')); };
+      // a trade shows once both its accounts are known: a left-out wallet's (U.EXCLUDED) showed until its orders were read
+      const known = (t) => (t.taker || !t.takerOrder) && (t.maker || !t.makerOrder);
+      const shownTrades = () => trades.filter((t) => known(t) && !hiddenSids.has(t.taker) && !hiddenSids.has(t.maker)).slice(0, SHOW);
+      const renderTrades = () => { const v = shownTrades(); U.replaceLive(tradesBody, v.length ? v.map((t, i) => tradeRow(t, t._new && i < 5)) : trades.length ? UI.loading('Reading the latest trades…') : UI.empty('No trades yet')); };
+      const renderTradesSoon = U.throttle(whileSeen(renderTrades), 400);   // (a burst of fills redrew the list for each)
       let resolving = false;
       const resolveVisible = async () => {
         if (resolving) return; resolving = true;
         try {
-          const todo = shownTrades().filter((t) => (!t.taker && t.takerOrder) || (!t.maker && t.makerOrder));
-          let i = 0, changed = false;
-          await Promise.all(Array.from({ length: 3 }, async () => {
-            while (i < todo.length && !ctx.signal.aborted) {
-              const t = todo[i++];
-              for (const which of ['taker', 'maker']) {
-                if (t[which] || !t[which + 'Order']) continue;
-                try { t[which] = (await A.order(t[which + 'Order'], ctx)).subaccountId || null; changed = true; } catch (e) { if (e.name === 'AbortError') return; t[which + 'Order'] = null; }
-              }
+          // the newest first, until the list is full
+          const asked = new Set(), next = () => (ctx.signal.aborted || shownTrades().length >= SHOW ? null : trades.find((t) => !known(t) && !asked.has(t)));
+          await Promise.all(Array.from({ length: 4 }, async () => {
+            for (let t; (t = next());) {
+              asked.add(t);
+              await Promise.all(['taker', 'maker'].map(async (which) => {
+                if (t[which] || !t[which + 'Order']) return;
+                try { t[which] = (await A.order(t[which + 'Order'], ctx)).subaccountId || null; if (!t[which]) t[which + 'Order'] = null; } catch (e) { if (e.name !== 'AbortError') t[which + 'Order'] = null; }
+              }));
+              if (!ctx.signal.aborted) renderTradesSoon();
             }
           }));
-          if (changed && !ctx.signal.aborted) renderTrades();
         } finally { resolving = false; }
       };
       // SHOW rows per market: one market can fill at most SHOW rows, so the newest SHOW of the merged list are exactly the
@@ -900,11 +901,11 @@
       for (const p of ref.active) {
         ctx.onCleanup(A.ws.subscribe('TradeFill', p.ticker, (m) => {
           for (const t of wsTrades(p, m)) trades.unshift(t);   // one at a time, as before: the last fill of a batch ends on top
-          trades = trades.slice(0, 200); renderTrades();
+          trades = trades.slice(0, 200); renderTradesSoon();
         }));
-        ctx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { live[p.ticker] = m.data; renderMarketsThrottled(); }));
+        ctx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { live[p.ticker] = m.data; liveAt[p.ticker] = Date.now(); renderMarketsThrottled(); }));
       }
-      ctx.onCleanup(A.ws.onStatus((s) => { status.className = 'status-dot ' + (s === 'open' ? 'ok' : s === 'connecting' ? 'warn' : 'bad'); statusTxt.textContent = s === 'open' ? 'live' : s; }));
+      ctx.onCleanup(A.ws.onStatus(showStatus));
 
       // ---- liquidations ----
       // the API's cause (LiquidationCause) in plain words: what took the pool's equity below its maintenance margin

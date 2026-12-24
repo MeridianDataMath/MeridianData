@@ -311,7 +311,10 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     mPerp position fees. Line charts plot each archive bucket at its end and end on the live
     figures (the PnL line, the app's running total, at the PnL tile's end); the all-time bars
     are UTC days. Auto-refresh reloads the archive series whenever a balance moves
-    (a close, funding settlement, fee or transfer). The tables under it come in the order an
+    (a close, funding settlement, fee or transfer) and once an hour, since an account that only
+    holds a position is charged funding without its balance moving. The chart, PnL and volume are
+    drawn first; the Funding, drawdown and Sharpe tiles follow once the funding charges are read (a
+    request per three days of the account's life, kept for the visit; only the newest are read again). The tables under it come in the order an
     account is read: what it holds now (*Open positions*, their stops in the TP / SL column), how
     its positions ended (*Positions history*), what it has waiting (*Orders & stops*); then each
     fill and each order; then funding and position fees; then the money in and out, the groups
@@ -360,8 +363,10 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   site's in each cell's tooltip), Sharpe and drawdown on the site's rolling windows; equity,
   positions, win rate and trading style do not follow it. **#** is the account's rank on the whole leaderboard in the current
   sort, also while a search or filter hides other rows. A snapshot is published every 30 minutes
-  by the deploy workflow; **Update** rebuilds one in your browser (a few API calls per account),
-  cached in `localStorage`; cancelling it drops the partial build and keeps the snapshot shown.
+  by the deploy workflow; **Update** rebuilds one in your browser (some 50 API calls per account,
+  five minutes or more), cached in `localStorage`; cancelling it drops the partial build and keeps
+  the snapshot shown. The page starts such a build by itself only when there is no snapshot at all,
+  never because the published one is old: its age shows.
   Subaccounts that never traded (the exchange's fee collector) are tagged *no trades*; the
   exchange's own subaccount 0x1598… (it took over a liquidated trader's position and is credited
   the mPerps position fees; `AN.EXCHANGE`) is tagged *exchange account*.
@@ -385,7 +390,13 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   and shorts liquidated within 1, 2 and 5 %; the liquidator's pool for each market, read from
   its balance, and the one-jump move that would cost it more than that pool, after which
   Meridian force-closes winning positions: `AN.bankruptcyPrice`, `AN.liquidatorDrain`); both
-  cards stay closed until opened, and the account list is re-read on every scan.
+  cards stay closed until opened, and the account list is re-read on every scan. An account counts
+  as checked only when its orders, positions and balances were all read (`AN.readExits`); one that
+  could not be is counted in amber on both cards and keeps its levels from the scan before.
+  Without a live connection (some networks block WebSockets) the prices are read over REST once a
+  minute and the Markets card says from when they are. A trade shows in the tape once both its
+  accounts are known, so that one of a left-out wallet never does; nothing is drawn while the tab
+  is hidden.
   Since 2026-12-11 (user: "major improvements"; a ladder of one market's prices at a time showed
   neither where the money sits nor which market to look at) each card opens with tiles across
   the exchange (what would sell in a fall and buy in a rise, or the longs and shorts liquidated,

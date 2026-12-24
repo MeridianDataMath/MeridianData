@@ -228,11 +228,10 @@
           if (e.name !== 'AbortError') U.replace(progress, UI.error(e, () => build(true)));
         } finally { building = false; updateBtn.disabled = false; }
       }
-      // a browser build only without a snapshot, or one so old the publishing job looks down (UI.STALE_MS): each one is
-      // thousands of requests from the visitor's own rate limit, and one past 30 minutes is simply the next one not out yet
-      // (Update builds one on request). Never when the published file only failed to load (P._remoteErr): that is a Retry
-      // (by the exchange's clock, once it has been read: a device clock hours fast built on every visit)
-      async function autoBuild() { await U.clockReady; if (ctx.signal.aborted) return; const c = P.cache(); if (!P._remoteErr && (!c || U.now() - c.builtAt > UI.STALE_MS)) build(false); }
+      // a browser build by itself only without any snapshot: one is some 25,000 requests, five minutes or more of the
+      // visitor's own rate limit, and an old snapshot is most likely Meridian's API in trouble already (its age shows, and
+      // Update builds one on request). Never when the published file only failed to load (P._remoteErr): that is a Retry
+      function autoBuild() { if (!P._remoteErr && !P.cache()) build(false); }
       async function retryRemote() {
         U.replace(tableWrap, UI.loading('Loading the leaderboard…'));
         await P.loadRemote(true);

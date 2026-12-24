@@ -46,6 +46,13 @@
   // a tab's own context: aborted when the tab or the page is left; a cleanup registered after that runs at once
   const child = (ctx) => { const ac = new AbortController(); const c = { signal: ac.signal, cleanup: [], onCleanup(f) { if (ac.signal.aborted) { try { f(); } catch (_) {} } else this.cleanup.push(f); }, abort() { ac.abort(); this.cleanup.splice(0).forEach((f) => { try { f(); } catch (_) {} }); } }; ctx.onCleanup(() => c.abort()); ctx.signal.addEventListener('abort', () => ac.abort()); return c; };
   const isAbort = (e) => e && e.name === 'AbortError';
+  // the funding and position-fee charges read so far, by account and range (the last 40): what is over 6 hours old never
+  // changes, so a reload or another visit asks for the newest windows only (A.fundingCharges, o.cache)
+  const CHARGES = new Map();
+  const chargeCaches = (sid, range) => {
+    const one = (kind) => { const k = sid + '|' + range + '|' + kind; return { get: () => CHARGES.get(k), set: (_, v) => { CHARGES.delete(k); CHARGES.set(k, v); if (CHARGES.size > 40) CHARGES.delete(CHARGES.keys().next().value); } }; };
+    return { funding: one('funding'), fees: one('fees') };
+  };
   /** "#/account" with nothing selected yet: search box, favorites, and pointers to the places that list accounts. */
   function pickAccountCard() {
     const input = h('input.input', { placeholder: 'Wallet address (0x…) or subaccount ID', autocomplete: 'off', spellcheck: 'false', style: { flex: '1', minWidth: '240px' } });
@@ -402,6 +409,10 @@
       const sig = balances.map((b) => String(b.tokenAddress).toLowerCase() + ':' + b.amount).sort().join('|');
       if (balSig != null && sig !== balSig) { seriesStale = true; trailTries = 0; }   // a close, partial close, funding settlement, fee or transfer moved a balance
       balSig = sig;
+      // and once an hour, five minutes after it (the archive trails): an account that only holds a position moves no balance,
+      // but its funding is charged every hour (a page open for 4 hours showed a Sharpe of 6.95 for 4.09, "updated just now")
+      const hourOf = (t) => Math.floor((t - 5 * 60000) / U.HOUR);
+      if (series && hourOf(Date.now()) > hourOf(series.loadedAt)) seriesStale = true;
       base = { balances, positions, orders, working, pending, workingRead: working0, pendingRead: pending0, ordersErr, ordersAt, acct, vol, prices };
       lastLoad = Date.now(); updLbl.textContent = 'updated just now';
       renderState();
@@ -669,13 +680,14 @@
     };
     async function reloadSeries() {
       if (Date.now() - reloadAt < 60000) return;
-      reloadAt = Date.now();
+      const at = reloadAt = Date.now();
       const r = range, gen = ++seriesGen;
-      const s = await AN.loadSeries(sid, { start: AN.seriesStart(r, sa.createdAt), resolution: AN.resFor(r), signal: cx.signal, ttl: 0, charges: true, positions: positionsList(true), lateFees: true });
+      const s = await AN.loadSeries(sid, { start: AN.seriesStart(r, sa.createdAt), resolution: AN.resFor(r), signal: cx.signal, ttl: 0, charges: true, positions: positionsList(true), late: true, caches: chargeCaches(sid, r) });
+      await s.chargesLate;   // the figures on show stay until the new ones are whole
       if (cx.signal.aborted || gen !== seriesGen || r !== range) return;   // the range was switched meanwhile
-      seriesCache.clear(); seriesCache.set(r, s); series = s;
+      s.loadedAt = at; seriesCache.clear(); seriesCache.set(r, s); series = s;
       seriesStale = trails(s) && ++trailTries < 3;
-      drawChart(); feesLater(s);
+      drawChart(); chargesLater(s);
     }
     async function loadRange() {
       const res = AN.resFor(range);
@@ -684,10 +696,10 @@
       seriesErr = null;
       if (seriesCache.has(key)) { series = seriesCache.get(key); loadingRange = false; drawChart(); return; }   // (a load still running for another range then ends without drawing)
       loadingRange = true; drawChart();
-      let s;
+      const at = Date.now(); let s;
       try {
-        s = await AN.loadSeries(sid, { start, resolution: res, signal: cx.signal, ttl: 60000, charges: true, positions: positionsList(), lateFees: true });
-        seriesCache.set(key, s);
+        s = await AN.loadSeries(sid, { start, resolution: res, signal: cx.signal, ttl: 60000, charges: true, positions: positionsList(), late: true, caches: chargeCaches(sid, key) });
+        s.loadedAt = at; seriesCache.set(key, s);
       } catch (e) {
         if (isAbort(e) || key !== range) return;
         // drawn as an error with a Retry (and the tiles as "—"), which the 30 s refresh keeps: before, the refresh turned
@@ -697,10 +709,15 @@
       if (key !== range) return;   // another range was picked meanwhile: its own load draws the chart
       series = s;
       if (base && s.length && trails(s) && trailTries < 3) seriesStale = true;
-      loadingRange = false; drawChart(); feesLater(s);
+      loadingRange = false; drawChart(); chargesLater(s);
     }
-    // the position fees read after the series (AN.loadSeries lateFees): the chart is drawn again with them, if it still shows it
-    function feesLater(s) { if (s.posChargesLate) s.posChargesLate.then((pc) => { if (pc && !cx.signal.aborted && series === s) drawChart(); }).catch(() => {}); }
+    // the chart, PnL and volume need no charges, whose reads grow with the account's age (AN.loadSeries, late): what they
+    // are for, the site's own figures, is drawn once they are there, if the page still shows this series
+    function chargesLater(s) {
+      const draw = () => { if (!cx.signal.aborted && series === s) drawChart(); };
+      if (s.chargesPending) s.chargesLate.then(draw).catch(() => {});
+      s.posChargesLate.then((pc) => { if (pc) draw(); }).catch(() => {});
+    }
     function drawChart() {
       U.$$('.overlay', chartBox).forEach((o) => o.remove());
       if (!loadingRange && !series && seriesErr) {
@@ -788,14 +805,15 @@
       const pnlTip = 'As Meridian\'s Trade Stats: the change in its running total of realized PnL, settled funding and trading fees, plus the open positions\' unrealized PnL at the oracle price now (its chart takes it from its archive, which follows within minutes); mPerp position fees are not in it. '
         + APP_WINDOW[range] + ' ROI: on the equity (balance + unrealized PnL) at its start plus the deposits since.\n\n' + siteTip;
       const own = (what) => `The site's own figure, ${what}. ${sw}`;
+      const soon = (k) => (series.chargesPending ? withTitle(UI.stat(k + ' (' + rl + ')', h('span.dim', '…')), 'Reading the account\'s funding charges…') : null);
       U.replace(tiles,
         withTitle(UI.stat('PnL (' + rl + ')', fmtS(pnl), roi != null ? 'ROI ' + U.fmtPct(roi, { sign: true, dp: 1 }) : null, U.pnlClass(pnl)), pnlTip),
         withTitle(UI.stat('Volume (' + rl + ')', U.fmtUsd(ap ? ap.volume : stats.volume)), 'As Meridian\'s Trade Stats. ' + APP_WINDOW[range] + `\n\nSite's figure: ${U.fmtUsd(stats.volume)}. ${sw}`),
-        withTitle(UI.stat((stats.fundingCharged != null ? 'Funding (' : 'Funding settled (') + rl + ')', fmtS(fund), null, U.pnlClass(fund)), own(stats.fundingCharged != null ? 'funding as charged every hour, settled into the balance or not (received +, paid −)' : 'funding as settled into the balance (received +, paid −)')),
+        soon('Funding') || withTitle(UI.stat((stats.fundingCharged != null ? 'Funding (' : 'Funding settled (') + rl + ')', fmtS(fund), null, U.pnlClass(fund)), own(stats.fundingCharged != null ? 'funding as charged every hour, settled into the balance or not (received +, paid −)' : 'funding as settled into the balance (received +, paid −)')),
         withTitle(UI.stat('Fees (' + rl + ')', U.fmtUsd(stats.fees + pfee), Math.abs(pfee) > 0.005 ? U.fmtUsd(stats.fees) + ' trading · ' + U.fmtUsd(pfee) + ' position (mPerps)' : null),
           own(Math.abs(pfee) > 0.005 ? 'trading fees and the mPerp position fees ' + (stats.posFeesCharged != null ? 'charged in the period (settled into the balance or still owed)' : 'settled into the balance in the period') : 'trading fees')),
-        withTitle(UI.stat('Max drawdown (' + rl + ')', U.fmtDd(stats.ddPct), stats.ddUsd ? U.fmtUsd(stats.ddUsd) : null), own('on its net PnL (funding and position fees as charged), deposits and withdrawals left out')),
-        withTitle(UI.stat('Sharpe (' + rl + ')', U.ratioFmt(stats.sharpe), range === '24h' ? 'too short for one' : 'annualized · ' + ({ '7d': '2-hourly', '30d': '8-hourly', all: 'daily' })[range] + ' returns'),
+        soon('Max drawdown') || withTitle(UI.stat('Max drawdown (' + rl + ')', U.fmtDd(stats.ddPct), stats.ddUsd ? U.fmtUsd(stats.ddUsd) : null), own('on its net PnL (funding and position fees as charged), deposits and withdrawals left out')),
+        soon('Sharpe') || withTitle(UI.stat('Sharpe (' + rl + ')', U.ratioFmt(stats.sharpe), range === '24h' ? 'too short for one' : 'annualized · ' + ({ '7d': '2-hourly', '30d': '8-hourly', all: 'daily' })[range] + ' returns'),
           own('on its net PnL (funding and position fees as charged)') + (stats.sharpe == null ? `. Worked out from at least 10 returns over ${AN.SHARPE_DAYS} days` : `. Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(stats.sharpe, range, sa.createdAt) ? '' : ': within chance'))));
     }
 
@@ -953,18 +971,16 @@
     }));
 
     // order book
-    const bids = new Map(), asks = new Map();
-    let lastBookT = null;
+    const lb = AN.liveBook(), { bids, asks } = lb;
     // a socket that (re)opens re-subscribes, and the book's next message is a full snapshot. It carries the latest
     // update's pt and t, so after a gap of exactly one update it would still chain: start the chain afresh here
-    cx.onCleanup(A.ws.onStatus((s) => { if (s === 'open') lastBookT = null; }));
-    let bookLoaded = false;   // the current market's first L2Book message arrived (until then the book shows its loader)
+    cx.onCleanup(A.ws.onStatus((s) => { if (s === 'open') lb.restart(); }));   // (lb.loaded: the market's first message is in; until then the book shows its loader)
     let centerNext = true;    // the next render of a full book scrolls the spread into the middle of its box
     // every resting limit order of every account (AN.restingOrders), read on request: the public book has no owners.
     // A full read asks every subaccount (one request each); a quick read asks again only the subaccounts that had orders
     // resting (a market maker re-quoting moves the book every few seconds)
     let l3 = null, l3Busy = null, l3Err = null, l3Progress = null, l3Tried = 0, l3FullTried = 0, l3WantFull = false;
-    const L3_QUICK_MS = 5000, L3_FULL_MS = 60000;
+    const L3_QUICK_MS = 5000, L3_FULL_MS = 10 * 60000;   // (540 requests a full read, nearly every one of an account without an order)
     function readOrders(full = true) {
       // a full read asked for during another read runs after it
       if (l3Busy) { if (full) l3WantFull = true; return l3Busy; }
@@ -1010,7 +1026,7 @@
     const setNote = (text, button) => { noteText.textContent = text; again.hidden = !button; again.disabled = !!l3Busy; };
     function renderNote() {
       const prod = ref.byTicker[curMarket];
-      if (!prod || !bookLoaded) { setNote('', false); return; }
+      if (!prod || !lb.loaded) { setNote('', false); return; }
       const na = Array.from(asks.values()).filter((q) => q > 0).length, nb = Array.from(bids.values()).filter((q) => q > 0).length;
       if (bookMode === 'top') {
         setNote(na > BOOK_TOP || nb > BOOK_TOP ? `The ${BOOK_TOP} levels nearest the spread on each side, of ${plural(na, 'ask', 'asks')} and ${plural(nb, 'bid', 'bids')}` : `Every level: ${plural(na, 'ask', 'asks')} and ${plural(nb, 'bid', 'bids')}`, false);
@@ -1037,8 +1053,8 @@
       if (l3Err) parts.push('the last read failed (' + (l3Err.message || l3Err) + ')');
       if (reading) parts.push(reading);
       setNote(parts.join(' · ') + '.', true);
-      // the book moved on: ask the subaccounts with orders again (every 5 s at most), and every subaccount once a minute
-      // at most (a new account's orders); never while the tab is hidden. A failed read counts as a read
+      // the book moved on: ask the subaccounts with orders again (every 5 s at most), and every subaccount every ten
+      // minutes at most (a new account's orders; the button does it at once); never while the tab is hidden. A failed read counts as a read
       if (ck.differ.length && !l3Busy && !document.hidden) {
         const now = Date.now();
         if (now - Math.max(l3.fullAt, l3FullTried) > L3_FULL_MS) readOrders(true);
@@ -1046,7 +1062,7 @@
       }
     }
     function renderBook() {
-      const prod = ref.byTicker[curMarket]; if (!prod || !bookLoaded) return;
+      const prod = ref.byTicker[curMarket]; if (!prod || !lb.loaded) return;
       const tick = prod.tickSize, lot = prod.lotSize, unit = baseOf(prod), full = bookMode !== 'top', byOrder = bookMode === 'orders' && !!l3;
       book.classList.toggle('full', full); book.classList.toggle('pause-hover', byOrder);
       const all = (m, asc) => Array.from(m.entries()).filter(([, q]) => q > 0).sort((x, y) => (asc ? x[0] - y[0] : y[0] - x[0]));
@@ -1113,11 +1129,13 @@
     function loadTrades(ticker, prod) {
       A.trades(prod.id, 40, cx).then((rows) => { if (curMarket !== ticker) return; mktRows = U.sortBy(rows.map((r) => ({ id: r.id, t: r.createdAt, tick: prod.tickSize, lot: prod.lotSize, side: r.takerSide, size: r.filled, price: r.price })).concat(mktRows.filter((x) => !rows.some((r) => r.id === x.id))), (t) => t.t, true); err.mkt = null; renderMkt(); }).catch((e) => { if (curMarket === ticker && !isAbort(e)) { err.mkt = e; renderMkt(); } });
     }
-    let lastResub = 0;
+    let lastResub = 0, resubTimer = null;
+    cx.onCleanup(() => clearTimeout(resubTimer));
     function selectMarket(ticker) {
+      clearTimeout(resubTimer); resubTimer = null;
       if (unsubBook) unsubBook();
       if (unsubTrades) unsubTrades();
-      curMarket = ticker; bids.clear(); asks.clear(); lastBookT = null; mkSel.value = ticker; bookLoaded = false; centerNext = true;
+      curMarket = ticker; lb.clear(); mkSel.value = ticker; centerNext = true;
       book.classList.remove('full', 'pause-hover'); U.replace(book, UI.loading('Loading order book…')); noteText.textContent = ''; again.hidden = true;
       const prod = ref.byTicker[ticker];
       mktRows = []; err.mkt = null; U.replace(mktTrades, UI.loading('Loading trades…')); mktTitle.textContent = prod ? prod.displayTicker + ' · all accounts' : '';
@@ -1129,20 +1147,16 @@
           mktRows = mktRows.slice(0, 200); renderMkt();
         });
       }
-      // the first message after a (re)subscribe is the whole book (up to 100 levels a side); each later one carries the
-      // levels that changed, its pt the previous message's t. One that does not chain means an update was missed: its
-      // levels go over the book kept (clearing it left only the delta's few levels, until the next reconnect), and the
-      // book is asked for again, at most every 10 s (resubscribing sends it whole)
+      // after a missed update (AN.liveBook, behind) the whole book is asked for again, at most every 10 s: resubscribing
+      // sends it
+      const askAgain = () => {
+        resubTimer = null; if (!lb.behind || curMarket !== ticker || cx.signal.aborted) return;
+        lastResub = Date.now(); lb.restart(); if (unsubBook) unsubBook(); unsubBook = A.ws.subscribe('L2Book', ticker, onBook);
+      };
       const onBook = (m) => {
         if (curMarket !== ticker) return;
-        const d = m.data || {};
-        const gap = lastBookT != null && d.pt !== lastBookT;
-        if (lastBookT == null) { bids.clear(); asks.clear(); }
-        lastBookT = d.t;
-        for (const [p, q] of d.a || []) { const qq = U.num(q); if (qq === 0) asks.delete(U.num(p)); else asks.set(U.num(p), qq); }
-        for (const [p, q] of d.b || []) { const qq = U.num(q); if (qq === 0) bids.delete(U.num(p)); else bids.set(U.num(p), qq); }
-        bookLoaded = true; renderBook();
-        if (gap && Date.now() - lastResub > 10000) { lastResub = Date.now(); lastBookT = null; if (unsubBook) unsubBook(); unsubBook = A.ws.subscribe('L2Book', ticker, onBook); }
+        lb.apply(m.data || {}); renderBook();
+        if (lb.behind && !resubTimer) resubTimer = setTimeout(askAgain, Math.max(0, lastResub + 10000 - Date.now()));
       };
       unsubBook = A.ws.subscribe('L2Book', ticker, onBook);
       cx.onCleanup(() => { if (unsubBook) unsubBook(); if (unsubTrades) unsubTrades(); });
@@ -1161,7 +1175,7 @@
     const [positions, fills, series, balances, openPos, volAll] = await Promise.all([
       posP,
       A.fills(sid, { maxPages: 5, signal: cx.signal }).catch(() => []),
-      AN.loadSeries(sid, { start: AN.startFor('all', sa.createdAt), resolution: 'day1', signal: cx.signal, ttl: 60000, charges: true, positions: posP }),
+      AN.loadSeries(sid, { start: AN.startFor('all', sa.createdAt), resolution: 'day1', signal: cx.signal, ttl: 60000, charges: true, positions: posP, caches: chargeCaches(sid, 'all') }),
       A.balances(sid, cx), A.openPositions(sid, cx), A.totalVolume(sid, { signal: cx.signal, ttl: 60000 }).catch(() => null),
     ]);
     const pids = Array.from(new Set(openPos.map((p) => p.productId)));

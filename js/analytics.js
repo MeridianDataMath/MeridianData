@@ -62,24 +62,32 @@
    *  the funding charged since then (series.charges, for AN.netOfUnsettled; null when not asked for or not readable).
    *  With `positions` (A.positions rows, or a promise of them), also the mPerp position fees charged from where they can
    *  matter to it (AN.positionFeeFrom): series.posCharges {rows, from}, null when none can or they could not be read
-   *  (AN.netLive takes both). lateFees: the series comes back without waiting for those (a busy account's 153 windows
-   *  took about 9 s, for figures the chart does not show by default); series.posChargesLate adds them to it when read. */
-  AN.loadSeries = async function (sid, { start, resolution, signal, ttl, withVolume = true, charges = false, positions = null, lateFees = false }) {
+   *  (AN.netLive takes both). late: the series comes back without waiting for either (a request per 71 hours of the
+   *  account's life for the funding, a busy account's 153 windows of fees took about 9 s, all for figures the chart does not
+   *  show by default); series.chargesLate and series.posChargesLate add them to it when read. caches: { funding, fees },
+   *  what they keep between reads (o.cache). */
+  AN.loadSeries = async function (sid, { start, resolution, signal, ttl, withVolume = true, charges = false, positions = null, late = false, caches = {} }) {
     const res = A.RES[resolution];
     const s = Math.max(0, Math.floor(start / res.ms) * res.ms - res.ms);
     const soft = (e) => { if (e && e.name === 'AbortError') throw e; return null; };   // unreadable: that part keeps the settled basis
     // read alongside the series: an account never charged a position fee asks nothing more
-    const pf = positions ? Promise.resolve(positions).then((ps) => { const from = AN.positionFeeFrom(ps, s); return from == null ? null : A.positionFeeCharges(sid, from, { signal, ttl }).then((rows) => (rows ? { rows, from } : null)); }).catch(soft) : Promise.resolve(null);
+    const pf = positions ? Promise.resolve(positions).then((ps) => { const from = AN.positionFeeFrom(ps, s); return from == null ? null : A.positionFeeCharges(sid, from, { signal, ttl, cache: caches.fees }).then((rows) => (rows ? { rows, from } : null)); }).catch(soft) : Promise.resolve(null);
+    const cf = charges ? A.fundingCharges(sid, s, { signal, ttl, cache: caches.funding }).catch(soft) : Promise.resolve(null);
+    if (late) for (const p of [pf, cf]) p.catch(() => {});   // (theirs to handle only once the series is there)
     const [balance, upnl, volume, ch, pc] = await Promise.all([
       A.history('balance', sid, { start: s, resolution, signal, ttl }),
       A.history('unrealized-pnl', sid, { start: s, resolution, signal, ttl }),
       withVolume ? A.history('volume', sid, { start: s, resolution, signal, ttl }) : Promise.resolve([]),
-      charges ? A.fundingCharges(sid, s, { signal, ttl }).catch(soft) : Promise.resolve(null),
-      lateFees ? null : pf,
+      late ? null : cf, late ? null : pf,
     ]);
     const series = AN.buildSeries({ balance, upnl, volume });
-    series.charges = ch; series.posCharges = lateFees ? null : pc;
-    if (lateFees) series.posChargesLate = pf.then((x) => { series.posCharges = x; return x; });
+    series.charges = ch; series.posCharges = pc;
+    // late: the charges follow the series (chargesPending until the funding's are read, or could not be)
+    if (late) {
+      series.chargesPending = charges;
+      series.chargesLate = cf.then((x) => { series.charges = x; series.chargesPending = false; return x; });
+      series.posChargesLate = pf.then((x) => { series.posCharges = x; return x; });
+    }
     return series;
   };
 
@@ -223,6 +231,66 @@
 
   /** The fewest days of returns a Sharpe is worked out from (AN.intervalStats). */
   AN.SHARPE_DAYS = 5;
+  /** One account's orders and positions for the dashboard's maps: { ok, pending, positions, working, balances }. ok: every
+   *  read worked; a part that could not be read is empty, and the account must not count as checked. */
+  AN.readExits = async function (sid, o) {
+    let ok = true;
+    const read = (p) => p.catch((e) => { if (e && e.name === 'AbortError') throw e; ok = false; return []; });
+    const pending = await read(A.pendingOrders(sid, o)), positions = await read(A.openPositions(sid, o));
+    const working = positions.length || pending.length ? await read(A.openOrders(sid, o)) : [];
+    // the balances give each position its liquidation price (its margin pool's equity against its maintenance margin)
+    const balances = positions.length ? await read(A.balances(sid, o)) : [];
+    return { ok, pending, positions, working, balances };
+  };
+  /**
+   * What those do at which price, one row per level: every TP and SL of its positions, every stop that opens or adds to
+   * one, and each position's liquidation (LIQ: where the exchange closes it, trigPrice; bk: where its margin is gone and
+   * the liquidator takes it over, AN.bankruptcyPrice; none without balances). flow: closing a long (its TP, SL or
+   * liquidation) sells, closing a short buys; an entry stop buys or sells as it opens. sa: { id, account }; r: AN.readExits;
+   * mark(product) → its mark price.
+   */
+  AN.accountLevels = function (sa, r, { ref, mark }) {
+    if (!r.pending.length && !r.positions.length) return [];
+    const px = {}; for (const p of r.positions) { const prod = ref.byId[p.productId]; px[p.productId] = { oraclePrice: prod ? mark(prod) : 0 }; }
+    const st = AN.accountState({ balances: r.balances, positions: r.positions, ref, prices: px });
+    AN.attachStops(st.positions, r.working.concat(r.pending));
+    const used = new Set(), out = [];
+    const add = (l) => out.push(Object.assign(l, { flow: (l.kind === 'ENTRY') === (l.posSide === 'long') ? 'buy' : 'sell', account: sa.account, sid: sa.id }));
+    for (const p of st.positions) {
+      const posSide = p.long ? 'long' : 'short', pos = sa.id + '|' + p.p.productId, posQty = p.abs;   // its exits share it (AN.stopFires counts it once)
+      for (const [kind, list] of [['TP', p.tp], ['SL', p.sl]]) for (const e of list) {
+        used.add(e.order.id); const qty = e.qty == null ? p.abs : e.qty;
+        add({ productId: p.p.productId, price: e.price, kind, posSide, qty, usd: qty * e.price, mech: e.kind, trigger: e.trigger, oco: e.oco, pos, posQty });
+      }
+      if (r.balances.length && p.trigPrice > 0) add({ productId: p.p.productId, price: p.trigPrice, kind: 'LIQ', posSide, qty: p.abs, usd: p.abs * p.trigPrice, mech: 'liq', pos, posQty, bk: AN.bankruptcyPrice(p) });
+    }
+    for (const od of r.pending) {   // stops that open or add to a position
+      if (used.has(od.id) || od.reduceOnly || od.close) continue;
+      const qty = U.num(od.quantity), price = U.num(od.stopPrice); if (!(qty > 0 && price > 0)) continue;
+      add({ productId: od.productId, price, kind: 'ENTRY', posSide: String(od.side) === '0' ? 'long' : 'short', qty, usd: qty * price, mech: 'stop', trigger: AN.orderMeta(od).trigger, oco: false });
+    }
+    return out;
+  };
+
+  /**
+   * One market's live order book from its L2Book messages (m.data: t, pt, a and b as [price, size]). The first message
+   * after a (re)subscribe is the whole book, up to 100 levels a side; each later one carries the levels that changed, its pt
+   * the previous message's t. One that does not chain means an update was missed: its levels go over the book kept, and
+   * `behind` stays set until a whole book has come, so that the page asks for one (it used to forget a miss within 10 s of
+   * the last time it asked).
+   */
+  AN.liveBook = function () {
+    const b = { bids: new Map(), asks: new Map(), last: null, behind: false, loaded: false };
+    b.restart = () => { b.last = null; };   // subscribed again: the next message is whole
+    b.clear = () => { b.bids.clear(); b.asks.clear(); b.last = null; b.behind = b.loaded = false; };
+    b.apply = (d) => {
+      if (b.last == null) { b.bids.clear(); b.asks.clear(); b.behind = false; } else if (d.pt !== b.last) b.behind = true;
+      b.last = d.t; b.loaded = true;
+      for (const [side, rows] of [[b.asks, d.a], [b.bids, d.b]]) for (const [p, q] of rows || []) { const n = U.num(q); if (n === 0) side.delete(U.num(p)); else side.set(U.num(p), n); }
+    };
+    return b;
+  };
+
   /** Pages of 200 positions (the newest first) behind an account's win rate, style and counts, in the snapshot, on the
    *  account page and in its cards alike: with fewer on one of them the same account had two win rates. */
   AN.POS_PAGES = 25;
