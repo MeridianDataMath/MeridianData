@@ -228,6 +228,13 @@ test('liquidation map: the bankruptcy price, and the jump that would drain the l
   const r = st.positions[0], k = 1 / 100 + 0.00005;
   near(assert, AN.bankruptcyPrice(r), 760 - (700 + 20 * (760 - 750)) / 20, 1e-9, 'where the pool\'s equity is 0');
   near(assert, AN.bankruptcyPrice(r), r.liqPrice * (1 - k), 1e-9, 'alone in its pool: the liquidation price × (1 − k)');
+  // the exchange's own trigger leaves the taker fee out of the margin: a little further from the mark than the app's price
+  near(assert, AN.bankruptcyPrice(r), r.trigPrice * (1 - 1 / 100), 1e-9, 'the trigger at the maintenance margin alone'); assert.ok(r.trigPrice < r.liqPrice && r.trigPrice < r.mark);
+  // two positions in one pool: at each trigger the pool holds exactly the maintenance margin of both, no fee in it
+  const R2 = { byId: { a: { id: 'a', displayTicker: 'A-USD', quoteTokenAddress: ST, quoteTokenName: 'USDe', maxLeverage: 20, takerFee: '0.001' }, b: { id: 'b', displayTicker: 'B-USD', quoteTokenAddress: ST, quoteTokenName: 'USDe', maxLeverage: 10, takerFee: '0.001' } } };
+  const two = AN.accountState({ balances: [{ tokenAddress: ST, tokenName: 'USDe', amount: '500', available: '0', totalUsed: '500' }], ref: R2, prices: { a: { oraclePrice: '100' }, b: { oraclePrice: '50' } },
+    positions: [{ productId: 'a', size: '30', cost: '3000', fundingUsd: '0', positionFeeUsd: '0' }, { productId: 'b', size: '-40', cost: '2000', fundingUsd: '0', positionFeeUsd: '0' }] });
+  for (const p of two.positions) { const o = two.positions.find((x) => x !== p), eq = 500 + p.size * (p.trigPrice - p.mark); near(assert, eq, p.abs * p.trigPrice * p.mmr + o.notional * o.mmr, 1e-6, p.ticker); }
   // a jump past the bankruptcy price costs the liquidator the difference: 10 × (94 − x) > 47.5 from x < 89.25, so the
   // first 0.1 step past it is 10.8%
   const L = (side, price, bk, qty) => ({ posSide: side, price, bk, qty });
@@ -252,6 +259,35 @@ test('drawdown and PnL ignore deposits and withdrawals', () => {
   near(assert, st.roi, (-150 / (1000 + 500)) * 100, 1e-9, 'ROI on starting equity + deposits');
   // time-weighted: −100 on 1,000 (−10 %), then −50 on 1,400 (−3.57 %) compound to 13.21 %
   near(assert, st.ddPct, (1 - 0.9 * (1 - 50 / 1400)) * 100, 1e-9, 'drawdown % compounds the returns on the capital at the time');
+});
+
+test('Sharpe uses the drawdown\'s base: paying in, topping up or withdrawing and paying in again does not change it', () => {
+  // thirty days on $1,000 with small gains and losses; the same trading while everything but $1 is taken out on day 10 and
+  // paid in again on day 11, and while the account is topped up tenfold on a day it trades
+  const gain = (i) => (i % 3 === 0 ? -12 : i % 3 === 1 ? 20 : 6);
+  const run = (flows) => {
+    const s = [{ t: T0, pnl: 0, deposit: 0, withdrawal: 0, balance: 1000, upnl: 0, equity: 1000, fee: 0, funding: 0, volume: 0 }]; let eq = 1000;
+    for (let i = 1; i <= 30; i++) { const f = flows[i] || {}, base = eq + (f.dep || 0), pnl = base > 1 ? (gain(i) / 1000) * base : 0; eq = base + pnl - (f.wd === 'all' ? base + pnl - 1 : 0); s.push({ t: T0 + i * D, pnl, deposit: f.dep || 0, withdrawal: 0, balance: eq, upnl: 0, equity: eq, fee: 0, funding: 0, volume: 0 }); }
+    return AN.intervalStats(s, T0 + D, null, D);
+  };
+  const plain = run({}); assert.ok(plain.sharpe > 1, 'a steady winner: ' + plain.sharpe);
+  near(assert, run({ 15: { dep: 9000 } }).sharpe, plain.sharpe, 1e-9, 'a deposit on a trading day');
+  const again = run({ 10: { wd: 'all' }, 11: { dep: 999 } }); near(assert, again.sharpe, plain.sharpe, 1e-9, 'withdrawn and paid in again');
+  // the case it came from: $76 left, $9,996 paid in, $956 lost the same day is −9.5 %, not −1,259 %
+  const row = (i, pnl, dep, eq) => ({ t: T0 + i * D, pnl, deposit: dep, withdrawal: 0, balance: eq, upnl: 0, equity: eq, fee: 0, funding: 0, volume: 0 });
+  const s = [row(0, 0, 0, 76), row(1, -956, 9996, 9116)]; let eq = 9116; for (let i = 2; i <= 20; i++) { const g = i % 4 ? 90 : -40; eq += g; s.push(row(i, g, 0, eq)); }
+  const st = AN.intervalStats(s, T0 + D, null, D); assert.ok(st.pnl > 0 && st.sharpe > 0, `made ${st.pnl}, Sharpe ${st.sharpe}`);
+  near(assert, st.ddPct, (956 / (76 + 9996)) * 100, 1e-9, 'the drawdown on the same base');
+});
+
+test('Sharpe needs days, not only buckets: none for 24h, and one within chance is not coloured', () => {
+  const H = 3600000, s = []; let eq = 1000; for (let i = 0; i < 24 * 9; i++) { const g = i % 2 ? 3 : -1; eq += g; s.push({ t: T0 + i * H, pnl: g, deposit: 0, withdrawal: 0, balance: eq, upnl: 0, equity: eq, fee: 0, funding: 0, volume: 0 }); }
+  const last = (n) => AN.intervalStats(s, T0 + (24 * 9 - n) * H, null, H);
+  assert.equal(last(24).sharpe, null, '24 hourly returns are one day'); assert.equal(last(24 * AN.SHARPE_DAYS - 1).sharpe, null); assert.ok(last(24 * AN.SHARPE_DAYS).sharpe > 0);
+  const now = T0 + 400 * D;
+  near(assert, AN.sharpeError('7d', T0, now), Math.sqrt(365 / 7), 1e-9); near(assert, AN.sharpeError('30d', now - 10 * D, now), Math.sqrt(36.5), 1e-9, 'an account younger than the window');
+  near(assert, AN.sharpeError('all', T0, now), Math.sqrt(365 / 400), 1e-9); assert.equal(AN.sharpeError('all', null, now), null, 'no age known');
+  assert.equal(AN.sharpeStands(14, '7d', T0, now), false); assert.equal(AN.sharpeStands(-15, '7d', T0, now), true); assert.equal(AN.sharpeStands(null, '7d', T0, now), false);
 });
 
 test('losing a little and then withdrawing the rest is a small drawdown, not 100 %', () => {
@@ -291,6 +327,8 @@ test('copyability limits: only the hard ones cap the score, each with its reason
     [with_({}, { ddPct: 65 }), 50, /max drawdown/],
     [with_({ liq: 15 }), 50, /15 of 60 positions ended in liquidation/],
     [with_({}, { pnl: 120 }), AN.COPY.copyableAt - 1, /under \$500 made all-time/],
+    [with_({ netTrimBps: 5, drift1: 2 }), AN.COPY.copyableAt - 1, /no measured gain for a copier: its costs take all/],
+    [with_({ netTrimBps: -3 }), AN.COPY.copyableAt - 1, /no measured gain for a copier: the leader's positions make nothing/],
   ];
   for (const [row, at, why] of cases) {
     const sc = AN.copyScore(row);
@@ -301,6 +339,9 @@ test('copyability limits: only the hard ones cap the score, each with its reason
   assert.notEqual(AN.copyScore(with_({}, { pnl: 120 })).verdict, 'Copyable');
   assert.equal(AN.copyScore(with_({ closed: 2 })), null, 'fewer than 3 closed: no score');
   assert.ok(AN.copyScore(with_({ closed: 3 })), '3 closed: scored');
+  // the green label and the measurement beside it agree: however big the result, nothing kept is never Copyable; not measured caps nothing
+  assert.notEqual(AN.copyScore(with_({ netTrimBps: 5, drift1: 2 }, { pnl: 1e6, roi: 500 })).verdict, 'Copyable');
+  assert.equal(AN.copyScore(with_({ drift1: null }, { pnl: 1e6, roi: 500 })).caps.length, 0);
   // no longer limits: few positions, a noisy mean, one jackpot, sizes beyond the books, a thin edge left
   for (const row of [with_({ closed: 8 }), with_({ tStat: 1.2 }), with_({ top: 70 }), with_({ depthOk: 30 }), with_({ netTrimBps: 12, drift1: 2.2 })]) assert.equal(AN.copyScore(row).caps.length, 0);
 });

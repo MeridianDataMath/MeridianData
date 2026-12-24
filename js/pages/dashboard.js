@@ -432,7 +432,7 @@
               }
               // where the exchange would close the whole position (read with its balances; none without them), and where its
               // margin is gone: the liquidator takes it over at that price (AN.bankruptcyPrice)
-              if (balances.length && r.liqPrice > 0) add({ productId: r.p.productId, price: r.liqPrice, kind: 'LIQ', posSide, qty: r.abs, usd: r.abs * r.liqPrice, mech: 'liq', pos, posQty, bk: AN.bankruptcyPrice(r) });
+              if (balances.length && r.trigPrice > 0) add({ productId: r.p.productId, price: r.trigPrice, kind: 'LIQ', posSide, qty: r.abs, usd: r.abs * r.trigPrice, mech: 'liq', pos, posQty, bk: AN.bankruptcyPrice(r) });
             }
             for (const od of pending) {                          // stops that open or add to a position
               if (used.has(od.id) || od.reduceOnly || od.close) continue;

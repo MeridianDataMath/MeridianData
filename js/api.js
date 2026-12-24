@@ -253,7 +253,8 @@
     .catch((e) => { if (e && e.status === 404) return null; throw e; });
   A.pointsSummary = (address, o) => A.get(A.BASE + '/v1/points/summary' + qs({ address: String(address).toLowerCase() }), { ttl: 60000, signal: o && o.signal }).then((r) => r.data || []);
   A.points = (address, season, epoch, o) => A.get(A.BASE + '/v1/points' + qs({ address: String(address).toLowerCase(), season, epoch }), { ttl: 60000, signal: o && o.signal }).then((r) => r.data || []);
-  A.pointsTotal = (o) => A.get(A.BASE + '/v1/points/total', { ttl: 5 * 60000, signal: o && o.signal });
+  /** Every point distributed in a season (without one: what the exchange answers by itself, season 1 while it is the only one). */
+  A.pointsTotal = (o, season) => A.get(A.BASE + '/v1/points/total' + qs({ season }), { ttl: 5 * 60000, signal: o && o.signal });
 
   // ---------- Archive (history) ----------
   A.RES = {

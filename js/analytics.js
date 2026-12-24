@@ -195,36 +195,45 @@
     // bucket's deposits), compounded, so money moving in or out changes neither the index nor the drawdown. The old
     // base (equity at the trough + the loss) went to zero when an account lost a little and then withdrew the rest,
     // which read as a 100 % drawdown.
+    // The same returns make the Sharpe below: on the equity at the bucket's start alone, a day that began with $76 and took
+    // in $9,996 before losing $956 counted as −1,259 %, and profitable accounts showed a negative Sharpe.
     let idx = 1, idxPeak = 1, ddPct = 0, capEq = eqStart, capUp = upnlStart;
     const step = (gain, deposit, eqAfter) => {
-      const base = capEq + (deposit || 0);
-      if (base > 1) { idx *= Math.max(0, 1 + gain / base); if (idx > idxPeak) idxPeak = idx; const dd = (1 - idx / idxPeak) * 100; if (dd > ddPct) ddPct = dd; }
-      capEq = eqAfter;
+      const base = capEq + (deposit || 0), ret = base > 1 ? gain / base : null;
+      if (ret != null) { idx *= Math.max(0, 1 + ret); if (idx > idxPeak) idxPeak = idx; const dd = (1 - idx / idxPeak) * 100; if (dd > ddPct) ddPct = dd; }
+      capEq = eqAfter; return ret;
     };
-    for (const b of inRange) { step(b.pnl + (b.upnl - capUp), b.deposit, b.equity); capUp = b.upnl; }
-    if (live && live.upnl != null && live.equity != null) step(live.upnl - capUp, 0, live.equity);
-    // returns per bucket (PnL-based, on prior equity)
     const rets = [];
-    let prevEq = eqStart, prevUp = upnlStart;
-    for (const b of inRange) {
-      const gain = b.pnl + (b.upnl - prevUp);
-      if (prevEq > 1) rets.push(gain / prevEq);
-      prevEq = b.equity; prevUp = b.upnl;
-    }
-    // Sharpe from a handful of buckets is noise (its standard error is ~1/√n), so it needs at least 10 returns; buckets
-    // follow AN.resFor (1 h for 24h, 2 h for 7d, 8 h for 30d, 1 day for all-time) on every page.
+    for (const b of inRange) { const r = step(b.pnl + (b.upnl - capUp), b.deposit, b.equity); if (r != null) rets.push(r); capUp = b.upnl; }
+    if (live && live.upnl != null && live.equity != null) step(live.upnl - capUp, 0, live.equity);
+    // Sharpe from a handful of returns, or from a day or two of them, is noise (AN.sharpeError), so it needs at least 10
+    // returns that cover AN.SHARPE_DAYS days: never for 24h. Buckets follow AN.resFor (1 h for 24h, 2 h for 7d, 8 h for 30d,
+    // 1 day for all-time) on every page.
     let sharpe = null;
-    const nz = rets.filter((r) => r !== 0);
-    if (rets.length >= 10 && nz.length >= 3) {
+    const nz = rets.filter((r) => r !== 0), per = bucketMs || U.DAY;
+    if (rets.length >= 10 && nz.length >= 3 && rets.length * per >= AN.SHARPE_DAYS * U.DAY) {
       const mean = rets.reduce((a, x) => a + x, 0) / rets.length;
       const sd = Math.sqrt(rets.reduce((a, x) => a + (x - mean) * (x - mean), 0) / (rets.length - 1));
-      const per = bucketMs || U.DAY;
       if (sd > 0) sharpe = (mean / sd) * Math.sqrt((365 * U.DAY) / per);
     }
     const capital = Math.max(eqStart, 0) + deposits;
     const roi = capital > 1 ? (pnl / capital) * 100 : null;
     return { pnl, realized, fees, posFees, posFeesCharged, funding, fundingCharged, volume, deposits, withdrawals, upnlStart, upnlEnd, eqStart, ddUsd, ddPct, sharpe, roi, buckets: inRange.length, curve };
   };
+
+  /** The fewest days of returns a Sharpe is worked out from (AN.intervalStats). */
+  AN.SHARPE_DAYS = 5;
+  /** Pages of 200 positions (the newest first) behind an account's win rate, style and counts, in the snapshot, on the
+   *  account page and in its cards alike: with fewer on one of them the same account had two win rates. */
+  AN.POS_PAGES = 25;
+  /** The standard error of an annualized Sharpe over interval iv for an account created at createdAt: about √(365 ÷ days
+   *  covered), whatever the bucket size (19 for one day, 7 for seven, 1 for a year). */
+  AN.sharpeError = (iv, createdAt, now = Date.now()) => {
+    const age = U.num(createdAt) > 0 ? (now - U.num(createdAt)) / U.DAY : Infinity, win = AN.INTERVALS[iv] ? AN.INTERVALS[iv] / U.DAY : Infinity;
+    const days = Math.min(age, win); return Number.isFinite(days) && days > 0 ? Math.sqrt(365 / days) : null;
+  };
+  /** Whether a Sharpe says more than chance: at least two standard errors from zero. Pages colour it only then. */
+  AN.sharpeStands = (v, iv, createdAt, now) => { const e = AN.sharpeError(iv, createdAt, now); return v != null && (e == null || Math.abs(v) >= 2 * e); };
 
   /** A flow-adjusted cumulative PnL curve (intervalStats' `curve`) as at most `max` [unix seconds, USD] pairs from 0,
    *  evenly thinned with the last point kept: small enough to ship in the leaderboard snapshot. */
@@ -410,23 +419,27 @@
       // pnlPct: Meridian's P&L % beside its P&L (upnl, gross): the price move since the entry, a fall for a short, in percent;
       // no leverage, funding or fees in it
       const pnlPct = mark > 0 && entry > 0 ? ((mark - entry) / entry) * (size > 0 ? 100 : -100) : null;
-      const row = { p, prod, ticker: prod.displayTicker, size, abs, long: size > 0, mark, entry, upnl, net, pnlPct, notional, mm, k, lev, im: pm.im, pool, funding: U.num(p.fundingUsd), positionFee: U.num(p.positionFeeUsd), realized: U.num(p.realizedPnl), roe: null, liqPrice: null, distPct: null, leverage: null };
+      const row = { p, prod, ticker: prod.displayTicker, size, abs, long: size > 0, mark, entry, upnl, net, pnlPct, notional, mm, k, mmr: pm.mm, trigPrice: null, lev, im: pm.im, pool, funding: U.num(p.fundingUsd), positionFee: U.num(p.positionFeeUsd), realized: U.num(p.realizedPnl), roe: null, liqPrice: null, distPct: null, leverage: null };
       pool.upnl += net; pool.grossUpnl += upnl; pool.mm += mm; pool.notional += notional; pool.positions.push(row); rows.push(row);
     }
     let equity = 0, balance = 0, upnl = 0, grossUpnl = 0, notional = 0, used = 0, available = 0, mmTotal = 0;
     const poolList = Object.values(pools);
+    // the price at which a position's pool falls to its maintenance margin, the other positions held at their marks; k: the
+    // margin per dollar of notional, eq: the pool's equity left for this position
+    const liqAt = (r, eq, k) => Math.max(0, r.long ? (r.mark - eq / r.abs) / (1 - k) : (r.mark + eq / r.abs) / (1 + k));
     for (const pool of poolList) {
       pool.equity = pool.balance + pool.upnl;
+      const mm0 = U.sum(pool.positions, (r) => r.notional * r.mmr);
       pool.marginRatio = pool.mm > 0 ? AN.marginRatio(pool.mm, pool.equity) : null;   // null: no position, nothing held
       pool.leverage = pool.equity > 0 ? pool.notional / pool.equity : null;
       for (const r of pool.positions) {
         const eqFor = pool.equity - pool.mm + r.mm;
-        let liq = null;
         if (r.abs > 0 && r.mark > 0) {
-          if (r.long) liq = (r.mark - eqFor / r.abs) / (1 - r.k); else liq = (r.mark + eqFor / r.abs) / (1 + r.k);
-          if (liq < 0) liq = 0;
-          r.liqPrice = liq;
-          r.distPct = eqFor <= r.mm ? 0 : Math.abs((liq - r.mark) / r.mark) * 100;
+          // liqPrice: Meridian's app counts the taker fee into the maintenance margin, so its figure is a touch early.
+          // trigPrice: the exchange liquidates at the maintenance margin alone (60 of 60 liquidations of December 2026)
+          r.liqPrice = liqAt(r, eqFor, r.k);
+          r.trigPrice = liqAt(r, pool.equity - mm0 + r.notional * r.mmr, r.mmr);
+          r.distPct = eqFor <= r.mm ? 0 : Math.abs((r.liqPrice - r.mark) / r.mark) * 100;
         }
         const margin = r.notional * r.im;   // its initial margin at the leverage the app offers (the open-market figure)
         r.roe = margin > 0 ? (r.net / margin) * 100 : null;
@@ -477,7 +490,7 @@
     const sAll = AN.startFor('all', sa.createdAt), s7 = AN.startFor('7d', sa.createdAt), s30 = AN.startFor('30d', sa.createdAt), s24 = Date.now() - U.DAY;
     const so = { signal: o.signal, ttl: 60000 };
     const [positions, daily, hourly, h2, h8, charges] = await Promise.all([
-      A.positions(sid, { maxPages: copyCtx ? 25 : 3, signal: o.signal }),   // the snapshot: up to 5,000 positions (the most active account had 1,000+ in October 2026)
+      A.positions(sid, { maxPages: AN.POS_PAGES, signal: o.signal }),
       AN.loadSeries(sid, Object.assign({ start: sAll, resolution: 'day1' }, so)),
       AN.loadSeries(sid, Object.assign({ start: s24, resolution: 'hour1' }, so)),
       AN.loadSeries(sid, Object.assign({ start: s7, resolution: 'hour2' }, so)),
@@ -873,7 +886,8 @@
    *   friction 20%  how much of the per-position result survives being copied a minute later at this size, hold times,
    *                 slippage, depth
    * Only hard limits cap it, each with its reason: not profitable (30), no trade for 30+ days, a drawdown of 60%+ or a
-   * quarter of positions liquidated (50 each), and under AN.COPY.minPnl made all-time (59: listed, never Copyable).
+   * quarter of positions liquidated (50 each), and, listed but never Copyable (59 each), under AN.COPY.minPnl made all-time
+   * or no measured gain left for a copier after its own costs (AN.copyKeep).
    * Copyable from AN.COPY.copyableAt. Null with fewer than AN.COPY.minClosed closed positions.
    */
   AN.COPY = { minClosed: 3, minPnl: 500, copyableAt: 60, careAt: 45, fullPnl: 10000, fullRoi: 50 };
@@ -919,6 +933,7 @@
     if (s.ddPct != null && s.ddPct >= 60) cap(50, `max drawdown ${U.fmtDd(s.ddPct)}`);
     if (c.closed && c.liq / c.closed >= 0.25) cap(50, `${c.liq} of ${c.closed} positions ended in liquidation`);
     if (!losing && s.pnl < K.minPnl) cap(K.copyableAt - 1, `under ${U.fmtUsd(K.minPnl, { dp: 0 })} made all-time: listed, not counted as copyable`);
+    if (!losing && KP && !(KP.kept > 0)) cap(K.copyableAt - 1, 'no measured gain for a copier: ' + (KP.kept == null ? 'the leader\'s positions make nothing after fees and funding' : 'its costs take all of the leader\'s result per position'));
     const verdict = losing ? 'Losing so far' : total >= K.copyableAt ? 'Copyable' : total >= K.careAt ? 'Copy with care' : 'Hard to copy';
     return { total: Math.round(total), raw: Math.round(raw), results: Math.round(results), risk: Math.round(risk), friction: Math.round(friction), verdict, losing, parts, caps: caps.filter((x) => x.at <= Math.round(total) + 0.5) };
   };

@@ -158,9 +158,9 @@ if (process.argv.includes('--json')) { console.log(JSON.stringify({ builtAt: now
 rows.sort((a, b) => ((b.score ? b.score.total : -1) - (a.score ? a.score.total : -1)));
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const pad = (s, n, right) => { s = String(s); return right ? s.padStart(n) : s.padEnd(n); };
-console.log(pad('style', 22) + pad('score', 6, 1) + pad('verdict', 18) + pad('T', 4, 1) + pad('F', 4, 1) + pad('A', 4, 1) + pad('edge', 7, 1) + pad('pnl', 9, 1) + pad('roi', 6, 1) + pad('dd', 6, 1) + pad('hold', 7, 1) + pad('slip', 6, 1) + pad('drift', 6, 1) + '  expected');
+console.log(pad('style', 22) + pad('score', 6, 1) + pad('verdict', 18) + pad('res', 5, 1) + pad('risk', 5, 1) + pad('fric', 5, 1) + pad('edge', 7, 1) + pad('pnl', 9, 1) + pad('roi', 6, 1) + pad('dd', 6, 1) + pad('hold', 7, 1) + pad('slip', 6, 1) + pad('drift', 6, 1) + '  expected');
 for (const r of rows) {
   if (only && r.name !== only) continue;
   const c = r.copy, s = r.score, st = r.stats.all;
-  console.log(pad(r.name, 22) + pad(s ? s.total : '—', 6, 1) + '  ' + pad(s ? s.verdict : 'no score', 16) + pad(s ? s.track : '', 4, 1) + pad(s ? s.friction : '', 4, 1) + pad(s ? s.activity : '', 4, 1) + pad(c.edgeLeft == null ? '—' : c.edgeLeft + '%', 7, 1) + pad(Math.round(st.pnl), 9, 1) + pad(st.roi == null ? '—' : st.roi.toFixed(0) + '%', 6, 1) + pad(st.ddPct == null ? '—' : st.ddPct.toFixed(0) + '%', 6, 1) + pad(U.fmtDuration(c.holdMed || 0), 7, 1) + pad(c.slipBps == null ? '—' : c.slipBps, 6, 1) + pad(c.drift1 == null ? '—' : c.drift1, 6, 1) + '  ' + r.expect);
+  console.log(pad(r.name, 22) + pad(s ? s.total : '—', 6, 1) + '  ' + pad(s ? s.verdict : 'no score', 16) + pad(s ? s.results : '', 5, 1) + pad(s ? s.risk : '', 5, 1) + pad(s ? s.friction : '', 5, 1) + pad(c.edgeLeft == null ? '—' : c.edgeLeft + '%', 7, 1) + pad(Math.round(st.pnl), 9, 1) + pad(st.roi == null ? '—' : st.roi.toFixed(0) + '%', 6, 1) + pad(st.ddPct == null ? '—' : st.ddPct.toFixed(0) + '%', 6, 1) + pad(U.fmtDuration(c.holdMed || 0), 7, 1) + pad(c.slipBps == null ? '—' : c.slipBps, 6, 1) + pad(c.drift1 == null ? '—' : c.drift1, 6, 1) + '  ' + r.expect);
 }

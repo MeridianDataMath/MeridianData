@@ -14,7 +14,7 @@
       address: addr, what: 'account', periods: FLEX_PERIODS, period: 'all', shareUrl: A.shareUrl('a', addr),
       build: async (p) => {
         const start = AN.startFor(p, sa.createdAt), ms = BUCKET[p] || U.DAY;
-        posP = posP || A.positions(sid, { maxPages: 10, ttl: 60000 });
+        posP = posP || A.positions(sid, { maxPages: AN.POS_PAGES, ttl: 60000 });
         const [series, balances, open, positions, volAll] = await Promise.all([AN.loadSeries(sid, { start: AN.seriesStart(p, sa.createdAt), resolution: AN.resFor(p), ttl: 60000, charges: true, positions: posP }), A.balances(sid), A.openPositions(sid), posP,
           p === 'all' ? A.totalVolume(sid, { ttl: 60000 }).catch(() => null) : null]);
         const pids = Array.from(new Set(open.map((x) => x.productId)));
@@ -663,7 +663,7 @@
     let posList = null;
     const positionsList = (fresh) => {
       if (posList && !fresh) return posList;
-      const p = (posList = A.positions(sid, { maxPages: 10, signal: cx.signal, ttl: fresh ? 0 : 60000 }));
+      const p = (posList = A.positions(sid, { maxPages: AN.POS_PAGES, signal: cx.signal, ttl: fresh ? 0 : 60000 }));
       p.catch(() => { if (posList === p) posList = null; });
       return p;
     };
@@ -795,7 +795,8 @@
         withTitle(UI.stat('Fees (' + rl + ')', U.fmtUsd(stats.fees + pfee), Math.abs(pfee) > 0.005 ? U.fmtUsd(stats.fees) + ' trading · ' + U.fmtUsd(pfee) + ' position (mPerps)' : null),
           own(Math.abs(pfee) > 0.005 ? 'trading fees and the mPerp position fees ' + (stats.posFeesCharged != null ? 'charged in the period (settled into the balance or still owed)' : 'settled into the balance in the period') : 'trading fees')),
         withTitle(UI.stat('Max drawdown (' + rl + ')', U.fmtDd(stats.ddPct), stats.ddUsd ? U.fmtUsd(stats.ddUsd) : null), own('on its net PnL (funding and position fees as charged), deposits and withdrawals left out')),
-        withTitle(UI.stat('Sharpe (' + rl + ')', U.ratioFmt(stats.sharpe), 'annualized · ' + ({ '24h': 'hourly', '7d': '2-hourly', '30d': '8-hourly', all: 'daily' })[range] + ' returns'), own('on its net PnL (funding and position fees as charged)')));
+        withTitle(UI.stat('Sharpe (' + rl + ')', U.ratioFmt(stats.sharpe), range === '24h' ? 'too short for one' : 'annualized · ' + ({ '7d': '2-hourly', '30d': '8-hourly', all: 'daily' })[range] + ' returns'),
+          own('on its net PnL (funding and position fees as charged)') + (stats.sharpe == null ? `. Worked out from at least 10 returns over ${AN.SHARPE_DAYS} days` : `. Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(stats.sharpe, range, sa.createdAt) ? '' : ': within chance'))));
     }
 
     await Promise.all([loadBase(), loadRange()]);
@@ -1156,7 +1157,7 @@
   async function mountPerformance(el, st, cx) {
     const { sa, ref } = st; const sid = sa.id;
     U.replace(el, UI.loading('Crunching positions and history…'));
-    const posP = A.positions(sid, { maxPages: 10, signal: cx.signal, ttl: 60000 });   // also where the position-fee charges begin
+    const posP = A.positions(sid, { maxPages: AN.POS_PAGES, signal: cx.signal, ttl: 60000 });   // also where the position-fee charges begin
     const [positions, fills, series, balances, openPos, volAll] = await Promise.all([
       posP,
       A.fills(sid, { maxPages: 5, signal: cx.signal }).catch(() => []),
@@ -1221,7 +1222,7 @@
     U.replace(el, h('div.stack', grid, h('div.row', { style: { marginTop: '-8px' } }, h('span.grow'), MD.defsLink()),
       h('div.grid.cols-2', h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Cumulative PnL'), h('div.chart-box.sm', c1), h('div.chart-note', 'As Meridian\'s P&L chart: its running total since the subaccount was created, ending at Total PnL.')), h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Daily PnL'), h('div.chart-box.sm', c2), h('div.chart-note', dayNote))),
       h('div.grid.cols-2.wl', UI.card('By market', perMarket), h('div.card.chart-fill', h('h3', { style: { marginBottom: '10px', flex: 'none' } }, 'Net PnL by market (closed)'), h('div.chart-box.sm', c3))),
-      positions.truncated ? h('div.notice', 'Only the most recent 2,000 positions were analysed.') : null));
+      positions.truncated ? h('div.notice', `Only the most recent ${positions.length.toLocaleString('en-US')} positions were analysed.`) : null));
     const nowT = Date.now();
     // each day's value is reached at its end (the line plots it there); the daily bars stand for the whole UTC day and add
     // up to Total PnL
@@ -1322,15 +1323,18 @@
     // stops here (its abort is not a failed read)
     const fails = {};
     const or = (p, k, v) => p.catch((e) => { if (isAbort(e)) throw e; fails[k] = e; return v; });
-    const [summaries, total, signers, quota] = await Promise.all([or(A.pointsSummary(addr, cx), 'points', []), A.pointsTotal(cx).catch((e) => { if (isAbort(e)) throw e; return null; }), or(A.signers(sa.id, cx), 'signers', []), A.signerQuota(sa.id, cx).catch((e) => { if (isAbort(e)) throw e; return null; })]);
+    const orNull = (p) => p.catch((e) => { if (isAbort(e)) throw e; return null; });
+    const [summaries, total, signers, quota] = await Promise.all([or(A.pointsSummary(addr, cx), 'points', []), orNull(A.pointsTotal(cx)), or(A.signers(sa.id, cx), 'signers', []), A.signerQuota(sa.id, cx).catch((e) => { if (isAbort(e)) throw e; return null; })]);
     const cards = [];
     const seasons = U.sortBy(summaries, (s) => s.season, true);
+    // what was distributed in each of its seasons: a share of another season's total says nothing
+    const totals = new Map(await Promise.all(seasons.map(async (s) => [s.season, await orNull(A.pointsTotal(cx, s.season))])));
     if (fails.points) cards.push(h('div.card', UI.error('The points could not be read: ' + (fails.points.message || fails.points), () => st.showTab('rewards'))));
     else if (!seasons.length) {
       cards.push(h('div.card', h('div.empty', h('div', { style: { marginBottom: '6px' } }, 'No points recorded for this address yet.'), h('div.small', 'Meridian distributes points per season and epoch: this address has none in the epochs distributed so far.'))));
     }
     for (const s of seasons) {
-      const share = total && U.num(total.totalPoints) > 0 ? (U.num(s.totalPoints) / U.num(total.totalPoints)) * 100 : null;
+      const inSeason = totals.get(s.season), share = inSeason && U.num(inSeason.totalPoints) > 0 ? (U.num(s.totalPoints) / U.num(inSeason.totalPoints)) * 100 : null;
       const epochs = h('div.chart-box.sm'); const cv = h('canvas'); epochs.appendChild(cv);
       // Total points as Meridian's points page: trading plus referral points (the API keeps them apart), the split under it
       const tp = U.num(s.totalPoints), rp = U.num(s.referralPoints);
@@ -1338,21 +1342,22 @@
         h('div.stats', UI.stat('Rank', s.rank ? '#' + s.rank : '—', s.previousRank > 0 && s.previousRank !== s.rank ? 'was #' + s.previousRank : null),
           withTitle(UI.stat('Total points', U.fmtNum(tp + rp, 0), U.fmtNum(tp, 0) + ' trading · ' + U.fmtNum(rp, 0) + ' referral'), 'Trading points plus referral points, as Meridian\'s points page shows the total'),
           withTitle(UI.stat('Referral points', U.fmtNum(rp, 0), rp > 0 && tp + rp > 0 ? U.fmtPct((rp / (tp + rp)) * 100, { dp: 1 }) + ' of its points' : 'none this season'), 'Points from the people this address referred: Meridian\'s referral program gives a referrer a share of the points they earn (' + REF_TERMS.pointsShare() + ')'),
-          withTitle(UI.stat('Share of season', share != null ? U.fmtPct(share, { dp: 4 }) : '—', total ? 'of ' + U.fmtCompact(total.totalPoints) + ' distributed' : null), 'This address\'s trading points ÷ all trading points distributed in the season (referral points left out of both)'),
+          withTitle(UI.stat('Share of season', share != null ? U.fmtPct(share, { dp: 4 }) : '—', share != null ? 'of ' + U.fmtCompact(inSeason.totalPoints) + ' distributed' : null), 'This address\'s trading points ÷ all trading points distributed in the season (referral points left out of both)'),
           // what the most recent distribution added: the season's points now against before it (Meridian keeps both)
           lastDrop(s)),
         h('h3', { style: { margin: '16px 0 8px' } }, 'Points by epoch'), epochs, h('div.chart-note', 'Trading and referral points per epoch, as Meridian\'s points history shows them')));
       // epoch history: epochs probed from the first, up to two empty ones after the last with points (the API does not
       // say how many epochs there are; an address that earned nothing in the first epochs still has its later ones read)
       (async () => {
-        const pts = []; let misses = 0;
+        const pts = []; let misses = 0, failed = null;
         for (let e = 1; e <= 24 && !(pts.length && misses >= 2); e++) {
           let rows = [];
-          try { rows = await A.points(addr, s.season, e, cx); } catch (err) { if (isAbort(err)) return; break; }
+          try { rows = await A.points(addr, s.season, e, cx); } catch (err) { if (isAbort(err)) return; failed = e; break; }
           if (!rows.length) { misses++; continue; }
           misses = 0; for (const r of rows) pts.push({ epoch: e, name: r.name, points: U.num(r.points), ref: U.num(r.referralPoints), t: r.endedAt || r.startedAt });
         }
-        if (!pts.length) { U.replace(epochs, UI.empty('No epoch breakdown available')); return; }
+        if (!pts.length) { U.replace(epochs, UI.empty(failed ? 'The epochs could not be read: open the tab again in a moment' : 'No epoch breakdown available')); return; }
+        if (failed) epochs.after(h('div.chart-note', `Epoch ${failed} and later could not be read: open the tab again in a moment`));
         // trading and referral points stacked, so the epochs a referral brought points in stand out
         const col = C.colors();
         C.stackedBars(cv, pts.map((p) => 'E' + p.epoch), [{ label: 'Trading', values: pts.map((p) => p.points), color: col.accent }, { label: 'Referral', values: pts.map((p) => p.ref), color: col.amber }], { fmt: (v) => U.fmtNum(v, 0) + ' pts', axisFmt: (v) => U.fmtCompact(v) });

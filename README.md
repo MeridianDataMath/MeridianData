@@ -1667,8 +1667,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   keeps 45%, hold times 25%, slippage 15%, depth for a 90th-percentile order 15%), each pillar
   a weighted mean of its measured parts (unmeasured parts are left out, not zeroed). Only hard
   limits cap it, with the reason shown: not profitable → 30; no trade for 30 days, a drawdown
-  of 60% or more or a quarter of positions liquidated → 50; under $500 made all-time → 59
-  (listed, never Copyable); fewer than 3 closed positions means no score. Verdicts: Copyable
+  of 60% or more or a quarter of positions liquidated → 50; under $500 made all-time, or
+  nothing left for a copier after its own costs by `AN.copyKeep` → 59 (listed, never Copyable); fewer than 3 closed positions means no score. Verdicts: Copyable
   (60+), Copy with care (45+), Hard to copy, Losing so far. Meridian's own accounts, its
   market maker (0x2f46…56b2) and the eight automated quoters (left out at the user's request
   10-23; thousands of orders a day, none from Meridian's app, following the price, measured on
@@ -2131,10 +2131,12 @@ difference explained (the owner's call, 2026-10-06; the in-app definitions, `MD.
   leaderboard, the account page and the cards alike (`AN.resFor`); finer buckets catch swings inside a day, so a
   shorter interval can show a deeper drawdown than a longer one. The dollar figure (account page) is the loss
   since the high-water mark of the flow-adjusted PnL curve.
-* **Sharpe** (on the site's PnL) = mean ÷ stdev of per-bucket PnL returns on prior equity, annualized, with the same
-  buckets as the drawdown; shown only with at least 10 returns, at least 3 of them non-zero (an
-  account's first bucket has no prior equity, so its all-time Sharpe appears from its 11th day at
-  the earliest).
+* **Sharpe** (on the site's PnL) = mean ÷ stdev of the drawdown's per-bucket returns (each bucket's gain
+  on the equity it started with plus that bucket's deposits, so topping up or withdrawing and paying in
+  again changes nothing), annualized, with the same buckets; shown only with at least 10 returns, at
+  least 3 of them non-zero, that cover 5 days or more (`AN.SHARPE_DAYS`), so never for 24h. Its standard
+  error is about √(365 ÷ days covered) (`AN.sharpeError`: 7 for a week, 3.5 for a month), and the
+  leaderboard colours it only when it lies two of them from zero.
 * **Win rate** = closed positions with positive net result (realized − trading fees − position
   fees + funding received − funding paid: the site's net figure) ÷ closed positions. On Predict,
   the won / lost records and win rates are the app's (settled predictions only, `P.appRecord` /
@@ -2142,7 +2144,9 @@ difference explained (the owner's call, 2026-10-06; the in-app definitions, `MD.
   holding time of closed positions: Scalper < 1h, Intraday < 1d, Swing < 7d, otherwise Long-term.
 * **Liquidation price** is an estimate from the app's pool maths: maintenance margin =
   notional × (1 / (2 × maxLeverage) + takerFee), solved per position with the equity left after
-  the other positions' maintenance margin, the other positions held at their marks. "none" when
+  the other positions' maintenance margin, the other positions held at their marks. The exchange itself
+  liquidates at the maintenance margin without the fee (seen in 60 of 60 liquidations of December 2026),
+  a touch later: the dashboard's liquidation map uses that price (`trigPrice`). "none" when
   even a fall to zero would not liquidate a long; a liquidation more than 500% from the mark is
   tagged ">500%".
 
