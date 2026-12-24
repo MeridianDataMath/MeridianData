@@ -112,7 +112,10 @@
       if (pos && pos.side !== dir) { const row = trade(pos, -pos.qty, -pos.leaderQty); pos.leaderQty = 0; pos.qty = 0; settle(st, pos, exec.at, row); pos = null; }   // cannot happen when pre and the copy agree; safe if they do not
       if (!pos) {
         const closedPart = fill.oid && st.oc ? st.oc[fill.oid] || 0 : 0;
-        pos = openPos(st, closedPart && fill.orderQty ? Object.assign({}, fill, { orderQty: Math.max(0, fill.orderQty - closedPart) }) : fill, exec, dir * rest);
+        // the leader held more here before (not copied): its whole position is what `size` stands for, as in the agent (an add
+        // of 0.1 % to a position held for weeks opened a copy of the full size)
+        const whole = Math.abs(T) > EPS && Math.sign(T) === dir ? Math.abs(T) + rest : 0;
+        pos = openPos(st, Object.assign({}, fill, { orderQty: Math.max(closedPart && fill.orderQty ? fill.orderQty - closedPart : fill.orderQty || 0, whole) }), exec, dir * rest);
       }
       // an add to a copy already held scales with the copy over the leader's whole position before it, as the agent sizes it
       // (sizeOrder): the first add's factor on every later add of a position the leader held before following started made

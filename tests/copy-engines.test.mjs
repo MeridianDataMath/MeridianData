@@ -195,13 +195,13 @@ test('a position the leader held when following started is not the copy\'s: clos
 
 test('a cut of a position partly held before following cuts the copy by the same share', () => {
   const st = PP.start('sid', '0x', settings, { [ETH]: 10 });
-  PP.apply(st, buy('b1', 10, 1, 2000), { px: 2000, live: true, at: 1 });   // the leader adds 10: the copy opens $2,000
-  near(assert, st.open[ETH].qty, 1, 1e-9);
+  PP.apply(st, buy('b1', 10, 1, 2000), { px: 2000, live: true, at: 1 });   // the leader adds 10 to its 10: half of the $2,000
+  near(assert, st.open[ETH].qty, 0.5, 1e-9);
   PP.apply(st, sell('s1', 5, 2, 2100), { px: 2100, live: true, at: 2 });   // 5 of 20 = a quarter
-  near(assert, st.open[ETH].qty, 0.75, 1e-9); near(assert, st.open[ETH].leaderQty, 7.5, 1e-9); near(assert, st.pre[ETH], 7.5, 1e-9);
+  near(assert, st.open[ETH].qty, 0.375, 1e-9); near(assert, st.open[ETH].leaderQty, 7.5, 1e-9); near(assert, st.pre[ETH], 7.5, 1e-9);
   PP.apply(st, sell('s2', 15, 3, 2100), { px: 2100, live: true, at: 3 });   // the rest
   assert.deepEqual(Object.keys(st.open), []); assert.equal(st.pre[ETH], undefined);
-  near(assert, st.totals.realized, 100 - st.totals.fees, 1e-6, 'bought 1 at 2000, sold at 2100');
+  near(assert, st.totals.realized, 50 - st.totals.fees, 1e-6, 'bought 0.5 at 2000, sold at 2100');
   // a sell past zero opens a short with what goes past it
   PP.apply(st, sell('s3', 4, 4, 2100), { px: 2100, live: true, at: 4 });
   assert.equal(st.open[ETH].side, -1);
@@ -308,11 +308,12 @@ test("a liquidation after a trim is replayed at the remainder's own price, not t
 });
 
 test("paper copy: later adds to a position the leader held before following scale as the agent sizes them, not by the first add's factor", () => {
-  // the leader was 3.5 short before following started; its add of 0.004 opens the copy at the size, as the agent does
+  // the leader was 3.5 short before following started; its add of 0.004 opens the copy at that share of the size, as the agent
+  // does (it opened the full $2,000 on a leader's add of $12)
   const st = PP.start('sid', '0x', { mode: 'fixed', size: 2000, ratio: 0.1, delay: 0, slipBps: 0, feeRate: {} }, { e: -3.5 });
   const f = (id, qty) => ({ id, t: 1, pid: 'e', ticker: 'E', side: 'SELL', qty, px: 3000, orderQty: qty });
   PP.apply(st, f('a1', 0.004), { px: 3000, live: true, at: 1 });
-  near(assert, st.open.e.qty * 3000, -2000, 1e-6, 'the first add opens a copy of the size');
+  near(assert, st.open.e.qty * 3000, -2000 * 0.004 / 3.504, 1e-6, 'the size stands for the leader\'s whole position');
   const before = st.open.e.qty;
   PP.apply(st, f('a2', 0.004), { px: 3000, live: true, at: 2 });
   // the agent: the add × |copy| ÷ |the leader's whole position before it| (0.004 × 0.667 ÷ 3.504), not 0.004 × 166.7

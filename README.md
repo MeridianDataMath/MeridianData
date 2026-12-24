@@ -1850,7 +1850,9 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   - **Positions held before following:** following starts from the leader's open positions at
     that moment (`pre`). The copy does not hold them, so the leader cutting or closing one later
     is not a new position. A fill cuts the copy by the same share as the leader's whole position
-    (the copied part plus `pre`), and only what goes past zero opens the other side.
+    (the copied part plus `pre`), and only what goes past zero opens the other side. An add to one
+    opens the copy at its share: `size` stands for the leader's whole position after it, in the agent
+    too (an add of $12 to a position held for weeks used to open the full size).
     - The bug this fixed (reported 2026-09-25): following 0x7c75… while its ETH long was open,
       its closing sells became a $2,000 short that was later closed "at mark" for −$13.
   - **Reconciling:** after each sync the copy is lined up with the leader's actual open
@@ -1901,8 +1903,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   from the same page. The site never sees a key. `run` follows the leaders in `config.json`
   over the exchange WebSocket (fills grouped per order, sized on the whole opening order), keeps
   a book per leader and market, and mirrors: open → sized order (fixed $ per position, counted
-  on the quantity the leader ordered, so an order cancelled after a partial fill gives a
-  proportionally smaller copy where the simulator counts only what filled; fixed $ per leader
+  on the quantity the leader ordered, or on its whole position when it already held one there, so
+  an order cancelled after a partial fill gives a proportionally smaller copy where the simulator counts only what filled; fixed $ per leader
   order, per batch of its fills arriving within 1.2 s of each other, where the simulator's
   "$ per fill" sizes every entry fill; or a % of the leader's quantity, as in the simulator),
   add → in proportion, reduce → the same share of its own position (reduce-only), close → a
@@ -1920,17 +1922,21 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   the slippage cap, then wider in steps (50, 100 bps) up to `execution.closeSlippageBps` (200 by
   default, at most 1000), each at the current mark. Where the mark has not moved for 5 minutes (an
   mPerp keeps the last oracle price while its underlying market is shut, and its book trades on)
-  and the book's best price on the close's side lies beyond the cap, the close is priced off that
+  and the book's best price on the close's side lies beyond the cap, the close (a reduction too) is priced off that
   price instead, when it is within 10% of the mark, and its limit (that price less the step's cap)
   never goes past the mark ± 10%; a book further out is never followed, and the
   pending close's push says to close it by hand. What the widest leaves stays pending
-  (`closing` in `state.json`): tried again from the refresh timer, 30 s doubling to 5 min,
+  (`closing` in the state file): tried again from the refresh timer, 30 s doubling to 5 min,
   pushed once, with nothing else traded in that market meanwhile. Only dust below the market's
   minimum quantity (about $10) goes as the exchange's close order (quantity 0 + reduceOnly +
   close, a market order), the one order it takes for that size. Every order is
   EIP-712-signed with the domain and type strings from `/v1/rpc/config`, exactly as the
   official SDK does; the unfilled part of an opening or add is logged, never chased, and that
-  of a reduction is carried to the next reduction of the market. Risk limits, checked before every new
+  of a reduction is tried again: within half a minute, then ever less often, each time up to the next
+  cap of a close, with a push at the third miss (`cuts`; it used to wait for the leader's next reduction,
+  so a cut of 90 % that missed left the copy at ten times its share). What the owner sells by hand
+  meanwhile counts towards it (`owedAt`), as does an order that read as lost and went in late: one of
+  those is only tried again after the last look for it, five and a half minutes on. Risk limits, checked before every new
   or larger position: max notional per market, max open positions, max leverage on equity,
   daily loss stop and drawdown stop (a trip makes the agent reduce-only, or close everything,
   until resumed), minimum order size, denied markets; one leader per market. The three size
@@ -1954,11 +1960,15 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   latest 30 orders with their status and fill (the daily log files in `logs/`
   keep every one), the event log. `run --dry` sends every order
   to the exchange's dry-run endpoint instead (margin check, nothing placed) and keeps a virtual
-  book, so the whole loop can be watched before any money moves; `/simulate` on the status
-  port feeds it a pretend leader fill. A dry run keeps its own state, `state.dry.json`: sharing
-  `state.json`, its virtual follows became the next live run's. A `state.json` saved by a dry run
-  before that is named at a live start. Logs in `agent/logs/`; ntfy push on rejected or lost
-  orders, closes left pending, risk stops, leader liquidations and a signer expiring or refused. The page builds `config.json` from the followed leaders
+  book, with what its closed trades won or lost and their fees in the equity its stops watch, so the whole loop can be
+  watched before any money moves; `/simulate` on the status
+  port feeds it a pretend leader fill. Each copy account has a state file of its own,
+  `state-<first 8 characters of its id>.json`: with one for all, another subaccount in `config.json` took over the
+  first one's loss baseline and pending closes, and sold positions over them. A dry run keeps its own too
+  (`….dry.json`): sharing it, its virtual follows became the next live run's. An older agent's `state.json` is taken
+  over at the first start when its last order is this account's. Logs in `agent/logs/`; ntfy push on rejected or lost
+  orders, closes left pending, reductions that keep missing, risk stops, leader liquidations, a signer expiring or
+  refused, five minutes without sight of the exchange (and when it is back), and an error that ends the agent. The page builds `config.json` from the followed leaders
   and the limits, lists and revokes signers, and shows the dashboard. The deploy publishes only
   `copy-agent.mjs`, `package.json`, `package-lock.json` and `config.example.json`. Keys, configs,
   link requests, state and logs are gitignored: everything in `agent/` except those four files.
@@ -1979,14 +1989,22 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     `COPY_AGENT_DRY=1` or `npm run dry` / `npm start -- --dry` select the dry run, and the mode
     is printed unmistakably. A misspelt flag typed before npm's `--` (`npm start --dyr`) stays
     with npm and the agent starts live, so `npm run dry` is the safest way to a dry run.
-  - **Fails closed.** A damaged `state.json` stops the agent rather than clearing a tripped risk
-    stop.
+  - **Strict settings.** A name in `config.json` the agent does not know stops it, with the one that was
+    probably meant (`dailyLossstop` was passed over, and there was no loss stop); names starting with `$` or
+    `_` are comments. With both loss stops at 0 the start says so.
+  - **One agent per account.** A lock beside the state file (`….lock`) keeps a second one from starting, which would
+    copy every order twice, and the dashboard's port is taken before anything is traded.
+  - **Streams.** The exchange takes 50 on a connection: 16 leaders at most (three each), then as many markets' prices as
+    fit, the rest read every 30 s; one that is refused is pushed. A message that makes no sense is passed over and the
+    leaders are read again.
+  - **Fails closed.** After a damaged state file the agent starts with its risk stop set (closes and reductions still
+    follow the leaders), from the save before it when that one can be read, rather than clear a tripped stop.
   - **Clock.** The clock offset is measured again periodically and after a time rejection.
   - **ntfy.** A plain-http ntfy server other than localhost is refused.
   - **Linking.** The page's link step shows the signer it is about to authorise, and warns when it
     differs from the running agent's.
   - **Checksum.** The SHA-256 of `copy-agent.mjs` as published is
-    `56df9de03a9c5df100b0633678cccad94e4bc027afe81090b085a1bccdd6c6c7` (`tests/agent.test.mjs` fails when this line is
+    `eb02104e27475521d02be2a04e3a01879bee8d8384e3057e09b8db7e84c8051f` (`tests/agent.test.mjs` fails when this line is
     stale). Check a download with `certutil -hashfile copy-agent.mjs SHA256` (Windows) or
     `shasum -a 256 copy-agent.mjs`; the page points here, a channel apart from the site that serves the file.
   - **Requests.** Each has a time limit (15 s for reads, 10 s for orders). Reads are tried again
@@ -2027,7 +2045,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   Revoke and Refresh first switch the wallet to Robinhood Chain (wallets refuse typed data for another
   chain). Safety rules: one serial queue for every decision and order (two leader orders arriving
   together cannot both size against the same stale position); adds scale to what is actually
-  held after partial fills; state (`state.json`, `state.dry.json` for a dry run: what is followed
+  held after partial fills; the state file (what is followed
   from whom, the leaders' sizes, stops, the order log) survives restarts. On start each leader's positions are compared with the
   sizes the last run saved, so a reduction made while the agent was down is mirrored and a close
   or a side change closes ours at once (a state file from an older agent, without those sizes,
@@ -2041,20 +2059,22 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   completes, as behind a stalled gateway, is replaced 10 s later), and a close, a reduction or
   a side change missed over a disconnect is mirrored (an opening is not chased); a re-read and the socket never count a fill twice: a position
   record's `updatedAt` is the time of its last fill, so a grouped fill dated at or before the
-  record last read is already inside that size and only classifies the order, and a re-read
+  record last read is already inside that size and only classifies the order, a record older than a fill already
+  handled is not believed (the size known stays, and the leader is read again 3 s later: positions 8 s behind had the copy cut
+  twice), and a re-read
   leaves markets alone whose fills are still being grouped (a resync landing mid-order used to
-  be able to take a close for a reversal and open the other side); a reduction the exchange
-  will not take yet (below the market's minimum quantity, or the remainder an IOC left, or a
-  rejection) is carried and folded into the next reduction of that market, with adds sized on
-  what should be held, so the copy does not stay bigger than the leader's share ("owed" on the
-  dashboard's positions; a close clears it); no order without a mark (only a dust close goes
+  be able to take a close for a reversal and open the other side); a reduction below the
+  market's minimum quantity is carried and folded into the next reduction of that market, and an add below it is kept
+  and bought with the leader's next pieces or adds there (`more`; an order filling in forty small pieces was never
+  copied), with adds sized on what should be held and taken off a reduction still owed, so the copy stays
+  the leader's share ("owed" and "to come" on the dashboard's positions; a close clears both); no order without a mark (only a dust close goes
   at market), no opening or add while the own-account read is more
   than two minutes stale or a leader's positions could not be read; the daily-loss and drawdown
   stops take deposits and withdrawals out (`/v1/token/transfer`, every page), counted from the
-  day's first reading and from the time the drawdown peak was set, both kept in `state.json`
+  day's first reading and from the time the drawdown peak was set, both kept in the state file
   across restarts (a state file from an older agent starts both afresh), so a transfer can
   neither trip nor mask them; while the transfers cannot be read the stops run on the last
-  amounts read (kept in `state.json` too), a withdrawal made since counting as a loss, and the
+  amounts read (kept there too), a withdrawal made since counting as a loss, and the
   dashboard says so; quantities are capped at the market's `maxQuantity` and rounded to its lot.
 * **Copy history** (the last card of the Copy agent page) – attribution of what the agent did.
   Every mirrored order carries the leader's own fill price and time; the exchange's fills for

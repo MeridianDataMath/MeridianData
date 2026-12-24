@@ -11,7 +11,7 @@ import { root, near, load } from './_load.mjs';
 const src = fs.readFileSync(path.join(root, 'agent/copy-agent.mjs'), 'utf8');
 const block = src.slice(src.indexOf('// @pure-begin'), src.indexOf('// @pure-end'));
 assert.ok(block.length > 100, 'the pure block is marked in agent/copy-agent.mjs');
-const A = vm.runInNewContext(block + '\n;({ num, roundDown, roundTick, classify, sizeOrder, ownPosition, unsettledOf, tradeEquity, toNetBasis, roomLeft, fitToRoom, reduceQty, defaultCap, MAX_SCALE, LIMITS, checkConfig, priceProblem, parseArgs, parseState, isClockReject, hostOk, dayBaseline, restorePeak, leaderRead, flatAction, resyncFlat, flowsForStops, closedByOrder, openingOrderQty, closeSteps, closeRef, orderLimit, STALE_MARK_MS, fillSide, retryAfterMs, orderOutcome, rebaseStops })', { Math, Number, String, parseFloat, Infinity, Date });
+const A = vm.runInNewContext(block + '\n;({ virtualFill, lateIn, num, roundDown, roundTick, classify, sizeOrder, ownPosition, unsettledOf, tradeEquity, toNetBasis, roomLeft, fitToRoom, reduceQty, defaultCap, MAX_SCALE, LIMITS, checkConfig, priceProblem, parseArgs, parseState, isClockReject, hostOk, dayBaseline, restorePeak, leaderRead, flatAction, resyncFlat, flowsForStops, closedByOrder, openingOrderQty, closeSteps, closeRef, orderLimit, STALE_MARK_MS, fillSide, retryAfterMs, orderOutcome, rebaseStops })', { Math, Number, String, parseFloat, Infinity, Date });
 // the dashboard's figures: the site's DOM-free part of the two copy pages (their top level only reads MD.util), with the
 // simulator's engine they build on (MD.copysim: episodes, the exchange's records, each position's result)
 const MD = load(['js/util.js', 'js/copy/sim.js', 'js/pages/copysim.js', 'js/pages/copyagent.js']);
@@ -202,6 +202,37 @@ test('a resume after a stop counts the stop that would trip again afresh, and le
   // the drawdown past its stop: the peak becomes this equity (flows since it set taken out, as the drawdown counts them)
   assert.deepEqual(plain(A.rebaseStops({ equity: 8000, dayPnl: -20, flowsDay: 0, ddPct: 20, flowsSinceStart: -1000 }, risk)), { equityPeak: 9000 });
   assert.deepEqual(plain(A.rebaseStops({ equity: 8000, dayPnl: -20, flowsDay: 0, ddPct: 20, flowsSinceStart: 0 }, {})), {}, 'stops off: nothing moves');
+});
+
+test('a leader\'s add to a position the copy never held: its size stands for the whole position, not for the add', () => {
+  const size = (o) => A.sizeOrder({ mode: 'fixed', size: 200 }, Object.assign({ px: 100, followed: false, ownNow: 0 }, o)).q * 100;
+  near(assert, size({ kind: 'add', leaderDelta: 1, prev: 1000, next: 1001, orderQty: 1 }), 200 / 1001, 1e-9);
+  near(assert, size({ kind: 'open', leaderDelta: 1, prev: 0, next: 1, orderQty: 40 }), 5, 1e-9, 'the first of forty pieces');
+  near(assert, size({ kind: 'add', leaderDelta: 1, prev: 20, next: 21, orderQty: 40 }), 5, 1e-9, 'and the twenty-first');
+  near(assert, size({ kind: 'reverse', leaderDelta: 3, prev: -5, next: 3, orderQty: 3 }), 200, 1e-9);
+  // a cut after adds that were too small to buy: they come off what is sold, or are still missing afterwards
+  near(assert, A.reduceQty(2, 0.5, -0.1), 0.95, 1e-12); near(assert, A.reduceQty(2, 0.02, -0.1), -0.058, 1e-12);
+});
+
+test('a setting the agent does not know stops it, naming the one that was meant; comments pass', () => {
+  const says = (c) => A.checkConfig(c).join(' | ');
+  assert.equal(says(JSON.parse(fs.readFileSync(path.join(root, 'agent/config.example.json'), 'utf8'))), '', 'the example');
+  assert.match(says({ risk: { dailyLossstop: 100 } }), /risk\.dailyLossstop is not a setting the agent knows \(did you mean dailyLossStop\?\)/);
+  assert.match(says({ executoin: {} }), /executoin .*did you mean execution/); assert.match(says({ sizing: { Size: 5 } }), /did you mean size/); assert.match(says({ risk: { markets: { denied: [] } } }), /risk\.markets\.denied/); assert.match(says({ risk: { stopEverythingAt: 5 } }), /it knows maxOrderUsd/);
+  assert.equal(says({ $comment: 'x', risk: { _note: 'y' } }), '');
+  const l = { sid: 's', address: '0x' }; assert.equal(says({ leaders: Array(16).fill(l) }), ''); assert.match(says({ leaders: Array(17).fill(l) }), /16 at most/); assert.match(says({ leaders: ['0xabc'] }), /each with its sid and address/);
+});
+
+test('a dry run\'s trade books what it won or lost less the fee; a flip starts at its own price', () => {
+  const near9 = (a, b) => near(assert, a, b, 1e-9), v = (cur, dq, px) => A.virtualFill(cur, dq, px, 0.001);
+  let r = v(null, 2, 100); near9(r.cash, -0.2); assert.deepEqual(plain(r.pos), { size: 2, entry: 100 });
+  r = v(r.pos, 2, 110); near9(r.pos.entry, 105); r = v(r.pos, -1, 100); near9(r.cash, -5 - 0.1); near9(r.pos.entry, 105);
+  r = v(r.pos, -5, 120); near9(r.cash, 3 * 15 - 0.6); assert.deepEqual(plain(r.pos), { size: -2, entry: 120 }); r = v(r.pos, 2, 130); near9(r.cash, -20 - 0.26); assert.equal(r.pos, null);
+});
+
+test('a read of a leader older than a fill already handled is not believed there, for two minutes', () => {
+  const read = { pos: { a: 10, b: 5 }, at: { a: 1000, b: 9000 } }, now = 100000;
+  assert.deepEqual(plain(A.lateIn(read, { a: 5000, b: 9001, c: 7000 }, now)), ['a', 'c']); assert.deepEqual(plain(A.lateIn(read, { a: 5000 }, now + 60000)), []); assert.deepEqual(plain(A.lateIn(read, undefined, now)), []);
 });
 
 test('the README carries the published agent\'s SHA-256', () => {

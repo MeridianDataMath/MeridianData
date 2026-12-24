@@ -74,15 +74,17 @@ const classify = (prev, next) => (!prev ? 'open' : !next ? 'close' : Math.sign(n
 /**
  * The quantity for an opening, an add or a reversal's new leg. ratio: that share of the leader's quantity; perfill: `size`
  * USD per group of fills; fixed: the leader's whole opening order (orderQty, not its first piece, less any part of it
- * that closed an old position: openingOrderQty) becomes `size` USD, and an add of
- * a position we follow scales with what we hold less what earlier reductions still owe. Returns {q, k}: k is the copy
- * ratio fixed at a fixed-size opening (null otherwise).
+ * that closed an old position: openingOrderQty) becomes `size` USD, or its whole position after the order (next) when it
+ * held more before (an add of 0.1 % to a position held for weeks opened a copy of the full `size`), and an add of
+ * a position we follow scales with what we should hold: what we hold less what earlier reductions still owe (owed; below
+ * 0 what earlier adds were too small to buy). Returns {q, k}: k is the copy ratio fixed at a fixed-size opening (null
+ * otherwise).
  */
-const sizeOrder = (sizing, { kind, leaderDelta, px, followed, ownNow, prev, orderQty, owed = 0 }) => {
+const sizeOrder = (sizing, { kind, leaderDelta, px, followed, ownNow, prev, next = 0, orderQty, owed = 0 }) => {
   if (sizing.mode === 'ratio') return { q: leaderDelta * (num(sizing.ratio) / 100), k: null };
   if (sizing.mode === 'perfill') return { q: num(sizing.size) / px, k: null };
   if (kind === 'add' && followed && ownNow && prev) return { q: leaderDelta * Math.max(0, Math.abs(ownNow) - owed) / Math.abs(prev), k: null };
-  const oq = orderQty && orderQty > leaderDelta ? orderQty : leaderDelta; const k = num(sizing.size) / (oq * px);
+  const k = num(sizing.size) / (Math.max(orderQty || 0, leaderDelta, Math.abs(next)) * px);
   return { q: leaderDelta * k, k };
 };
 /**
@@ -98,6 +100,15 @@ const ownPosition = (p, m) => {
 };
 /** Funding and position fees charged on the open positions and not yet settled into the balance, USD (+ = paid) */
 const unsettledOf = (own) => Object.values(own || {}).reduce((a, o) => a + num(o.funding) + num(o.posFee), 0);
+/** One order of a dry run against its virtual book: the position after it (null: flat), and what it booked in cash, the
+ *  realised result less the taker fee (it was left out: a run of losing copies showed a flat equity and tripped no stop) */
+const virtualFill = (cur, dq, px, feeRate) => {
+  const was = cur ? cur.size : 0, size = was + dq, closed = was && Math.sign(dq) !== Math.sign(was) ? Math.min(Math.abs(dq), Math.abs(was)) : 0;
+  const cash = (closed ? closed * (px - cur.entry) * Math.sign(was) : 0) - Math.abs(dq) * px * feeRate;
+  if (Math.abs(size) < 1e-12) return { pos: null, cash };
+  const entry = !was || Math.sign(size) !== Math.sign(was) ? px : Math.abs(size) > Math.abs(was) ? (cur.entry * Math.abs(was) + px * Math.abs(dq)) / Math.abs(size) : cur.entry;
+  return { pos: { size, entry }, cash };
+};
 /**
  * The equity every risk figure counts on (today's loss, the drawdown, the leverage cap, "no equity"): Meridian's Trade
  * Equity, i.e. the balance (every pool's amount) plus the positions' gross uPnL less what is charged on them and not yet
@@ -126,7 +137,8 @@ const roomLeft = ({ curNotional = 0, maxPerMarket = 0, marketCap = 0, maxLeverag
 };
 /** An order the size limits would overshoot is cut to the room left, or skipped when that is below the smallest order */
 const fitToRoom = (q, px, room, minUsd) => (q * px <= room ? { q, cut: false, skip: false } : room < minUsd ? { q: 0, cut: false, skip: true } : { q: room / px, cut: true, skip: false });
-/** A reduction: `share` of what should be held (what is held less what is owed), plus what earlier reductions still owe */
+/** A reduction: `share` of what should be held (what is held less what is owed), plus what earlier reductions still owe.
+ *  owed below 0: adds too small to send are still missing; a result below 0 is what is still missing after this one */
 const reduceQty = (held, share, owed = 0) => { const a = Math.abs(held); const o = Math.min(owed, a); return Math.min(a, (a - o) * share + o); };
 /** In the fixed modes a per-market cap left at 0 becomes five times the size: proportional adds would otherwise make a
  *  position any multiple of it. null: keep the config's. */
@@ -137,9 +149,35 @@ const defaultCap = (sizing, risk) => (sizing.mode !== 'ratio' && !(num(risk.maxN
  *  only stub quotes, and one tiny trade there would size a copy as if the market were that cheap). maxFillAgeMs: a
  *  leader fill that reaches a decision older than this (a reconnect, a long queue) is listed as missed, not copied. */
 const LIMITS = { maxOrderUsd: 1000, maxPositionUsd: 5000, maxPriceDeviationPct: 3, maxFillAgeMs: 15000, closeSlippageBps: 200 };
+/** What the exchange takes on one connection. A leader needs three streams (fills, position updates, liquidations), our
+ *  own fills one, and a market's Ticker keeps the connection busy: 16 leaders at most. One refused said nothing, and that
+ *  leader was never heard again */
+const STREAMS = 50, MAX_LEADERS = Math.floor((STREAMS - 2) / 3);
+/** Every setting the agent reads. A name it does not know is refused (a "$comment" is fine): risk.dailyLossstop was passed
+ *  over without a word, and there was no loss stop */
+const SETTINGS = {
+  '': ['owner', 'subaccountId', 'keyFile', 'leaders', 'sizing', 'execution', 'risk', 'status', 'ntfy'], sizing: ['mode', 'size', 'ratio'],
+  execution: ['type', 'slippageBps', 'closeSlippageBps', 'groupMs', 'maxFillAgeMs', 'onLeaderFlat', 'onLeaderLiquidation', 'onOrphan', 'dryRun'],
+  risk: ['maxOrderUsd', 'maxPositionUsd', 'maxNotionalPerMarket', 'maxOpenPositions', 'maxLeverage', 'maxPriceDeviationPct', 'dailyLossStop', 'drawdownStopPct', 'minOrderUsd', 'markets', 'onTrip'],
+  'risk.markets': ['deny', 'allow'], status: ['port', 'token', 'siteControls', 'origins'], ntfy: ['server', 'topic'],
+};
+/** How many letters apart two names are, capitals aside (to name the setting a typo meant) */
+const lettersApart = (a, b) => {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { const r = [i]; for (let j = 1; j <= b.length; j++) r.push(Math.min(row[j] + 1, r[j - 1] + 1, row[j - 1] + (a[i - 1].toLowerCase() === b[j - 1].toLowerCase() ? 0 : 1))); row = r; }
+  return row[b.length];
+};
 /** What in a config must stop the agent before it trades, in words (empty: nothing). Left out is fine (a default). */
 const checkConfig = (cfg) => {
-  const e = []; const s = cfg.sizing || {}, r = cfg.risk || {}, x = cfg.execution || {};
+  const e = [];
+  for (const [where, known] of Object.entries(SETTINGS)) {
+    const o = where ? where.split('.').reduce((x, k) => (x || {})[k], cfg) : cfg; if (o == null) continue;
+    if (typeof o !== 'object' || Array.isArray(o)) { e.push(`${where} must be a group of settings in braces`); continue; }
+    for (const k of Object.keys(o)) if (!known.includes(k) && !/^[$_/]/.test(k)) { const near = known.map((x) => [lettersApart(k, x), x]).sort((a, b) => a[0] - b[0])[0]; e.push(`${where ? where + '.' : ''}${k} is not a setting the agent knows (${near[0] <= 3 ? 'did you mean ' + near[1] + '?' : 'it knows ' + known.join(', ')})`); }
+  }
+  if (cfg.leaders != null && (!Array.isArray(cfg.leaders) || cfg.leaders.some((l) => !l || typeof l.sid !== 'string' || typeof l.address !== 'string'))) e.push('leaders must be a list, each with its sid and address');
+  else if (cfg.leaders && cfg.leaders.length > MAX_LEADERS) e.push(`${cfg.leaders.length} leaders are more than the exchange's ${STREAMS} streams on a connection can follow: ${MAX_LEADERS} at most`);
+  const s = cfg.sizing || {}, r = cfg.risk || {}, x = cfg.execution || {};
   const want = (obj, where, key, min, above, max) => {
     const v = obj[key]; if (v == null) return;
     if (typeof v !== 'number' || !Number.isFinite(v) || (above ? v <= min : v < min) || (max != null && v > max)) e.push(`${where}.${key} is ${JSON.stringify(v)}: it must be a number ${above ? 'above' : 'of at least'} ${min}${max != null ? ' and at most ' + max : ''}`);
@@ -259,8 +297,9 @@ const parseState = (text) => {
   for (const k of ['books', 'marketOwner', 'carry']) if (s[k] != null && (typeof s[k] !== 'object' || Array.isArray(s[k]))) return { error: k + ' is garbled' };
   if (s.orders != null && !Array.isArray(s.orders)) return { error: 'orders is garbled' };
   if (s.tripped != null && (typeof s.tripped !== 'object' || typeof s.tripped.why !== 'string')) return { error: 'tripped is garbled' };
-  for (const k of ['closing', 'flowsLast', 'leaderPos', 'leaderPosAt']) if (s[k] != null && (typeof s[k] !== 'object' || Array.isArray(s[k]))) return { error: k + ' is garbled' };
-  for (const k of ['equityDayStart', 'equityPeak', 'savedAt', 'dayBaseAt', 'peakSince']) if (s[k] != null && !Number.isFinite(s[k])) return { error: k + ' is garbled' };
+  for (const k of ['closing', 'cuts', 'owedAt', 'flowsLast', 'leaderPos', 'leaderPosAt', 'virtual']) if (s[k] != null && (typeof s[k] !== 'object' || Array.isArray(s[k]))) return { error: k + ' is garbled' };
+  if (s.subaccountId != null && typeof s.subaccountId !== 'string') return { error: 'subaccountId is garbled' };
+  for (const k of ['equityDayStart', 'equityPeak', 'savedAt', 'dayBaseAt', 'peakSince', 'virtualCash']) if (s[k] != null && !Number.isFinite(s[k])) return { error: k + ' is garbled' };
   if (s.equityNet != null && typeof s.equityNet !== 'boolean') return { error: 'equityNet is garbled' };
   if (s.dayKey != null && !/^\d{4}-\d{2}-\d{2}$/.test(s.dayKey)) return { error: 'dayKey is garbled' };
   return { state: s };
@@ -280,6 +319,10 @@ const leaderRead = (openRows, recentRows) => {
   for (const p of openRows || []) if (num(p.size)) { pos[p.productId] = num(p.size); liq[p.productId] = false; }
   return { pos, at, liq };
 };
+/** The markets whose record in a leader's read is older than a fill of it already handled: the exchange's positions run
+ *  behind its fills, and the size known counts there (the copy was cut twice, or closed right after it opened). Only for
+ *  two minutes after that fill: a read still behind it then is believed */
+const lateIn = (read, fillAt, now) => Object.keys(fillAt || {}).filter((pid) => now - fillAt[pid] < 120000 && (read.at[pid] || 0) < fillAt[pid] - 50);
 /** A market we copy where the leader is now flat: the liquidation option when its last record there is a liquidation
  *  (or a liquidation prompted the re-read), the flat option otherwise */
 const flatAction = (ex, wasLiq) => ((wasLiq ? ex.onLeaderLiquidation : ex.onLeaderFlat) === 'hold' ? 'hold' : 'close');
@@ -352,10 +395,33 @@ const controlToken = (cfg, create) => {
   fs.writeFileSync(tokenPath, '', { mode: 0o600 }); restrictFile(tokenPath); fs.writeFileSync(tokenPath, token + '\n');
   return { token, from: tokenPath, created: true };
 };
-/** The state file. A dry run keeps its own, state.dry.json: sharing state.json, its virtual follows became the next live
+/** The state file, one for each copy account: with one for all, another subaccount in config.json (or a second agent with
+ *  --config) took over the first one's loss baseline, follows and pending closes, read a smaller account as a loss, and sold
+ *  positions over it. A dry run keeps its own: sharing it, its virtual follows became the next live
  *  run's (whose start resync then sold a position the owner had opened by hand as the leader's copy), and it dropped the
  *  live run's market owners and pending closes as "closed by hand". */
-const statePathFor = (dry) => path.join(here, dry ? 'state.dry.json' : 'state.json');
+const statePathFor = (dry, sid) => path.join(here, `state-${sid.slice(0, 8)}${dry ? '.dry' : ''}.json`);
+/** An older agent's state.json (state.dry.json) names no account: it becomes this account's when the last order in it is one
+ *  of this account's (or it holds none). → what to say about it, or null */
+const takeOver = async (statePath, dry, sid) => {
+  const older = path.join(here, dry ? 'state.dry.json' : 'state.json'), there = (f) => fs.existsSync(f) || fs.existsSync(f + '.bak');
+  if (there(statePath) || !there(older)) return null;
+  const last = (loadState(older).saved.orders || []).find((o) => o && o.id && !/^dry-/.test(o.id));
+  let whose = null; if (last) try { whose = (await api('/v1/order/' + last.id)).subaccountId; } catch (e) { if (e.status !== 404) throw e; }
+  if (whose && whose !== sid) return `${path.basename(older)} belongs to another account (its last order is not this one's): it is left alone, and this account starts with a state of its own`;
+  for (const x of ['', '.bak']) if (fs.existsSync(older + x)) fs.renameSync(older + x, statePath + x);
+  return `${path.basename(older)} is now ${path.basename(statePath)}: each account has a state of its own`;
+};
+/** One agent for each state: a second one would copy every order twice. The lock names the process and is touched every
+ *  half minute, so one left by a crash or a restart of the machine counts for nothing */
+const takeLock = (statePath) => {
+  const file = statePath.replace(/json$/, 'lock');
+  let pid = 0; try { if (Date.now() - fs.statSync(file).mtimeMs < 90000) pid = Number(JSON.parse(fs.readFileSync(file, 'utf8')).pid); } catch (_) {}
+  let runs = false; if (pid && pid !== process.pid) try { process.kill(pid, 0); runs = true; } catch (e) { runs = e.code === 'EPERM'; }
+  if (runs) throw new Error(`An agent already runs for this account (process ${pid}): a second one would copy every order twice. Nothing was started.`);
+  const hold = () => { try { fs.writeFileSync(file, JSON.stringify({ pid: process.pid })); } catch (_) {} };
+  hold(); setInterval(hold, 30000); process.on('exit', () => { try { fs.unlinkSync(file); } catch (_) {} });
+};
 /**
  * The saved state, and what went wrong reading it. No file is a fresh start. A file that is there but cannot be read or
  * trusted is kept as state.json.damaged, the save before it (state.json.bak) stands in when it can, and `damaged` says so:
@@ -445,12 +511,19 @@ async function status() {
 async function run() {
   const cfg = readConfig();
   const DRY = ARGS.dry || !!(cfg.execution && cfg.execution.dryRun);
-  const statePath = statePathFor(DRY), stateName = path.basename(statePath);
   // the mode first, and unmissable: a live run is the one that spends money
   console.log(DRY ? '\n=== DRY RUN · every order goes to the exchange\'s dry-run endpoint · NOTHING IS PLACED ===\n' : '\n!!! LIVE · this agent places REAL orders with your linked signer · Ctrl+C stops it !!!\n');
   const problems = checkConfig(cfg);
   if (problems.length) throw new Error(`${configPath} cannot be used, nothing was started:\n  - ${problems.join('\n  - ')}`);
   const ctl = controlToken(cfg, true); const w = readKey(cfg);
+  // the dashboard's port first: taken by another agent, it ended this one only after its first orders
+  const port = (cfg.status && cfg.status.port) || 8790; let up = false;
+  const server = http.createServer((req, res) => {
+    if (!up) { res.writeHead(503, { 'Content-Type': 'application/json' }); return res.end('{"error":"starting"}'); }
+    // a request that fails answers 500 and is logged: an error thrown here must not end the agent (an unhandled rejection would)
+    return handle(req, res).catch((e) => { note('error', `status port ${req.url}: ${e.message}`); try { if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"error":"failed"}'); } catch (_) {} });
+  });
+  await new Promise((ok, no) => { server.on('error', (e) => no(new Error(`The dashboard's port ${port} cannot be used (${e.code === 'EADDRINUSE' ? 'another agent, or another program, has it: give this one its own status.port' : e.message}). Nothing was started.`))); server.listen(port, '127.0.0.1', ok); });
   if (!DRY && process.stdout.isTTY) { console.log('Starting in 5 s: Ctrl+C now if you meant --dry.'); await sleep(5000); }
   const ex = Object.assign({ type: 'IOC', slippageBps: 15, closeSlippageBps: LIMITS.closeSlippageBps, groupMs: 1200, onLeaderFlat: 'close', onLeaderLiquidation: 'close', onOrphan: 'hold' }, cfg.execution || {});
   if (ex.closeSlippageBps == null) ex.closeSlippageBps = LIMITS.closeSlippageBps;
@@ -476,18 +549,21 @@ async function run() {
 
   // persisted state: what we follow from whom, so a restart does not orphan positions. A damaged state.json starts with
   // the risk stop set (see loadState): only an explicit resume clears it
+  const statePath = statePathFor(DRY, SID), stateName = path.basename(statePath);
+  takeLock(statePath); const moved = await takeOver(statePath, DRY, SID);
   const { saved, damaged } = loadState(statePath);
+  if (saved.subaccountId && saved.subaccountId !== SID) throw new Error(`${stateName} holds the state of another account (${saved.subaccountId}): move it away. Nothing was started.`);
   // the leaders' sizes the last run knew: what a leader did while the agent was down is mirrored at start (resync)
   const savedLeaderPos = saved.leaderPos && typeof saved.leaderPos === 'object' ? saved.leaderPos : {};
   const S = { dry: DRY, startedAt: Date.now(), paused: !!saved.paused, tripped: damaged ? { t: Date.now(), why: `${damaged}${saved.tripped ? '; the stop it had: ' + saved.tripped.why : ''}: check the positions and resume` } : saved.tripped || null, signer: w.address, owner: sa.account, subaccountId: SID, subaccountName: sub, leaders: cfg.leaders, sizing, risk, execution: ex,
-    books: saved.books || {}, marketOwner: saved.marketOwner || {}, own: {}, mark: {}, equity: null, balance: 0, notional: 0, upnl: 0, unsettled: 0, ownAt: 0, equityDayStart: saved.equityDayStart || null, dayKey: saved.dayKey || null, dayBaseAt: saved.dayBaseAt || null, ...restorePeak(saved, serverNow()), flowsDay: 0, flowsSinceStart: 0, orders: (saved.orders || []).slice(0, 1000), events: [], errors: 0, lastError: null, ws: 'closed', reconnects: 0, leaderPos: {}, leaderPosAt: {}, resyncAt: {}, carry: saved.carry || {}, leaderSeeded: {}, signerExpiresAt: signer ? num(signer.expiresAt) : null, clockOffset: offset, orphans: [], missed: [], closing: saved.closing || {}, flowsLast: saved.flowsLast || null, asking: null };
+    books: saved.books || {}, marketOwner: saved.marketOwner || {}, own: (DRY && saved.virtual) || {}, virtualCash: (DRY && saved.virtualCash) || 0, mark: {}, equity: null, balance: 0, notional: 0, upnl: 0, unsettled: 0, ownAt: 0, equityDayStart: saved.equityDayStart || null, dayKey: saved.dayKey || null, dayBaseAt: saved.dayBaseAt || null, ...restorePeak(saved, serverNow()), flowsDay: 0, flowsSinceStart: 0, orders: (saved.orders || []).slice(0, 1000), events: [], errors: 0, lastError: null, ws: 'closed', reconnects: 0, leaderPos: {}, leaderPosAt: {}, resyncAt: {}, carry: saved.carry || {}, owedAt: saved.owedAt || {}, cuts: saved.cuts || {}, more: {}, fillAt: {}, leaderSeeded: {}, signerExpiresAt: signer ? num(signer.expiresAt) : null, clockOffset: offset, orphans: [], missed: [], closing: saved.closing || {}, flowsLast: saved.flowsLast || null, asking: null };
   let persistErr = null, onDiskGood = !damaged;   // a damaged file must not become the backup
   // a baseline or peak saved by an agent that counted equity gross is moved onto the net basis at the first reading
   // (toNetBasis); until then a save keeps saying it is gross, so a stop in between cannot skip the move
   let grossBasis = !saved.equityNet && (S.equityDayStart != null || S.equityPeak != null);
   const persist = () => {
     try {
-      fs.writeFileSync(statePath + '.tmp', JSON.stringify({ mode: DRY ? 'dry' : 'live', paused: S.paused, tripped: S.tripped, books: S.books, marketOwner: S.marketOwner, carry: S.carry, equityDayStart: S.equityDayStart, dayKey: S.dayKey, dayBaseAt: S.dayBaseAt, equityPeak: S.equityPeak, peakSince: S.peakSince, equityNet: !grossBasis, closing: S.closing, flowsLast: S.flowsLast, leaderPos: S.leaderPos, leaderPosAt: S.leaderPosAt, orders: S.orders.slice(0, 1000), savedAt: Date.now() }));
+      fs.writeFileSync(statePath + '.tmp', JSON.stringify({ mode: DRY ? 'dry' : 'live', subaccountId: SID, ...(DRY ? { virtual: S.own, virtualCash: S.virtualCash } : {}), owedAt: S.owedAt, cuts: S.cuts, paused: S.paused, tripped: S.tripped, books: S.books, marketOwner: S.marketOwner, carry: S.carry, equityDayStart: S.equityDayStart, dayKey: S.dayKey, dayBaseAt: S.dayBaseAt, equityPeak: S.equityPeak, peakSince: S.peakSince, equityNet: !grossBasis, closing: S.closing, flowsLast: S.flowsLast, leaderPos: S.leaderPos, leaderPosAt: S.leaderPosAt, orders: S.orders.slice(0, 1000), savedAt: Date.now() }));
       // written whole beside it and swapped in: a crash or a full disk mid-write leaves the last good file, never half of one
       if (onDiskGood && fs.existsSync(statePath)) fs.copyFileSync(statePath, statePath + '.bak');
       fs.renameSync(statePath + '.tmp', statePath); persistErr = null; onDiskGood = true;
@@ -506,6 +582,14 @@ async function run() {
     catch (e) { log('warn', `push "${title}" not sent: ${e.message}`); }
   };
   const who = (l) => (l.name && l.name !== 'primary' ? l.name : l.address.slice(0, 6) + '…' + l.address.slice(-4));
+  if (moved) note('start', moved);
+  // an error nobody caught: a lost promise is told and the agent goes on; anything else ends it, and the phone is told that
+  // its copies are on their own (one odd message from the exchange ended it without a word)
+  process.on('unhandledRejection', (e) => { const m = (e && e.message) || String(e); note('error', `unexpected: ${m}`); push('Copy agent: an error', m, 'unexpected'); });
+  process.on('uncaughtException', (e) => {
+    ending = true; try { note('error', `ended by an error: ${(e && e.stack) || e}`); persist(); } catch (_) {}
+    push('Copy agent ended', `an error ended it (${(e && e.message) || e}): its positions stay open, and nobody follows the leaders until it is started again`).finally(() => process.exit(1));
+  });
   if (damaged) { note('trip', S.tripped.why); push('Copy agent started with its risk stop set', damaged); }
   if (ctl.created) note('start', `config status.token is empty: generated one (${ctl.token.slice(0, 4)}…) and saved it in ${ctl.from}; paste it into the Copy agent page's token field`);
   // marks: the Ticker stream's while fresh (about one a second per market; it also keeps the socket from idling out),
@@ -519,7 +603,8 @@ async function run() {
   // ---- one thing at a time: every decision and order goes through this queue, so two leader orders arriving
   //      together cannot both size against the same stale position
   let chain = Promise.resolve();
-  const serial = (fn) => { const p = chain.then(fn, fn); chain = p.catch((e) => { S.errors++; S.lastError = { t: Date.now(), msg: (e && e.message) || String(e) }; note('error', S.lastError.msg); }); return p; };   // a failure is logged, and the queue goes on
+  let ending = false;   // an error is ending the agent: nothing more is begun
+  const serial = (fn) => { const run = () => (ending ? null : fn()); const p = chain.then(run, run); chain = p.catch((e) => { S.errors++; S.lastError = { t: Date.now(), msg: (e && e.message) || String(e) }; note('error', S.lastError.msg); }); return p; };   // a failure is logged, and the queue goes on
 
   // ---- own account: balances, positions, marks, and the deposits / withdrawals that must not count as PnL
   const dayKeyOf = (t) => new Date(t).toISOString().slice(0, 10);
@@ -539,22 +624,33 @@ async function run() {
       return null;   // more than 50 pages: not all of them read
     } catch (_) { return null; }
   };
+  /** A reduction that kept missing is done with (said on the phone when that had heard of it) */
+  const cutDone = (pid) => { const c = S.cuts[pid]; delete S.cuts[pid]; if (c && c.told) push('Copy agent reduced', `${byId[pid] ? byId[pid].displayTicker : pid}: no more is held than the leader's share now`); };
+  /** Nothing is owed there any more */
+  const unowe = (pid) => { delete S.carry[pid]; delete S.owedAt[pid]; cutDone(pid); };
+  let ownBegan = 0;   // when the last read that worked began (this machine's clock)
   const refreshOwn = async () => {
-    const readAt = serverNow();   // the baseline is taken before the reads it is compared with
+    const readAt = serverNow(), began = Date.now();   // the baseline is taken before the reads it is compared with
     const [bal, pos, prices] = await Promise.all([api('/v1/subaccount/balance', { params: { subaccountId: SID, limit: 100 } }), api('/v1/position', { params: { subaccountId: SID, open: true, limit: 100 } }), api('/v1/product/market-price?' + products.filter((p) => p.status === 'ACTIVE').map((p) => 'productIds=' + p.id).join('&'))]);
     const mark = {}; for (const x of prices.data || []) mark[x.productId] = num(x.oraclePrice) || num(x.markPrice);
     const own = {};
     if (DRY) { for (const [pid, o] of Object.entries(S.own || {})) { const m = mark[pid] || o.mark; own[pid] = Object.assign({}, o, { mark: m, notional: Math.abs(o.size) * m, upnl: o.size * (m - o.entry) }); } }   // the virtual book of a dry run (no funding or position fee is charged on it)
     else for (const p of pos.data || []) { const o = ownPosition(p, mark[p.productId]); if (o) own[p.productId] = o; }
-    const balance = (bal.data || []).reduce((a, b) => a + num(b.amount), 0);
+    const balance = (bal.data || []).reduce((a, b) => a + num(b.amount), 0) + S.virtualCash;   // (a dry run's: what its virtual trades have booked)
     // equity as Meridian's Trade Equity (tradeEquity): the per-position uPnL stays gross, as the app's positions table shows it
-    S.own = own; S.mark = mark; S.balance = balance; S.unsettled = unsettledOf(own); S.equity = tradeEquity(balance, own); S.ownAt = Date.now();
+    S.own = own; S.mark = mark; S.balance = balance; S.unsettled = unsettledOf(own); S.equity = tradeEquity(balance, own); S.ownAt = Date.now(); ownBegan = began;
     S.upnl = Object.values(own).reduce((a, o) => a + o.upnl, 0); S.notional = Object.values(own).reduce((a, o) => a + o.notional, 0);
     if (grossBasis) {
       const nb = toNetBasis(S, S.unsettled); S.equityDayStart = nb.equityDayStart; S.equityPeak = nb.equityPeak; grossBasis = false;
       if (S.unsettled) note('start', `equity now takes out the funding and position fees charged but not yet settled (${S.unsettled.toFixed(2)} USD), as Meridian's Trade Equity does: the saved day baseline and drawdown peak moved by the same amount`);
     }
-    for (const pid of Object.keys(S.carry)) if (!own[pid] || !(S.carry[pid] > 1e-12)) delete S.carry[pid];   // nothing left to reduce, nothing owed
+    // what is owed falls with the position while no order of ours is out: the owner sold it by hand, or an order that read as
+    // lost went in late (taken again, the copy went flat where its share of the leader's was left)
+    for (const pid of Object.keys(S.carry)) {
+      const size = own[pid] ? Math.abs(own[pid].size) : 0;
+      if (!placing) { if (S.owedAt[pid] > size) S.carry[pid] -= S.owedAt[pid] - size; S.owedAt[pid] = Math.min(size, S.owedAt[pid] || size); }
+      if (!size || !(S.carry[pid] > 1e-12)) unowe(pid);
+    }
     const db = dayBaseline(S, { day: dayKeyOf(readAt), readAt, equity: S.equity }); S.dayKey = db.dayKey; S.equityDayStart = db.equityDayStart; S.dayBaseAt = db.dayBaseAt;
     const fDay = db.fresh ? 0 : await flows(S.dayBaseAt), fPeak = await flows(S.peakSince);
     // an unreadable transfer list does not switch the stops off: they run on the last amounts read (flowsForStops)
@@ -603,14 +699,14 @@ async function run() {
    */
   let placing = 0;   // orders in flight: refreshOwn's risk stop leaves them alone (see there)
   async function place(o) { placing++; try { return await placeOne(o); } finally { placing--; } }
-  async function placeOne({ prod, side, qty, reduceOnly = false, close = false, capBps, why, leader, leaderSid, leaderPx, leaderT, kind, resync = false }) {
+  async function placeOne({ prod, side, qty, reduceOnly = false, close = false, capBps, why, leader, leaderSid, leaderPx, leaderT, kind, resync = false, again = false }) {
     const mark = markOf(prod.id); const before = S.own[prod.id] ? S.own[prod.id].size : 0;
     if (close && !before) return null;
     const dust = close && Math.abs(before) < num(prod.minQuantity);
     let q = dust ? 0 : roundDown(Math.min(close ? Math.abs(before) : qty, num(prod.maxQuantity) || Infinity), prod.lotSize);
-    // a reduction the exchange will not take yet (below its minimum, or a remainder an IOC left) is not lost: it is
-    // carried and folded into the next reduction of that market, so the copy does not stay bigger than the leader's share
-    const carry = (dq, why) => { if (!(reduceOnly && !close) || !(dq > 1e-12)) return; S.carry[prod.id] = (S.carry[prod.id] || 0) + dq; if (why) note('leader', `${prod.displayTicker}: ${dq} of the reduction ${why}; carried to the next one (${S.carry[prod.id]} pending)`, { leader }); };
+    // a reduction the exchange will not take yet is not lost, so the copy does not stay bigger than the leader's share: below
+    // its minimum it is folded into the next one of that market; a remainder an IOC left is tried again (retryCuts)
+    const carry = (dq, why) => { if (!(reduceOnly && !close) || !(dq > 1e-12)) return; S.carry[prod.id] = (S.carry[prod.id] || 0) + dq; if (why) note('leader', `${prod.displayTicker}: ${dq} of the reduction ${why}; ${tooSmall(prod, S.carry[prod.id], mark) ? 'carried to the next one' : 'tried again shortly'} (${S.carry[prod.id]} pending)`, { leader }); };
     if (!close && q < num(prod.minQuantity)) { if (reduceOnly) carry(qty, `is below the minimum ${prod.minQuantity}`); else note('skip', `${prod.displayTicker}: ${qty} is below the minimum ${prod.minQuantity}`, { leader }); return null; }
     if (!close && mark && q * mark < (risk.minOrderUsd || 0)) { if (reduceOnly) carry(qty, 'is below minOrderUsd'); else note('skip', `${prod.displayTicker}: ${(q * mark).toFixed(2)} USD is below minOrderUsd`, { leader }); return null; }
     if (!dust && !mark) { note('skip', `${prod.displayTicker}: no mark price, not trading blind`, { leader }); carry(qty, 'had no mark price'); return null; }
@@ -618,10 +714,10 @@ async function run() {
     // whatever computed its quantity (reductions and closes only ever shrink a position and are never held back here)
     if (!reduceOnly && !close) { const lim = roomFor(prod); if (q * mark > lim * (1 + 1e-9) + 1e-9) { note('skip', `${prod.displayTicker}: ${(q * mark).toFixed(2)} USD at the mark is over the ${Math.max(0, lim).toFixed(2)} USD the limits leave; not sent`, { leader }); return null; } }
     carry(qty - q, null);   // the lot-size rounding remainder, kept quietly
-    const type = dust ? 'MARKET' : 'LIMIT'; const ro = !!(reduceOnly || close); const bps = (close && capBps) || ex.slippageBps || 15;
-    // a close prices off the book where the mark has frozen and the book has moved beyond the cap (closeRef)
+    const type = dust ? 'MARKET' : 'LIMIT'; const ro = !!(reduceOnly || close); const bps = (ro && capBps) || ex.slippageBps || 15;
+    // a close or a reduction prices off the book where the mark has frozen and the book has moved beyond the cap (closeRef)
     const tk = tick[prod.id]; const fresh = !!tk && Date.now() - tk.at < 15000;
-    const cr = close && !dust ? closeRef({ side, mark, markSince: fresh ? tk.since : 0, bid: fresh ? tk.bid : 0, ask: fresh ? tk.ask : 0, capBps: bps, now: Date.now() }) : { px: mark, from: 'mark', gapPct: null, blocked: false };
+    const cr = ro && !dust ? closeRef({ side, mark, markSince: fresh ? tk.since : 0, bid: fresh ? tk.bid : 0, ask: fresh ? tk.ask : 0, capBps: bps, now: Date.now() }) : { px: mark, from: 'mark', gapPct: null, blocked: false };
     if (cr.from === 'book') why = `${why} · priced off the book, ${cr.gapPct.toFixed(2)}% from a mark that has not moved for ${Math.round((Date.now() - tk.since) / 60000)} min`;
     const px = dust ? 0 : orderLimit({ side, cr, mark, bps, tick: prod.tickSize });
     // signed afresh for every attempt: a retry after the clock is measured again needs a new nonce and signedAt
@@ -656,12 +752,13 @@ async function run() {
         // clientOrderId, never sent again blind (that could fill it twice)
         rec.lost = e.message; note('warn', `${prod.displayTicker} ${rec.side}: ${e.message}; looking the order up by its clientOrderId`);
         const found = await findOrder(rec.cid); if (found) r = { id: found.id, result: 'found by its clientOrderId' };
+        // one lost for now is owed, and only tried again once the last look for it is over (lateLook): both could go in
+        else if (reduceOnly && !close) (S.cuts[prod.id] || (S.cuts[prod.id] = { since: Date.now(), tries: 0 })).next = Date.now() + 330000;
       }
       if (DRY) {   // the exchange checks margin and fields, places nothing; a virtual book stands in for the fill
         rec.status = 'dry'; rec.margin = r && r.marginRequired != null ? num(r.marginRequired) : null; rec.code = r && r.code;
         const fillPx = px || mark; const cur = S.own[prod.id]; const dq = close ? -(cur ? cur.size : 0) : (side === 0 ? q : -q);
-        if (!cur) { if (dq) S.own[prod.id] = { size: dq, entry: fillPx, mark: fillPx, notional: Math.abs(dq) * fillPx, upnl: 0, virtual: true }; }
-        else { const size = cur.size + dq; if (Math.abs(size) < 1e-12) delete S.own[prod.id]; else S.own[prod.id] = Object.assign(cur, { size, entry: Math.sign(size) === Math.sign(cur.size) && Math.abs(size) > Math.abs(cur.size) ? (cur.entry * Math.abs(cur.size) + fillPx * Math.abs(dq)) / Math.abs(size) : cur.entry }); }
+        if (dq) { const v = virtualFill(cur, dq, fillPx, num(prod.takerFee) || 0.0003); S.virtualCash += v.cash; if (v.pos) S.own[prod.id] = Object.assign({ mark: fillPx, notional: Math.abs(v.pos.size) * fillPx, upnl: 0, virtual: true }, cur || {}, v.pos); else delete S.own[prod.id]; }
         rec.filled = close ? Math.abs(before) : q; rec.after = S.own[prod.id] ? S.own[prod.id].size : 0; rec.id = 'dry-' + rec.cid.slice(0, 8);
         if (rec.filled) rec.fills.push({ id: 'dry-' + rec.cid, t: Date.now(), px: fillPx, qty: rec.filled, fee: rec.filled * fillPx * (num(prod.takerFee) || 0.0003), maker: false, virtual: true });
         note('order', `DRY ${rec.side} ${close ? 'close' : q} ${prod.displayTicker} ${type}${px ? ' @ ' + px : ''} · ${why} · margin ${rec.margin} · ${rec.code}`);
@@ -679,12 +776,12 @@ async function run() {
         if (r) rec.status = status; else if (got > 1e-12) rec.status = 'unconfirmed'; else { rec.status = 'rejected'; rec.error = `${rec.lost} (not on the exchange afterwards, and the position did not change)`; S.errors++; S.lastError = { t: Date.now(), msg: rec.error }; push('Copy agent order lost', `${prod.displayTicker} ${rec.side}: ${rec.error}; looked up again for 5 minutes`); lateLook(rec, prod, leaderSid, side); }
         note(rec.status === 'filled' ? 'order' : 'warn', `${rec.side} ${close ? 'close ' + (dust ? 'dust' : q) : q} ${prod.displayTicker} ${type}${px ? ' @ ' + px : ''} · ${why} · ${rec.status}${rec.filled != null ? ' ' + rec.filled : ''}${rec.reason ? ' · ' + rec.reason : ''}${rec.error ? ' · ' + rec.error : ''}`, { id: rec.id });
         if (/signer|expired/i.test(String(rec.reason || '') + ' ' + String(rec.code || ''))) signerLost(`the exchange refused the signer (${rec.reason || rec.code})`);
-        else if (r && rec.status === 'rejected') push('Copy agent order rejected', `${prod.displayTicker} ${rec.side}: ${rec.reason || 'rejected by the exchange'}`, prod.displayTicker);
+        else if (r && rec.status === 'rejected' && !again) push('Copy agent order rejected', `${prod.displayTicker} ${rec.side}: ${rec.reason || 'rejected by the exchange'}`, prod.displayTicker);
         if (!close && got < q - 1e-12) carry(q - got, rec.status === 'rejected' ? 'was rejected' : 'did not fill inside the slippage cap');   // an opening is never chased; a reduction is owed
       }
     } catch (e) {
       rec.status = 'rejected'; rec.error = e.message; S.errors++; S.lastError = { t: Date.now(), msg: e.message };
-      note('error', `${prod.displayTicker} ${rec.side} rejected: ${e.message}`, { why }); push('Copy agent order rejected', `${prod.displayTicker} ${rec.side}: ${e.message}`, prod.displayTicker);
+      note('error', `${prod.displayTicker} ${rec.side} rejected: ${e.message}`, { why }); if (!again) push('Copy agent order rejected', `${prod.displayTicker} ${rec.side}: ${e.message}`, prod.displayTicker);
       if (/signer|unauthori[sz]ed|forbidden/i.test(e.message) || e.status === 401 || e.status === 403) signerLost(`the exchange refused the signer (${e.message})`);
       if (!close) carry(q, 'was rejected');
     }
@@ -703,10 +800,7 @@ async function run() {
       rec.lateFound = true; rec.id = o.id; rec.orderStatus = o.status; rec.filled = num(o.filled);
       if (!(rec.filled > 0)) { note('order', `${prod.displayTicker} ${rec.side}: on the exchange after all, unfilled (${o.status})`); persist(); return; }
       rec.status = 'late'; await refreshOwn().catch(() => {});
-      // a reduction that went in late was carried as owed when it read as lost: taken off what is carried, or the next
-      // reduction took the same amount again (the copy went flat where its share of the leader's was left)
-      let unowed = false;
-      if (rec.reduceOnly && S.carry[prod.id] > 0) { S.carry[prod.id] = Math.max(0, S.carry[prod.id] - rec.filled); if (!(S.carry[prod.id] > 1e-12)) delete S.carry[prod.id]; unowed = true; }
+      const unowed = rec.reduceOnly && !rec.close;   // carried as owed when it read as lost; refreshOwn has taken it off
       const own = S.own[prod.id];
       if (!rec.reduceOnly && leaderSid && own && Math.sign(own.size) === (side === 0 ? 1 : -1) && !S.marketOwner[prod.id]) {
         S.marketOwner[prod.id] = leaderSid; const lp = (S.leaderPos[leaderSid] || {})[prod.id]; const b = S.books[leaderSid] || (S.books[leaderSid] = {});
@@ -725,7 +819,10 @@ async function run() {
   //      tried again from the refresh timer, ever less often (30 s doubling to 5 min), pushed once, and nothing else is
   //      traded in that market meanwhile.
   const closeCaps = closeSteps(ex.slippageBps, ex.closeSlippageBps);
-  const closedOut = (pid) => { delete S.closing[pid]; delete S.carry[pid]; for (const b of Object.values(S.books)) delete b[pid]; delete S.marketOwner[pid]; };
+  const closedOut = (pid) => { delete S.closing[pid]; unowe(pid); delete S.more[pid]; for (const b of Object.values(S.books)) delete b[pid]; delete S.marketOwner[pid]; };
+  /** How the last order of a close or a reduction ended, and what the owner can do when the book is out of reach */
+  const howItEnded = (last) => (last ? last.status + (last.reason ? ' · ' + last.reason : last.error ? ' · ' + last.error : '') : 'not sent: no mark price');
+  const outOfReach = (last) => (last && last.blocked ? `; the book is ${Math.abs(last.gapPct).toFixed(1)}% from a mark that has not moved for a while (its market is likely closed), further than a close is ever priced: close it by hand if it must go now` : '');
   async function closePosition(pid, why, args) {
     const prod = byId[pid]; if (!prod) return null;
     let last = null;
@@ -740,9 +837,8 @@ async function run() {
     if (!left) { const was = S.closing[pid]; closedOut(pid); if (was) { note('order', `${prod.displayTicker}: closed at try ${was.tries + 1}`); push('Copy agent closed', `${prod.displayTicker} at try ${was.tries + 1}`); } persist(); return last; }
     const p = S.closing[pid] || (S.closing[pid] = { why, since: Date.now(), tries: 0, leader: (args && args.leader) || null });
     p.tries++; p.left = left; p.next = Date.now() + Math.min(300000, 30000 * Math.pow(2, p.tries - 1));
-    p.last = last ? last.status + (last.reason ? ' · ' + last.reason : last.error ? ' · ' + last.error : '') : 'not sent: no mark price';
-    const far = last && last.blocked ? `; the book is ${Math.abs(last.gapPct).toFixed(1)}% from a mark that has not moved for a while (its market is likely closed), further than a close is ever priced: close it by hand if it must go now` : '';
-    const msg = `${prod.displayTicker}: ${Math.abs(left)} still open after reduce-only IOCs up to ${closeCaps[closeCaps.length - 1]} bps from ${last && last.ref === 'book' ? 'the book' : 'the mark'} (${p.last})${far}; tried again from ${new Date(p.next).toLocaleTimeString()}`;
+    p.last = howItEnded(last);
+    const msg = `${prod.displayTicker}: ${Math.abs(left)} still open after reduce-only IOCs up to ${closeCaps[closeCaps.length - 1]} bps from ${last && last.ref === 'book' ? 'the book' : 'the mark'} (${p.last})${outOfReach(last)}; tried again from ${new Date(p.next).toLocaleTimeString()}`;
     note('warn', msg); if (p.tries === 1) push('Copy agent could not close', msg);
     persist(); return last;
   }
@@ -755,8 +851,40 @@ async function run() {
       if (Date.now() >= (p.next || 0)) await closePosition(pid, `${p.why} (try ${p.tries + 1})`, { leader: p.leader });
     }
   };
-  /** A reduction of `share` of what is held, plus whatever earlier reductions of that market still owe (see place). */
-  const reduceBy = async (pid, share, args) => { const o = S.own[pid]; if (!o || !o.size) return null; const owed = Math.min(S.carry[pid] || 0, Math.abs(o.size)); delete S.carry[pid]; const qty = reduceQty(o.size, share, owed); return place(Object.assign({ prod: byId[pid], side: o.size > 0 ? 1 : 0, qty, reduceOnly: true }, args, owed ? { why: args.why + ` + ${owed} carried` } : {})); };   // the share applies to what should be held, i.e. without what is still owed
+  /** Is an order of this quantity below what the exchange, or risk.minOrderUsd, takes? */
+  const tooSmall = (prod, qty, mark) => { const q = roundDown(qty, prod.lotSize); return q < num(prod.minQuantity) || (mark > 0 && q * mark < (risk.minOrderUsd || 0)); };
+  /** What a leader's adds there were too small to buy (another leader's do not count towards this one's) */
+  const moreOf = (pid, sid) => (S.more[pid] && S.more[pid].sid === sid ? S.more[pid].q : 0);
+  /** A reduction of `share` of what is held, plus whatever earlier reductions of that market still owe (see place), less
+   *  what earlier adds were too small to buy. */
+  const reduceBy = async (pid, share, args) => {
+    const o = S.own[pid]; if (!o || !o.size) return null;
+    const sid = S.marketOwner[pid], carried = S.carry[pid] || 0, owed = Math.min(carried - moreOf(pid, sid), Math.abs(o.size)); delete S.carry[pid]; delete S.more[pid];
+    const qty = reduceQty(o.size, share, owed);   // the share applies to what should be held, i.e. without what is still owed
+    if (!(qty > 1e-12)) { unowe(pid); if (qty < -1e-12) S.more[pid] = { sid, q: -qty }; return null; }
+    const r = await place(Object.assign({ prod: byId[pid], side: o.size > 0 ? 1 : 0, qty, reduceOnly: true }, args, carried && share ? { why: args.why + ` + ${carried} carried` } : {}));
+    if (S.carry[pid] > 0 && S.own[pid]) S.owedAt[pid] = Math.abs(S.own[pid].size); else unowe(pid);
+    return r;
+  };
+  /**
+   * What an IOC left of a reduction is tried again from the refresh timer, within half a minute and then ever less often, each
+   * time up to the next cap of a close, and said on the phone at the third miss. It waited for the leader's next reduction
+   * in that market: after one of 90 % that missed its 15 bps, the copy stayed at ten times its share for as long as the
+   * leader held the rest.
+   */
+  const retryCuts = async () => {
+    for (const pid of Object.keys(S.carry)) {
+      const prod = byId[pid], sid = S.marketOwner[pid], little = () => tooSmall(prod, S.carry[pid] || 0, markOf(pid));
+      if (!prod || !sid || !S.own[pid] || S.closing[pid]) continue;
+      if (little()) { cutDone(pid); continue; }
+      const c = S.cuts[pid] || (S.cuts[pid] = { since: Date.now(), tries: 0, next: 0 }); if (Date.now() < c.next) continue;
+      const l = cfg.leaders.find((x) => x.sid === sid), cap = closeCaps[Math.min(++c.tries, closeCaps.length - 1)]; c.next = Date.now() + Math.min(300000, 30000 * Math.pow(2, c.tries - 1));
+      const last = await reduceBy(pid, 0, { again: true, why: `the rest of a reduction (try ${c.tries + 1}, cap ${cap} bps)`, leader: l && who(l), leaderSid: sid, leaderPx: markOf(pid) || null, leaderT: serverNow(), kind: 'reduce', capBps: cap, resync: true });
+      if (S.carry[pid] > 0 && little()) cutDone(pid);
+      else if (S.carry[pid] > 0 && c.tries === 3) { c.told = true; push('Copy agent could not reduce', `${prod.displayTicker}: ${S.carry[pid]} more is held than the leader's share, after orders up to ${cap} bps from the mark (${howItEnded(last)})${outOfReach(last)}; tried again every few minutes`); }
+      persist();
+    }
+  };
 
   /** May a new or larger position be taken? The reason, in words, when not. */
   const allowed = (prod, addNotional, leaderSid) => {
@@ -824,6 +952,7 @@ async function run() {
   if (sizing.mode !== 'ratio' && num(sizing.size) > num(risk.maxOrderUsd)) note('warn', `sizing.size ${sizing.size} is above risk.maxOrderUsd ${risk.maxOrderUsd}: every opening is cut to ${risk.maxOrderUsd} USD (raise risk.maxOrderUsd to copy at full size)`);
   if (sizing.mode !== 'ratio' && num(risk.maxNotionalPerMarket) < num(sizing.size)) note('warn', `risk.maxNotionalPerMarket ${risk.maxNotionalPerMarket} is below sizing.size ${sizing.size}: every opening is cut to the cap`);
   note('start', `hard limits in every sizing mode: ${risk.maxOrderUsd} USD per order, ${risk.maxPositionUsd} USD per position · a leader fill more than ${risk.maxPriceDeviationPct}% off the mark or ${ex.maxFillAgeMs / 1000} s old is not copied${defaulted.length ? ' · defaults for ' + defaulted.join(', ') : ''}`);
+  if (!num(risk.dailyLossStop) && !num(risk.drawdownStopPct)) note('warn', 'risk.dailyLossStop and risk.drawdownStopPct are both 0: no loss stops this agent');
   if (!num(risk.maxLeverage)) note('warn', 'risk.maxLeverage is 0, no leverage limit: the ceilings per order and per position still hold, but nothing caps the total across markets');
   const exposed = keyExposure(keyPath(cfg)); if (exposed) note('warn', exposed);
   // what the last run followed in markets we no longer hold is forgotten (a close while the agent was down)
@@ -853,6 +982,7 @@ async function run() {
     if (qIn) S.missed = S.missed.filter((m) => !(m.reread && m.sid === l.sid && m.pid === prod.id));   // that read took these fills for missed; they are here after all
     const prev = (lp[prod.id] || 0) - qIn;
     const next = prev + g.q; lp[prod.id] = Math.abs(next) < 1e-12 ? 0 : next;
+    if (g.t > 0) { const f = S.fillAt[l.sid] || (S.fillAt[l.sid] = {}); f[prod.id] = Math.max(f[prod.id] || 0, g.t); }   // (lateIn)
     const book = S.books[l.sid] || (S.books[l.sid] = {}); const px = g.badPx ? NaN : g.notional / Math.abs(g.q);
     const own = S.own[prod.id]; const ownQty = own ? own.size : 0; const followed = S.marketOwner[prod.id] === l.sid;
     const kind = classify(prev, lp[prod.id]);
@@ -863,9 +993,10 @@ async function run() {
     note('leader',`${name} ${kind} ${prod.displayTicker} ${g.q > 0 ? '+' : ''}${g.q} @ ${Number.isFinite(px) ? px : 'no price'}`);
     const ctxL = { leaderSid: l.sid, leaderPx: px > 0 && Number.isFinite(px) ? px : null, leaderT: g.t || serverNow(), kind };
     if (S.closing[prod.id]) { note('leader', `${prod.displayTicker}: a close of ours is pending there; this ${kind} is not mirrored`); return; }
+    const missing = moreOf(prod.id, l.sid); if (missing && (kind === 'close' || kind === 'reverse')) delete S.more[prod.id];   // what its adds were too small to buy goes with the position
     if (kind === 'close') { if (followed && ownQty) await closeMarket(prod.id, `${name} closed`, name, ctxL); return; }
     if (kind === 'reduce') {
-      if (!followed || !ownQty) return;
+      if (!followed || !ownQty) { if (missing) S.more[prod.id].q *= Math.max(0, 1 - Math.abs(g.q) / Math.abs(prev)); return; }
       // a resync that read the position after every fill of this order already mirrored the reduction
       const r = S.resyncAt[prod.id]; if (r && (g.parts || []).every((p) => p.t > 0 && p.t <= r)) { note('leader', `${prod.displayTicker} reduce: already mirrored by the resync`); return; }
       const share = Math.abs(g.q) / Math.abs(prev);
@@ -887,8 +1018,10 @@ async function run() {
     if (sizing.mode === 'fixed' && g.orderQtyErr && !(kind === 'add' && followed && ownNow && prev)) { missed({ leader: name, sid: l.sid, pid: prod.id, ticker: prod.displayTicker, kind, q: g.q, px: ctxL.leaderPx, t: g.t || null, why: `the leader's order could not be read (${g.orderQtyErr}), so its size is unknown` }); return; }
     // sized and limited at the mark: the leader's price only had to be near it
     const leaderDelta = kind === 'reverse' ? Math.abs(next) : Math.abs(g.q);
-    const sz = sizeOrder(sizing, { kind, leaderDelta, px: mark, followed, ownNow, prev, orderQty: openingOrderQty(g.orderQty, (S.orderClosed || {})[g.oid]), owed: S.carry[prod.id] || 0 });
-    let q = sz.q; if (sz.k != null) book[prod.id] = { k: sz.k, openedAt: Date.now() };
+    const due = moreOf(prod.id, l.sid) - (S.carry[prod.id] || 0);   // still to buy (its adds were too small) or, below 0, still to sell
+    const sz = sizeOrder(sizing, { kind, leaderDelta, px: mark, followed, ownNow, prev, next, orderQty: openingOrderQty(g.orderQty, (S.orderClosed || {})[g.oid]), owed: -due });
+    let q = sz.q + due; if (sz.k != null) book[prod.id] = { k: sz.k, openedAt: Date.now() };
+    if (!(q > 1e-12)) { S.carry[prod.id] = -q; delete S.more[prod.id]; note('leader', `${prod.displayTicker} ${kind}: taken off the reduction still owed (${-q} left of it)`, { leader: name }); persist(); return; }
     const side = next > 0 ? 0 : 1;
     // the size limits cut the order to what they allow (a leader scaling in beyond the cap is followed up to it);
     // everything else (paused, stopped, stale data, denied market, another leader's market, no equity) skips it
@@ -898,6 +1031,10 @@ async function run() {
     if (fit.cut) { note('leader', `${prod.displayTicker} ${kind}: ${(q * mark).toFixed(0)} USD cut to ${room.toFixed(0)} USD by the size limits`, { leader: name }); q = fit.q; why += ' (cut to the size limit)'; }
     const no = allowed(prod, q * mark, l.sid);
     if (no) { note('skip', `${prod.displayTicker} ${kind}: ${no}`, { leader: name }); return; }
+    // too small for an order of its own: kept, and sent with the leader's next pieces or adds there once it is enough (an order
+    // that filled in forty small pieces was never copied, each of them being below the minimum)
+    if (tooSmall(prod, q, mark)) { if (!missing) note('leader', `${prod.displayTicker} ${kind}: ${(q * mark).toFixed(2)} USD is too small for an order; kept until the leader's next ones there make it enough`, { leader: name }); S.more[prod.id] = { sid: l.sid, q }; unowe(prod.id); persist(); return; }
+    delete S.more[prod.id]; unowe(prod.id);   // both are in this order's quantity
     const r = await place(Object.assign({ prod, side, qty: q, why, leader: name }, ctxL, { kind: kind === 'reverse' ? 'open' : kind }));
     if (r && S.own[prod.id] && Math.sign(S.own[prod.id].size) === (side === 0 ? 1 : -1)) { S.marketOwner[prod.id] = l.sid; book[prod.id] = book[prod.id] || { k: q / leaderDelta, openedAt: Date.now() }; }
     persist();
@@ -907,7 +1044,14 @@ async function run() {
    *  the socket may have missed. */
   async function resync(l, why, prior) {
     let read; try { read = await readLeader(l); } catch (e) { note('warn', `resync ${who(l)}: ${e.message}`); return; }
+    const late = lateIn(read, S.fillAt[l.sid], serverNow());
+    if (late.length) {   // the size known counts there, and the read is made again in a few seconds
+      const known = S.leaderPos[l.sid] || {}, at = S.leaderPosAt[l.sid] || {};
+      for (const pid of late) { if (known[pid]) read.pos[pid] = known[pid]; else delete read.pos[pid]; if (at[pid]) read.at[pid] = at[pid]; else delete read.at[pid]; }
+      later(l, 'a read behind the fills', 3000);
+    }
     const after = read.pos; const before = prior || S.leaderPos[l.sid] || {}; const known = S.leaderSeeded[l.sid] || !!prior; S.leaderPos[l.sid] = after; S.leaderPosAt[l.sid] = read.at; S.leaderSeeded[l.sid] = true;
+    for (const [pid, m] of Object.entries(S.more)) if (m.sid === l.sid && Math.sign(after[pid] || 0) !== Math.sign(before[pid] || 0)) delete S.more[pid];
     // openings and adds the read shows but no fill brought (a gap in the socket): listed for the dashboard, never chased
     // (not on the first read that works: what a leader held before that is no news)
     if (known) for (const pid of Object.keys(after)) {
@@ -928,7 +1072,7 @@ async function run() {
         const rf = resyncFlat(ex, wasLiq);
         if (rf.action === 'close') { note('leader', `${who(l)} is ${wasLiq ? 'liquidated' : 'flat'} in ${prod.displayTicker} (${why})`); acted(); await closeMarket(pid, `leader ${wasLiq ? 'liquidated' : 'flat'} (${why})`, who(l), Object.assign({ resync: true }, ctxL)); }
         // held after a liquidation: no longer this leader's, so later re-reads leave it alone (an orphan); flat + hold does nothing
-        else if (rf.unfollow) { delete S.marketOwner[pid]; if (S.books[l.sid]) delete S.books[l.sid][pid]; if (!S.orphans.includes(pid)) S.orphans.push(pid); note('leader', `${who(l)} was liquidated in ${prod.displayTicker}: holding ours (onLeaderLiquidation hold); it is no longer followed`); }
+        else if (rf.unfollow) { delete S.marketOwner[pid]; unowe(pid); delete S.more[pid]; if (S.books[l.sid]) delete S.books[l.sid][pid]; if (!S.orphans.includes(pid)) S.orphans.push(pid); note('leader', `${who(l)} was liquidated in ${prod.displayTicker}: holding ours (onLeaderLiquidation hold); it is no longer followed`); }
       }
       else if (Math.sign(a) !== Math.sign(ownQty)) { note('leader', `${who(l)} is on the other side in ${prod.displayTicker} (${why}); closing ours, not chasing`); acted(); await closeMarket(pid, `leader reversed (${why})`, who(l), Object.assign({ resync: true }, ctxL)); }
       else if (b && Math.abs(a) < Math.abs(b) - 1e-12) { const share = 1 - Math.abs(a) / Math.abs(b); note('leader', `${who(l)} reduced ${prod.displayTicker} by ${(share * 100).toFixed(0)}% while the socket was quiet`); acted(); await reduceBy(pid, share, Object.assign({ why: `${who(l)} reduced (${why})`, leader: who(l), kind: 'reduce', resync: true }, ctxL)); }
@@ -943,6 +1087,7 @@ async function run() {
   if (!DRY) await backfillFills();
   const pending = new Map(); const seen = new Set();
   const puTimer = {};   // one per leader: a hint for one leader must not cancel another's re-read
+  const later = (l, why, ms) => { clearTimeout(puTimer[l.sid]); puTimer[l.sid] = setTimeout(() => { delete puTimer[l.sid]; serial(() => resync(l, why)); }, ms); };
   const onFill = (l, prod, f) => {
     const key = l.sid + '|' + prod.id + '|' + f.oid; const cur = pending.get(key); const badPx = !(f.px > 0);   // one unpriced piece spoils the order's average
     if (cur) { cur.q += f.q; cur.notional += Math.abs(f.q) * f.px; cur.t = Math.max(cur.t, f.t); cur.parts.push({ q: f.q, t: f.t }); cur.badPx = cur.badPx || badPx; clearTimeout(cur.timer); cur.timer = setTimeout(() => flush(key), ex.groupMs); return; }
@@ -955,6 +1100,16 @@ async function run() {
     try { await onLeaderOrder(g.l, g.prod, g); } catch (e) { S.errors++; S.lastError = { t: Date.now(), msg: e.message }; note('error', e.message); }
   });
   let sock = null, retry = 0, sockAt = 0, sockOpenAt = 0;
+  // as many of them as the leaders leave room for (STREAMS), the markets we or a leader hold first; the others are priced from
+  // the read every 30 s
+  const ticking = new Set();
+  const subscribeTickers = () => {
+    const holds = (p) => !!S.own[p.id] || cfg.leaders.some((l) => (S.leaderPos[l.sid] || {})[p.id]), room = () => STREAMS - 1 - 3 * cfg.leaders.length - ticking.size;
+    const want = products.filter((p) => p.status === 'ACTIVE' && !ticking.has(p.ticker)).sort((a, b) => holds(b) - holds(a));
+    for (const p of want) if (room() > 0) { ticking.add(p.ticker); sock.send(JSON.stringify({ event: 'subscribe', data: { type: 'Ticker', symbol: p.ticker } })); }
+    if (want.length && room() <= 0) log('info', `${products.filter((p) => p.status === 'ACTIVE' && !ticking.has(p.ticker)).length} markets are priced from the read every 30 s: the exchange takes ${STREAMS} streams on a connection`);
+  };
+  let oddAt = 0;
   const connect = () => {
     S.ws = 'connecting'; sock = new WebSocket(WS_URL); sockAt = Date.now();
     sock.onopen = () => {
@@ -963,23 +1118,31 @@ async function run() {
       sock.send(JSON.stringify({ event: 'subscribe', data: { type: 'OrderFill', subaccountId: SID } }));
       // every market's Ticker: live marks, and a message a second, so the exchange never drops the socket as idle (it does
       // after about a minute of silence, and a leader fill in the gap never arrives)
-      for (const p of products) if (p.status === 'ACTIVE') sock.send(JSON.stringify({ event: 'subscribe', data: { type: 'Ticker', symbol: p.ticker } }));
+      ticking.clear(); subscribeTickers();
       if (S.wsDownAt) { S.reconnects++; note('warn', `socket back after ${((Date.now() - S.wsDownAt) / 1000).toFixed(1)} s: a leader fill in that gap never arrives, so the leaders are read again (closes and reductions are mirrored, openings listed as missed)`); S.wsDownAt = null; }
       // on every open, the first one too: a leader fill between the start's read and this subscription never arrives
       for (const l of cfg.leaders) serial(() => resync(l, S.lastMsg ? 'reconnect' : 'socket open'));
     };
-    sock.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch (_) { return; } S.lastMsg = Date.now(); route(m); };
+    sock.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch (_) { return; } S.lastMsg = Date.now();
+      // a message that makes no sense is passed over and the leaders are read instead (it ended the agent: nothing catches an error thrown here)
+      try { route(m); } catch (e) { if (Date.now() - oddAt > 60000) { oddAt = Date.now(); note('warn', `a message from the exchange could not be used (${e.message}); the leaders are read again`); } for (const l of cfg.leaders) later(l, 'a message that could not be used', 2000); }
+    };
     sock.onclose = () => { S.ws = 'closed'; S.wsDownAt = S.wsDownAt || Date.now(); setTimeout(connect, Math.min(15000, 500 * Math.pow(2, retry++))); };
     sock.onerror = () => {};
   };
+  // the own account after fills of its own: one read half a second later, unless one began since (a read for every piece of
+  // an order held up the leaders' next orders)
+  let ownFillAt = 0, ownTimer = null;
+  const ownMoved = () => { ownFillAt = Date.now(); if (!ownTimer) ownTimer = setTimeout(() => { ownTimer = null; serial(async () => { if (ownBegan < ownFillAt) await refreshOwn().catch(() => {}); }); }, 500); };
   const route = (m) => {
+    if (m && m.ok === false) { const msg = `the exchange refused a stream (${m.code || m.message || 'no reason given'}): a leader may not be heard, only read every five minutes`; note('error', msg); push('Copy agent: a stream was refused', msg, 'stream'); return; }
     if (!m || !m.e) return; const d = m.data || {};
     // since: when the mark last moved (an mPerp's freezes while its underlying market is shut); bid / ask: the book's best
     if (m.e === 'Ticker') { const p = byTicker[d.s]; const px = num(d.markPx); if (p && px > 0) { const was = tick[p.id]; tick[p.id] = { px, at: Date.now(), since: was && was.px === px ? was.since : Date.now(), bid: num(d.bidPx), ask: num(d.askPx) }; } return; }
     const items = Array.isArray(d.d) ? d.d : [d];
     for (const it of items) {
       const sid = it.sid || d.sid; const l = cfg.leaders.find((x) => x.sid === sid);
-      if (m.e === 'OrderFill' && sid === SID) { attachFill({ id: it.id, orderId: it.oid, t: num(it.t || d.t) || Date.now(), px: num(it.px), qty: num(it.sz), fee: num(it.fee), maker: !!it.m }); serial(() => refreshOwn().catch(() => {})); continue; }
+      if (m.e === 'OrderFill' && sid === SID) { attachFill({ id: it.id, orderId: it.oid, t: num(it.t || d.t) || Date.now(), px: num(it.px), qty: num(it.sz), fee: num(it.fee), maker: !!it.m }); ownMoved(); continue; }
       if (!l) continue;
       if (m.e === 'OrderFill') {
         const prod = byTicker[it.s];
@@ -990,7 +1153,7 @@ async function run() {
         onFill(l, prod, { q: sd * num(it.sz), px: num(it.px), oid: it.oid || it.id, t: num(it.t || d.t) || serverNow() });
       }
       else if (m.e === 'SubaccountLiquidation') { note('leader', `${who(l)}: liquidation event`); push('Leader liquidated', who(l)); setTimeout(() => serial(() => resync(l, 'liquidation')), 1500); }
-      else if (m.e === 'PositionUpdate') { clearTimeout(puTimer[l.sid]); puTimer[l.sid] = setTimeout(() => { delete puTimer[l.sid]; serial(() => resync(l, 'position update')); }, 4000); }   // after the fills of the same order have been handled
+      else if (m.e === 'PositionUpdate') later(l, 'position update', 4000);   // after the fills of the same order have been handled
     }
   };
   // what each leader did while the agent was down, against the sizes the last run saved: a reduction is mirrored, a close
@@ -1014,7 +1177,7 @@ async function run() {
     for (const p of fresh) { byId[p.id] = p; byTicker[p.ticker] = p; const i = products.findIndex((x) => x.id === p.id); if (i < 0) products.push(p); else products[i] = p; }
     if (!added.length) return;
     unknownMkt.clear();
-    if (sock && sock.readyState === 1) for (const p of added) if (p.status === 'ACTIVE') sock.send(JSON.stringify({ event: 'subscribe', data: { type: 'Ticker', symbol: p.ticker } }));
+    if (sock && sock.readyState === 1) subscribeTickers();
     note('start', `${added.length} market${added.length > 1 ? 's' : ''} listed since the start (${added.map((p) => p.displayTicker).join(', ')}): copied from now on`);
   }), 3600000);
   connect();
@@ -1029,7 +1192,15 @@ async function run() {
     else if (sock.readyState === 2 && quiet) replaceSocket('stuck closing');
     else if (sock.readyState === 0 && Date.now() - sockAt > 30000) replaceSocket('still connecting after 30 s');
   }, 30000);
-  setInterval(() => serial(() => refreshOwn().then(retryCloses).catch((e) => note('warn', 'own account: ' + e.message))), 30000);
+  // out of sight for five minutes: said once on the phone, and once when it is over (it only reached the log, so an hour without
+  // stops looked like an hour without trouble). In a timer of its own: what hangs may be the queue
+  setInterval(() => {
+    const now = Date.now(), min = (t) => Math.round((now - t) / 60000);
+    const why = now - S.ownAt > 300000 ? `its own account could not be read for ${min(S.ownAt)} minutes: no loss stop can act` : S.wsDownAt && now - S.wsDownAt > 300000 ? `no live connection for ${min(S.wsDownAt)} minutes: the leaders are only read every five minutes` : null;
+    if (why && !S.blindAt) { S.blindAt = now; note('error', why); push('Copy agent cannot see the exchange', why); }
+    else if (!why && S.blindAt) { const msg = `the exchange can be read again, ${min(S.blindAt)} minutes after it was reported out of sight: the stops and the leaders are up to date`; S.blindAt = null; note('start', msg); push('Copy agent sees the exchange again', msg); }
+  }, 60000);
+  setInterval(() => serial(() => refreshOwn().then(retryCloses).then(retryCuts).catch((e) => note('warn', 'own account: ' + e.message))), 30000);
   setInterval(() => serial(() => checkSigner().catch((e) => note('warn', 'signer check: ' + e.message))), 3600000);
   setInterval(() => { for (const l of cfg.leaders) serial(() => resync(l, 'periodic')); }, 5 * 60000);
   // the clock drifts (and Windows may step it): a signedAt outside the exchange's tolerance would fail every order, closes
@@ -1078,13 +1249,10 @@ async function run() {
 
   // ---- local status port for the site's Copy agent page: 127.0.0.1 only, answering to its own Host name only (DNS
   //      rebinding), to the site's origin and the local dev server's only, and the token on every request, /status too
-  const port = (cfg.status && cfg.status.port) || 8790;
   const origins = new Set([SITE, 'http://localhost:8787', 'http://127.0.0.1:8787'].concat(((cfg.status && cfg.status.origins) || []).filter((o) => typeof o === 'string')));
   const tokenHash = createHash('sha256').update(ctl.token).digest();
   const tokenOk = (t) => typeof t === 'string' && timingSafeEqual(createHash('sha256').update(t).digest(), tokenHash);   // hashed: equal lengths, and the time taken says nothing about the token
-  // a request that fails answers 500 and is logged: an error thrown here must not end the agent (an unhandled rejection would)
-  http.createServer((req, res) => handle(req, res).catch((e) => { note('error', `status port ${req.url}: ${e.message}`); try { if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"error":"failed"}'); } catch (_) {} }))
-    .listen(port, '127.0.0.1', () => log(`status on http://127.0.0.1:${port}/status (token from ${ctl.from}) · open ${SITE}/#/copytrade/agent`));
+  up = true; log(`status on http://127.0.0.1:${port}/status (token from ${ctl.from}) · open ${SITE}/#/copytrade/agent`);
   async function handle(req, res) {
     const origin = req.headers.origin; const cors = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin' };
     if (origin && origins.has(origin)) Object.assign(cors, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'content-type, x-agent-token', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true' });
@@ -1110,7 +1278,7 @@ async function run() {
     }
     res.writeHead(404, cors); res.end('{"error":"unknown"}');
   }
-  process.on('SIGINT', () => { note('stop', 'agent stopped (positions stay open; the next start adopts them)'); persist(); process.exit(0); });
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { note('stop', 'agent stopped (positions stay open; the next start adopts them)'); persist(); process.exit(0); });
 }
 
 // ---------------------------------------------------------------- main

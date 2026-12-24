@@ -1,0 +1,2 @@
+# the copy agent is checked against a SHA-256 of the file as published: a Windows checkout must not change its line ends
+agent/copy-agent.mjs text eol=lf
