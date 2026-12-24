@@ -43,14 +43,26 @@ the Tax center below), assembles `dist/` and deploys it. A builder that fails do
 deploy: its file from the live site goes out again (`scripts/keep-live.mjs`: the leaderboard, each
 exchange-rate source; a leaderboard file cut short counts as none, and a run that built no account
 writes none, so the published file goes out with its own build time). A health job after the
-deploy fails the run, which GitHub mails, when the Predict snapshot live on the site is over two
-hours old (or its status file gives no build time; when this run's deploy failed, the alarm says
-the deploys may be what stopped), when the perps leaderboard live (its summary in `home.json`) is
-over two hours old or most of its rows have been carried from earlier builds for that long, or
-when the Cloudflare timer has stopped dispatching (on every scheduled run while it lasts: GitHub
-drops most of them); otherwise once when it starts, then daily (`scripts/deploy-health.mjs`;
-also pushed to ntfy when a repository secret `NTFY_TOPIC` is set). Every scheduled run keeps the
-schedule on (`keepalive`). The perps build stops after 10 minutes whatever it waits on. A new run waits for the one in progress instead of
+deploy fails the run, which GitHub mails, when something is wrong with the live site
+(`scripts/deploy-health.mjs`; each file is asked for three times, a few seconds apart):
+- `predict-status.json` or `home.json` does not answer as JSON, gives no build time or one over ten
+  minutes ahead, or `home.json` sums up no leaderboard;
+- the Predict snapshot is over two hours old (when this run's deploy failed, the alarm says the
+  deploys may be what stopped), or a part of its build (`health.failed`) has failed for six hours;
+- the perps leaderboard (its summary in `home.json`) is over two hours old, or most of its rows have
+  been carried from earlier builds for that long;
+- the Cloudflare timer has not dispatched a deploy for 75 minutes;
+- after a deploy: the site is not the one just deployed (`index.html` with this run's build id,
+  `js/app.js` as JavaScript, the data files as JSON, with a minute for Cloudflare's edge), or the
+  deploy refused the newest Predict snapshot (below).
+
+Each problem is told when it is first seen, again after six hours, then once a day while it lasts;
+the runs between log a warning and stay green, as GitHub mails every red run and 48 mails a day would
+be read by nobody. What was told when is kept between the runs in the Actions cache (`health.json`);
+without it every problem counts as new. With a repository secret `NTFY_TOPIC` the same text is pushed
+to ntfy, and one message more when a problem is over.
+
+Every scheduled run keeps the schedule on (`keepalive`). The perps build stops after 10 minutes whatever it waits on. A new run waits for the one in progress instead of
 cancelling it. The timer itself (`cron/`) deploys from `.github/workflows/cron.yml` when it changes.
 Every page asks for the site's scripts and stylesheets with `?v=<the file's hash>`
 (`scripts/version-assets.mjs`, after the cards; a reference left without it fails the run), so
@@ -91,10 +103,19 @@ How the workflow keeps the Cloudflare token safe:
   (ethers) handles the signing key and no test uses the real one: read what its release changed first.
 - Nothing is checked out with stored credentials.
 - From the snapshot repository, only regular JSON files in the published layout are copied
-  (`scripts/check-snapshot.mjs`), at most 8,000 files and 150 MB in all (25 MB a file).
-- A Predict snapshot that cannot be read, that is missing or empty, or whose `predict.json` names
-  a questions file (`predict-questions.json`) it lacks, fails the run, so the previous deploy
-  stays live. Nothing older is used in its place.
+  (`scripts/check-snapshot.mjs`), at most 8,000 files and 150 MB in all (25 MB a file). The log
+  says how near each limit is, with a warning from 70% on (for Cloudflare's 20,000 files too).
+- The same gate refuses a Predict snapshot that is missing, empty or not whole: one that says it is
+  incomplete (`health.complete`), was built over a week ago or in the future, lacks what its own
+  lists name (the questions file, a wallet's, a question's or a slip file), or
+  whose parts were built at different times. It also refuses a step back from the last snapshot it
+  accepted: one built before it, or with over 5% fewer predictions or bettors.
+  - The perps data and the code still go out: with the last accepted snapshot, a copy in the
+    Actions cache renewed about every four hours. The run warns and the health job tells the reason.
+  - The run fails, and the previous deploy stays live, only without such a copy, or when the
+    snapshot repository cannot be read at all.
+  - Where a step back is meant, run the workflow once by hand with *accept_drop* ticked (Actions →
+    Snapshot & deploy → Run workflow).
 
 The Predict snapshot is produced on a home connection, the Mac mini's kit (see the Predict
 section below), whichever host is used.
@@ -111,6 +132,21 @@ section below), whichever host is used.
   because Facebook's crawler would follow it to the home page's card.
 - User-supplied links (`href`/`src`) must be relative or http(s). `U.h` never writes raw HTML, and
   it turns objects in a text position into plain text.
+
+**Going back.** After a bad release, revert the commit and push (`git revert <commit>`): the tests
+run and the site is the old one again in about six minutes, and stays so. Where that is not possible
+quickly, the repository variable `DEPLOY_REF` (Settings → Secrets and variables → Actions →
+Variables) names the version every run publishes until it is deleted: a full 40-character commit id
+or a tag, not a short id.
+- It holds back the site's pages and the deploy's own scripts, builders included. Data keeps updating.
+- It does not hold back the workflow file and the health job (always main's), the timer (`cron/`),
+  or the snapshot machine, which runs its own copy of the code: after a revert, run the kit's update
+  script there too.
+- While it is set nothing pushed goes live: every run says so in a warning.
+
+A rollback in the Cloudflare dashboard, or an old run started again, lasts at most half an hour: the
+next run publishes main. To stop every deploy, disable the workflow on its Actions page: the timer
+leaves a workflow somebody switched off as it is.
 
 **Tests.** `node --test "tests/*.test.mjs"` (Node 22+, no dependencies, no network, a few
 seconds) runs before anything else in the workflow; a failure stops the job, so nothing is
@@ -132,8 +168,10 @@ day after the end left out), its exchange rates (`tax-fx`: each currency's sourc
 convention, the fallbacks, the session cache, the rate and rate date on every converted amount)
 and the deploy-time rate builder (`fx-build`: parsers and checks on answers captured once from
 the ECB, NBP, the Bank of Canada and DefiLlama's USDe price, in `tests/fixtures/fx/`), the
-deploy's own scripts (`deploy`: the Predict snapshot gate, the files kept from the live site when
-a build fails, when the health job raises the alarm), and its per-fill core
+deploy's own scripts (`deploy`: the Predict snapshot gate and the accepted copy it falls back to,
+the files kept from the live site when a build fails, what the workflow's steps hand each other;
+`deploy-health`: what the health job counts as a problem and when it tells it; `timer`: the
+Cloudflare timer against a stand-in GitHub; `build-limits`: the time limits of the Predict build), and its per-fill core
 (`tax-fills`, `tax-funding`): fills to positions at a close/open tie, the replay at average entry
 against the exchange's own per-fill realized PnL, every UTC day's disposals against the archive,
 the liquidation fill as a disposal of its own, the holding period in calendar dates (and Form 8949's
@@ -274,7 +312,10 @@ is left out when the results show no spread. The Leaderboard, Copy
 trading and Home say how many rows are carried or missing, and a carried row reads "older". `#/status` (**Data status**, linked from the home page's footer and from every
 "stale" note) shows both snapshots' age, builder, counts and build time, plus the exchange's
 round trip, maintenance flag and clock offset; the Predict builder writes a few hundred bytes to
-`data/predict-status.json` for it so the page does not need the 1 MB snapshot. Its **Exchange
+`data/predict-status.json` for it so the page does not need the 1 MB snapshot. From its `health` the
+page names the parts of the last Predict build that failed or were carried over, in words, with what
+the pages go by instead (`PARTS`: every name the builder can report has an entry), and says how
+the build's comparison with Meridian's own figures came out (`health.check`), once a snapshot carries one. Its **Exchange
 configuration** card reads the exchange's own set-up: the signing domain from `/v1/rpc/config`
 (the exchange contract deposits go to, Robinhood Chain 4663, the nine signed actions); the
 tokens from `/v1/token` by the docs' kinds (`tokenKind`: concrete merUSD with its deposit
@@ -1569,12 +1610,18 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   - **Checked before the push:** the snapshot must parse, the builder must have read every
     prediction the API counts (`health.complete`), the count must not fall more than 5% below the
     published one, and every wallet and question listed must have its file. Otherwise it logs
-    "snapshot not published". `-Force` publishes a real drop once.
+    "snapshot not published". `-Force` publishes a real drop once; the deploy's gate, which checks the
+    same points again, then needs *accept_drop* once (see Publish it).
+  - **Time limits:** a request gets a minute (20 seconds a try at Polymarket and Kalshi), and one of
+    those two that let every try of a request run out is not asked again in that build: its parts are
+    left out and named in `health.failed`. The build as a whole stops after 55 minutes
+    (`--max-min <n>` for another limit; two hours without a price cache, when every prediction is
+    priced anew), so a source that hangs costs two snapshots at most.
   - **What the builder will not publish:** a list of trades shorter than the API's count (a sale
     missing books wrong PnL for everyone who traded), and any GraphQL answer that came back with
     errors beside its data (`P.strict`: asked twice more, then the build fails). What it can do
-    without is left out or carried over and named in `health.failed` (the kit logs it): prices at
-    bet time, claimable positions, a competition's standings (the last ones read stand in),
+    without is left out or carried over and named in `health.failed` (the kit logs it, the Data status
+    page says it, the health job alarms after six hours): prices at bet time, claimable positions, a competition's standings (the last ones read stand in),
     wallet cash and the like.
   - **No build time in the wallet, question and slip files:** the page takes the snapshot's
     (`predict-status.json`, `P.snapshotAt`), so a file whose content did not change is the same
@@ -1618,9 +1665,13 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     the snapshot.
   - **Complete history only:** an incomplete history (a time window hitting its page cap) writes
     no snapshot. The deploy workflow copies the snapshot repository into `data/` on each
-  run, which is where the site reads it from; the Cloudflare timer starts that workflow at :14
+  run, which is where the site reads it from; the Cloudflare timer (`cron/worker.js`) starts that workflow at :14
   and :44, a few minutes after each build, rather than waiting for GitHub's own schedule, which
-  drops most of its runs. On the public domain every Predict page
+  drops most of its runs. When GitHub refuses, it reads the workflow's state: one switched off by GitHub's rule for 60 days
+  without a commit it switches on again, one switched off by hand it leaves off. Why a start was
+  refused is in the Worker's logs (kept for some days in the Cloudflare dashboard) and, if the
+  Worker has a secret `NTFY_TOPIC` (Settings → Variables and Secrets), pushed to that ntfy topic about
+  twice a day while it lasts, with GitHub's status code at most. On the public domain every Predict page
   therefore renders from the snapshot; live
   queries (full-text question search, exchange-side account stats, 20-second tape) switch on
   automatically on an allowed origin such as localhost. Without any snapshot the browser
@@ -2230,9 +2281,11 @@ js/tax/*.js             tax center modules (MD.tax): core (presets, currencies, 
                         lots card), view-holdings (the Holdings card); pure except load, fx.load, fx.usde, ui and view-*
 scripts/build-fx.mjs    deploy-time official exchange rates for the tax center (data/fx/: ECB, NBP, Bank of Canada) and
                         DefiLlama's USDe/USD price (the USDe lots' market valuation)
-scripts/check-snapshot.mjs  the deploy's gate for the Predict snapshot: published names only, JSON, caps on files and size
+scripts/check-snapshot.mjs  the deploy's gate for the Predict snapshot: published names only, JSON, caps on files and size, whole
+                        and no step back; a refused one is replaced by the last accepted one
 scripts/keep-live.mjs   the deploy: what a build failed to write (the leaderboard, an exchange-rate source) from the live site
-scripts/deploy-health.mjs  after the deploy: fails the run when the live Predict snapshot, the leaderboard or the timer has stopped
+scripts/deploy-health.mjs  after the deploy: fails the run when the live site does not answer as it should, or its data or the timer
+                        has stopped: when first seen, after six hours, then daily
 scripts/version-assets.mjs  the deploy: ?v=<hash> on every page's scripts and stylesheets (kept a year by browsers)
 js/copy/sim.js          copy simulator engine: fills → position episodes → a copier's replay
 js/copy/paper.js        paper copy: a virtual account mirroring a leader live, kept in localStorage

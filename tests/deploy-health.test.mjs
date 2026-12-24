@@ -1,0 +1,156 @@
+// The health job after the deploy (scripts/deploy-health.mjs) against a stand-in site: what counts as a problem, when it is
+// told (first seen, after six hours, then daily; the runs between stay green) and what the next run is told by. No network.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { judge, main, leaderboardProblem, SNAPSHOT_MAX, TIMER_MAX, LB_MAX } from '../scripts/deploy-health.mjs';
+
+const H = 3600000, M = 60000, NOW = Date.UTC(2026, 11, 24, 12, 14);
+const answer = (status, type, body) => ({ ok: status < 400, status, headers: { get: (k) => (k === 'content-type' ? type : null) }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
+const json = (o) => answer(200, 'application/json', o), PAGE = '<!doctype html><meta name="md-build" content="abc123def456"><script defer src="js/app.js?v=1"></script>';
+/** A site in good order, `over` replacing an address: a function of the request's options, or an answer */
+const goodSite = (over = {}) => Object.assign({
+  '/': answer(200, 'text/html; charset=utf-8', PAGE), '/js/app.js': answer(200, 'text/javascript', 'MD'),
+  '/data/predict-status.json': json({ builtAt: NOW - 9 * M, health: { complete: true, failed: [] } }),
+  '/data/home.json': json({ builtAt: NOW - 4 * M, lb: { builtAt: NOW - 5 * M, cov: { rows: 500, carried: 0 } } }),
+  '/data/leaderboard.json': json({ rows: [] }), '/data/predict.json': json({ agg: {} }),
+  timer: json({ workflow_runs: [{ created_at: new Date(NOW - 3 * M).toISOString() }] }),
+}, over);
+/** One run of the script: → { code, log, pushed, asked, state } */
+const run = async (site, { args = ['--deploy', 'success', '--build', 'abc123def456'], env = {}, state, now = NOW, edge = 0 } = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-health-')), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {};
+  if (state !== undefined) fs.writeFileSync(file, typeof state === 'string' ? state : JSON.stringify(state));
+  const fetchImpl = async (url, opts = {}) => {
+    if (opts.method === 'POST') { pushed.push({ url, title: opts.headers.Title, text: opts.body }); return answer(200, 'application/json', '{}'); }
+    const u = new URL(url), at = u.host === 'api.github.com' ? 'timer' : u.pathname; asked[at] = (asked[at] || 0) + 1;
+    const a = site[at]; return typeof a === 'function' ? a(asked[at]) : a || answer(200, 'text/html', PAGE);   // the host answers an unknown address with the page
+  };
+  const code = await main(['--state', file].concat(args), { env: Object.assign({ GH_TOKEN: 't', GITHUB_REPOSITORY: 'o/r', NTFY_TOPIC: 'topic' }, env), fetchImpl, pause: 0, edge, now, log: (s) => log.push(s) });
+  return { code, log: log.join('\n'), pushed, asked, state: JSON.parse(fs.readFileSync(file, 'utf8')) };
+};
+const down = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
+
+test('a problem is told when first seen, after six hours, then once a day; the runs between only log it', () => {
+  let state = null; const told = [], start = Date.UTC(2026, 11, 24, 7, 14);
+  // a run every half hour for three days, each a few minutes early or late, as GitHub starts them
+  for (let i = 0; i < 144; i++) {
+    const t = start + i * 30 * M + ((i * 7) % 11 - 5) * M, r = judge(state, { age: 'the snapshot is old' }, t); state = JSON.parse(JSON.stringify(r.state));
+    assert.equal(r.alarm.length + r.quiet.length, 1, 'said one way or the other on every run'); if (r.alarm.length) told.push(i / 2);
+  }
+  assert.deepEqual(told, [0, 6, 30, 54], 'hours after it was first seen');
+  // over: said once, and forgotten; the same problem later is a new one
+  const over = judge(state, { age: null }, start + 73 * H); assert.equal(over.over.length, 1); assert.match(over.over[0], /the age of the Predict snapshot \(after 7\d\.\d h\)/); assert.deepEqual(over.state.open, {});
+  assert.deepEqual(judge(over.state, { age: null }, start + 74 * H).over, []); assert.equal(judge(over.state, { age: 'old again' }, start + 75 * H).alarm.length, 1);
+});
+
+test('a second problem is told at once beside one already told; one that could not be checked stays as it was', () => {
+  const first = judge(null, { age: 'old' }, NOW);
+  const both = judge(first.state, { age: 'old', home: 'gone' }, NOW + 30 * M); assert.deepEqual(both.alarm, ['gone']); assert.match(both.quiet[0], /^old \(first seen 30 min ago\)$/);
+  // the snapshot's age was not read this time: neither over nor told, and still counted from when it was first seen
+  const blind = judge(both.state, { home: 'gone' }, NOW + 60 * M); assert.deepEqual(blind.over, []); assert.equal(blind.state.open.age.since, NOW);
+  assert.equal(judge(blind.state, { age: 'old', home: null }, NOW + 6 * H).alarm.length, 1, 'six hours after it was first told');
+});
+
+test('without a readable state every problem counts as new', () => {
+  for (const prev of [null, undefined, 'x', [], { v: 2, open: { age: { since: 1, said: 1, n: 1 } } }, { v: 1 }, { v: 1, open: 'x' }, { v: 1, open: { age: null } }, { v: 1, open: { age: { since: 'x', said: 'y', n: 3 } } }, { v: 1, open: { age: { since: NOW + H, said: NOW + H, n: 5 } } }]) {
+    const r = judge(prev, { age: 'old' }, NOW); assert.deepEqual(r.alarm, ['old'], JSON.stringify(prev)); assert.deepEqual(r.state.open.age, { since: NOW, said: NOW, n: 1 });
+  }
+});
+
+test('a part of the Predict build is told once it has failed for six hours, and not when it recovers before', () => {
+  let r = judge(null, { 'part claims': 'claims fails' }, NOW); assert.deepEqual(r.alarm, []); assert.equal(r.quiet.length, 1);
+  assert.deepEqual(judge(r.state, { 'part claims': null }, NOW + 2 * H).over, [], 'never told, so nothing to take back');
+  r = judge(r.state, { 'part claims': 'claims fails' }, NOW + 5.5 * H); assert.deepEqual(r.alarm, []);
+  r = judge(r.state, { 'part claims': 'claims fails' }, NOW + 6 * H); assert.equal(r.alarm.length, 1);
+  assert.match(judge(r.state, { 'part claims': null }, NOW + 7 * H).over[0], /the Predict build's part claims/);
+});
+
+test('a site in good order: green, nothing pushed, each file asked once', async () => {
+  const r = await run(goodSite()); assert.equal(r.code, 0, r.log); assert.deepEqual(r.pushed, []); assert.deepEqual(r.state, { v: 1, open: {} });
+  assert.match(r.log, /the deploy is live: build abc123def456/); assert.equal(r.asked['/data/predict-status.json'], 1); assert.ok(!/::(error|warning)::/.test(r.log), r.log);
+});
+
+test('a site that is down, answers with errors or with its page for every file fails the run', async () => {
+  const all = (a) => { const s = goodSite(); for (const k of Object.keys(s)) if (k !== 'timer') s[k] = a; return s; };
+  const off = await run(all(down)); assert.equal(off.code, 1); assert.match(off.log, /::error::the live predict-status\.json was not read \(no answer, ECONNREFUSED\)/); assert.equal(off.asked['/data/home.json'], 3, 'after three tries');
+  const err = await run(all(answer(500, 'text/plain', 'oops'))); assert.equal(err.code, 1); assert.match(err.log, /::error::the live home\.json was not read \(HTTP 500\)/);
+  const page = await run(all(answer(200, 'text/html', PAGE))); assert.equal(page.code, 1); assert.match(page.log, /::error::the live predict-status\.json was not read \(text\/html came back instead of json\)/);
+  assert.equal(page.pushed.length, 1, 'one message for all of it'); assert.equal(page.pushed[0].url, 'https://ntfy.sh/topic'); assert.match(page.pushed[0].text, /predict-status\.json[^]*home\.json/);
+  // the next run, half an hour on: the same, logged, green
+  const next = await run(all(down), { state: off.state, now: NOW + 30 * M }); assert.equal(next.code, 0, next.log); assert.match(next.log, /::warning::no alarm this time: .*first seen 30 min ago/); assert.deepEqual(next.pushed, []);
+  // back again: one message, once
+  const back = await run(goodSite(), { state: next.state }); assert.equal(back.code, 0); assert.equal(back.pushed.length, 1); assert.equal(back.pushed[0].title, 'MeridianDataHub: fine again');
+  assert.deepEqual((await run(goodSite(), { state: back.state })).pushed, []);
+  assert.equal((await run(all(down), { env: { NTFY_TOPIC: '' } })).pushed.length, 0, 'without a topic nothing is pushed');
+});
+
+test('a hiccup on the way is no problem: the file is asked again', async () => {
+  const r = await run(goodSite({ '/data/predict-status.json': (n) => (n < 3 ? down() : json({ builtAt: NOW - M, health: { complete: true, failed: [] } })) }));
+  assert.equal(r.code, 0, r.log); assert.equal(r.asked['/data/predict-status.json'], 3);
+});
+
+test('data without a time, from the future, too old, or a home.json without its leaderboard are problems', async () => {
+  const bad = async (over, want) => { const r = await run(goodSite(over)); assert.equal(r.code, 1, want + '\n' + r.log); assert.match(r.log, want); };
+  await bad({ '/data/predict-status.json': json({ predictions: 5 }) }, /::error::the live predict-status\.json gives no build time/);
+  await bad({ '/data/predict-status.json': json({ builtAt: Date.UTC(2031, 0, 1) }) }, /::error::the live predict-status\.json says it was built .* from now/);
+  await bad({ '/data/predict-status.json': json({ builtAt: NOW - SNAPSHOT_MAX - 5 * M }) }, /::error::the Predict snapshot on the site is 2\.1 h old: the snapshot machine has stopped publishing/);
+  await bad({ '/data/home.json': json({ builtAt: NOW, predict: {} }) }, /::error::the live home\.json sums up no leaderboard/);
+  await bad({ '/data/home.json': json({ lb: { builtAt: NOW - LB_MAX - M, cov: { rows: 5, carried: 0 } } }) }, /::error::the perps leaderboard on the site is 2\.0 h old/);
+  await bad({ '/data/home.json': json({ lb: { builtAt: NOW + 3 * H, cov: { rows: 5, carried: 0 } } }) }, /::error::the perps leaderboard on the site says it was built 3\.0 h from now/);
+  await bad({ timer: json({ workflow_runs: [{ created_at: new Date(NOW - TIMER_MAX - M).toISOString() }] }) }, /::error::the Cloudflare timer \(cron\/\) has not dispatched a deploy for 76 min/);
+  assert.equal((await run(goodSite({ '/data/predict-status.json': json({ builtAt: NOW + 8 * M }) }))).code, 0, 'a clock a few minutes ahead is fine');
+  // GitHub's list of runs not read: no word about the timer, one way or the other
+  const blind = await run(goodSite({ timer: answer(502, 'text/html', '') }), { state: { v: 1, open: { timer: { since: NOW - H, said: NOW - H, n: 1 } } } });
+  assert.equal(blind.code, 0, blind.log); assert.equal(blind.state.open.timer.since, NOW - H); assert.deepEqual(blind.pushed, []);
+});
+
+test('after a deploy that succeeded the live site is the one deployed, with a minute for the edge', async () => {
+  const old = answer(200, 'text/html', PAGE.replace('abc123def456', '000000000000'));
+  const late = await run(goodSite({ '/': (n) => (n < 4 ? old : answer(200, 'text/html', PAGE)) }), { edge: 60000 }); assert.equal(late.code, 0, late.log); assert.equal(late.asked['/'], 4);
+  const stuck = await run(goodSite({ '/': old })); assert.equal(stuck.code, 1); assert.match(stuck.log, /::error::the site is not as this run deployed it: index\.html carries build 000000000000, not this run's abc123def456/);
+  const js = await run(goodSite({ '/js/app.js': answer(200, 'text/html', PAGE), '/data/predict.json': answer(200, 'application/json', '{"x') }));
+  assert.match(js.log, /::error::the site is not as this run deployed it: js\/app\.js: text\/html came back instead of javascript; data\/predict\.json: /);
+  // a deploy that failed leaves the last version live: that is not compared, and the snapshot's age says the deploys may be at fault
+  const failed = await run(goodSite({ '/': old, '/data/predict-status.json': json({ builtAt: NOW - 3 * H }) }), { args: ['--deploy', 'failure', '--build', ''] });
+  assert.equal(failed.asked['/'], undefined); assert.match(failed.log, /::error::the Predict snapshot on the site is 3\.0 h old, and this run's deploy did not succeed \(failure\)/);
+  // an older version's scripts (DEPLOY_REF) pass no build id: the files are still checked
+  const noId = await run(goodSite({ '/': old }), { args: ['--deploy', 'success', '--build', ''] }); assert.equal(noId.code, 0, noId.log); assert.equal(noId.asked['/js/app.js'], 1);
+});
+
+test('a refused snapshot is one alarm with its reason, not a second one about its age', async () => {
+  const site = goodSite({ '/data/predict-status.json': json({ builtAt: NOW - 5 * H, health: { complete: true, failed: [] } }) });
+  const r = await run(site, { env: { SNAPSHOT_REFUSED: '3 of the 829 wallet files it names' } }); assert.equal(r.code, 1);
+  assert.equal(r.log.match(/::error::/g).length, 1, r.log); assert.match(r.log, /::error::the deploy refused the newest Predict snapshot and published the last accepted one: 3 of the 829 wallet files/);
+  // refused, and then the deploy failed: nothing went out in its place, so the age of what is live is what counts
+  const both = await run(site, { args: ['--deploy', 'failure', '--build', ''], env: { SNAPSHOT_REFUSED: 'x' } }); assert.equal(both.code, 1); assert.match(both.log, /::error::the Predict snapshot on the site is 5\.0 h old, and this run's deploy did not succeed/);
+  // text of the snapshot's own cannot start a line of its own (a line starting with "::" is a command to GitHub)
+  const odd = await run(goodSite(), { env: { SNAPSHOT_REFUSED: 'x\n::set-output name=a::b' } }); assert.ok(!/^::set-output/m.test(odd.log), odd.log);
+});
+
+test('parts of the Predict build: in the state from the first run on, told after six hours, gone when the list is', async () => {
+  const failing = goodSite({ '/data/predict-status.json': json({ builtAt: NOW - 9 * M, health: { complete: true, failed: ['claims', 'odd\n::name'] } }) });
+  const r = await run(failing); assert.equal(r.code, 0, r.log); assert.deepEqual(Object.keys(r.state.open), ['part claims', 'part oddname']);
+  const later = await run(goodSite({ '/data/predict-status.json': json({ builtAt: NOW + 6 * H - 9 * M, health: { complete: true, failed: ['claims'] } }), '/data/home.json': json({ lb: { builtAt: NOW + 6 * H, cov: {} } }), timer: json({ workflow_runs: [{ created_at: new Date(NOW + 6 * H).toISOString() }] }) }), { state: r.state, now: NOW + 6 * H });
+  assert.equal(later.code, 1); assert.match(later.log, /::error::the Predict build cannot read "claims"/); assert.deepEqual(Object.keys(later.state.open), ['part claims']);
+});
+
+test('a held-back version (DEPLOY_REF) is said on every run, without an alarm; a broken state file does not stop the check', async () => {
+  const r = await run(goodSite(), { env: { DEPLOY_REF: 'a1b2c3d' }, state: '{"v":1,"op' }); assert.equal(r.code, 0); assert.match(r.log, /::warning::DEPLOY_REF is set: the site's code stays at a1b2c3d/); assert.deepEqual(r.state, { v: 1, open: {} });
+});
+
+test('the leaderboard on the site goes stale: its file not rebuilt, or most of its rows carried, for two hours', () => {
+  const now = Date.UTC(2026, 9, 24, 20, 14);
+  assert.equal(leaderboardProblem({ builtAt: now - H, cov: { rows: 380, carried: 2, oldest: now - 3 * H } }, now), null, 'a few rows carried: fine');
+  const old = leaderboardProblem({ builtAt: now - 3 * H, cov: { rows: 380, carried: 0 } }, now);
+  assert.match(old.what, /3\.0 h old: the perps build has failed on every run/); assert.equal(old.age, 3 * H);
+  const carried = leaderboardProblem({ builtAt: now - 10 * 60000, cov: { rows: 380, carried: 300, oldest: now - LB_MAX - 60000 } }, now);
+  assert.match(carried.what, /300 of the leaderboard's 380 rows are carried/);
+  assert.equal(leaderboardProblem({ builtAt: now - 10 * 60000, cov: { rows: 380, carried: 300, oldest: now - H } }, now), null, 'carried, but not yet for two hours');
+  // with fullAt (the last build mostly its own): its age, which only grows, not the oldest row's, which levels off
+  const lev = leaderboardProblem({ builtAt: now - 10 * 60000, fullAt: now - 3 * H, cov: { rows: 380, carried: 300, oldest: now - H } }, now);
+  assert.match(lev.what, /none of the builds since 3\.0 h ago built most of them/); assert.equal(lev.age, 3 * H);
+  assert.equal(leaderboardProblem({ builtAt: now - 10 * 60000, fullAt: now - H, cov: { rows: 380, carried: 300, oldest: now - 5 * H } }, now), null, 'a build mostly its own an hour ago: fine');
+  assert.equal(leaderboardProblem(null, now), null); assert.equal(leaderboardProblem({}, now), null);
+});

@@ -8,6 +8,7 @@
  * browsers after its file changed, so the run fails instead (nothing deploys).
  * index.html also gets the deploy's build id (<meta name="md-build">, from the versions of everything it loads): a page left
  * open across a deploy compares it with the live one before it loads a lazy group (MD.need), and reloads when they differ.
+ * The workflow gets it as this step's output `build`: the health job looks for it on the live site after the deploy.
  *   node scripts/version-assets.mjs --dist dist
  */
 import fs from 'node:fs';
@@ -62,6 +63,8 @@ function main(argv) {
   const idx = path.join(dist, 'index.html'); const html = fs.readFileSync(idx, 'utf8'); const id = buildId(html);
   fs.writeFileSync(idx, stampBuild(html, id));
   console.log(`versioned: ${memo.size} scripts and stylesheets in ${changed} of ${pages.length} pages; build ${id}`);
+  // (without it the health job only leaves that comparison out: nothing to stop a deploy for)
+  if (process.env.GITHUB_OUTPUT) try { fs.appendFileSync(process.env.GITHUB_OUTPUT, `build=${id}\n`); } catch (e) { console.log(`::warning::the build id was not passed on: ${e.message}`); }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

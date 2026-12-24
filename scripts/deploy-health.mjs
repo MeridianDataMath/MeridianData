@@ -1,39 +1,44 @@
 #!/usr/bin/env node
 /**
  * After the deploy (the health job in .github/workflows/pages.yml): fails the run, which GitHub mails to the account the
- * workflow runs as, when the site's data has stopped updating. It fails once when the age crosses the line and then once a
- * day (a run in the first half of the 03:00 UTC hour), never on every run. Checked:
+ * workflow runs as, when the live site does not answer as it should or its data has stopped updating. On every run:
+ *   - predict-status.json and home.json answer as JSON (asked three times, a few seconds apart). No answer, an HTTP error,
+ *     a page instead of the file, no build time, one over 10 minutes ahead and a home.json without its leaderboard are
+ *     problems: they were warnings nobody read, so a site that was down passed
  *   - the Predict snapshot live on the site is over 2 hours old (the snapshot machine, or its push, has stopped; or the
- *     deploys themselves, which the alarm then says when this run's deploy failed), or its status file has no build time
+ *     deploys themselves, which the alarm then says when this run's deploy failed)
+ *   - a part of the Predict build (predict-status.json, health.failed) has failed in every build for 6 hours
  *   - the perps leaderboard live on the site (its summary in home.json) is over 2 hours old (the build fails on every run
  *     and the published file goes out again), or most of its rows have been carried from earlier builds for that long
  *   - the Cloudflare timer (cron/) has not dispatched the deploy for over 75 minutes (its Worker stopped, or its GitHub
- *     token expired): on every scheduled run while it lasts (GitHub drops many of them), on the others once, then daily
- * With NTFY_TOPIC set (a repository secret) the same text is pushed there too.
- *   node scripts/deploy-health.mjs [--site https://…] [--event schedule] [--deploy success]   (GH_TOKEN, GITHUB_REPOSITORY)
+ *     token expired)
+ * After a deploy that succeeded also, with a minute for Cloudflare's edge: index.html carries this run's build, js/app.js
+ * answers as JavaScript, leaderboard.json and predict.json as JSON; and whether the deploy refused the newest Predict
+ * snapshot (scripts/check-snapshot.mjs) and published the last accepted one instead.
+ * A problem is told when it is first seen, again after 6 hours, then once a day while it lasts; the runs between only log
+ * it and stay green (GitHub mails every red run, and 48 mails a day are read by nobody). What was told when is kept between
+ * the runs in --state (the deploy's cache); without it every problem counts as new. With NTFY_TOPIC set (a repository
+ * secret) the same text is pushed there too, and once more when a problem is over.
+ *   node scripts/deploy-health.mjs [--site https://…] [--deploy success] [--build <id>] [--state health.json]
+ *   (GH_TOKEN, GITHUB_REPOSITORY, NTFY_TOPIC, SNAPSHOT_REFUSED, DEPLOY_REF)
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MIN = 60000, H = 60 * MIN;
-export const SNAPSHOT_MAX = 2 * H, TIMER_MAX = 75 * MIN, LB_MAX = 2 * H, CARRIED_SHARE = 0.5;
-/**
- * Whether a run at `now` raises the alarm about something `age` ms old that must be under `limit`: in the first `window`
- * past the limit (one run's worth: half an hour for the timer's runs, two hours for the backup's), then daily in the
- * first half of the 03:00 UTC hour.
- */
-export const alarm = (age, now, limit, window = 30 * MIN) => {
-  if (!(age >= limit)) return false;
-  const d = new Date(now);
-  return age < limit + window || (d.getUTCHours() === 3 && d.getUTCMinutes() < 30);
-};
+export const SNAPSHOT_MAX = 2 * H, TIMER_MAX = 75 * MIN, LB_MAX = 2 * H, CARRIED_SHARE = 0.5, AHEAD_MAX = 10 * MIN, PART_MAX = 6 * H;
+export const AGAIN = 6 * H, DAILY = 24 * H;
+const SLACK = 10 * MIN;   // the runs come half an hour apart, give or take a few minutes: due now rather than half an hour late
 const ago = (ms) => (ms >= 2 * H ? `${(ms / H).toFixed(1)} h` : `${Math.round(ms / MIN)} min`);
 /** The perps leaderboard as the live home.json sums it up (lb: builtAt, cov) → { age, what } when it is stale: not rebuilt
  *  for LB_MAX (the build fails on every run and keep-live sends the published file out again), or most of its rows carried
- *  from earlier builds for that long (the build runs, its reads fail); null when fine or unknown */
+ *  from earlier builds for that long (the build runs, its reads fail); or built in the future, which would pass for fresh
+ *  whatever its age. null when fine or unknown */
 export const leaderboardProblem = (lb, now) => {
   if (!lb || !(lb.builtAt > 0)) return null;
   const age = now - lb.builtAt;
+  if (age < -AHEAD_MAX) return { age, what: `the perps leaderboard on the site says it was built ${ago(-age)} from now: nothing can tell how old it is` };
   if (age >= LB_MAX) return { age, what: `the perps leaderboard on the site is ${ago(age)} old: the perps build has failed on every run since (the published file goes out again; see the "Build perps snapshot" step)` };
   const c = lb.cov;
   // most rows carried: for how long the leaderboard has gone without a build mostly its own (fullAt). The oldest carried
@@ -45,45 +50,136 @@ export const leaderboardProblem = (lb, now) => {
   }
   return null;
 };
-/** Whether this run raises the timer's alarm: every scheduled run while the timer is silent past TIMER_MAX (the two-hourly
- *  backup, which GitHub often drops, may be the only runs left), any other run once past it, then daily */
-export const timerAlarm = (age, now, event) => (event === 'schedule' ? age >= TIMER_MAX : alarm(age, now, TIMER_MAX));
 
-async function main(argv) {
-  const at = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
-  const site = String(at('--site', 'https://meridian.thedatahub.xyz')).replace(/\/+$/, ''), event = at('--event', ''), deploy = at('--deploy', '');
-  const now = Date.now(), bad = [];
-  try {
-    const r = await fetch(`${site}/data/predict-status.json?t=${now}`, { signal: AbortSignal.timeout(30000), headers: { 'cache-control': 'no-cache' } });
-    // the host answers a missing file with the site's page (status 200): only JSON counts
-    const b = r.ok && /json/i.test((r.headers && r.headers.get && r.headers.get('content-type')) || '') ? Number((await r.json()).builtAt) : 0;
-    if (!(b > 0)) { console.warn(`::warning::the live predict-status.json gave no build time (HTTP ${r.status})`); if (alarm(Infinity, now, SNAPSHOT_MAX)) bad.push('the live predict-status.json gives no build time: neither the Predict pages nor this check can tell how old the snapshot is'); }
-    else {
-      const age = now - b; console.log(`Predict snapshot live: built ${ago(age)} ago`);
-      if (alarm(age, now, SNAPSHOT_MAX)) bad.push(deploy && deploy !== 'success' ? `the Predict snapshot on the site is ${ago(age)} old, and this run's deploy did not succeed (${deploy}): the deploys may be what stopped, not the snapshot machine` : `the Predict snapshot on the site is ${ago(age)} old: the snapshot machine has stopped publishing (Mac mini: its launchd job, its push to MeridianData-snapshots, or the machine itself)`);
-    }
-  } catch (e) { console.warn(`::warning::the live predict-status.json was not read: ${e.message}`); }
-  try {
-    const r = await fetch(`${site}/data/home.json?t=${now}`, { signal: AbortSignal.timeout(30000), headers: { 'cache-control': 'no-cache' } });
-    const j = r.ok && /json/i.test((r.headers && r.headers.get && r.headers.get('content-type')) || '') ? await r.json() : null;
-    if (!j || !j.lb) console.warn('::warning::the live home.json sums up no leaderboard: its age was not checked');
-    else { console.log(`perps leaderboard live: built ${ago(now - j.lb.builtAt)} ago`); const p = leaderboardProblem(j.lb, now); if (p && alarm(p.age, now, LB_MAX)) bad.push(p.what); }
-  } catch (e) { console.warn(`::warning::the live home.json was not read: ${e.message}`); }
-  if (process.env.GH_TOKEN && process.env.GITHUB_REPOSITORY) {
-    try {
-      const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/workflows/pages.yml/runs?event=workflow_dispatch&per_page=1`, { signal: AbortSignal.timeout(30000), headers: { authorization: `Bearer ${process.env.GH_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' } });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const run = ((await r.json()).workflow_runs || [])[0];
-      const age = run ? now - Date.parse(run.created_at) : Infinity;
-      console.log(`last run dispatched by the timer: ${run ? ago(age) + ' ago' : 'none'}`);
-      if (timerAlarm(age, now, event)) bad.push(`the Cloudflare timer (cron/) has not dispatched a deploy for ${run ? ago(age) : 'ever'}: check the meridiandatahub-cron Worker's Cron Trigger and its DISPATCH_TOKEN`);
-    } catch (e) { console.warn(`::warning::the timer's runs were not read: ${e.message}`); }
+/** The problems open in a state file as it was read ({} for none, or one that cannot be read) */
+const openOf = (state) => (state && state.v === 1 && state.open && typeof state.open === 'object' ? state.open : {});
+// what a check is called once it is fine again (a part of the Predict build by its own name)
+const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy' };
+/**
+ * What this run says about what it found, and the state the next run goes by. `found`: check → the problem in words, or
+ * null when it is in order; a check that could not be made is left out, and a problem open there stays open, unsaid either
+ * way. `prev`: the last run's state ({ v: 1, open: { check: { since, said, n } } }: seen since, last told at, how often);
+ * without a readable one every problem is new. A problem is told when it is first seen (a part of the Predict build once it
+ * has failed for PART_MAX), again after AGAIN, then every DAILY. → { alarm, quiet, over, state }, the first three in words
+ */
+export function judge(prev, found, now) {
+  const was = openOf(prev), open = {}, alarm = [], quiet = [], over = [];
+  for (const name of Object.keys(was)) if (!(name in found)) open[name] = was[name];
+  for (const [name, what] of Object.entries(found)) {
+    const e = was[name] && was[name].since <= now ? was[name] : null, n = e && e.n > 0 && e.said <= now ? e.n : 0;
+    if (!what) { if (n) over.push(`${NAMES[name] || 'the Predict build\'s ' + name} (after ${ago(now - e.since)})`); continue; }
+    const since = e ? e.since : now;
+    const due = n ? now - e.said >= (n === 1 ? AGAIN : DAILY) - SLACK : now - since >= (/^part /.test(name) ? PART_MAX - SLACK : 0);
+    open[name] = due ? { since, said: now, n: n + 1 } : { since, said: n ? e.said : 0, n };
+    (due ? alarm : quiet).push(what + (now - since >= MIN ? ` (first seen ${ago(now - since)} ago)` : ''));
   }
-  if (!bad.length) return;
-  for (const b of bad) console.error(`::error::${b}`);
-  const topic = process.env.NTFY_TOPIC;
-  if (topic) { try { await fetch(`${String(process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '')}/${encodeURIComponent(topic)}`, { method: 'POST', body: bad.join('\n'), headers: { Title: 'MeridianDataHub: data stopped updating', Tags: 'warning' }, signal: AbortSignal.timeout(15000) }); } catch (_) {} }
-  process.exitCode = 1;
+  return { alarm, quiet, over, state: { v: 1, open } };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).catch((e) => { console.error(`::error::${e.message}`); process.exitCode = 1; });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim().slice(0, 600);   // a line of the log starting with "::" is a command to GitHub
+/** One address, asked up to `tries` times with a pause between (a hiccup of the runner's network is no outage). kind: what
+ *  its content type must name, as the host answers a missing file with the site's page and status 200.
+ *  → { body } (parsed for 'json'), or { error } in words */
+async function read(url, kind, { fetchImpl, pause, tries = 3, headers = {} }) {
+  let error = '';
+  for (let i = 0; i < tries; i++) {
+    if (i) await sleep(pause);
+    try {
+      const r = await fetchImpl(url, { signal: AbortSignal.timeout(15000), headers: Object.assign({ 'cache-control': 'no-cache' }, headers) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const type = (r.headers && r.headers.get('content-type')) || 'no type';
+      if (!type.toLowerCase().includes(kind)) throw new Error(`${type} came back instead of ${kind}`);
+      const text = await r.text(); return { body: kind === 'json' ? JSON.parse(text) : text };
+    } catch (e) { error = e.name === 'TimeoutError' ? 'no answer within 15 s' : e.cause && e.cause.code ? `no answer, ${e.cause.code}` : oneLine(e.message); }
+  }
+  return { error };
+}
+
+/** Everything this run can check on the live site, side by side. → judge's `found` */
+export async function checkSite({ site, deploy, build, refused, runsUrl, token, was = {}, now, fetchImpl, pause, edge, log }) {
+  const found = {}, bad = (what) => what || null;
+  const ask = (rel, kind, tries) => read(`${site}/${rel}?t=${Date.now()}`, kind, { fetchImpl, pause, tries });
+  const status = async () => {
+    const { body: s, error } = await ask('data/predict-status.json', 'json');
+    const b = s ? Number(s.builtAt) : 0, age = now - b;
+    found.status = bad(error ? `the live predict-status.json was not read (${error})`
+      : !(b > 0) ? 'the live predict-status.json gives no build time: neither the Predict pages nor this check can tell how old the snapshot is'
+        : age < -AHEAD_MAX && `the live predict-status.json says it was built ${ago(-age)} from now: the pages and this check take it for fresh whatever its age`);
+    if (found.status) return;
+    log(`Predict snapshot live: built ${ago(Math.max(0, age))} ago`);
+    // (a refused snapshot says why the live one is old: one alarm, not two with different reasons)
+    if (age < SNAPSHOT_MAX) found.age = null;
+    else if (!refused) found.age = deploy && deploy !== 'success' ? `the Predict snapshot on the site is ${ago(age)} old, and this run's deploy did not succeed (${deploy}): the deploys may be what stopped, not the snapshot machine` : `the Predict snapshot on the site is ${ago(age)} old: the snapshot machine has stopped publishing (Mac mini: its launchd job, its push to MeridianData-snapshots, or the machine itself)`;
+    const failed = s.health && Array.isArray(s.health.failed) ? s.health.failed : null;
+    if (!failed) return;
+    for (const name of Object.keys(was)) if (/^part /.test(name)) found[name] = null;
+    for (const p of failed) { const part = String(p).replace(/[^\w-]/g, '').slice(0, 40); found['part ' + part] = `the Predict build cannot read "${part}": those figures are missing or older than the rest (the Data status page says what that means)`; }
+  };
+  const home = async () => {
+    const { body: j, error } = await ask('data/home.json', 'json'), lb = j && j.lb;
+    found.home = bad(error ? `the live home.json was not read (${error})` : !(lb && lb.builtAt > 0) && 'the live home.json sums up no leaderboard: the site has none, or the step that writes the summary fails');
+    if (found.home) return;
+    log(`perps leaderboard live: built ${ago(Math.max(0, now - lb.builtAt))} ago`);
+    const p = leaderboardProblem(lb, now); found.leaderboard = p && p.what;
+  };
+  // after a deploy the edge may answer with the last version for some seconds: what is wrong is asked again until `edge` is up
+  const live = async () => {
+    if (deploy !== 'success') return;
+    found.refused = bad(refused && `the deploy refused the newest Predict snapshot and published the last accepted one: ${refused}`);
+    const until = Date.now() + edge;
+    const settle = async (f) => { for (;;) { const wrong = await f(); if (!wrong || Date.now() >= until) return wrong; await sleep(pause); } };
+    const wrong = (await Promise.all([
+      settle(async () => {
+        const { body, error } = await ask('', 'html', 1); if (error) return `index.html: ${error}`;
+        const id = (/<meta name="md-build" content="([^"]*)">/.exec(body) || [])[1];
+        return build && id !== build && `index.html carries build ${oneLine(id || 'none')}, not this run's ${build}`;
+      }),
+      ...[['js/app.js', 'javascript'], ['data/leaderboard.json', 'json'], ['data/predict.json', 'json']].map(([rel, kind]) => settle(async () => { const { error } = await ask(rel, kind, 1); return error && `${rel}: ${error}`; })),
+    ])).filter(Boolean);
+    found.live = bad(wrong.length && `the site is not as this run deployed it: ${wrong.join('; ')}`);
+    if (!wrong.length) log(`the deploy is live${build ? ': build ' + build : ''}`);
+  };
+  const timer = async () => {
+    if (!token || !runsUrl) return;
+    const { body: j, error } = await read(runsUrl, 'json', { fetchImpl, pause, headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' } });
+    if (error) { log(`::warning::the timer's runs were not read: ${error}`); return; }
+    const run = ((j && j.workflow_runs) || [])[0], age = run ? now - Date.parse(run.created_at) : Infinity;
+    log(`last run dispatched by the timer: ${run ? ago(Math.max(0, age)) + ' ago' : 'none'}`);
+    found.timer = bad(age >= TIMER_MAX && `the Cloudflare timer (cron/) has ${run ? 'not dispatched a deploy for ' + ago(age) : 'never dispatched a deploy'}: check the meridiandatahub-cron Worker's Cron Trigger and its DISPATCH_TOKEN`);
+  };
+  await Promise.all([status(), home(), live(), timer()]);
+  return found;
+}
+
+/** → the exit code: 1 when this run raises an alarm. The rest is for the tests: a stand-in fetch, no pauses, a clock */
+export async function main(argv, { env = process.env, fetchImpl = globalThis.fetch, pause = 5000, edge = 75000, now = Date.now(), log = console.log } = {}) {
+  const at = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
+  const stateFile = at('--state', ''); let prev = null;
+  if (stateFile) try { prev = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (_) { log('no state from an earlier run: every problem counts as new'); }
+  if (env.DEPLOY_REF) log(`::warning::DEPLOY_REF is set: the site's code stays at ${oneLine(env.DEPLOY_REF)}, and nothing pushed since goes out until the variable is deleted`);
+  const deploy = at('--deploy', '');
+  const found = await checkSite({
+    site: String(at('--site', 'https://meridian.thedatahub.xyz')).replace(/\/+$/, ''), deploy, build: at('--build', ''),
+    refused: deploy === 'success' ? oneLine(env.SNAPSHOT_REFUSED || '') : '',   // (a deploy that failed published nothing in its place)
+    runsUrl: env.GITHUB_REPOSITORY && `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/pages.yml/runs?event=workflow_dispatch&per_page=1`, token: env.GH_TOKEN,
+    was: openOf(prev), now, fetchImpl, pause, edge, log,
+  });
+  const { alarm, quiet, over, state } = judge(prev, found, now);
+  if (stateFile) try { fs.writeFileSync(stateFile, JSON.stringify(state)); } catch (e) { log(`::warning::the state was not kept (${e.message}): the next run tells every problem again`); }
+  for (const b of quiet) log(`::warning::no alarm this time: ${b}`);
+  for (const b of over) log(`fine again: ${b}`);
+  for (const b of alarm) log(`::error::${b}`);
+  const push = async (title, tag, lines) => {
+    if (!env.NTFY_TOPIC || !lines.length) return;
+    try {
+      const r = await fetchImpl(`${String(env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '')}/${encodeURIComponent(env.NTFY_TOPIC)}`, { method: 'POST', body: lines.join('\n'), headers: { Title: title, Tags: tag }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    } catch (e) { log(`::warning::ntfy did not take the message: ${oneLine(e.message)}`); }
+  };
+  await push('MeridianDataHub: the site needs a look', 'warning', alarm);
+  await push('MeridianDataHub: fine again', 'white_check_mark', over);
+  return alarm.length ? 1 : 0;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { console.error(`::error::${e.message}`); process.exitCode = 1; });

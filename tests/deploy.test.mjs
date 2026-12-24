@@ -1,17 +1,17 @@
 // The deploy's own scripts: the Predict snapshot gate (scripts/check-snapshot.mjs), the files a failed build takes from the
-// live site (scripts/keep-live.mjs, against a fake fetch) and when the health job raises the alarm
-// (scripts/deploy-health.mjs), and the versioned addresses of the scripts and stylesheets (scripts/version-assets.mjs).
-// No network.
+// live site (scripts/keep-live.mjs, against a fake fetch) and the versioned addresses of the scripts and stylesheets
+// (scripts/version-assets.mjs), and what the workflow's steps hand each other. The health job after it has a file of its
+// own (deploy-health.test.mjs). No network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-import { pick, problems, excludedWallets, MAX_FILES, NAME } from '../scripts/check-snapshot.mjs';
+import { pick, problems, usage, excludedWallets, MAX_FILES, MAX_AGE, NEAR, NAME } from '../scripts/check-snapshot.mjs';
 import { keepLeaderboard, keepFx } from '../scripts/keep-live.mjs';
-import { alarm, SNAPSHOT_MAX, TIMER_MAX, LB_MAX, leaderboardProblem, timerAlarm } from '../scripts/deploy-health.mjs';
 import { versionPage, unversioned, buildId, stampBuild } from '../scripts/version-assets.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'md-deploy-'));
@@ -56,6 +56,102 @@ test('the snapshot gate refuses what is not JSON, too big, too many, or without 
   const many = Array.from({ length: MAX_FILES + 1 }, (_, i) => ({ name: `bettors/${i}.json`, size: 2, text: '{}' }));
   assert.match(problems([ok].concat(many)).join(), new RegExp(`${MAX_FILES + 2} files, more than`));
   assert.match(problems([ok, { name: 'bettors/a.json', size: 140e6, text: '{}' }, { name: 'bettors/b.json', size: 20e6, text: '{}' }]).join(), /MB in all, more than/);
+});
+
+// a small but whole snapshot, as the builder writes one: two bettors, a maker, two questions, three predictions
+const DAY = 86400000, C = (n) => '0x' + String(n).repeat(64).slice(0, 64), pid = (n) => '0x' + (n + 'f').repeat(64).slice(0, 64);
+const snap = (builtAt, over = {}) => {
+  const ids = [pid(1), pid(2), pid(3)], health = { complete: true, failed: [] }, o = {
+    'predict.json': { builtAt, predictions: 300, questionsFile: 'predict-questions.json', health, agg: { bettors: [{ address: W(1) }, { address: W(2) }], makers: [{ address: W(3) }], tape: [{ id: ids[0] }], bigBets: [{ id: ids[1] }], bigWins: [] } },
+    'predict-status.json': { builtAt, predictions: 300, health },
+    'predict-questions.json': { builtAt, questionsWithOi: [{ id: C(7) }, { id: C(8) }] },
+    'predict-ideas.json': { builtAt, ideas: [{ id: ids[2] }] },
+  };
+  for (const n of [1, 2, 3]) o[`bettors/${W(n)}.json`] = { address: W(n) };
+  for (const n of [7, 8]) o[`questions/${C(n)}.json`] = { id: C(n) };
+  for (const id of ids) { const f = `slips/${id.slice(2, 4)}.json`; (o[f] = o[f] || { slips: {} }).slips[id] = { t: 1 }; }
+  for (const [k, v] of Object.entries(over)) { if (v === null) delete o[k]; else o[k] = Object.assign({}, o[k], v); }
+  return o;
+};
+const files = (o) => Object.entries(o).map(([name, v]) => { const text = JSON.stringify(v); return { name, size: text.length, text }; });
+
+test('the snapshot gate refuses one that is incomplete, old, from the future, in parts of different builds or lacking what it names', () => {
+  const now = Date.UTC(2026, 11, 24, 12, 18), at = now - 9 * 60000, why = (o, opts) => problems(files(o), null, Object.assign({ now }, opts)).join(' | ');
+  assert.equal(why(snap(at)), '', 'a whole one passes');
+  assert.match(why(snap(at, { 'predict-status.json': { health: { complete: false, failed: [] } } })), /^it says it is incomplete/);
+  assert.match(why(snap(at, { 'predict.json': { health: { complete: false } } })), /^it says it is incomplete/);
+  // its age: a week at most, and no build time still to come
+  assert.equal(why(snap(now - MAX_AGE + 60000)), ''); assert.match(why(snap(now - MAX_AGE - DAY)), /^built 8\.0 days ago: none over 7 days old is taken$/);
+  assert.equal(why(snap(now + 8 * 60000)), '', 'a clock a little ahead'); assert.match(why(snap(Date.UTC(2031, 0, 1))), /^built 2031-01-01T00:00Z, which is still to come/);
+  // parts of two builds
+  assert.match(why(snap(at, { 'predict-questions.json': { builtAt: at - 1800000 } })), /^its parts were built at different times: predict\.json 2026-12-24T12:09Z.*predict-questions\.json 2026-12-24T11:39Z/);
+  // what it names and does not hold, by number: no address goes into the log
+  const lack = why(snap(at, { [`bettors/${W(2)}.json`]: null })); assert.equal(lack, 'it lacks 1 of the 3 wallet files it names'); assert.ok(!lack.includes('0x'));
+  assert.equal(why(snap(at, { [`bettors/${W(3)}.json`]: null })), 'it lacks 1 of the 3 wallet files it names', 'a maker\'s too');
+  assert.equal(why(snap(at, { [`questions/${C(8)}.json`]: null })), 'it lacks 1 of the 2 question files it names');
+  assert.equal(why(snap(at, { [`slips/${pid(3).slice(2, 4)}.json`]: null })), 'it lacks 1 of the 3 slip files it names');
+  assert.equal(why(snap(at, { [`slips/${pid(1).slice(2, 4)}.json`]: { slips: null } })), '', 'one prediction missing in its file stops no deploy');
+  // odd values break nothing
+  for (const odd of [{ builtAt: 1e99 }, { builtAt: 'x' }, { builtAt: at, agg: { bettors: 'x', makers: [null, 5], tape: {} } }]) assert.equal(typeof why(snap(at, { 'predict.json': odd })), 'string');
+});
+
+test('the snapshot gate compares with the last accepted one: no step back, no sharp drop, unless it is meant', () => {
+  const now = Date.UTC(2026, 11, 24, 12, 18), at = now - 9 * 60000, last = { builtAt: at - 3600000, predictions: 300, bettors: 2 };
+  const why = (o, opts) => problems(files(o), null, Object.assign({ now, last }, opts)).join(' | '), less = (n) => ({ 'predict.json': { predictions: n } });
+  assert.equal(why(snap(at)), ''); assert.equal(why(snap(at, less(285))), '', '5% fewer: still taken');
+  assert.match(why(snap(at, less(284))), /^284 predictions, where the last accepted one had 300 \(if that is meant, run the workflow once by hand with accept_drop ticked\)$/);
+  assert.match(why(snap(at), { last: { builtAt: at, predictions: 300, bettors: 3 } }), /^2 bettors, where the last accepted one had 3/);
+  assert.match(why(snap(at - 2 * 3600000)), /^built 2026-12-24T10:09Z, before the last accepted one \(2026-12-24T11:09Z\)/, 'an old copy pushed again');
+  assert.equal(why(snap(at), { last: { builtAt: at, predictions: 300, bettors: 2 } }), '', 'the same one again (the machine missed a build)');
+  assert.equal(why(snap(at - 2 * 3600000, less(100)), { acceptDrop: true }), '', 'meant: let through');
+  assert.match(why(snap(at, { ...less(100), 'predict-status.json': { health: { complete: false } } }), { acceptDrop: true }), /incomplete/, 'which waives the comparison only');
+});
+
+const GATE = path.join(root, 'scripts/check-snapshot.mjs');
+/** The gate as the workflow's step runs it: a checkout, data/ and the kept copy as folders → what it did */
+const gate = (dir, checkout, { accept = '', args } = {}) => {
+  const from = path.join(dir, '.snap-repo'), to = path.join(dir, 'data'), kept = path.join(to, 'cache/predict-accepted'), out = path.join(dir, 'output'); fs.rmSync(from, { recursive: true, force: true });
+  fs.mkdirSync(from, { recursive: true }); for (const [k, v] of Object.entries(checkout)) put(from, k, typeof v === 'string' ? v : JSON.stringify(v)); fs.writeFileSync(out, '');
+  const r = spawnSync(process.execPath, [GATE, '--from', from, '--to', to].concat(args || ['--accepted', kept]), { encoding: 'utf8', env: Object.assign({}, process.env, { GITHUB_OUTPUT: out, ACCEPT_DROP: accept }) });
+  const read = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) { return null; } };
+  return { code: r.status, log: r.stdout + r.stderr, output: fs.readFileSync(out, 'utf8'), live: read(path.join(to, 'predict.json')), kept: read(path.join(kept, 'predict.json')), keptDir: kept, to };
+};
+
+test('a refused snapshot is replaced by the last accepted one, which is kept a few times a day; without one the run fails', () => {
+  const dir = tmp(), t0 = Date.now() - 5 * 3600000, bad = (at) => snap(at, { [`bettors/${W(2)}.json`]: null });
+  // no copy yet: a refusal stops the run, as before
+  const first = gate(dir, bad(t0)); assert.equal(first.code, 1); assert.match(first.log, /::error::Predict snapshot refused: it lacks 1 of the 3 wallet files/); assert.match(first.log, /::error::and no earlier accepted Predict snapshot can go out instead \(none is kept\)/); assert.equal(first.live, null);
+  // the first accepted one is kept, one half an hour newer is not, one four hours newer is
+  const a = gate(dir, snap(t0)); assert.equal(a.code, 0, a.log); assert.equal(a.output, 'keep=true\n'); assert.equal(a.kept.builtAt, t0); assert.match(a.log, /of its limits: 12 of 8000 files \(0 %\), 0\.0 of 150\.0 MB \(0 %\), 0\.0 of 25\.0 MB in one file \(0 %\)/); assert.ok(!/::warning::/.test(a.log), a.log);
+  const b = gate(dir, snap(t0 + 1800000)); assert.equal(b.output, ''); assert.equal(b.kept.builtAt, t0); assert.equal(b.live.builtAt, t0 + 1800000);
+  const c = gate(dir, snap(t0 + 4 * 3600000)); assert.equal(c.output, 'keep=true\n'); assert.equal(c.kept.builtAt, t0 + 4 * 3600000);
+  // refused: the kept one goes out, whole, in place of it, with the reason for the health job
+  fs.rmSync(path.join(dir, 'data/predict.json')); const d = gate(dir, bad(t0 + 4.5 * 3600000)); assert.equal(d.code, 0, d.log); assert.equal(d.live.builtAt, t0 + 4 * 3600000);
+  assert.ok(fs.existsSync(path.join(d.to, `bettors/${W(2)}.json`))); assert.match(d.log, /::warning::Predict snapshot refused: it lacks 1 of the 3 wallet files/); assert.ok(!/::error::/.test(d.log));
+  assert.match(d.output, /^refused=it lacks 1 of the 3 wallet files it names \(the one published was built 20\S+Z, 1\.0 h ago\)\n$/); assert.equal(d.kept.builtAt, t0 + 4 * 3600000, 'the copy stays as it is');
+  // an empty repository, a file that is not JSON, one that cannot be read at all: the same
+  for (const checkout of [{}, { 'predict.json': '<!doctype html>' }]) { const r = gate(dir, checkout); assert.equal(r.code, 0, r.log); assert.match(r.output, /^refused=[^\n]+\n$/); }
+  // a real drop, let through once by hand, becomes the new measure at once
+  const small = (at) => snap(at, { 'predict.json': { predictions: 100 } }); assert.equal(gate(dir, small(t0 + 4.6 * 3600000)).live.builtAt, t0 + 4 * 3600000);
+  const forced = gate(dir, small(t0 + 4.6 * 3600000), { accept: 'true' }); assert.equal(forced.live.predictions, 100); assert.equal(forced.output, 'keep=true\n'); assert.equal(gate(dir, small(t0 + 4.7 * 3600000)).live.predictions, 100);
+  // a copy that came back in part is not published
+  fs.rmSync(path.join(forced.keptDir, `bettors/${W(1)}.json`)); const e = gate(dir, {}); assert.equal(e.code, 1); assert.match(e.log, /can go out instead \(it lacks 1 of the 3 wallet files it names\): nothing is deployed/);
+  // the old call, without a copy: as before
+  const plain = gate(tmp(), snap(t0), { args: [] }); assert.equal(plain.code, 0); assert.equal(plain.output, ''); assert.equal(plain.kept, null);
+});
+
+test('what a refused snapshot says of itself stays on one line, in the log and in the step\'s outputs', () => {
+  const dir = tmp(), at = Date.now() - 600000; gate(dir, snap(at));
+  const r = gate(dir, { 'predict.json': { builtAt: at, error: 'Error: x\r::error::y', agg: null }, 'predict-status.json': { builtAt: at } });
+  assert.equal(r.code, 0); assert.equal(r.output.split('\n').length, 2, JSON.stringify(r.output)); assert.ok(!/\r/.test(r.output) && !/(^|\r|\n)::error::y/.test(r.log), JSON.stringify(r.log));
+});
+
+test('the snapshot\'s limits are told from 70 percent on', () => {
+  const list = (n, size) => Array.from({ length: n }, () => ({ size }));
+  assert.deepEqual(usage(list(MAX_FILES * NEAR, 1)).map((u) => u.share >= NEAR), [true, false, false]);
+  assert.deepEqual(usage(list(6, 18e6)).map((u) => u.share >= NEAR), [false, true, true]); assert.deepEqual(usage(list(2297, 16e3)).map((u) => u.share >= NEAR), [false, false, false], 'as it is today');
+  const dir = tmp(), at = Date.now() - 600000, r = gate(dir, snap(at, { 'slips/00.json': { pad: 'x'.repeat(18e6) } })); assert.equal(r.code, 0, r.log.slice(0, 400));
+  assert.match(r.log, /::warning::the Predict snapshot has reached 72 % of a limit \(18\.0 of 25\.0 MB in one file\)/);
 });
 
 const fakeSite = (files) => async (url) => {
@@ -107,39 +203,6 @@ test('an exchange-rate source this run did not write comes from the live site, w
   assert.equal(await keepFx({ site, data: d, fetchImpl: fakeSite(live) }), null);
 });
 
-test('the health check raises the alarm once when data goes stale, then daily, never on every run', () => {
-  const H = 3600000, M = 60000; const at = (h, m) => Date.UTC(2026, 9, 24, h, m);
-  assert.equal(alarm(1.9 * H, at(12, 14), SNAPSHOT_MAX), false);
-  assert.equal(alarm(2 * H + 10 * M, at(12, 14), SNAPSHOT_MAX), true, 'the first run past two hours');
-  assert.equal(alarm(2 * H + 40 * M, at(12, 44), SNAPSHOT_MAX), false, 'the next run stays quiet');
-  assert.equal(alarm(15 * H, at(3, 14), SNAPSHOT_MAX), true, 'daily, early in the 03:00 UTC hour');
-  assert.equal(alarm(15 * H, at(3, 44), SNAPSHOT_MAX), false, 'once a day, not every run of that hour');
-  assert.equal(alarm(NaN, at(3, 14), SNAPSHOT_MAX), false, 'no age read: no alarm');
-  // the timer, judged on the two-hourly backup runs: one of them falls in a two-hour window
-  assert.equal(alarm(80 * M, at(13, 29), TIMER_MAX, 2 * H + 5 * M), true);
-  assert.equal(alarm(3.5 * H, at(15, 29), TIMER_MAX, 2 * H + 5 * M), false);
-  assert.equal(alarm(Infinity, at(3, 29), TIMER_MAX, 2 * H + 5 * M), true, 'never dispatched: daily');
-  // the timer: every scheduled run while it is silent (GitHub drops most of them); a push run once, then daily
-  assert.equal(timerAlarm(5 * H, at(15, 29), 'schedule'), true); assert.equal(timerAlarm(60 * M, at(15, 29), 'schedule'), false);
-  assert.equal(timerAlarm(80 * M, at(15, 2), 'push'), true); assert.equal(timerAlarm(5 * H, at(15, 2), 'push'), false);
-  assert.equal(timerAlarm(2 * M, at(15, 16), 'workflow_dispatch'), false, 'a run the timer dispatched');
-});
-
-test('the leaderboard on the site goes stale: its file not rebuilt, or most of its rows carried, for two hours', () => {
-  const H = 3600000, now = Date.UTC(2026, 9, 24, 20, 14);
-  assert.equal(leaderboardProblem({ builtAt: now - H, cov: { rows: 380, carried: 2, oldest: now - 3 * H } }, now), null, 'a few rows carried: fine');
-  const old = leaderboardProblem({ builtAt: now - 3 * H, cov: { rows: 380, carried: 0 } }, now);
-  assert.match(old.what, /3\.0 h old: the perps build has failed on every run/); assert.equal(old.age, 3 * H);
-  const carried = leaderboardProblem({ builtAt: now - 10 * 60000, cov: { rows: 380, carried: 300, oldest: now - LB_MAX - 60000 } }, now);
-  assert.match(carried.what, /300 of the leaderboard's 380 rows are carried/);
-  assert.equal(leaderboardProblem({ builtAt: now - 10 * 60000, cov: { rows: 380, carried: 300, oldest: now - H } }, now), null, 'carried, but not yet for two hours');
-  // with fullAt (the last build mostly its own): its age, which only grows, not the oldest row's, which levels off
-  const lev = leaderboardProblem({ builtAt: now - 10 * 60000, fullAt: now - 3 * H, cov: { rows: 380, carried: 300, oldest: now - H } }, now);
-  assert.match(lev.what, /none of the builds since 3\.0 h ago built most of them/); assert.equal(lev.age, 3 * H);
-  assert.equal(leaderboardProblem({ builtAt: now - 10 * 60000, fullAt: now - H, cov: { rows: 380, carried: 300, oldest: now - 5 * H } }, now), null, 'a build mostly its own an hour ago: fine');
-  assert.equal(leaderboardProblem(null, now), null); assert.equal(leaderboardProblem({}, now), null);
-});
-
 test('the deploy action is told the wrangler that npm ci installed (any other one it would install itself, with the token set)', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const want = String((pkg.devDependencies || {}).wrangler || (pkg.dependencies || {}).wrangler || '').replace(/^[~^]/, '');
@@ -171,4 +234,36 @@ test('every page asks for the site\'s scripts and stylesheets by their content (
   assert.throws(() => stampBuild(out, id), /no <meta name="md-build">/);
   assert.deepEqual(unversioned(page, hashOf), ['css/app.css (want ?v=bbbbbbbbbb)', 'js/app.js (want ?v=aaaaaaaaaa)', 'js/share.js?v=old (want ?v=cccccccccc)']);
   assert.throws(() => versionPage('<script src="js/gone.js"></script>', hashOf), /js\/gone\.js is referenced but not there/);
+});
+
+test('the version step hands the build id to the health job; without a place for it the deploy goes on', () => {
+  const dir = tmp(), out = path.join(dir, 'output'); put(dir, 'dist/js/app.js', 'x'); put(dir, 'dist/index.html', '<meta name="md-build" content="dev"><script defer src="js/app.js"></script>');
+  const step = (to) => spawnSync(process.execPath, [path.join(root, 'scripts/version-assets.mjs'), '--dist', path.join(dir, 'dist')], { encoding: 'utf8', env: Object.assign({}, process.env, { GITHUB_OUTPUT: to }) });
+  assert.equal(step(out).status, 0); const id = /content="([0-9a-f]{12})"/.exec(fs.readFileSync(path.join(dir, 'dist/index.html'), 'utf8'))[1];
+  assert.equal(fs.readFileSync(out, 'utf8'), `build=${id}\n`);
+  const none = step(dir); assert.equal(none.status, 0, none.stderr); assert.match(none.stdout, /::warning::the build id was not passed on/);   // a folder: not writable as a file
+  assert.equal(step('').status, 0);
+});
+
+test('the workflow: what one step hands to another, and the way back', () => {
+  const y = fs.readFileSync(path.join(root, '.github/workflows/pages.yml'), 'utf8').replace(/\r/g, '');
+  const at = (name) => { const i = y.indexOf(`- name: ${name}`); assert.ok(i > 0, name); return i; }, step = (name) => { const s = y.slice(at(name)); return s.slice(0, s.slice(1).search(/\n {6}- |\n {2}\w+:/) + 1); };
+  const [deploy, health] = [y.slice(y.indexOf('\n  deploy:'), y.indexOf('\n  health:')), y.slice(y.indexOf('\n  health:'), y.indexOf('\n  keepalive:'))];
+  // the version that goes out: main, or the one DEPLOY_REF names; the health job's scripts always come from main
+  assert.match(deploy, /uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+ref: \$\{\{ vars\.DEPLOY_REF \|\| github\.ref \}\}/); assert.ok(!/^\s+ref:/m.test(health));
+  // the outputs the health job reads, each from the step whose script writes it
+  assert.match(deploy, /build: \$\{\{ steps\.assets\.outputs\.build \}\}\n\s+refused: \$\{\{ steps\.snapshot\.outputs\.refused \}\}/);
+  assert.match(step('Versioned scripts and stylesheets'), /id: assets\n\s+run: node scripts\/version-assets\.mjs --dist dist/);
+  const gateStep = step('Add the Predict snapshot (data/predict.json, bettors/, questions/, slips/)'); assert.match(gateStep, /id: snapshot\n/);
+  for (const n of ['build', 'refused']) assert.ok(health.includes(`\${{ needs.deploy.outputs.${n} }}`), n);
+  // the accepted snapshot: one folder in all three places, restored before the gate and kept after the deploy, never published
+  const kept = /--accepted (\S+)/.exec(gateStep)[1]; assert.match(kept, /^data\/cache\//); assert.ok(step('Assemble the site (dist/)').includes('rm -rf dist/data/cache'));
+  for (const n of ['Restore the last accepted Predict snapshot', 'Keep the accepted Predict snapshot']) { assert.ok(step(n).includes(`path: ${kept}\n`), n); assert.match(step(n), /continue-on-error: true/); }
+  assert.ok(at('Restore the last accepted Predict snapshot') < at('Add the Predict snapshot') && at('Deploy to Cloudflare') < at('Keep the accepted Predict snapshot')); assert.match(step('Keep the accepted Predict snapshot'), /if: steps\.snapshot\.outputs\.keep == 'true'/);
+  // the health job's state: kept also when the check raised its alarm (its step fails then)
+  const [file] = /health\.json/.exec(step('The site answers and its data is fresh')); for (const n of ['Restore what the last run found', 'Keep what this run found']) assert.ok(step(n).includes(`path: ${file}\n`), n); assert.match(step('Keep what this run found'), /if: always\(\)/);
+  // every action by its commit, every script there, and nothing from outside pasted into a command
+  for (const [, ref] of y.matchAll(/uses: [^@\s]+@(\S+)/g)) assert.match(ref, /^[0-9a-f]{40}$/); for (const [, f] of y.matchAll(/node (scripts\/[\w-]+\.mjs)/g)) assert.ok(fs.existsSync(path.join(root, f)), f);
+  const runs = Array.from(y.matchAll(/^( +)run: (.*(?:\n\1 .*|\n *(?=\n))*)/gm), (m) => m[2]); assert.ok(runs.length >= 15 && runs.some((r) => /DEPLOY_REF is set/.test(r)), 'the commands, those of several lines included');
+  for (const r of runs) assert.ok(!/\$\{\{ *(vars|inputs|secrets|github\.(event|ref|head)|needs\.\w+\.outputs|steps)/.test(r), r);
 });

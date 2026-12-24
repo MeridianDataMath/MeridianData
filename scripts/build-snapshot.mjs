@@ -12,7 +12,7 @@
  *   node scripts/build-snapshot.mjs                 # both
  *   node scripts/build-snapshot.mjs --perps         # leaderboard only (what GitHub Actions runs: the Predict API
  *                                                   #   returns 403 to datacenter IPs, so that snapshot is built on a PC)
- *   node scripts/build-snapshot.mjs --predict --out <dir>
+ *   node scripts/build-snapshot.mjs --predict --out <dir>   # stops after 55 minutes (--max-min <n>: another limit)
  *
  * The pure helpers below are exported for tests/snapshot-build.test.mjs; importing this file builds and writes nothing.
  */
@@ -68,14 +68,20 @@ const readCache = () => { try { return JSON.parse(fs.readFileSync(cacheFile, 'ut
 export const writeAtomic = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); const tmp = `${file}.tmp-${process.pid}`; fs.writeFileSync(tmp, text); fs.renameSync(tmp, file); };
 /** Fields of the price cache replaced, the others kept as they are on disk */
 const updateCache = (fields) => writeAtomic(cacheFile, JSON.stringify(Object.assign(readCache(), fields)));
-async function getJson(url, tries = 3) {
+// Polymarket and Kalshi: what they are asked for is optional, so a try is cut off after 20 seconds (Node itself waits five
+// minutes), and a host that let every try of a request run out is not asked again in this build: its parts are left to
+// the next one, named in health.failed, instead of holding up all the rest
+const silent = new Set();
+export async function getJson(url, tries = 3) {
+  const { host } = new URL(url);
   for (let i = 0; ; i++) {
+    if (silent.has(host)) throw new Error(host + ' does not answer');
     try {
-      const r = await fetch(url, { headers: { accept: 'application/json' } });
+      const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
       if (r.status === 429 || r.status >= 500) throw new Error('HTTP ' + r.status);
       if (!r.ok) return null;
       return await r.json();
-    } catch (e) { if (i >= tries - 1) throw e; await sleep(1500 * (i + 1)); }
+    } catch (e) { if (i >= tries - 1) { if (e && e.name === 'TimeoutError') silent.add(host); throw e; } await sleep(1500 * (i + 1)); }
   }
 }
 const lc = (id) => String(id).toLowerCase();
@@ -1164,22 +1170,34 @@ async function buildPredict() {
   else if (!limit) console.warn('  predict: the prediction cache is kept as it was (this read is incomplete): the next build reads everything again');
   console.log(`wrote ${path.join(outDir, 'predict.json')}: ${norms.length} predictions (API says ${probe}), ${agg.bettors.length} bettors, ${agg.makers.length} makers, ${withOi.length} questions, ${trades.length} trades, ${files} wallet files, ${qfiles} question files, ${P.stats.requests} requests, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }
+/** fetch, with a time limit for the requests that bring none of their own (P.gql's): a server that accepts and never
+ *  answers held each try for five minutes. P.gql asks again after it, as after any network error */
+export const withLimit = (impl, ms = 60000) => (url, opts) => impl(url, opts && opts.signal ? opts : Object.assign({}, opts, { signal: AbortSignal.timeout(ms) }));
+/** How long a whole Predict build may take. One takes a minute or two, the day's full read about five, and one is started
+ *  every 30 minutes (none while another runs): a hung one costs two starts at most, and a day on which the API answers ten
+ *  times slower still gets its snapshots. Without any cached price (a first build, or a lost cache) every prediction is
+ *  priced anew, which can take most of an hour, and the prices are kept only at the end */
+export const PREDICT_MAX = 55 * 60000, PREDICT_MAX_COLD = 2 * 3600000;
 if (doPredict) {
   // one Predict build at a time on this machine: two would read and write the same caches. A lock file beside the price
   // cache, holding its build's process id: one whose process is gone (a build killed, a power cut) is taken over at once
-  // (it kept every build of the next hour from running), one over an hour old too
+  // (it kept every build of the next hour from running), one older than any build may take too (its id is another program's)
   const lock = cacheFile + '.lock';
   try { fs.mkdirSync(path.dirname(lock), { recursive: true }); fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); }
   catch (e) {
     if (e.code !== 'EEXIST') throw e;
     const age = Date.now() - fs.statSync(lock).mtimeMs; let alive = false;
     try { const pid = Number(fs.readFileSync(lock, 'utf8')); if (pid > 0 && pid !== process.pid) { process.kill(pid, 0); alive = true; } } catch (_) {}
-    if (alive && age < 3600000) { console.error(`predict: another build holds ${lock} (${Math.round(age / 60000)} min old); not building`); process.exit(1); }
+    if (alive && age < PREDICT_MAX_COLD + 10 * 60000) { console.error(`predict: another build holds ${lock} (${Math.round(age / 60000)} min old); not building`); process.exit(1); }
     fs.writeFileSync(lock, String(process.pid));
   }
   process.on('exit', () => { try { if (fs.readFileSync(lock, 'utf8') === String(process.pid)) fs.unlinkSync(lock); } catch (_) {} });
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(sig === 'SIGINT' ? 130 : 143));   // through 'exit', which removes the lock
-  try { await buildPredict(); }
+  globalThis.fetch = withLimit(globalThis.fetch);
+  // one end for the whole build, however many requests hang one after another (--max-min <minutes>: another one)
+  const maxMs = args.includes('--max-min') ? Number(args[args.indexOf('--max-min') + 1]) * 60000 : Object.keys(readCache().preds || {}).length ? PREDICT_MAX : PREDICT_MAX_COLD;
+  const late = new Promise((_, no) => setTimeout(() => no(new Error(`the build was stopped after ${Math.round(maxMs / 6000) / 10} minutes: a source is answering too slowly or not at all`)), maxMs).unref());
+  try { await Promise.race([buildPredict(), late]); }
   catch (e) {
     // No agg → the site falls back; the error is published so it can be read without Action logs.
     console.warn('predict snapshot failed:', e && e.stack);

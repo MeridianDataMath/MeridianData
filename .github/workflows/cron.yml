@@ -1,6 +1,7 @@
 # Deploys the site's timer (cron/): a Worker of its own whose Cron Trigger fires at :14 and :44 and dispatches pages.yml
 # (GitHub's own schedule drops most of its runs under load). Runs when cron/ changes, and on demand. Its GitHub token is a
-# secret set in the Cloudflare dashboard (DISPATCH_TOKEN), kept across deploys. Same care as pages.yml: the Cloudflare
+# secret set in the Cloudflare dashboard (DISPATCH_TOKEN), kept across deploys, as is NTFY_TOPIC, the optional one its
+# alarm needs (cron/worker.js). Same care as pages.yml: the Cloudflare
 # token reaches the deploy step only, actions are pinned to commits, wrangler installs from package-lock.json without
 # install scripts (so the action finds it and skips its own `npm i`, which would run with the token set).
 name: Deploy the timer

@@ -1,7 +1,7 @@
 /* MeridianDataHub — Data status (#/status): are the published snapshots fresh, is the exchange answering, and how is it
    set up (its contract, tokens and rate limits)? The perps snapshot is built by GitHub Actions every 30 minutes, the
-   Predict snapshot on a PC (the Predict API refuses datacenter IPs) and pushed to the "snapshots" branch; each carries
-   its own build time, so their age is read from the files. */
+   Predict snapshot on a Mac on a home connection (the Predict API refuses datacenter IPs) and pushed to the repository
+   MeridianData-snapshots; each carries its own build time, so their age is read from the files. */
 (function () {
   const MD = window.MD; const U = MD.util; const A = MD.api; const UI = MD.ui; const h = U.h;
   const isAbort = (e) => e && e.name === 'AbortError';
@@ -27,8 +27,41 @@
   /** A route's cost in rate-limit points: "1", or "1 + 0.1 a row" for a paginated route. */
   const routeCost = (r) => (r.type === 'PAGINATED' ? String(U.num(r.basePoints)) + (U.num(r.pointsPerRow) ? ' + ' + U.num(r.pointsPerRow) + ' a row' : '') : String(U.num(r.fixedPoints)));
 
+  // ---- what the last Predict build says of itself (predict-status.json's health; pure: tests/status.test.mjs) ----
+  // each part scripts/build-snapshot.mjs can name in health.failed: what it is, and what the pages go by without it
+  const PARTS = new Map(Object.entries({
+    prices: ['Polymarket\'s prices at the moment of each bet', 'the newest predictions show no vig yet'],
+    'settlement-times': ['when wins were decided', 'the pages estimate it from the questions\' end'],
+    redemptions: ['when wallets cashed in tokens they had bought', 'the tax center dates those claims by the latest one it knows'],
+    claims: ['the winnings still to claim, by token balance', 'every win Meridian does not mark as claimed counts instead, which can read too high'],
+    'claims-onchain': ['the on-chain check of the winnings still to claim', 'Meridian\'s own balances stand unchecked'],
+    'condition-counts': ['how many questions Meridian lists', 'the count is left out'],
+    questions: ['Meridian\'s list of questions with open interest', 'only some of them are listed, or those of the predictions alone'],
+    'question-sources': ['source links and volumes of some questions', 'left out'],
+    'oi-onchain': ['open interest, read on-chain', 'the pools of the predictions not yet settled stand in, which can read too high'],
+    'relay-fee': ['the fee for sending a question\'s result from Polygon', 'left out'],
+    competitions: ['Meridian\'s competitions', 'left out'],
+    standings: ['the standings of a competition', 'the ones read last are carried over'],
+    'monthly-leaderboard': ['the monthly leaderboard of July to September', 'left out'],
+    matches: ['the matches behind the questions', 'their names and start times are left out'],
+    hot: ['Meridian\'s Hot lists', 'left out'],
+    tags: ['Meridian\'s tags', 'the tag filters are left out'],
+    kalshi: ['the state of the questions from Kalshi', 'left out'],
+    cash: ['the deposits, withdrawals and cash of the wallets', 'left out of their pages'],
+    'tax-rows': ['the tax rows of a wallet with over 600 predictions', 'its tax figures cover the newest ones only'],
+  }));
+  /** The parts that failed in the build, in words (a name without any here as it is); null for a file that does not say */
+  const failedParts = (health) => (health && Array.isArray(health.failed) ? health.failed.map((p) => (PARTS.has(p) ? PARTS.get(p).join(': ') : String(p))) : null);
+  /** The build's comparison of some wallets' PnL with Meridian's own figure, in words; null when it made none */
+  const checkText = (c) => {
+    if (!c || !(c.checked > 0)) return null;
+    const off = Array.isArray(c.off) ? c.off : [], n = (x) => (x == null ? '—' : U.fmtNum(x, 2));
+    return (off.length ? `${off.length} of ${c.checked} wallets compared show another PnL here than on Meridian: ` + off.slice(0, 3).map((x) => `${U.shortAddr(x.address)} ${n(x.site)} here, ${n(x.exchange)} there`).join('; ') + (off.length > 3 ? `; and ${off.length - 3} more` : '')
+      : `the PnL of ${c.checked} wallets is the same here as on Meridian`) + (c.at ? ` · compared ${U.fmtAgo(c.at)}` : '');
+  };
+
   MD.router.pages.status = {
-    tokenKind, routeCost,
+    tokenKind, routeCost, PARTS, failedParts, checkText,
     async mount(root, route, ctx) {
       MD.setTopbar(h('span.title', 'Data status'));
       const perps = h('div.card', UI.loading('Reading the perps snapshot…'));
@@ -37,8 +70,8 @@
       const conf = h('div.card', UI.loading('Reading the exchange\'s configuration…'));
       U.replace(root, h('div.page', h('div.stack',
         h('div.card', h('h1', { style: { margin: '0 0 6px', fontSize: '20px' } }, 'Is the data current?'),
-          h('p.muted', { style: { margin: 0, maxWidth: '820px' } }, 'Live pages (accounts, dashboard, order books) read the exchange directly. The leaderboard, copyability scores and the Predict section read published snapshots: the perps one is rebuilt by GitHub Actions every 30 minutes, the Predict one every 30 minutes on the site owner\'s PC (the Predict API refuses requests from datacenter addresses), and both are published with the site. This page shows how old each one is right now.')),
-        h('div.grid.cols-3', perps, predict, api),
+          h('p.muted', { style: { margin: 0, maxWidth: '820px' } }, 'Live pages (accounts, dashboard, order books) read the exchange directly. The leaderboard, copyability scores and the Predict section read published snapshots: the perps one is rebuilt by GitHub Actions every 30 minutes, the Predict one every 30 minutes on a Mac on a home connection (the Predict API refuses requests from datacenter addresses), and both are published with the site. This page shows how old each one is right now.')),
+        h('div.grid.cols-2', perps, api), predict,
         conf,
         h('div.footer-note', 'Times in your local time zone. "Late" means the last build is older than 45 minutes, "stale" older than two hours. A stale snapshot is also flagged on the Leaderboard, Copy trading, the Predict Overview, Bettors, Questions, Market makers and Vig & edge pages, and on slip pages.'))));
 
@@ -80,13 +113,18 @@
           }
           if (ctx.signal.aborted) return;
           const [state, cls] = s && s.error ? ['failed', 'red'] : ageState(s && s.builtAt);
-          U.replace(predict, h('div.row', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Predict snapshot'), UI.chip(state, cls)),
-            s ? kv([
+          const failed = failedParts(s && s.health), check = checkText(s && s.health && s.health.check);
+          // (its own count of what it read, or, in a file that lacks it, more than 50 short of what the API counts)
+          const short = !!s && ((s.health && s.health.complete === false) || (s.apiTotal && s.predictions < s.apiTotal - (s.preLaunch || 0) - 50));
+          U.replace(predict, h('div.row', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Predict snapshot'), UI.chip(state, cls), failed && failed.length ? UI.chip(failed.length === 1 ? '1 part failed' : failed.length + ' parts failed', 'amber') : null),
+            s ? kvL([
               ['Built', when(s.builtAt)],
-              ['Builder', s.source === 'pc' ? 'the site owner\'s PC' : s.source === 'github-actions' ? 'GitHub Actions' : s.source || '—'],
+              !failed ? null : failed.length ? ['Failed or carried over', failed.map((t, i) => h('div', { style: { marginTop: i ? '6px' : 0 } }, t))] : ['Parts of it', 'all read, none carried over from an earlier build'],
+              check ? ['Compared with Meridian', check, s.health.check.off && s.health.check.off.length ? 'neg' : ''] : null,
+              ['Builder', s.source === 'pc' ? 'a Mac on a home connection' : s.source === 'github-actions' ? 'GitHub Actions' : s.source || '—'],
               s.error ? ['Error', s.error, 'neg'] : null,
-              s.predictions != null ? ['Predictions', `${U.fmtNum(s.predictions, 0)}` + (s.preLaunch ? ` · ${s.preLaunch} dated before launch (29 Jun 2026) left out` : '') + (s.selfMatched ? ` · ${s.selfMatched} self-matched (one wallet on both sides) left out of the Predict figures` : ''), s.apiTotal && s.predictions < s.apiTotal - (s.preLaunch || 0) - 50 ? 'neg' : ''] : null,
-              s.apiTotal && s.predictions < s.apiTotal - (s.preLaunch || 0) - 50 ? ['', 'Fewer predictions than the API counts: some are missing from this snapshot', 'neg'] : null,
+              s.predictions != null ? ['Predictions', `${U.fmtNum(s.predictions, 0)}` + (s.preLaunch ? ` · ${s.preLaunch} dated before launch (29 Jun 2026) left out` : '') + (s.selfMatched ? ` · ${s.selfMatched} self-matched (one wallet on both sides) left out of the Predict figures` : ''), short ? 'neg' : ''] : null,
+              short ? ['', 'Fewer predictions than the API counts: some are missing from this snapshot', 'neg'] : null,
               s.bettors != null ? ['Bettors · market makers', `${U.fmtNum(s.bettors, 0)} · ${U.fmtNum(s.makers || 0, 0)}`] : null,
               // the tail is the questions of recently settled predictions (a lost combo's other legs may not be settled yet), not recently settled questions
               s.questions != null ? ['Questions page list', (s.questionsLive != null ? `${U.fmtNum(s.questions, 0)}: ${U.fmtNum(s.questionsLive, 0)} with money on them, then the ${U.fmtNum(s.questions - s.questionsLive, 0)} other questions of the most recently settled predictions` : `${U.fmtNum(s.questions, 0)}: the questions with money on them, then those of the most recently settled predictions`) + (s.recentFrom ? ` (settled since ${U.fmtDateTime(s.recentFrom)})` : '')] : null,

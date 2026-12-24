@@ -4,7 +4,12 @@
 # without them the run fails instead of deploying anywhere else. Runs on every push to main, every 30 minutes when the
 # Cloudflare timer (cron/, deployed by cron.yml) dispatches it at :14 and :44 (a few minutes after the snapshot machine's
 # runs at :09 and :39), on its own schedule every two hours as a backup (GitHub drops most scheduled runs under load), and
-# on demand. A health job after it fails the run when the site's data has stopped updating (scripts/deploy-health.mjs).
+# on demand. A health job after it fails the run when the live site does not answer as it should or its data has stopped
+# updating (scripts/deploy-health.mjs).
+#
+# Going back after a bad release: revert the commit and push. In an emergency the repository variable DEPLOY_REF, a full
+# commit id or a tag, names the version the deploy job publishes (README, "Going back"). This file itself always runs as it
+# is on main, so a step must also work with an older version's scripts: new arguments they ignore, no script they lack.
 #
 # The Cloudflare token reaches the deploy step only, never the tests, the builders, npm or git. Third-party actions are
 # pinned to commits (a moved tag cannot swap in other code) and wrangler to one version. To update an action:
@@ -20,6 +25,11 @@ on:
     # also keeps the schedule on (keepalive below)
     - cron: '29 1-23/2 * * *'
   workflow_dispatch:
+    inputs:
+      accept_drop:   # once, by hand: every other run leaves it empty (the timer sends no inputs)
+        description: 'Take the newest Predict snapshot even if it is older or much smaller than the last accepted one'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +49,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # No `environment:` block on purpose: environments are unavailable on private repos on the Free plan.
+    # for the health job: the build index.html now carries, and why the newest Predict snapshot was refused (empty: it was not)
+    outputs:
+      build: ${{ steps.assets.outputs.build }}
+      refused: ${{ steps.snapshot.outputs.refused }}
     steps:
       # the job's clock: the card step stops starting cards 12 minutes in, so the deploy still fits the 15-minute limit
       - name: Start the clock
@@ -56,7 +70,14 @@ jobs:
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
         with:
+          ref: ${{ vars.DEPLOY_REF || github.ref }}   # main, unless the variable names the version to go back to
           persist-credentials: false   # no GitHub token left in .git/config for the steps below
+      - name: The version that goes out
+        env:
+          DEPLOY_REF: ${{ vars.DEPLOY_REF }}
+        run: |
+          git log -1 --format='%H, committed %cs' || true
+          if [ -n "$DEPLOY_REF" ]; then echo "::warning title=DEPLOY_REF is set::this run publishes $DEPLOY_REF, not what was pushed last: delete the repository variable DEPLOY_REF to publish main again"; fi
       # no npm cache: restoring it once stalled this step for ten minutes (run 2834, 2026-10-23), and npm ci below takes
       # under half a minute without it
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0
@@ -95,6 +116,19 @@ jobs:
           path: data/cache/leaderboard-last.json
           key: perps-lb-${{ github.run_id }}
           restore-keys: perps-lb-
+
+      # the last Predict snapshot the gate below accepted: published again when it refuses the newest one. Restored here,
+      # before the perps build, whose own end is counted from the job's start: it takes nothing from the time to deploy
+      - name: Restore the last accepted Predict snapshot
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+        with:
+          path: data/cache/predict-accepted
+          key: predict-accepted-${{ github.run_id }}
+          restore-keys: predict-accepted-
 
       # a failure here does not stop the deploy: the published leaderboard.json goes out again (keep-live below). Stopped
       # after 10 minutes whatever it waits on, so the job's 15 still deploy the rest (a hang ran into them: nothing deployed)
@@ -137,10 +171,14 @@ jobs:
           done
           echo "::error::MeridianData-snapshots could not be read: nothing is deployed, the live site keeps its snapshot"; exit 1
 
-      # only regular JSON files in the published layout, within caps on their number and size, and a predict.json with
-      # Predict data (scripts/check-snapshot.mjs); anything else fails the run
+      # only regular JSON files in the published layout, within caps on their number and size, and a whole, recent snapshot
+      # that does not step back from the last accepted one (scripts/check-snapshot.mjs). One it refuses is replaced by that
+      # accepted one, with a warning here and an alarm from the health job; without one, the run fails
       - name: Add the Predict snapshot (data/predict.json, bettors/, questions/, slips/)
-        run: node scripts/check-snapshot.mjs --from .snap-repo --to data
+        id: snapshot
+        env:
+          ACCEPT_DROP: ${{ inputs.accept_drop }}
+        run: node scripts/check-snapshot.mjs --from .snap-repo --to data --accepted data/cache/predict-accepted
         timeout-minutes: 2
 
       # The Tax center's official exchange rates (data/fx/*.json): the ECB's euro reference rates, NBP table A for USD/PLN
@@ -208,15 +246,17 @@ jobs:
       # every page's scripts and stylesheets asked for with ?v=<hash of the file>, so _headers can let browsers keep them a
       # year; a reference left without its version fails the run (it would be held a year after its file changed)
       - name: Versioned scripts and stylesheets
+        id: assets
         run: node scripts/version-assets.mjs --dist dist
         timeout-minutes: 2
 
       # Cloudflare takes at most 20,000 files in one version of the Worker's assets: said plainly here rather than as a
-      # wrangler failure halfway through the upload
+      # wrangler failure halfway through the upload, and early, from 70 % of it on
       - name: Within Cloudflare's file limit
         run: |
-          n=$(find dist -type f | wc -l); echo "dist: $n files"
+          n=$(find dist -type f | wc -l); echo "dist: $n files, $((n / 200)) % of the 20,000 Cloudflare takes"
           if [ "$n" -gt 19500 ]; then echo "::error::dist holds $n files: Cloudflare takes 20,000 per version"; exit 1; fi
+          if [ "$n" -ge 14000 ]; then echo "::warning::dist holds $n files, over 70 % of the 20,000 Cloudflare takes per version (past 19,500 nothing deploys)"; fi
 
       - name: Deploy to Cloudflare
         timeout-minutes: 5
@@ -227,15 +267,26 @@ jobs:
           wranglerVersion: ${{ steps.tools.outputs.wrangler }}   # the one package-lock.json installed above (the action's default, wrangler 3, cannot deploy an assets-only Worker)
           command: deploy
 
-  # Fails the run (GitHub mails it) when the site's data has stopped updating: the Predict snapshot live on the site over
-  # two hours old, or, on a scheduled run, the timer not dispatching for over 75 minutes. Once when it starts, then daily,
+      # a few times a day (the gate says when), after the deploy so it holds nothing up
+      - name: Keep the accepted Predict snapshot
+        if: steps.snapshot.outputs.keep == 'true'
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        with:
+          path: data/cache/predict-accepted
+          key: predict-accepted-${{ github.run_id }}
+
+  # Fails the run (GitHub mails it) when the live site does not answer as it should, its data has stopped updating, the
+  # newest Predict snapshot was refused or the timer has stopped: when it is first seen, again after six hours, then daily,
   # never on every run (scripts/deploy-health.mjs); also to ntfy when the repository secret NTFY_TOPIC is set. Runs
-  # whether the deploy worked or not: a failed deploy leaves the live data as it was, and that is what is checked.
+  # whether the deploy worked or not: a failed deploy leaves the live data as it was, and that is what is checked. Its
+  # scripts come from main, like this file, also while DEPLOY_REF holds the site back.
   health:
     needs: deploy
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 6
     permissions:
       contents: read
       actions: read   # the timer's dispatched runs
@@ -247,11 +298,32 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444   # v5.0.0
         with:
           node-version: '24'
-      - name: The site's data is fresh
+      # what the earlier runs found and when they said so (health.json, a few hundred bytes): without it every problem is
+      # new again and told at once
+      - name: Restore what the last run found
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: health.json
+          key: health-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: health-
+      - name: The site answers and its data is fresh
         env:
           GH_TOKEN: ${{ github.token }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: node scripts/deploy-health.mjs --event "${{ github.event_name }}" --deploy "${{ needs.deploy.result }}"
+          DEPLOY_REF: ${{ vars.DEPLOY_REF }}
+          BUILD: ${{ needs.deploy.outputs.build }}
+          SNAPSHOT_REFUSED: ${{ needs.deploy.outputs.refused }}
+        run: node scripts/deploy-health.mjs --deploy "${{ needs.deploy.result }}" --build "$BUILD" --state health.json
+      - name: Keep what this run found
+        if: always()
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        with:
+          path: health.json
+          key: health-${{ github.run_id }}-${{ github.run_attempt }}
 
   # GitHub turns a public repository's schedule off after 60 days without a commit. With the Predict snapshot published to
   # its own repository, weeks can pass without one here, so every scheduled run enables this workflow again, as the

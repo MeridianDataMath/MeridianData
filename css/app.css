@@ -1055,9 +1055,9 @@ textarea.input:focus { border-color: var(--accent); }
   .modal { max-height: 92vh; max-height: 92dvh; }
   .wf-note { min-width: 0; }   /* the leader breakdown's notes and every dialog table wrap on a phone */
   .modal table.tbl th, .modal table.tbl td { white-space: normal; }
-  /* long definitions (modals) stack key over value; short figures (account state) stay on one line */
-  .modal .kv { grid-template-columns: 1fr; gap: 2px 0; }
-  .modal .kv .k { white-space: normal; margin-top: 6px; }
+  /* long definitions (modals) and sentences (Data status) stack key over value; short figures (account state) stay on one line */
+  .modal .kv, .kv.left { grid-template-columns: 1fr; gap: 2px 0; }
+  .modal .kv .k, .kv.left .k { white-space: normal; margin-top: 6px; }
   /* phone: the hero shorter, the cards with the usual phone gutter */
   .main.home { padding: 0 0 56px; }
   .main.home .hero { padding: 36px 16px 20px; }
