@@ -1,4 +1,8 @@
 /* MeridianDataHub — dark analytics theme in Meridian's palette */
+/* until Geist has arrived (css/fonts.css) a font of the system stands in for it, at Geist's width and height (measured on the
+   site's own texts): the lines break where they will then, so nothing moves when it comes */
+@font-face { font-family: "Geist stand-in"; font-weight: 100 500; src: local("Segoe UI"), local("Roboto"), local("Helvetica Neue"), local("Arial"); size-adjust: 103%; ascent-override: 97.6%; descent-override: 28.6%; line-gap-override: 0%; }
+@font-face { font-family: "Geist stand-in"; font-weight: 600 900; src: local("Segoe UI Bold"), local("Roboto Bold"), local("Helvetica Neue Bold"), local("Arial Bold"); size-adjust: 103%; ascent-override: 97.6%; descent-override: 28.6%; line-gap-override: 0%; }
 :root {
   --bg-0: #09090a;
   --bg-1: #0e0e0f;
@@ -30,7 +34,7 @@
   --c-orange: #ff9f45;
   --c-pink: #f472b6;
   --c-cyan: #4cc9f0;
-  --font: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  --font: "Geist", "Geist stand-in", -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
   --mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --rail: 224px;
   --rail-min: 60px;
@@ -75,6 +79,7 @@ body.share { display: grid; place-items: center; min-height: 100vh; min-height: 
    which put the page's last lines under the bottom bar and a tall dialog's header off the screen; vh first as the fallback */
 .app { display: grid; grid-template-columns: var(--rail) 1fr; grid-template-rows: 100vh; grid-template-rows: 100dvh; height: 100vh; height: 100dvh; }
 .app.rail-collapsed { --rail: var(--rail-min); }
+@media (max-width: 1023px) { .app:has(> .rail:empty) { --rail: var(--rail-min); } }   /* as js/app.js collapses it on a narrow screen: the page would start beside a wide one and jump */
 .rail {
   background: var(--bg-1);
   border-right: 1px solid var(--border-2);
@@ -265,6 +270,7 @@ button.card-head.toggle-head { width: 100%; background: transparent; border: 0; 
 .seg::-webkit-scrollbar { display: none; }
 /* a box holding a seg in a wrapping row (a card head): it may shrink to the row, so the seg inside scrolls */
 .seg-box { display: block; max-width: 100%; min-width: 0; }
+.card-head .seg-box:empty { width: 468px; height: 31px; }   /* the Dashboard's categories, still to come: their place, so the table under them does not move */
 .seg button { flex: none; }
 .seg.wrap { flex-wrap: wrap; overflow-x: visible; }
 /* a slip's share dialog: the sharer's own referral code (optional), above the link it goes into */
@@ -385,6 +391,7 @@ a.addr:hover { text-decoration: underline; }
 .stat .v.long { font-size: 15px; letter-spacing: -0.02em; }   /* "$1,000,060.00" and the like: smaller rather than cut (fits a phone's half-width tile too) */
 .stat .v.xlong { font-size: 13px; letter-spacing: -0.02em; }  /* "1,697W / 2,121L" */
 .stat .sub { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+.soon { visibility: hidden; }   /* a text of the usual length keeps the place of one still to come */
 .stat.inline { background: transparent; border: 0; padding: 0; }
 
 /* Key-value list (one definition: a second, older one used to override the columns) */
@@ -517,6 +524,12 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .hero .quick .chipbtn:hover { color: var(--text-1); border-color: var(--accent); text-decoration: none; }
 .hero .quick .chipbtn { display: inline-flex; align-items: center; gap: 6px; }
 .hero .quick .chipbtn .n { color: var(--text-3); white-space: pre; }   /* a section's live figure beside its name */
+/* one still to come has its place already: the buttons went on to a second row as the figures came, and the page under them jumped */
+.hero .quick .chipbtn .n:empty::after { visibility: hidden; }
+.hero .quick [href="#/dashboard"] .n:empty::after { content: ' · 16 markets'; }
+.hero .quick [href="#/leaderboard"] .n:empty::after { content: ' · 540 accounts'; }
+.hero .quick [href="#/predict"] .n:empty::after { content: ' · $20.0K wagered in 7 days'; }
+.hero .quick [href="#/copytrade"] .n:empty::after { content: ' · 7 copyable'; }
 .hero .quick button.chipbtn { font-family: inherit; line-height: inherit; }
 .hero .quick .chipbtn.icon { padding: 5px 8px; }
 /* the shortcuts (favorites, recent searches) sit right under the search; nothing shows on a first visit */
@@ -818,6 +831,7 @@ table.tbl tbody tr.sel { background: var(--accent-dim); }
 .empty { color: var(--text-3); text-align: center; padding: 30px 16px; font-size: 13px; }
 /* a card that is still loading keeps a plausible height, so the page below it does not jump when the data lands */
 .card .empty:has(> .loading) { min-height: 160px; display: grid; place-items: center; }
+.card .tall-list:has(> .empty > .loading) { min-height: 100vh; }   /* a list longer than the screen: what is under it starts below the fold and stays there */
 .loading { color: var(--text-3); display: inline-flex; align-items: center; gap: 8px; }
 .spinner { width: 14px; height: 14px; border: 2px solid var(--border-3); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; }
 .spinner.sm { width: 10px; height: 10px; border-width: 1.5px; margin-left: 6px; vertical-align: middle; }
@@ -991,6 +1005,7 @@ textarea.input:focus { border-color: var(--accent); }
 /* ---------- Responsive ---------- */
 @media (max-width: 980px) {
   .overview { grid-template-columns: minmax(0, 1fr); }
+  .state-card > .empty:has(> .loading) { min-height: 480px; }   /* above the chart here: as high as the figures that come, so the chart stays put */
   .grid.cols-2, .grid.cols-2.wl { grid-template-columns: minmax(0, 1fr); }   /* two 350px columns of tables scroll sideways on a tablet */
 }
 /* the Live tab's twelve-column positions table needs ~1050px beside the 360px book (about 1700px with the sidebar); below that the book moves underneath */

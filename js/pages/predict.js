@@ -390,6 +390,7 @@
         h('div.card.tight', h('div.card-head', h('h2', 'Market makers'), h('span.dim.small', 'who takes the other side of the auctions · click a row for the maker'), h('span.grow'), h('a.small', { href: '#/predict/makers' }, 'all makers')), makersTbl),
         secCard,
         h('div.footer-note', 'Odds = stake ÷ (stake + maker collateral). Vig = those odds minus Polymarket\'s price for the same picks at the moment of the bet (its order-book midpoint; a combo multiplies its legs\' prices); positive means the bettor paid more than that price' + (a.vig.coverage && a.vig.coverage.sameEvent ? `; the vig averages leave out the ${U.fmtNum(a.vig.coverage.sameEvent, 0)} combos with legs on the same match or asset` : '') + '. Predictions, stakes and the per-day charts count at placement; PnL and the category and singles-vs-combos win rates count a prediction at its verdict, claimed or not' + (T.unclaimed ? ` (${U.fmtNum(T.unclaimed, 0)} are not claimed yet${T.fromBalances && a.claimAt ? (a.claimOnChain ? ': their winners still held the winning tokens on-chain when the snapshot read them, ' : ': Meridian\'s app listed their payouts as still to claim when the snapshot read them, ') + U.fmtDateTime(a.claimAt) : ''}; ${U.fmtNum(T.unclaimedLost || 0, 0)} of them maker wins)` : '') + ': claiming only moves the cash.' + (T.appWon != null ? ' The Bettor win rate and the makers\' win rates are Meridian\'s app\'s Win Rate, which counts a prediction only once it is settled on-chain (a winner\'s claim settles it, unless someone already has); their tooltips have the count at the verdict.' : '') + (withSec ? ` The bettor net result and maker PnL also count position tokens traded on the secondary market (a sale when it happens, tokens still held at the verdict): ${usd(a.secondary.toBettors, { sign: true })} for bettors. The category and singles-vs-combos tables count each prediction's own result without those trades, so their Bettor PnL adds up to ${usd(T.bettorPnl - a.secondary.toBettors, { sign: true })}.` : '')));
+      UI.balanceStats();   // the tiles' even rows at once, not a moment later: the charts and the tape under them jumped up then
       const col = C.colors();
       // a.daily is keyed by UTC day: the tooltip names that day, not a local clock time
       C.timeSeries(cWager, { points: a.daily.map((d) => ({ x: d.t, y: d.wagered })), type: 'bar', color: col.accent, label: 'Wagered', titleFmt: U.fmtDayUTC });
@@ -2188,6 +2189,7 @@
       cashCard ? cashCard.el : null,
       // a wallet with more predictions than are loaded: these rows add up what is loaded, which is not the figures above
       h('div.grid.cols-2', UI.card('By category', catTbl, partNote()), UI.card('Singles vs combos', comboTbl, partNote()))));
+    UI.balanceStats();   // (as on the Overview: at once, or the chart and the lists jump up a moment later)
     if (cashCard) cashCard.draw();
     const col = C.colors();
     const endPnl = pnlPts.length ? pnlPts[pnlPts.length - 1].y : 0;

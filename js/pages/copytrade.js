@@ -197,8 +197,8 @@
       }
       MD.setTopbar(h('span.title', 'Copy trading'));
       const LB = MD.router.pages.leaderboard;
-      const tableWrap = h('div');
-      const summary = h('span.dim.small');
+      const tableWrap = h('div.tall-list');
+      const summary = h('span.dim.small', h('span.soon', '120 of 540 traders · 120 scored · 10 copyable · snapshot 20m ago'));   // (its place, until it is there)
       // 25 leaders a page, as the Leaderboard: every row at once was some 9,000 elements, about 40,000 px of a phone before
       // the alerts card; the page is kept in the link, so Back returns to it
       const PAGE = 25;

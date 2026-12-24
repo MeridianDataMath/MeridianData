@@ -106,7 +106,11 @@ export async function main(argv, { fetchImpl = globalThis.fetch, now = Date.now(
   const names = new Map(), current = new Set();
   for (const d of DIRS) if (fs.existsSync(path.join(dist, d))) walk(path.join(dist, d), (f) => {
     if (!KIND.test(f)) return;
-    const p = path.relative(dist, f).split(path.sep).join('/'), name = nameFor(p, short(fs.readFileSync(f)));
+    const p = path.relative(dist, f).split(path.sep).join('/'), map = f + '.map';
+    // the script's source map (scripts/minify.mjs) first, under its own content's name: the script's last line gives it, and
+    // is part of what names the script. The map is for a browser's developer tools and stays with this release only
+    if (fs.existsSync(map)) { const m = nameFor(p, short(fs.readFileSync(map))) + '.map'; fs.renameSync(map, path.join(dist, m)); fs.appendFileSync(f, `//# sourceMappingURL=${path.posix.basename(m)}\n`); }
+    const name = nameFor(p, short(fs.readFileSync(f)));
     if (name !== p) fs.renameSync(f, path.join(dist, name));
     names.set(p, name); names.set(name, name); current.add(name);
   });

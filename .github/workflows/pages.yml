@@ -54,7 +54,8 @@ jobs:
       build: ${{ steps.assets.outputs.build }}
       refused: ${{ steps.snapshot.outputs.refused }}
     steps:
-      # the job's clock: the card step stops starting cards 12 minutes in, so the deploy still fits the 15-minute limit
+      # the job's clock: the card step stops starting cards 11 minutes in, so the page check and the deploy still fit the
+      # 15-minute limit
       - name: Start the clock
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
@@ -222,11 +223,11 @@ jobs:
           echo "dist: $(find dist -type f | wc -l) files, $(du -sh dist | cut -f1)"
 
       # the build tools, exactly as the root package-lock.json pins them (every package with its integrity hash): the card
-      # renderer and wrangler. Installed where no secret is in the environment and without install scripts (resvg ships
-      # prebuilt binaries; an assets-only deploy needs neither esbuild's nor workerd's), so the deploy action finds this
-      # wrangler and skips its own `npm i`, which would run with the token set. Required: without it nothing deploys.
-      # To update wrangler: bump it in package.json, `npm install --package-lock-only --ignore-scripts`; the deploy step
-      # takes its version from there.
+      # renderer, esbuild and wrangler. Installed where no secret is in the environment and without install scripts (resvg
+      # and esbuild come as prebuilt binaries, which esbuild's script would only check; an assets-only deploy needs no
+      # workerd), so the deploy action finds this wrangler and skips its own `npm i`, which would run with the token set.
+      # Required: without it nothing deploys. To update wrangler: bump it in package.json, `npm install --package-lock-only
+      # --ignore-scripts`; the deploy step takes its version from there.
       - name: Install the build tools (package-lock.json)
         id: tools
         run: |
@@ -234,13 +235,23 @@ jobs:
           echo "wrangler=$(node -p "require('./package.json').devDependencies.wrangler")" >> "$GITHUB_OUTPUT"
         timeout-minutes: 3
 
+      # the scripts and stylesheets of dist/ without comments and with short names inside their functions: a good third less
+      # to send (scripts/minify.mjs), and the tests once more on these files, the ones visitors get. Ahead of the cards, so
+      # one that does not pass stops the run early
+      - name: Scripts and stylesheets made smaller
+        run: |
+          if [ ! -f scripts/minify.mjs ]; then echo "this version goes out with its files as written"; exit 0; fi
+          node scripts/minify.mjs --dist dist
+          MD_SCRIPTS=dist node --test "tests/*.test.mjs"
+        timeout-minutes: 3
+
       # link previews: a card image per perps account, Predict wallet and shared Predict slip plus the small pages behind
       # /a/<address>, /p/<address> and /s/<prediction id> that carry them (Discord, X and co. never see the site's #/
-      # routes). On every core of the runner, and no card is started after minute 12 of the job (the slips go last, the
+      # routes). On every core of the runner, and no card is started after minute 11 of the job (the slips go last, the
       # oldest first). A failure deploys the site without them: until a later run builds them again, those links fall back
       # to index.html and the home page's card.
       - name: Link preview cards (dist/cards, dist/a, dist/p, dist/s)
-        run: node scripts/build-cards.mjs --dist dist --jobs "$(nproc)" --deadline "$((JOB_START + 720))"
+        run: node scripts/build-cards.mjs --dist dist --jobs "$(nproc)" --deadline "$((JOB_START + 660))"
         timeout-minutes: 12
         continue-on-error: true
 
@@ -259,6 +270,15 @@ jobs:
           n=$(find dist -type f | wc -l); echo "dist: $n files, $((n / 200)) % of the 20,000 Cloudflare takes"
           if [ "$n" -gt 19500 ]; then echo "::error::dist holds $n files: Cloudflare takes 20,000 per version"; exit 1; fi
           if [ "$n" -ge 14000 ]; then echo "::warning::dist holds $n files, over 70 % of the 20,000 Cloudflare takes per version (past 19,500 nothing deploys)"; fi
+
+      # every page of the site as it goes out, opened in the runner's own Chrome (scripts/check-pages.mjs): an uncaught
+      # error, a script that does not load, something the security policy stops or an empty page fails the run, and the
+      # live site stays as it is. Meridian's servers are not asked. Without a Chrome it says so and the site goes out
+      - name: Every page opens
+        run: |
+          if [ ! -f scripts/check-pages.mjs ]; then echo "this version has no page check"; exit 0; fi
+          node scripts/check-pages.mjs --dist dist
+        timeout-minutes: 3
 
       - name: Deploy to Cloudflare
         timeout-minutes: 5

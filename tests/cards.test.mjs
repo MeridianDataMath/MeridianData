@@ -151,7 +151,7 @@ test('the CSP in _headers allows index.html\'s inline scripts by their hashes, a
   const dir = Object.fromEntries(csp[0].split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
   const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g, '\n');   // (a browser reads every line end as \n, also in a Windows checkout)
   const inline = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${crypto.createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
-  assert.equal(inline.length, 2, 'the share links\' redirect, and the reload when a file of the page did not come');
+  assert.equal(inline.length, 3, 'the share links\' redirect, the reload when a file of the page did not come, and the early request for the opened page\'s own scripts');
   assert.deepEqual(dir['script-src'], ["'self'", ...inline], 'script-src carries the hashes of the inline scripts as they are now');
   assert.deepEqual(dir['style-src'], ["'self'"]);
   assert.doesNotMatch(csp[0], /unsafe-inline|unsafe-eval/);
@@ -298,12 +298,14 @@ test('a slip\'s share page lives at /s/<prediction id> and opens the slip page',
 test('index.html sends /a/, /p/, /s/ and /predict/p/ paths on to their hash routes, and any other path to its page', () => {
   const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const code = /<script>([\s\S]*?)<\/script>/.exec(index)[1];
-  const go = (pathname, search = '') => { let to = null; new Function('location', code)({ pathname, search, replace: (u) => { to = u; } }); return to; };
+  const go = (pathname, search = '', protocol = 'https:') => { let to = null; new Function('location', code)({ pathname, search, protocol, replace: (u) => { to = u; } }); return to; };
   assert.equal(go('/a/' + A1.toUpperCase().replace('0X', '0x')), '/#/account?address=' + A1);
   assert.equal(go('/p/' + A1), '/#/predict/bettor?address=' + A1);
   assert.equal(go('/s/' + ID), '/#/predict/p/' + ID);
   assert.equal(go('/predict/p/' + ID + '/'), '/#/predict/p/' + ID);
   assert.equal(go('/'), null); assert.equal(go('/index.html'), null);
+  // opened from a folder (README, "Run it"): its path is no page's name, and "/" is the disk
+  assert.equal(go('/C:/MeridianData/index.html', '', 'file:'), null);
   // a nested path loaded index.html with its relative js/ and css/ resolving under it: a blank page; now it is the page
   // of that name (the router's not-found page for one that does not exist)
   assert.equal(go('/predict/questions'), '/#/predict/questions'); assert.equal(go('/leaderboard/'), '/#/leaderboard');

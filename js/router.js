@@ -6,7 +6,7 @@
   /** A group of scripts kept out of the first load (index.html holds them as <template id="lazy-<name>">, in order: a
    *  template's scripts are not fetched, and the deploy versions their addresses like the rest), loaded on first need;
    *  resolves once every one has run. A failed load can be tried again. Without its template (a test page) it is taken
-   *  as loaded. */
+   *  as loaded. A file two groups hold (js/cards.js, js/flex.js: the account and the Predict pages) runs once. */
   const groups = {};
   // A page left open across a deploy names the old deploy's files. They stay served for two weeks (scripts/
   // version-assets.mjs), so its lazy groups still fit its core; but whoever opens another page of the site after a while
@@ -31,32 +31,59 @@
   // Every file of a group is there before the first one runs (they build on each other), and one that does not come is
   // asked for twice more: for some seconds after a deploy a part of Cloudflare's network can be without a file the new page
   // names. The script tags then take them from the browser's cache.
-  const fetched = async (src) => {
-    for (const wait of [0, 1500, 5000]) {
-      if (wait) await new Promise((r) => setTimeout(r, wait));
-      try { const r = await fetch(src); if (r.ok && !/text\/html/i.test(r.headers.get('content-type') || '')) { await r.arrayBuffer(); return; } } catch (_) {}
-    }
-    throw new Error('Part of the site did not load (' + src + '): check the connection and try again');
+  const here = new Set(), ran = new Map();   // by address: the files that are here, and what runs or has run
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const lost = (src) => new Error('Part of the site did not load (' + src + '): check the connection and try again');
+  MD.asked = MD.asked || {};   // what index.html has asked for already: the group of the page in the address
+  const asking = new Map();   // the requests on their way: a page opened while one of its files is fetched ahead waits for that request
+  const ask = (src, opts) => {
+    if (!asking.has(src)) asking.set(src, (async () => {
+      const early = MD.asked[src]; delete MD.asked[src];
+      try { const r = await (early || fetch(src, opts)); if (r.ok && !/text\/html/i.test(r.headers.get('content-type') || '')) { await r.arrayBuffer(); here.add(src); } } catch (_) {}
+      asking.delete(src);
+    })());
+    return asking.get(src);
   };
+  const fetched = async (src) => {
+    if (typeof location !== 'undefined' && location.protocol === 'file:') return;   // index.html opened from a folder: fetch() reads no file there, a script tag does
+    for (const wait of [0, 1500, 5000]) { if (wait) await pause(wait); if (!here.has(src)) await ask(src); if (here.has(src)) return; }
+    throw lost(src);
+  };
+  // the script tags run in the order they are added (async false), also those of two groups loading at the same time
+  const run = (src, name) => {
+    if (!ran.has(src)) ran.set(src, new Promise((resolve, reject) => {
+      const s = document.createElement('script'); s.src = src; s.async = false; s.dataset.need = name;   // (data-need: index.html's own watch leaves them to this)
+      s.onload = resolve; s.onerror = () => { ran.delete(src); here.delete(src); reject(lost(src)); };
+      document.head.appendChild(s);
+    }));
+    return ran.get(src);
+  };
+  const filesOf = (tpl) => (tpl && tpl.content ? Array.from(tpl.content.querySelectorAll('script')).map((s) => s.getAttribute('src')) : []);
   const reload = () => { try { U.toast('A newer version of the site is out: loading it'); } catch (_) {} location.reload(); return new Promise(() => {}); };
   MD.need = (name) => groups[name] || (groups[name] = (async () => {
-    const tpl = typeof document !== 'undefined' && document.getElementById ? document.getElementById('lazy-' + name) : null;
-    const srcs = tpl && tpl.content ? Array.from(tpl.content.querySelectorAll('script')).map((s) => s.getAttribute('src')) : [];
+    const srcs = filesOf(typeof document !== 'undefined' && document.getElementById ? document.getElementById('lazy-' + name) : null);
     if (!srcs.length) return;
-    if (CHECKED(name) && openFor() > FRESH_MS && await outdated()) return reload();
+    // (files that are here already wait for that answer a moment only: going on to a page is to feel immediate)
+    if (CHECKED(name) && openFor() > FRESH_MS && await Promise.race([outdated(), ...(srcs.every((src) => here.has(src)) ? [pause(300)] : [])])) return reload();
     await Promise.all(srcs.map(fetched));
-    await new Promise((resolve, reject) => {
-      let left = srcs.length;
-      for (const src of srcs) {
-        const s = document.createElement('script'); s.src = src; s.async = false; s.dataset.need = name;   // they run in the order given (data-need: index.html's own watch leaves them to this)
-        s.onload = () => { if (--left === 0) resolve(); };
-        s.onerror = () => reject(new Error('Part of the site did not load (' + src + '): check the connection and try again'));
-        document.head.appendChild(s);
-      }
-    });
+    await Promise.all(srcs.map((src) => run(src, name)));
   })().catch(async (e) => { delete groups[name]; if (CHECKED(name) && await outdated(true)) return reload(); throw e; }));
-  /** route name → the script group its page is in (the Tax center, the Predict pages), loaded before it mounts */
-  R.LAZY = { tax: 'tax', predict: 'predict' };
+  /** route name → the script group its page is in, loaded before it mounts. The group has the route's name: index.html asks
+   *  for the one of the page in the address by it, together with the page's other files. */
+  R.LAZY = { account: 'account', dashboard: 'dashboard', copytrade: 'copytrade', predict: 'predict', tax: 'tax' };
+  /** The other groups' files, once the first page stands: into the browser's cache one after the other, while it has nothing
+   *  better to do, so that going on to a page waits for nothing. They run when they are needed. Not where data is saved or
+   *  the line is slow, and not on the site run locally, whose files are asked for again each time. A file that does not
+   *  come is left to MD.need. */
+  const frugal = () => { const c = typeof navigator !== 'undefined' && navigator.connection; return !!c && (!!c.saveData || /2g/.test(c.effectiveType || '')); };
+  const idle = () => new Promise((r) => { if (window.requestIdleCallback) window.requestIdleCallback(r, { timeout: 10000 }); else setTimeout(r, 1000); });
+  R.loadAhead = async () => {
+    const build = pageBuild(); if (!build || build === 'dev') return;
+    for (const src of new Set(Array.from(document.querySelectorAll('template[id^="lazy-"]')).flatMap(filesOf))) {
+      await idle(); if (frugal()) return;
+      if (!here.has(src)) await ask(src, { priority: 'low' });
+    }
+  };
 
   R.parse = function (hash) {
     const h = (hash || location.hash || '#/').replace(/^#/, '');
@@ -110,7 +137,7 @@
   R.start = function (rootEl, onRoute) {
     R.root = rootEl; R.onRoute = onRoute;
     window.addEventListener('hashchange', () => R.dispatch());
-    R.dispatch();
+    R.dispatch().catch(() => {}).then(() => pause(2000)).then(R.loadAhead);
   };
   R.dispatch = async function () {
     const route = R.parse();
@@ -149,10 +176,11 @@
     const lazy = own(R.LAZY, route.name);
     if (lazy && !own(R.pages, route.name)) {
       const UI = window.MD.ui;
-      U.replace(host, U.h('div.page', UI ? UI.loading('Loading…') : 'Loading…'));
+      // (mostly the group is here already: "Loading…" is said only when it takes a moment, not flashed up)
+      const soon = setTimeout(() => { if (R.ctx === ctx) U.replace(host, U.h('div.page', UI ? UI.loading('Loading…') : 'Loading…')); }, 150);
       try { await MD.need(lazy); }
-      catch (e) { if (R.ctx === ctx) { U.replace(host, U.h('div.page', UI ? UI.error(e, () => R.reload()) : U.h('div.error', e.message))); if (progress) progress.done(); } return; }
-      if (R.ctx !== ctx) return;
+      catch (e) { clearTimeout(soon); if (R.ctx === ctx) { U.replace(host, U.h('div.page', UI ? UI.error(e, () => R.reload()) : U.h('div.error', e.message))); if (progress) progress.done(); } return; }
+      clearTimeout(soon); if (R.ctx !== ctx) return;
       U.clear(host);
     }
     const page = own(R.pages, route.name) || R.pages.notfound;

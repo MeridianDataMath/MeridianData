@@ -1,7 +1,7 @@
 # Cloudflare Pages headers (ignored by GitHub Pages)
-# Content-Security-Policy: scripts only from the site itself, plus index.html's two inline scripts (the /a/, /p/ and /s/
-# redirect; the reload when a file of the page did not come) by their hashes: recompute the sha256 whenever one of them
-# changes (tests/cards.test.mjs checks that they agree). The share
+# Content-Security-Policy: scripts only from the site itself, plus index.html's three inline scripts (the /a/, /p/ and /s/
+# redirect; the reload when a file of the page did not come; the early request for the opened page's own scripts) by their
+# hashes: recompute the sha256 whenever one of them changes (tests/cards.test.mjs checks that they agree). The share
 # pages under /a/, /p/ and /s/ need no inline code (js/share.js and css/app.css). connect-src lists every host the site
 # calls and no other (no bare 'https:': an injected script could send anything anywhere), so the page's phone pushes go to
 # ntfy.sh or a local ntfy only (js/copy/alerts.js, AL.pageServerOk; a self-hosted server works with the copy agent).
@@ -13,7 +13,7 @@
   Referrer-Policy: no-referrer
   X-Frame-Options: SAMEORIGIN
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-XuNkbPzquH51Wmrrl6krLQ/Ttrs+kOh6thh8r6pUc3o=' 'sha256-Fx/ahWhqAwE50FN4dT/pXPMi7Yc/nC2DO3NNnhFr2KI='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.meridian.xyz https://archive.meridian.xyz https://tradingview.meridian.xyz wss://ws.meridian.xyz https://api.predict.meridian.xyz https://gamma-api.polymarket.com https://clob.polymarket.com https://polygon-bor-rpc.publicnode.com https://1rpc.io https://rpc.mainnet.chain.robinhood.com https://api.frankfurter.dev https://coins.llama.fi https://api.coingecko.com https://ntfy.sh http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-U2fNyTCUjc2v/5oZDQd0CcTrSnfVMaxwdd8bwjn0ajY=' 'sha256-Fx/ahWhqAwE50FN4dT/pXPMi7Yc/nC2DO3NNnhFr2KI=' 'sha256-ktNHUblqVo7KIqgEdT6lOabWM7zZax5nTaFq4z86ruA='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.meridian.xyz https://archive.meridian.xyz https://tradingview.meridian.xyz wss://ws.meridian.xyz https://api.predict.meridian.xyz https://gamma-api.polymarket.com https://clob.polymarket.com https://polygon-bor-rpc.publicnode.com https://1rpc.io https://rpc.mainnet.chain.robinhood.com https://api.frankfurter.dev https://coins.llama.fi https://api.coingecko.com https://ntfy.sh http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
 /data/*
   Cache-Control: no-cache
 /index.html

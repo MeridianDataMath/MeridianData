@@ -64,15 +64,17 @@
     ratePct, fundingGap, fundingOf, restTrade, wsTrades, lastLongGap, chargesSum, pctT, tradeFee, fees24h, oiUse,
     async mount(root, route, ctx) {
       MD.setTopbar(h('span.title', 'Dashboard'));
-      const tiles = h('div.stats');
+      // the tiles with their labels and lines of the usual length until the first figures: nothing below them moves then
+      const soon = (k, sub) => UI.stat(k, h('span.dim', '…'), sub ? h('span.soon', sub) : null);
+      const tiles = h('div.stats', soon('Active markets'), soon('24h volume'), soon('Trading fees 24h', 'takers 0.0175% · makers 0.0025%'), soon('Open interest', 'long + short · one side $1.00M'), soon('Accounts', 'newest 10m ago'), soon('Points distributed', 'updated 10d ago'));
       // the live tables hold still while the pointer is over them (U.replaceLive), so a tooltip can be read
-      const mktBody = h('div.pause-hover', UI.loading('Loading markets…'));
+      const mktBody = h('div.pause-hover.tall-list', UI.loading('Loading markets…'));
       const tradesBody = h('div.feed.pause-hover', UI.loading('Loading trades…'));
       const liqBody = h('div', UI.loading('Loading…'));
       const gapBody = h('div', UI.loading('Loading…'));
       const fundBody = h('div.pause-hover');
       const pfBody = h('div.pause-hover');   // the Funding card's mPerp position fees, under the funding table
-      const status = h('span.status-dot'); const statusTxt = h('span.dim.small'), via = h('span', 'prices via WebSocket');
+      const status = h('span.status-dot.warn'); const statusTxt = h('span.dim.small', 'connecting'), via = h('span', 'prices via WebSocket');
       const catSel = h('span.seg-box');   // the Markets' category buttons (renderCatSel); a phone scrolls them sideways
       // stop map and liquidation map elements: both cards are closed on every visit, so the page does not scan every account
       // on load; opening either starts the scan they share (user 10-18: "not load instantly by default … hidden by default")
@@ -143,6 +145,7 @@
           h('div.stack', h('div.card.tight', h('div.card-head', h('h2', 'Liquidations'), h('span.dim.small', 'latest 20')), liqBody), h('div.card.tight', h('div.card-head', h('h2', 'Market closures (mPerps)'), h('span.dim.small', 'next 7 days')), gapBody))),
         h('div.card.tight', h('div.card-head', h('h2', 'Funding'), h('span.dim.small', 'projected next charge, as Meridian\'s app shows it · last hourly charge · annualized from the projected rate · the largest asset first, as in Markets', h('span.wide-only', '; click a column to sort'))), fundBody, pfBody),
         specsCard, stopCard, liqCard)));
+      UI.balanceStats();   // the tiles' even rows from the first look on
 
       // the markets and their prices are the page: without them it says why, with a Retry
       let ref, ids, prices, projected, subs, points;

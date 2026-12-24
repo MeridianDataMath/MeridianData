@@ -372,7 +372,6 @@
     // the refresh controls stay together on the right, also when a narrow screen wraps them under the Predict line
     const refreshRow = h('div.row.wrap', { style: { gap: '8px' } }, glance, h('div.row', { style: { gap: '8px', marginLeft: 'auto' } }, updLbl, h('span.dim.small', 'Auto-refresh'), refreshSeg));
     U.replace(el, h('div.stack', refreshRow, h('div.overview', stateCard, chartCard), tablesCard));
-    predictGlance(glance, st, cx).catch((e) => { if (!isAbort(e)) console.warn('predict glance', e); });
     function schedule() {
       clearTimeout(refreshT);
       if (!refreshSec) return;
@@ -818,7 +817,9 @@
           own('on its net PnL (' + netBasis + ')') + (stats.sharpe == null ? `. Worked out from at least 10 returns over ${AN.SHARPE_DAYS} days` : `. Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(stats.sharpe, range, sa.createdAt) ? '' : ': within chance'))));
     }
 
-    await Promise.all([loadBase(), loadRange()]);
+    // (the Predict line after the account itself: its scripts and data held up the figures and the chart on a slow line)
+    try { await Promise.all([loadBase(), loadRange()]); }
+    finally { if (!cx.signal.aborted) predictGlance(glance, st, cx).catch((e) => { if (!isAbort(e)) console.warn('predict glance', e); }); }
     schedule();
   }
 

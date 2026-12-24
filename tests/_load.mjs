@@ -8,12 +8,16 @@ import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// MD_SCRIPTS=dist runs the tests on the scripts of that folder: the deploy does once it has made them smaller. Two kinds
+// of file do not go out and come from here all the same (js/dev/, the copy agent's page)
+const out = process.env.MD_SCRIPTS ? path.resolve(root, process.env.MD_SCRIPTS) : root;
+const from = (f) => path.join(/^js\/(?:dev\/|pages\/copyagent\.js$)/.test(f) ? root : out, f);
 
 export function load(files) {
   globalThis.window = globalThis;
   globalThis.localStorage = globalThis.localStorage || { getItem: () => null, setItem() {}, removeItem() {} };
   if (!globalThis.window.addEventListener) globalThis.window.addEventListener = () => {};
-  for (const f of files) vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
+  for (const f of files) vm.runInThisContext(fs.readFileSync(from(f), 'utf8'), { filename: f });
   return globalThis.MD;
 }
 

@@ -1,0 +1,79 @@
+// What holds a page still while it loads: the Dashboard, Copy trading, Predict, a bettor, an account and Home's buttons keep
+// the place of what comes later, so nothing a visitor is reading or about to press moves. The heights were measured in Chrome;
+// here: the places are there from the first look, what fills them does not wait for the rest, and css/app.css knows them.
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { page } from './_dom.mjs';
+import { load, root as repo } from './_load.mjs';
+
+const tab = page();
+mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.UTC(2026, 11, 24, 12) });
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/charts.js', 'js/ui.js', 'js/router.js', 'js/predict/api.js', 'js/predict/wallets.js', 'js/copy/alerts.js', 'js/predict/analytics.js', 'js/predict/resolution.js', 'js/cards.js', 'js/pages/leaderboard.js', 'js/pages/account.js', 'js/pages/dashboard.js', 'js/pages/copytrade.js', 'js/pages/predict.js', 'js/app.js']);
+const css = fs.readFileSync(path.join(repo, 'css/app.css'), 'utf8'), UI = MD.ui; console.warn = () => {};
+globalThis.history = { replaceState() {}, pushState() {} }; globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+
+// what the pages ask for: files() has the site's own answers, the exchange never answers
+let files = {}; const asked = [], waiting = new Set();
+globalThis.fetch = (url) => new Promise((ok) => {
+  const f = String(url).replace(/\?.*/, ''); asked.push(f); const go = () => { if (files[f]) ok({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => files[f], text: async () => JSON.stringify(files[f]) }); else waiting.add(go); }; go();
+});
+const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+const answer = async (more) => { files = Object.assign({}, files, more); const w = [...waiting]; waiting.clear(); for (const go of w) go(); await settle(); };
+const balanced = []; UI.balanceStats = () => balanced.push(tab.document.querySelectorAll('.stats .stat').length);   // (how many tiles stand each time their rows are made even)
+let groups = [], wrong = []; MD.need = (n) => { groups.push(n); return new Promise(() => {}); };
+/** the page as it stands before any answer; go(): the visitor leaves */
+const open = async (name, params = {}, route = {}) => {
+  const root = tab.document.createElement('div'), left = new AbortController(); tab.document.body.appendChild(root); balanced.length = 0; groups = []; asked.length = 0;
+  MD.router.pages[name].mount(root, Object.assign({ name, path: '/' + name, params }, route), { signal: left.signal, onCleanup() {} }).catch((e) => { if (e.name !== 'AbortError') wrong.push(e.stack); }); await settle();
+  return { root, one: (s) => root.querySelector(s), all: (s) => root.querySelectorAll(s), async go() { left.abort(); root.remove(); waiting.clear(); files = {}; await settle(); assert.deepEqual(wrong.splice(0), []); } };
+};
+
+test('the Dashboard shows its tiles with their labels, and the Markets\' place, before the first answer', async () => {
+  const p = await open('dashboard');
+  assert.deepEqual(p.all('.stats .stat .k').map((x) => x.textContent), ['Active markets', '24h volume', 'Trading fees 24h', 'Open interest', 'Accounts', 'Points distributed']);
+  assert.equal(p.all('.stats .stat .soon').length, 4, 'the lines under the figures keep their height'); assert.deepEqual(balanced, [6], 'in rows as even as later on');
+  assert.ok(p.one('.tall-list .empty .loading')); assert.equal(p.one('.card-head .seg-box').textContent, ''); assert.match(p.one('.card-head').textContent, /connecting/);
+  await p.go();
+});
+
+test('Copy trading keeps the place of its leaders and of the line over them until the snapshot is there', async () => {
+  const p = await open('copytrade');
+  assert.ok(p.one('.tall-list .empty .loading')); assert.match(p.one('.card-head .soon').textContent, /traders · .* scored · .* copyable · snapshot/); 
+  await answer({ 'data/leaderboard.json': { builtAt: Date.now(), rows: [] } }); assert.equal(p.one('.card-head .soon'), null); assert.equal(p.one('.tall-list .loading'), null);
+  await p.go();
+});
+
+test('Predict puts its tiles in even rows as it draws them, not a moment later', async () => {
+  const p = await open('predict'); assert.deepEqual(balanced, []);
+  await answer({ 'data/predict.json': { v: 1, builtAt: Date.now(), agg: MD.predict.aggregate([]) } });
+  assert.equal(p.all('.stats .stat').length, 8); assert.deepEqual(balanced, [8]);
+  await p.go();
+});
+
+test('a bettor\'s page does the same', async () => {
+  const P = MD.predict, was = { live: P.live, snapshotFile: P.snapshotFile, loadSnapshot: P.loadSnapshot }, me = '0x' + 'a'.repeat(40), t = Date.now() - 864e5;
+  const bet = P.norm({ predictionId: 'b1', predictor: me, counterparty: '0x' + '1'.repeat(40), predictorCollateral: '10000000000000000000', counterpartyCollateral: '20000000000000000000', createdAt: new Date(t).toISOString(), pickConfig: { pickConfigId: 'pc', picks: [{ conditionId: 'c', predictedOutcome: 'YES', condition: { question: 'Question?', endTime: Math.floor(t / 1000) + 9e5 } }] } });
+  const file = JSON.parse(JSON.stringify({ address: me, builtAt: Date.now(), newest: 1, truncated: false, predictions: [P.slim(bet)], trades: [] })); Object.assign(P, { live: async () => false, snapshotFile: async () => file, loadSnapshot: async () => null });
+  const el = tab.document.createElement('div'), left = new AbortController(); tab.document.body.appendChild(el); balanced.length = 0;
+  try { await P.renderBettor(el, me, { signal: left.signal, onCleanup() {} }); } finally { Object.assign(P, was); left.abort(); }
+  const n = el.querySelectorAll('.stats .stat').length; assert.ok(n >= 6, n + ' tiles'); assert.deepEqual(balanced, [n]); el.remove();
+});
+
+test('an account asks for its own figures before the scripts and data of its Predict line', async () => {
+  const A = MD.api, address = '0x' + '1'.repeat(40), late = [], was = { ...A }, slow = () => new Promise((_, no) => late.push(no));
+  Object.assign(A, { subaccountsOf: async () => [{ id: 's1', account: address, createdAt: Date.now() - 864e5 }], ref: async () => ({ byId: {}, active: [], products: [], tokens: [] }), balances: slow, openPositions: slow, openOrders: slow, pendingOrders: slow, totalVolume: slow });
+  const p = await open('account', { address }); assert.ok(p.one('.state-card .empty .loading'), 'the card stands, its figures to come'); assert.ok(late.length); assert.equal(groups.includes('predict'), false);
+  console.error = () => {}; for (const no of late) no(new Error('no answer')); await settle(); assert.ok(groups.includes('predict'), 'then the line, also when the figures did not come');
+  Object.assign(A, was); await p.go();
+});
+
+test('css/app.css has the places the pages keep', () => {
+  for (const rule of [/\.soon \{ visibility: hidden; \}/, /\.card \.tall-list:has\(> \.empty > \.loading\) \{ min-height: 100vh; \}/, /\.card-head \.seg-box:empty \{ width: \d+px; height: \d+px; \}/, /\.state-card > \.empty:has\(> \.loading\) \{ min-height: \d+px; \}/, /\.app:has\(> \.rail:empty\) \{ --rail: var\(--rail-min\); \}/]) assert.match(css, rule);
+  // Home's buttons: each that gets its figure later (js/pages/home.js) has the width of one from the start
+  const home = fs.readFileSync(path.join(repo, 'js/pages/home.js'), 'utf8'), chips = Object.fromEntries([...home.matchAll(/\bgo\('(\w+)', '(#\/\w+)'/g)].map((m) => [m[1], m[2]])); assert.match(css, /\.n:empty::after \{ visibility: hidden; \}/);
+  for (const key of ['dash', 'lb', 'pred', 'copy']) { assert.ok(home.includes(`setFig('${key}'`), key); assert.ok(css.includes(`.hero .quick [href="${chips[key]}"] .n:empty::after { content: ' · `), key); }
+  // the letters drawn until the site's font is there are as wide and as high as its own
+  assert.equal((css.match(/font-family: "Geist stand-in";/g) || []).length, 2); assert.match(css, /--font: "Geist", "Geist stand-in",/);
+});

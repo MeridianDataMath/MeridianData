@@ -301,6 +301,10 @@ test('the workflow: what one step hands to another, and the way back', () => {
   assert.match(step('Scripts and stylesheets named by their content'), /id: assets\n\s+run: node scripts\/version-assets\.mjs --dist dist --site https:\/\/meridian\.thedatahub\.xyz\n/);
   const gateStep = step('Add the Predict snapshot (data/predict.json, bettors/, questions/, slips/)'); assert.match(gateStep, /id: snapshot\n/);
   for (const n of ['build', 'refused']) assert.ok(health.includes(`\${{ needs.deploy.outputs.${n} }}`), n);
+  // the site made smaller once its files are together and before they get their names, the tests once more on that, and
+  // every page opened when nothing changes any more. A version without the two scripts goes out all the same (DEPLOY_REF)
+  const order = ['Assemble the site (dist/)', 'Install the build tools', 'Scripts and stylesheets made smaller', 'Link preview cards', 'Scripts and stylesheets named by their content', 'Every page opens', 'Deploy to Cloudflare'].map(at); assert.deepEqual(order, order.slice().sort((a, b) => a - b));
+  for (const [n, f, then] of [['Scripts and stylesheets made smaller', 'minify', '\n +MD_SCRIPTS=dist node --test "tests/\\*\\.test\\.mjs"'], ['Every page opens', 'check-pages', '']]) { assert.match(step(n), new RegExp(`if \\[ ! -f scripts/${f}\\.mjs \\]; then echo "[^"]+"; exit 0; fi\n +node scripts/${f}\\.mjs --dist dist${then}\n +timeout-minutes: 3\n`)); assert.doesNotMatch(step(n), /continue-on-error/, n); }
   // the accepted snapshot: one folder in all three places, restored before the gate and kept after the deploy, never published
   const kept = /--accepted (\S+)/.exec(gateStep)[1]; assert.match(kept, /^data\/cache\//); assert.ok(step('Assemble the site (dist/)').includes('rm -rf dist/data/cache'));
   for (const n of ['Restore the last accepted Predict snapshot', 'Keep the accepted Predict snapshot']) { assert.ok(step(n).includes(`path: ${kept}\n`), n); assert.match(step(n), /continue-on-error: true/); }

@@ -11,7 +11,8 @@ download), so since 2026-11-26 it carries its own mark instead of Meridian's log
 agent's page and files are on the site run locally only, and the X bot's old preview page
 (x-bot/, its cards headed "Meridian Predict" beside Meridian's logo) is gone.
 
-Everything is a static site (plain HTML + JS, no build step, no backend). The browser talks
+Everything is a static site (plain HTML + JS, no framework, no backend). The files of the repository
+run as they are; the deploy sends the same scripts and stylesheets made smaller. The browser talks
 directly to Meridian's public APIs, which allow cross-origin requests:
 
 | Source | Used for |
@@ -68,6 +69,25 @@ to ntfy, and one message more when a problem is over.
 Every scheduled run keeps the schedule on (`keepalive`). The perps build stops after 10 minutes whatever it waits on. A new run waits for the one in progress instead of
 cancelling it. The timer itself (`cron/`) deploys from `.github/workflows/cron.yml` when it changes.
 
+**Smaller files.** `scripts/minify.mjs` takes comments, spaces and the long names inside functions out of the scripts and
+stylesheets in `dist/` (esbuild; about 1,840 KB of scripts become 1,010 KB, and a visitor downloads a good third less).
+Each file stays a file of its own, what the scripts share (`MD` and all that is on it) keeps its name, and the tests run
+again over the result (`MD_SCRIPTS=dist`). A source map beside each script (`js/app.<hash>.js.map`, asked for by nothing
+but a browser's developer tools) shows the file there as it is in the repository, and errors with its lines.
+
+**Loaded when needed.** `index.html` loads what every page uses, with Home, Favorites, the Leaderboard and Data status. The
+pages for an account, the dashboard, copy trading, Predict and the Tax center come as groups of their own (`<template
+id="lazy-…">`, `MD.need` in `js/router.js`), as does Chart.js: the group of the page in the address right along with the
+other scripts (the third inline script in `index.html`), the rest two seconds after the first page stands, one file after
+the other, so the next page opens at once. A browser set to save data, or on a 2g line, loads a group only when it is needed.
+
+**Every page is opened before it goes out.** `scripts/check-pages.mjs` serves the finished `dist/` the way the host does and
+opens each page of the site in the Chrome of GitHub's runner, about half a minute in all. An error nobody caught, a script,
+stylesheet or font that does not load, something the Content-Security-Policy stops or a page that stays empty fails the run,
+with the page and the cause in its message, and the live site stays as it is. No other server is asked: Meridian's may be
+slow or down without holding up a deploy. A runner without Chrome only gets a warning. Locally:
+`node scripts/check-pages.mjs --dist <folder>` (`--only predict` for the pages with that word in their address).
+
 **Names made of the content.** The deploy names every script and stylesheet by what is in it
 (`js/app.js` → `js/app.<hash>.js`, `scripts/version-assets.mjs`, after the cards) and points every page to
 those names; a page that asks for one otherwise fails the run. One name is one content for good, so `_headers`
@@ -111,7 +131,7 @@ reloads when they differ.
 How the workflow keeps the Cloudflare token safe:
 - Only the deploy step receives the token. The tests, builders, npm and git never do.
 - Third-party actions are pinned to commit SHAs.
-- The build tools (the card renderer and wrangler) install from the root
+- The build tools (the card renderer, esbuild and wrangler) install from the root
   `package-lock.json` with `npm ci --ignore-scripts`, every package with its integrity hash.
 - Once a month Dependabot proposes newer versions as pull requests (`.github/dependabot.yml`): the build
   tools, the Actions, and the copy agent's one package, none younger than two weeks. Merging one starts
@@ -136,8 +156,8 @@ How the workflow keeps the Cloudflare token safe:
 The Predict snapshot is produced on a home connection, the Mac mini's kit (see the Predict
 section below), whichever host is used.
 `_headers` sets cache and security headers on Cloudflare, including a Content-Security-Policy:
-- Scripts may come only from the site itself, plus `index.html`'s one inline script, allowed by its
-  sha256. Recompute the hash when that script changes; `tests/cards.test.mjs` fails when they
+- Scripts may come only from the site itself, plus `index.html`'s three inline scripts, each allowed by
+  its sha256. Recompute a hash when its script changes; `tests/cards.test.mjs` fails when they
   disagree.
 - `connect-src` lists the APIs the site calls (the Tax center's rate and USDe price fallbacks, frankfurter.dev and
   DefiLlama's coins.llama.fi, included; `tests/cards.test.mjs` checks every host `js/tax/fx.js` calls is named), and no
@@ -186,7 +206,9 @@ changed while nothing was listening), the clock's measurement and what the searc
 input (`app`), Home and Favorites on a stand-in page (`pages`, with `tests/_dom.mjs`: failed reads, the
 minute's refresh, a star changed in another tab), every page of the site opened there with reads that fail in each
 way or answer with nothing (`smoke`: no page throws, each says so, no figure stands where none was read), every member of the global `MD` that a script uses
-against what the scripts define (`names`: a mistyped or half-renamed function stops the deploy), formatting and routing (`util`), the bar chart's value-axis
+against what the scripts define (`names`: a mistyped or half-renamed function stops the deploy, and so does the use of
+a part loaded on demand where nothing has asked for it), the groups loaded on demand (`loader`), what keeps a page
+still while it loads (`steady`), the deploy's smaller files and its look at every page (`pages-check`), formatting and routing (`util`), the bar chart's value-axis
 formatter (`charts`), the Tax center's time zones, periods and archive ledger (`tax-tz`,
 `tax-periods`, `tax-ledger`: also each pool's level at the period's instants, the part of a split
 day after the end left out), its exchange rates (`tax-fx`: each currency's source and
@@ -302,7 +324,7 @@ an old one fetches the new one. The leaderboard rows carry a compact all-time Pn
 (`row.curve`, at most 60 points) for the account cards. The step is `continue-on-error`: if it
 fails, the site deploys without cards and share links fall back to the site card. A card takes
 about 0.1 s of one core and there are a couple of thousand, so the step runs one process per core
-(`--jobs`) and starts no card after minute 12 of the job (`--deadline`), leaving the deploy room in
+(`--jobs`) and starts no card after minute 11 of the job (`--deadline`), leaving the page check and the deploy room in
 the 15-minute limit; slips come last, the oldest first. The cards also get only what the rest of
 `dist/` leaves under 19,500 files (two files a card; Cloudflare takes 20,000 a version), so a busier
 exchange leaves out the last cards instead of failing every deploy at the file count. Locally: `npm ci`, then
@@ -2346,8 +2368,9 @@ difference explained (the owner's call, 2026-10-06; the in-app definitions, `MD.
 ## Layout
 
 ```
-index.html              shell + script order; the Tax center, the Predict pages, the copy simulator and agent
-                        and Chart.js in <template id="lazy-…"> groups, loaded on first need (MD.need in js/router.js)
+index.html              shell + script order; the pages for an account, the dashboard, copy trading, its simulator and agent,
+                        Predict and the Tax center, and Chart.js, in <template id="lazy-…"> groups: loaded on first need
+                        (MD.need in js/router.js), or ahead of it once the first page stands
 css/app.css             theme (Meridian palette, Geist font)
 js/util.js              DOM/format/storage helpers (a figure that is not known prints "—", never $0.00), favorites, and
                         the exchange's clock (U.now): js/app.js measures the device's error at start (and again once the
@@ -2366,7 +2389,7 @@ js/api.js               REST + Archive + candles + WebSocket client; every GET h
 js/analytics.js         series building, interval stats, position stats, margin state
 js/charts.js            Chart.js wrappers
 js/ui.js                tables, pagers, tiles, segmented controls
-js/router.js            hash router
+js/router.js            hash router; loads the groups of index.html (MD.need) and tells which page needs which (R.LAZY)
 js/pages/*.js           home, account, favorites, leaderboard, dashboard, tax, copytrade, copysim, copyagent, predict, status
 js/tax/*.js             tax center modules (MD.tax): core (presets, currencies, CSV, the disclaimer), tz (local time),
                         periods, fx (exchange rates: sources, conventions, fallbacks, money formatting), ledger (the
@@ -2388,6 +2411,8 @@ scripts/check-snapshot.mjs  the deploy's gate for the Predict snapshot: publishe
 scripts/keep-live.mjs   the deploy: what a build failed to write (the leaderboard, an exchange-rate source) from the live site
 scripts/deploy-health.mjs  after the deploy: fails the run when the live site does not answer as it should, or its data or the timer
                         has stopped: when first seen, after six hours, then daily
+scripts/minify.mjs      the deploy: the scripts and stylesheets of dist/ made smaller, a source map beside each script
+scripts/check-pages.mjs the deploy: opens every page of the finished dist/ in Chrome; a broken one stops the run
 scripts/version-assets.mjs  the deploy: every script and stylesheet named by its content (kept a year by browsers), the last two weeks' files kept
 js/copy/sim.js          copy simulator engine: fills → position episodes → a copier's replay
 js/copy/paper.js        paper copy: a virtual account mirroring a leader live, kept in localStorage
