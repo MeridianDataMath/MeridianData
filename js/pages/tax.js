@@ -154,8 +154,9 @@
       const rep = { pw: null, predict: null, predictFailed: false, predictMode: TX.predict.modeOf(route.params.pdate), predictCtx: null, lots: null };
       let predictLoaded = null; const predictData = new Promise((r) => { predictLoaded = r; });
       let predictReady = Promise.resolve();
-      // held: how the claim basis dates tokens held to a winning verdict (the wallet's own redemption times, or the fallback)
-      const predictInfo = () => (rep.predict ? (rep.predict.missing ? { missing: true } : { mode: rep.predictMode, live: rep.predict.live, builtAt: rep.predict.builtAt, held: TX.predict.heldClaimText(rep.predict.prep) }) : rep.predictFailed ? { failed: true } : null);
+      // held: how the claim basis dates tokens held to a winning verdict (the wallet's own redemption times, or the fallback);
+      // sponsor: how stakes a sponsor paid are treated (null without any); maker: what a market maker's report counts
+      const predictInfo = () => (rep.predict ? (rep.predict.missing ? { missing: true } : { mode: rep.predictMode, live: rep.predict.live, builtAt: rep.predict.builtAt, held: TX.predict.heldClaimText(rep.predict.prep), sponsor: TX.predict.sponsorText(rep.predict.prep), maker: TX.predict.makerText(rep.predict.prep) }) : rep.predictFailed ? { failed: true } : null);
       // the Predict record for the summary and the classes: {prep, mode}, {missing}, or {failed} when it did not load
       // the summary and the ZIP wait for it at most two minutes: a Predict read that hangs leaves them "Predict not loaded"
       const predictState = async () => { const D = await Promise.race([predictData, U.sleep(120000).then(() => null)]); return !D || D.failed ? { failed: true } : D.missing ? { missing: true } : { prep: D.prep, mode: rep.predictMode }; };

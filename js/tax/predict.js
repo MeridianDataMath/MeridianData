@@ -1,5 +1,6 @@
 /* MeridianDataHub — Tax center: one wallet's Meridian Predict record for a period. Both sides of every prediction (as the
-   bettor: its stake against the maker's collateral; as the market maker: its collateral against the bettor's stake),
+   bettor: its own stake against the maker's collateral; as the market maker: its collateral against the bettor's stake;
+   what a sponsor paid of a stake is no cost of this wallet's: it is kept beside the stake, never in it),
    the secondary market through the wallet's ledger (P.ledger), and three date bases a result can be booked at, none of
    them marked as the one that applies: the claim (the default), the settlement on Meridian (claimable), and the source
    market's resolution (verdict). Sales and matched sets are booked on their own dates under every basis. Records only:
@@ -92,10 +93,11 @@
    * total (predictions in all), newest (how many of them are loaded), cutoff (ms: rows count for predictions placed
    * before it, the loaded ones from it; Infinity when the rows are the snapshot's own), addr (the Predict wallet), live,
    * builtAt}.
-   * Returns {addr, mine: [{n, role, stakeW, pnlW, wonW, lostW, ndW, held, notSold, traded}], L (P.ledger), items (what is
-   * booked: the loaded predictions, or the rows plus the loaded ones placed from cutoff), coverage}.
-   * mine covers both roles, a bet against itself left out (it moves no money); stakeW is the wallet's own collateral and
-   * pnlW its result, signed for its role. held: the share the verdict settles (a traded prediction: the tokens not sold
+   * Returns {addr, mine: [{n, role, stakeW, sponsored, pnlW, wonW, lostW, ndW, held, notSold, traded}], L (P.ledger), items
+   * (what is booked: the loaded predictions, or the rows plus the loaded ones placed from cutoff), sponsored (what sponsors
+   * paid of its stakes in all), coverage}.
+   * mine covers both roles, a bet against itself left out (it moves no money); stakeW is the wallet's own collateral
+   * (sponsored, beside it, is not its money: 0 for most) and pnlW its result, signed for its role. held: the share the verdict settles (a traded prediction: the tokens not sold
    * or matched); notSold: the share not sold (a matched set still holds its tokens).
    */
   PR.prepare = (o) => {
@@ -107,10 +109,10 @@
     const L = P.ledger(all, o.trades || [], addr, o.rd || undefined);
     const mine = all.map((n) => {
       const mk = n.counterparty === addr; const bp = L.byPrediction[n.id];
-      const x = { n, role: mk ? 'maker' : 'bettor', stakeW: mk ? n.cp : n.stake, pnlW: mk ? -n.pnl : n.pnl, wonW: mk ? n.lost : n.won, lostW: mk ? n.won : n.lost, ndW: n.nd, held: bp ? (bp.atRisk != null ? bp.atRisk : bp.held) : 1, notSold: bp ? bp.held : 1, traded: !!bp };
+      const x = { n, role: mk ? 'maker' : 'bettor', stakeW: mk ? n.cp : P.ownStake(n), sponsored: mk ? 0 : n.sponsored || 0, pnlW: mk ? P.makerPnl(n) : n.pnl, wonW: mk ? n.lost : n.won, lostW: mk ? n.won : n.lost, ndW: n.nd, held: bp ? (bp.atRisk != null ? bp.atRisk : bp.held) : 1, notSold: bp ? bp.held : 1, traded: !!bp };
       return x;
     });
-    const itemOf = (x) => { const d = PR.dates(x); return { t: x.n.t, stakeW: x.stakeW, pnlW: x.pnlW, res: !x.n.decided ? 'open' : x.ndW ? 'void' : x.wonW ? 'won' : 'lost', maker: x.role === 'maker', claimable: d.claimable, verdict: d.verdict, claim: d.claim, traded: x.traded, pc: x.n.pc || null, x }; };
+    const itemOf = (x) => { const d = PR.dates(x); return { t: x.n.t, stakeW: x.stakeW, sponsored: x.sponsored, pnlW: x.pnlW, res: !x.n.decided ? 'open' : x.ndW ? 'void' : x.wonW ? 'won' : 'lost', maker: x.role === 'maker', claimable: d.claimable, verdict: d.verdict, claim: d.claim, traded: x.traded, pc: x.n.pc || null, x }; };
     const okRows = !!(o.truncated && Array.isArray(o.rows) && o.rows.length && o.rowsFmt === P.ROWS_FMT);
     const cutoff = okRows ? (o.cutoff != null ? o.cutoff : Infinity) : -Infinity;
     const items = [];
@@ -118,7 +120,7 @@
     for (const x of mine) if (x.n.t >= cutoff) items.push(itemOf(x));
     const roles = { bettor: mine.filter((x) => x.role === 'bettor').length, maker: mine.filter((x) => x.role === 'maker').length };
     if (okRows) { roles.bettor = items.filter((it) => !it.maker).length; roles.maker = items.filter((it) => it.maker).length; }
-    return { addr, mine, L, items, rd: o.rd || null, live: !!o.live, coverage: { truncated: !!o.truncated, rows: okRows, loaded: (o.norms || []).length, total: o.total != null ? o.total : (o.norms || []).length, newest: o.newest != null ? o.newest : (o.norms || []).length, roles, builtAt: o.builtAt || null, live: !!o.live } };
+    return { addr, mine, L, items, sponsored: U.sum(items, (it) => it.sponsored || 0), rd: o.rd || null, live: !!o.live, coverage: { truncated: !!o.truncated, rows: okRows, loaded: (o.norms || []).length, total: o.total != null ? o.total : (o.norms || []).length, newest: o.newest != null ? o.newest : (o.norms || []).length, roles, builtAt: o.builtAt || null, live: !!o.live } };
   };
 
   /**
@@ -152,13 +154,16 @@
     for (const e of L.events) if (e.kind === 'set' && e.cash > EPS) { const t = redeemed.has(e.pc) ? redeemed.get(e.pc) : burnOf(e.pc); if (t != null) out.push({ t: Math.max(t, e.t), kind: 'set', amount: e.cash, what: 'matched set redeemed (both sides held)', id: e.pc || '' }); }
     return out.sort((a, b) => a.t - b.t);
   };
+  /** What a market maker is told, on the card and in the methodology (null for every other wallet): its report adds up the
+   *  predictions the site lists, and the exchange's own account history is what to compare it with. */
+  PR.makerText = (prep) => { const r = prep && prep.coverage.roles; return r && r.maker > r.bettor && MD.predict.isMarketMaker(r.maker) ? 'This report adds up the predictions listed on this site: compare a market maker\'s total with the exchange\'s own account history before using it.' : null; };
   /** What the loaded data leaves out, in words: {text, blocking} (blocking: the period figures are incomplete), or null. */
   PR.coverageNote = (prep) => {
     const c = prep.coverage; if (!c.truncated) return null;
     const role = c.roles.maker >= c.roles.bettor ? 'the market maker' : 'the bettor';
     const src = c.live ? 'the API returned' : 'the snapshot keeps';
     const N = U.fmtNum(c.total, 0), M = U.fmtNum(c.newest, 0);
-    if (c.rows) return { blocking: false, text: `This wallet is ${role} on ${N} predictions and ${src} only the newest ${M} of ${N} in full: the period figures come from the snapshot's row for every prediction (complete), the per-prediction export lists only the ${U.fmtNum(prep.mine.length, 0)} loaded in full.` };
+    if (c.rows) return { blocking: false, text: `This wallet is ${role} on ${N} predictions and ${src} only the newest ${M} of ${N} in full: the period figures come from the snapshot's row for every prediction${PR.makerText(prep) ? ' listed on this site' : ' (complete)'}, the per-prediction export lists only the ${U.fmtNum(prep.mine.length, 0)} loaded in full.` };
     return { blocking: true, text: `This wallet is ${role} on ${N} predictions; ${src} only the newest ${M} of ${N}, so the period figures are incomplete.` };
   };
   /** A snapshot built before an ended period's end leaves out what came after it (a 2026 report made at 00:10 on 1 Jan from
@@ -178,11 +183,12 @@
 
   /**
    * Everything booked under a date basis, by exact instant: [{t, kind, pnl, payout, cost, winGain, lostStake, refund,
-   * stake, count, ledger, ref}]. Kinds: 'placed' (stake, every basis: the wagered figures), 'won' / 'lost' / 'void' (a
+   * stake, sponsored, count, ledger, ref}]. Kinds: 'placed' (stake, every basis: the wagered figures, on the whole stake,
+   * with what a sponsor paid of it in sponsored), 'won' / 'lost' / 'void' (a
    * prediction's result; one on a traded pick configuration is only counted (ledger: true, its money is in the ledger's
    * events)), 'sale' / 'set' (the secondary market, on their own dates under every basis), 'held-verdict' (tokens held to
-   * the verdict), 'buy' (a purchase: no result of its own). winGain: payout − stake of a win; payout: what a win pays
-   * (the pool); lostStake: the collateral a loss forfeits.
+   * the verdict), 'buy' (a purchase: no result of its own). winGain: payout − own stake of a win (sponsored: the part of it
+   * that is the sponsor's stake); payout: what a win pays (the pool); lostStake: the own collateral a loss forfeits.
    */
   PR.book = (prep, mode) => {
     const ev = [];
@@ -190,14 +196,14 @@
     // still held tokens), else at its own date
     const verdictOf = new Map(prep.L.events.filter((e) => e.kind === 'verdict').map((e) => [e.pc, e]));
     for (const it of prep.items) {
-      ev.push({ t: it.t, kind: 'placed', stake: it.stakeW, pnl: 0, ref: it });
+      ev.push({ t: it.t, kind: 'placed', stake: it.stakeW + (it.sponsored || 0), sponsored: it.sponsored || 0, pnl: 0, ref: it });
       if (it.res === 'open') continue;
       const ve = it.traded && it.pc ? verdictOf.get(it.pc) : null;
       if (it.traded && !ve && it.held != null && it.held <= 1e-6) continue;   // sold in full before the verdict
       const t = ve ? whenVerdict(ve, mode) : PR.when(it, mode); if (t == null) continue;
       if (it.traded) { ev.push({ t, kind: it.res, count: 1, ledger: true, pnl: 0, ref: it }); continue; }
       const e = { t, kind: it.res, count: 1, pnl: it.res === 'void' ? 0 : it.pnlW, payout: 0, cost: it.stakeW, winGain: 0, lostStake: 0, refund: 0, ref: it };
-      if (it.res === 'won') { e.winGain = it.pnlW; e.payout = it.stakeW + it.pnlW; } else if (it.res === 'lost') e.lostStake = -it.pnlW; else e.refund = it.stakeW;
+      if (it.res === 'won') { e.winGain = it.pnlW; e.payout = it.stakeW + it.pnlW; e.sponsored = it.sponsored || 0; } else if (it.res === 'lost') e.lostStake = -it.pnlW; else e.refund = it.stakeW;
       ev.push(e);
     }
     for (const e of prep.L.events) {
@@ -240,26 +246,27 @@
   /**
    * The period's figures from booked events (PR.book) and the tail (PR.tail), by local date in tz; every amount in the
    * report currency at its own date's rate (money.fx). Returns totals {pnl, winGain, payouts, lostStakes, refunds,
-   * ledgerGains, ledgerLosses, secondary, wagered (each with ...C in the report currency), placed, won, lost, void (own
+   * ledgerGains, ledgerLosses, secondary, wagered, sponsored (what sponsors paid of it), sponsoredWon (their stakes inside
+   * winGain; each with ...C in the report currency), placed, won, lost, void (own
    * predictions booked), held (token positions held to the verdict, booked), buys}, days and months (local, each with
    * the same fields; days carry cumPnl and cumPnlC, the in-period cumulative), and tail {items, title, booked, pnl, pnlC,
    * won, lost, void, n}. winGain − lostStakes + ledgerGains + ledgerLosses = pnl.
    */
   PR.figures = (events, tail, period, money, tz) => {
     const TZ = T.tz; const { start, end } = period;
-    const zero = () => ({ pnl: 0, pnlC: 0, winGain: 0, winGainC: 0, payouts: 0, payoutsC: 0, lostStakes: 0, lostStakesC: 0, refunds: 0, refundsC: 0, ledgerGains: 0, ledgerGainsC: 0, ledgerLosses: 0, ledgerLossesC: 0, secondary: 0, secondaryC: 0, wagered: 0, wageredC: 0, placed: 0, won: 0, lost: 0, void: 0, held: 0, buys: 0 });
+    const zero = () => ({ pnl: 0, pnlC: 0, winGain: 0, winGainC: 0, payouts: 0, payoutsC: 0, lostStakes: 0, lostStakesC: 0, refunds: 0, refundsC: 0, ledgerGains: 0, ledgerGainsC: 0, ledgerLosses: 0, ledgerLossesC: 0, secondary: 0, secondaryC: 0, wagered: 0, wageredC: 0, sponsored: 0, sponsoredC: 0, sponsoredWon: 0, sponsoredWonC: 0, placed: 0, won: 0, lost: 0, void: 0, held: 0, buys: 0 });
     const add = (r, k, v, t) => { r[k] += v; r[k + 'C'] += money.fx(v, t); };
     const byDay = new Map();
     const dayRow = (t) => { const k = TZ.dayKey(t, tz); let r = byDay.get(k); if (!r) { r = Object.assign({ key: k, t }, zero()); byDay.set(k, r); } return r; };
     for (const e of events) {
       if (!(e.t >= start && e.t < end)) continue;
       const r = dayRow(e.t);
-      if (e.kind === 'placed') { r.placed++; add(r, 'wagered', e.stake, e.t); continue; }
+      if (e.kind === 'placed') { r.placed++; add(r, 'wagered', e.stake, e.t); if (e.sponsored) add(r, 'sponsored', e.sponsored, e.t); continue; }
       if (e.kind === 'buy') { r.buys++; continue; }
       if (e.count) r[e.kind === 'won' ? 'won' : e.kind === 'lost' ? 'lost' : 'void']++;
       if (e.ledger) continue;
       add(r, 'pnl', e.pnl, e.t);
-      if (e.kind === 'won') { add(r, 'winGain', e.winGain, e.t); add(r, 'payouts', e.payout, e.t); }
+      if (e.kind === 'won') { add(r, 'winGain', e.winGain, e.t); add(r, 'payouts', e.payout, e.t); if (e.sponsored) add(r, 'sponsoredWon', e.sponsored, e.t); }
       else if (e.kind === 'lost') add(r, 'lostStakes', e.lostStake, e.t);
       else if (e.kind === 'void') add(r, 'refunds', e.refund, e.t);
       else { add(r, e.pnl >= 0 ? 'ledgerGains' : 'ledgerLosses', e.pnl, e.t); if (e.kind !== 'held-verdict') add(r, 'secondary', e.pnl, e.t); else if (!(e.ref && dustVerdict(e.ref))) r.held++; }
@@ -321,10 +328,12 @@
     const u = o.unclaimed;
     // a prediction on a pick configuration the wallet traded is in the ledger's tokens from the wallet's first trade on
     // it; before that it is a prediction like any other. A compact row (a big maker's file) has no pick configuration:
-    // it is found among the loaded predictions by its time and stake (none found: in the ledger)
+    // it is found among the loaded predictions by its time and whole stake, to the rows' rounding (none found: in the ledger)
     const first = new Map(); for (const t of prep.L.trades) if (t.pc && !(first.get(t.pc) <= t.t)) first.set(t.pc, t.t);
-    const pcOf = new Map(); for (const x of prep.mine) if (x.n.pc) pcOf.set(x.n.t + '|' + Math.round(x.stakeW * 1e4), x.n.pc);
-    const inLedger = (it) => { if (!it.traded) return false; const pc = it.pc || pcOf.get(it.t + '|' + Math.round(it.stakeW * 1e4)); return pc == null || first.get(pc) < T0; };
+    const at = new Map(); for (const x of prep.mine) if (x.n.pc) at.set(x.n.t, (at.get(x.n.t) || []).concat(x));
+    const whole = (x) => x.stakeW + (x.sponsored || 0);
+    const pcOf = (it) => { const x = (at.get(it.t) || []).find((y) => Math.abs(whole(y) - whole(it)) < 2e-4); return x ? x.n.pc : null; };
+    const inLedger = (it) => { if (!it.traded) return false; const pc = it.pc || pcOf(it); return pc == null || first.get(pc) < T0; };
     for (const it of prep.items) {
       if (!(it.t < T0) || inLedger(it)) continue;
       const dec = it.res !== 'open' && it.claimable ? it.claimable.t : null;
@@ -384,6 +393,9 @@
     return o;
   };
 
+  /** What a wallet with sponsored stakes is told, on the card and in the methodology (null for every other wallet): how the
+   *  record treats them. What they are for its taxes is not said here. */
+  PR.sponsorText = (prep) => (!prep || !(prep.sponsored > 0.005) ? null : `A sponsor paid part of this wallet's stakes (${U.fmtUsd(prep.sponsored)} in all). Its cost and its losses here are its own part only; a win pays it the whole pool, so the sponsor's part of a won stake is in its winnings. How a sponsored stake is taxed is a question for a tax adviser.`);
   /** The card's note under the basis in force: what each side's result is, when it is booked, how the secondary market
    *  counts. Factual: it names no basis as the one that applies. prep (optional): the wallet's record, so the claim
    *  basis says how held tokens are dated when the snapshot has no redemption times for it. */
@@ -403,7 +415,8 @@
       mode === 'claim'
         ? 'Results decided in the period and not claimed by its end are listed apart (Decided, not claimed) and are not in the total.'
         : 'Results booked in the period and not claimed by its end are in the total, and listed apart too (Booked, not yet claimed).',
-    ].join(' ');
+      PR.sponsorText(prep),
+    ].filter(Boolean).join(' ');
   };
 
   /** Where a ledger verdict's claim date (claimAt, tokens that pay) comes from: 'burn' (the wallet's own redemption, the
@@ -440,12 +453,14 @@
    *  the last row is the Realized PnL tile. */
   PR.dailyFile = (fig, ctx) => {
     const { tz, money, mode } = ctx, n6 = T.n6, C = money.rates ? money.ccy : null;
+    const sp = U.sum(fig.days, (x) => (x.sponsored || 0) + (x.sponsoredWon || 0)) > 0.005;   // the file of a period without sponsored stakes stays as it was
     const columns = [['Date (' + tz + ')', (x) => x.key], ['Date basis', () => PR.MODE_FILE[mode]], ['Realized PnL USD', (x) => n6(x.pnl)], ...money.cols((x) => x.pnl, (x) => x.t, 'Realized PnL'),
-      ['Winnings USD (payout − stake of won predictions)', (x) => n6(x.winGain)], ['Payouts of won predictions USD', (x) => n6(x.payouts)], ['Lost stakes USD', (x) => n6(x.lostStakes)], ['Void refunds USD', (x) => n6(x.refunds)],
+      [`Winnings USD (payout − ${sp ? 'own ' : ''}stake of won predictions)`, (x) => n6(x.winGain)], ['Payouts of won predictions USD', (x) => n6(x.payouts)], ['Lost stakes USD', (x) => n6(x.lostStakes)], ['Void refunds USD', (x) => n6(x.refunds)],
       ['Ledger gains USD (sales, sets, tokens held to the verdict)', (x) => n6(x.ledgerGains)], ['Ledger losses USD', (x) => n6(x.ledgerLosses)], ['of which secondary market USD (sales and matched sets)', (x) => n6(x.secondary)],
       ['Cumulative PnL in period USD', (x) => n6(x.cumPnl)], ...(C ? [['Cumulative PnL in period ' + C + ' (each day at its own rate)', (x) => n6(x.cumPnlC)]] : []),
       ['Wagered USD', (x) => n6(x.wagered)], ...(C ? [['Wagered ' + C, (x) => n6(x.wageredC)]] : []),
-      ['Predictions placed', (x) => x.placed], ['Won (booked)', (x) => x.won], ['Lost (booked)', (x) => x.lost], ['Void (booked)', (x) => x.void], ['Token positions held to the verdict (booked)', (x) => x.held]];
+      ['Predictions placed', (x) => x.placed], ['Won (booked)', (x) => x.won], ['Lost (booked)', (x) => x.lost], ['Void (booked)', (x) => x.void], ['Token positions held to the verdict (booked)', (x) => x.held],
+      ...(sp ? [['Of the wagered: paid by a sponsor USD', (x) => n6(x.sponsored)], ['Of the winnings: the sponsor\'s part of won stakes USD', (x) => n6(x.sponsoredWon)]] : [])];
     return { name: ctx.fname('predict-daily-ledger' + sfx(mode)), columns, rows: fig.days };
   };
 
@@ -505,6 +520,8 @@
       ...ccyAt(money, 'Net at the source resolution', (r) => (r.d.verdict ? net(r) : null), (r) => r.d.verdict.t),
       ...ccyAt(money, 'Net at the claim', (r) => (r.claim != null ? net(r) : null), (r) => r.claim),
       ['Prediction ID', (r) => r.n.id], ['Pick configuration ID', (r) => r.n.pc || ''], ['Placement tx', (r) => r.n.tx || ''], ['Claim tx', (r) => r.n.stx || ''],
+      // the last column, and only in the file of a wallet that has any: the own stake and the cost are without it
+      ...(rows.some((r) => r.x.sponsored > 0) ? [['Stake paid by a sponsor USD (not in the own stake or the cost)', (r) => n6(r.x.sponsored)]] : []),
     ];
     return { name: ctx.fname('predict-record' + sfx(mode)), columns, rows, net, counted };
   };

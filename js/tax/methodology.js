@@ -13,7 +13,7 @@
   /**
    * The record. ctx: {title, addr, sid (the subaccount, by its ID only: no name in any file), pw ({address, via} or an address: the Predict wallet; null: not looked
    * up), link (this report's address), period (T.periods.resolve), money (T.fx.money), perps (the wallet has a perps
-   * subaccount), predict ({mode, live, builtAt, held (T.predict.heldClaimText)} | {missing: true} | {failed: true} |
+   * subaccount), predict ({mode, live, builtAt, held (T.predict.heldClaimText), sponsor (T.predict.sponsorText), maker (T.predict.makerText)} | {missing: true} | {failed: true} |
    * null while loading), lots ({method, scope, dep, valuation {kind, name, rule}, opening (how many lots entered)} once
    * built, else null), rateBasis (how the perps figures convert to the report currency, added to the Rate rule: each
    * part at its own date, and the UTC days still converted whole; null in USD), warnings (what the report found
@@ -48,7 +48,7 @@
     );
     rows.push(['Meridian Predict', !pr ? 'loading' : pr.failed ? 'not available (the Predict data did not load)' : pr.missing ? 'no Meridian Predict record for this wallet'
       : 'both sides of every prediction (as the bettor and as the market maker); results dated ' + PR.MODE_FILE[PR.modeOf(pr.mode)] + ' in this report; also computed beside it: ' + PR.MODES.filter((m) => m !== PR.modeOf(pr.mode)).map((m) => PR.MODE_FILE[m]).join(' and ') + '; secondary-market sales and matched sets on their own dates under every basis; the secondary market at the wallet\'s average cost'
-        + (pr.held ? '; on the claim basis, position tokens held to a winning verdict are dated ' + pr.held : '')]);
+        + (pr.held ? '; on the claim basis, position tokens held to a winning verdict are dated ' + pr.held : '') + (pr.sponsor || pr.maker ? '. ' + [pr.sponsor, pr.maker].filter(Boolean).join(' ') : '')]);
     if (pr && !pr.failed && !pr.missing) rows.push(['Meridian Predict data', pr.live ? 'the Predict API, live' + (pr.builtAt ? '; source times, claims through twin predictions and redemptions from the published snapshot built ' + iso(pr.builtAt) + ' UTC' : '') : 'the published snapshot' + (pr.builtAt ? ', built ' + iso(pr.builtAt) + ' UTC' : '')]);
     rows.push(['USDe lots', lots ? `${LO.METHOD_LABEL[lots.method]}; ${LO.SCOPE_LABEL[lots.scope].toLowerCase()}; both deposit readings computed (${LO.READINGS.map((r) => LO.READING_LABEL[r].toLowerCase()).join(' and ')}), the page showing ${LO.READING_LABEL[lots.dep].toLowerCase()}; ${lots.opening ? lots.opening + ' opening lot(s) entered' : 'no opening lots entered'}` : 'not computed (on request on the page: choose a lot method and a scope)']);
     rows.push(

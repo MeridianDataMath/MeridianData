@@ -5,9 +5,14 @@
   const P = (MD.predict = MD.predict || {});
   const DAY = 86400000;
 
+  // the bettor's result on its own money: a win pays it the whole pool, whoever paid the stake; a loss costs it its own part
+  const ownPnl = (won, stake, cp, sponsored) => (won ? cp + sponsored : sponsored - stake);
+
   /** Normalise one raw prediction into plain numbers. */
   P.norm = function (p) {
     const stake = P.usd(p.predictorCollateral), cp = P.usd(p.counterpartyCollateral), pool = stake + cp;
+    // what a sponsor paid of the stake (Meridian's sponsored bets), 0 on most; the rest is the bettor's own money (P.ownStake)
+    const sponsored = p.sponsorship ? Math.min(stake, P.usd(p.sponsorship.collateral)) : 0;
     const picks = ((p.pickConfig && p.pickConfig.picks) || []).map((k) => {
       const c = k.condition || {};
       const ep = c.estimatedPrice == null ? null : Number(c.estimatedPrice);
@@ -32,7 +37,7 @@
     const n = {
       id: p.predictionId, t: P.ms(p.createdAt), settledAt: p.settledAt ? P.ms(p.settledAt) : null,
       predictor: String(p.predictor || '').toLowerCase(), counterparty: String(p.counterparty || '').toLowerCase(),
-      stake, cp, pool, odds, multiple: stake > 0 ? pool / stake : null,
+      stake, cp, pool, sponsored, odds, multiple: stake > 0 ? pool / stake : null,
       legs: picks.length, combo: picks.length > 1, picks, fair,
       // fairNow / vigNow: against the source market's price as the API reports it now (hindsight for settled bets).
       // fair-at-bet / vig: against the source's price at the moment of the bet (Polymarket price history), set by P.applyAtBet.
@@ -40,7 +45,7 @@
       fairAtBet: null, vig: null, vigPct: null,
       cat: cats.length === 1 ? cats[0] : cats.length > 1 ? 'Mixed' : 'Other', cats,
       settled, decided, unclaimed: decided && !settled, result: verdict || null, won, lost: decided && !won && !nd, nd,
-      pnl: decided && !nd ? (won ? cp : -stake) : 0,                      // bettor's result once decided (void = 0)
+      pnl: decided && !nd ? ownPnl(won, stake, cp, sponsored) : 0,        // bettor's result once decided, on its own money (void = 0)
       endsAt: p.pickConfig && p.pickConfig.endsAt ? P.ms(p.pickConfig.endsAt) : null,
       tx: p.createTxHash || null, stx: p.settleTxHash || null,   // the placement and the claim
       // position tokens are per pick configuration and side (every prediction on the same picks shares them); the
@@ -50,6 +55,13 @@
     P.applyAtBet(n, picks.map((k) => k.priceAtBet));
     return n;
   };
+  /** The bettor's own money in a prediction: its stake less what a sponsor paid of it (a record from before the snapshot
+   *  kept that has none). Its PnL, ROI, token cost and tax figures go by this; odds, multiplier, payout, vig, volume and
+   *  everything on the maker's side by the whole stake. */
+  P.ownStake = (n) => n.stake - (n.sponsored || 0);
+  /** The market maker's result on a decided prediction: the whole stake, whoever paid it, or its own collateral lost. With a
+   *  sponsor it is not the bettor's result turned round: the two add up to what the sponsor paid. */
+  P.makerPnl = (n) => (n.decided && !n.nd ? (n.won ? -n.cp : n.stake) : 0);
   /** Attach the source market's YES price at bet time for each leg (null = unknown) and derive fair-at-bet and the true vig:
    *  locked odds − fair-at-bet, > 0 when the bettor paid above the price the source market showed at that moment. */
   P.applyAtBet = function (n, prices) {
@@ -72,11 +84,13 @@
   /** Compact row for the tape: the fields the Overview's tape has always read, plus every leg (k, as in P.slim, with its
    *  question id), the transaction, the claim time and the traded pick configuration, so a row can be opened (P.full). */
   P.compact = (n) => ({ id: n.id, t: n.t, predictor: n.predictor, counterparty: n.counterparty, stake: r4(n.stake), cp: r4(n.cp), odds: n.odds == null ? null : r4(n.odds), fair: n.fair == null ? null : r4(n.fair), legs: n.legs, q: n.picks[0] ? n.picks[0].q : '', yes: n.picks[0] ? n.picks[0].yes : null, cat: n.cat, settled: n.settled, decided: n.decided, unclaimed: n.unclaimed, nd: n.nd, won: n.won, pnl: r4(n.pnl),
-    k: slimLegs(n, true), tx: n.tx || undefined, sa: n.settledAt || undefined, da: n.decidedAt || undefined, pc: n.pcTraded ? n.pc : undefined, stx: n.stx || undefined, tc: tcOf(n) });
+    k: slimLegs(n, true), tx: n.tx || undefined, sa: n.settledAt || undefined, da: n.decidedAt || undefined, pc: n.pcTraded ? n.pc : undefined, stx: n.stx || undefined, tc: tcOf(n), sp: spOf(n) });
   // tc: the winner still holds its winning tokens (1) or not (0), where the snapshot read the balances (P.aggregate's claims)
   const tcOf = (n) => (n.toClaim == null ? undefined : n.toClaim ? 1 : 0);
-  /** A big win: the bettor won and its net PnL (payout − stake; for a bettor who sold its tokens, its own result with the
-   *  sale) is above this many dollars (the Overview lists them). */
+  // sp: what a sponsor paid of the stake (left out of a record without one)
+  const spOf = (n) => (n.sponsored > 0 ? r4(n.sponsored) : undefined);
+  /** A big win: the bettor won and its net PnL (payout − its own stake; for a bettor who sold its tokens, its own result with
+   *  the sale) is above this many dollars (the Overview lists them). */
   P.BIG_WIN = 500;
   /** A big bet: a stake of at least this many dollars (the median stake is about $25). The snapshot keeps the newest of
    *  them (agg.bigBets) for the home page's Latest big bets. */
@@ -213,8 +227,8 @@
    *  appWinRate) with app true, or from a snapshot built before the rows kept them, the row's own verdict count (won /
    *  lost / winRate: every decided prediction, claimed or not) with app false. */
   P.rowRecord = (r) => (r && r.appWon != null ? { won: r.appWon, lost: r.appLost || 0, winRate: r.appWinRate, app: true } : { won: (r && r.won) || 0, lost: (r && r.lost) || 0, winRate: r && r.winRate != null ? r.winRate : null, app: false });
-  /** ROI in percent on one base, for the snapshot's rows (P.aggregate) and a wallet page (P.bettorFigures): the PnL (secondary market included) over the stakes that have met their result, i.e. decided predictions' stakes plus the sold share of open ones (a sale books its result before the verdict, so its stake belongs in the base). Null with neither. */
-  P.roiOf = (pnl, decidedStake, soldOpenStake, anyDecided) => (anyDecided || soldOpenStake > 1e-9 ? (pnl / Math.max(1e-9, decidedStake + (soldOpenStake || 0))) * 100 : null);
+  /** ROI in percent on one base, for the snapshot's rows (P.aggregate) and a wallet page (P.bettorFigures): the PnL (secondary market included) over the stakes that have met their result, i.e. decided predictions' stakes plus the sold share of open ones (a sale books its result before the verdict, so its stake belongs in the base). A bettor's stakes are its own money (P.ownStake). Null with neither, and where they come to less than half a cent: a wallet whose bets were all paid by a sponsor has a PnL, no return on a stake. */
+  P.roiOf = (pnl, decidedStake, soldOpenStake, anyDecided) => { const base = decidedStake + (soldOpenStake || 0); return (anyDecided || soldOpenStake > 1e-9) && base >= 0.005 ? (pnl / base) * 100 : null; };
   /**
    * A wallet's headline figures from its own loaded predictions (all of them: the page uses the snapshot aggregate when
    * they are not) and its history: exchange stats when live (P.account), else rebuilt from claims (P.historyFromPredictions).
@@ -246,10 +260,10 @@
     // token only (P.markTokenClaims): the others it paid are still pending there
     const unflagged = live ? mine.filter((n) => n.unclaimed || n.viaToken) : unclaimed;
     const uWon = unclaimed.filter((n) => (isMaker ? n.lost : n.won));
-    const uPnl = U.sum(unclaimed, (n) => (isMaker ? -n.pnl : n.pnl));
+    const uPnl = U.sum(unclaimed, (n) => (isMaker ? P.makerPnl(n) : n.pnl));
     const pnl = live ? totals.pnl : totals.pnl + uPnl + (ledger ? ledger.adj : 0);
     // the snapshot rows' ROI (P.roiOf): this PnL over decided stakes and the sold share of open ones
-    const stakeOf = (n) => (isMaker ? n.cp : n.stake);
+    const stakeOf = (n) => (isMaker ? n.cp : P.ownStake(n));
     const decided = mine.filter((n) => n.decided);
     const soldOpen = U.sum(mine.filter((n) => !n.decided), (n) => stakeOf(n) * (1 - heldOf(n)));
     // with the balances: this role's won predictions still held, or where none is (tokens bought, a truncated file) the
@@ -266,6 +280,7 @@
       openPos: truncated ? null : new Set(mine.filter((n) => !n.decided && riskShare(n) > 1e-6).map((n) => P.posKey(n, isMaker ? 'C' : 'P'))).size,
       unclaimedWon: claim ? cWon : uWon.filter((n) => heldOf(n) > 1e-6).length, unclaimedPayout: claim ? claim.payout : U.sum(uWon, (n) => n.pool * heldOf(n)), claim: claim || null,
       roi: P.roiOf(pnl, U.sum(decided, stakeOf), soldOpen, decided.length > 0), soldOpen, avgOdds: s.avgOdds, avgLegs: s.avgLegs,
+      sponsored: isMaker ? 0 : U.sum(mine, (n) => (n.sponsored || 0) * (n.decided ? 1 : 1 - heldOf(n))),   // as the snapshot rows' sponsored
     };
   };
 
@@ -354,7 +369,7 @@
       if (!n.pc || !pcs[n.pc]) continue;
       const b = pcs[n.pc]; const asP = n.predictor === addr, asC = n.counterparty === addr; if (!asP && !asC) continue;
       b.own.push(n);
-      if (asP) b.ev.push({ t: n.t, kind: 'own', side: 'P', q: n.pool, cash: n.stake, n });
+      if (asP) b.ev.push({ t: n.t, kind: 'own', side: 'P', q: n.pool, cash: P.ownStake(n), n });   // what its tokens cost it: its own money
       if (asC) b.ev.push({ t: n.t, kind: 'own', side: 'C', q: n.pool, cash: n.cp, n });
       if (n.decided && b.vP == null) { b.vP = n.nd ? n.stake / n.pool : n.won ? 1 : 0; b.vC = n.nd ? n.cp / n.pool : n.won ? 0 : 1; }
       if (n.decided && !b.dAt) b.dAt = P.decidedAt(n);
@@ -410,7 +425,7 @@
       const ownPoolP = U.sum(b.own.filter((n) => n.predictor === addr), (n) => n.pool), ownPoolC = U.sum(b.own.filter((n) => n.counterparty === addr), (n) => n.pool);
       const ownPool = ownPoolP + ownPoolC;
       for (const n of b.own) {
-        if (n.decided) replaced += (n.predictor === addr ? n.pnl : 0) + (n.counterparty === addr ? -n.pnl : 0);
+        if (n.decided) replaced += (n.predictor === addr ? n.pnl : 0) + (n.counterparty === addr ? P.makerPnl(n) : 0);
         const side = n.predictor === addr ? 'P' : 'C'; const sidePool = side === 'P' ? ownPoolP : ownPoolC;
         // under a thousandth of a token left is rounding (the files keep stake and collateral to 4 decimals), not a holding
         const heldTok = (side === 'P' ? heldP : heldC) + setQ;   // a matched set still holds its tokens (it pays the same whatever the verdict): only a sale lowers held
@@ -429,7 +444,8 @@
    * the bettor, C: as the market maker): its bets there and the tokens of that side it bought and sold, split where a
    * sale leaves it holding nothing, so a bet placed after that starts a new position. Returns [{pc, side, bets (norms),
    * sales (L's sale events), buys (trades), t0, t1 (its first event and its last sale, or its first event), stake (its
-   * bets' stake or collateral), in (that plus what it paid for tokens), pnl (its sales and matched sets at the ledger's
+   * bets' stake or collateral), in (that plus what it paid for tokens), sponsored (what a sponsor paid of those stakes: not
+   * its own money, so not in the cost its pnl counts), pnl (its sales and matched sets at the ledger's
    * average cost, and on the last position the verdict on what it still held), held (share of its tokens still held at
    * its end), out (a sale left it holding nothing), decided}]. A sale out of tokens the wallet did not have yet (the
    * trade clock running seconds ahead of its own bet) does not split.
@@ -447,12 +463,12 @@
       const sets = L.events.filter((e) => e.kind === 'set' && e.pc === pc);
       const verdict = L.events.find((e) => e.kind === 'verdict' && e.pc === pc) || null;
       let cur = null, hold = 0;
-      const start = (t) => { cur = { pc, side, bets: [], sales: [], buys: [], t0: t, t1: t, stake: 0, in: 0, got: 0, pnl: 0, held: 0, out: false, decided: !!verdict }; out.push(cur); };
+      const start = (t) => { cur = { pc, side, bets: [], sales: [], buys: [], t0: t, t1: t, stake: 0, in: 0, sponsored: 0, got: 0, pnl: 0, held: 0, out: false, decided: !!verdict }; out.push(cur); };
       for (const it of items) {
         if (!cur || (cur.out && it.k !== 2)) start(it.t);
         if (it.k === 2) { hold -= it.q; cur.sales.push(it.sale); cur.pnl += it.sale.pnl; cur.t1 = it.t; if (Math.abs(hold) <= EPS && cur.got > EPS) { hold = 0; cur.out = true; } continue; }
         hold += it.q; cur.got += it.q; cur.in += it.cash;
-        if (it.n) { cur.bets.push(it.n); cur.stake += it.cash; } else cur.buys.push(it.buy);
+        if (it.n) { cur.bets.push(it.n); cur.stake += it.cash; if (side === 'P') cur.sponsored += it.n.sponsored || 0; } else cur.buys.push(it.buy);
         if (!cur.sales.length) cur.t1 = it.t;
       }
       const list = out.filter((p) => p.pc === pc);
@@ -515,7 +531,9 @@
     // making; counted in its figures it made its wallet a "market maker" with one prediction
     const selfMatched = norms.filter(P.selfMatch).length;
     if (selfMatched) norms = norms.filter((n) => !P.selfMatch(n));
-    norms = norms.filter((n) => !P.excluded(n));   // left-out wallets (P.EXCLUDED): none of their bets counts, for either side
+    // a maker's totals (predictions, collateral, record, result) count every bet it took, as the exchange does
+    const rest = norms.filter((n) => P.excluded(n) && !P.EXCLUDED.has(n.counterparty));
+    norms = norms.filter((n) => !P.excluded(n));   // left-out wallets (P.EXCLUDED): none of their bets is among the predictions listed
     // claimable balances by wallet, pick configuration and side; every decided prediction learns whether its winner still
     // holds the winning tokens (one balance pays all of the wallet's predictions on that token)
     let claimBal = null;
@@ -523,7 +541,7 @@
       claimBal = new Map();
       const each = claims instanceof Map ? Array.from(claims.entries()) : Object.entries(claims);
       for (const [a, list] of each) for (const c of P.claimRows(list)) { const k = lc(a) + '|' + c.pc + '|' + c.side; claimBal.set(k, (claimBal.get(k) || 0) + c.bal); }
-      for (const n of norms) { const s = winnerSide(n), pc = pcOf(n); if (s && pc) n.toClaim = (claimBal.get((s === 'P' ? n.predictor : n.counterparty) + '|' + pc + '|' + s) || 0) > 1e-9; }
+      for (const n of norms.concat(rest)) { const s = winnerSide(n), pc = pcOf(n); if (s && pc) n.toClaim = (claimBal.get((s === 'P' ? n.predictor : n.counterparty) + '|' + pc + '|' + s) || 0) > 1e-9; }
     }
     // still to claim: the winner's tokens where they are known, else the API's flag (a void, a record without its pick configuration)
     const toClaim = (n) => (n.toClaim != null ? n.toClaim : !n.settled);
@@ -534,14 +552,20 @@
     // (won / lost / winRate: the site's count, every decided prediction at its verdict, claimed or not; appWon / appLost /
     // appWinRate: Meridian's app's, P.appRecord, the claimed ones only: the pages show these, a snapshot from before them
     // the site's)
-    const side = () => ({ n: 0, wagered: 0, open: 0, openWagered: 0, decided: 0, settled: 0, unclaimed: 0, unclaimedWon: 0, unclaimedPayout: 0, won: 0, lost: 0, appWon: 0, appLost: 0, pnl: 0, combos: 0, legs: 0, oddsSum: 0, oddsN: 0, vigSum: 0, vigN: 0, biggestWin: 0, biggestStake: 0, first: null, last: null, cats: {}, catW: {}, rBets: [] });
-    const bump = (s, n, asMaker) => {
-      s.n++; s.wagered += asMaker ? n.cp : n.stake; s.legs += n.legs; if (n.combo) s.combos++;
+    const side = () => ({ n: 0, wagered: 0, open: 0, openWagered: 0, decided: 0, settled: 0, unclaimed: 0, unclaimedWon: 0, unclaimedPayout: 0, won: 0, lost: 0, appWon: 0, appLost: 0, pnl: 0, combos: 0, legs: 0, legsN: 0, oddsSum: 0, oddsN: 0, vigSum: 0, vigN: 0, biggestWin: 0, biggestStake: 0, first: null, last: null, cats: {}, catW: {}, rBets: [], paid: 0 });
+    // a side's totals (paid: what sponsors paid of a bettor's decided stakes, neither its cost nor its loss)
+    const tally = (s, n, asMaker) => {
+      s.n++; s.wagered += asMaker ? n.cp : n.stake;
       if (n.settled && !n.viaToken && !n.nd) { if (asMaker ? n.lost : n.won) s.appWon++; else s.appLost++; }   // as P.appRecord
+      if (n.decided) { s.decided++; if (!toClaim(n)) s.settled++; else { s.unclaimed++; const w = asMaker ? n.lost : n.won; if (w) { s.unclaimedWon++; s.unclaimedPayout += n.pool; if (claimBal) (s.claimKeys || (s.claimKeys = new Set())).add(pcOf(n) + '|' + (asMaker ? 'C' : 'P')); } } if (n.nd) s.nd = (s.nd || 0) + 1; else { const w = asMaker ? n.lost : n.won; if (w) s.won++; else s.lost++; } s.pnl += asMaker ? P.makerPnl(n) : n.pnl; if (!asMaker) s.paid += n.sponsored || 0; }
+      else { s.open++; s.openWagered += asMaker ? n.cp : n.stake; (s.openNs || (s.openNs = [])).push(n); }
+    };
+    const bump = (s, n, asMaker) => {
+      tally(s, n, asMaker);
+      s.legs += n.legs; s.legsN++; if (n.combo) s.combos++;
       if (n.odds != null) { s.oddsSum += n.odds; s.oddsN++; }
       if (cleanVig(n)) { s.vigSum += n.vig; s.vigN++; }
-      if (n.decided) { s.decided++; if (!toClaim(n)) s.settled++; else { s.unclaimed++; const w = asMaker ? n.lost : n.won; if (w) { s.unclaimedWon++; s.unclaimedPayout += n.pool; if (claimBal) (s.claimKeys || (s.claimKeys = new Set())).add(pcOf(n) + '|' + (asMaker ? 'C' : 'P')); } } if (n.nd) s.nd = (s.nd || 0) + 1; else { const w = asMaker ? n.lost : n.won; if (w) s.won++; else s.lost++; } const pnl = asMaker ? -n.pnl : n.pnl; s.pnl += pnl; if (pnl > s.biggestWin) s.biggestWin = pnl; }
-      else { s.open++; s.openWagered += asMaker ? n.cp : n.stake; (s.openNs || (s.openNs = [])).push(n); }
+      if (n.decided) { const pnl = asMaker ? P.makerPnl(n) : n.pnl; if (pnl > s.biggestWin) s.biggestWin = pnl; }
       const st = asMaker ? n.cp : n.stake; if (st > s.biggestStake) s.biggestStake = st;
       // the record against the odds (bettors; recordOf): a leg is its question id, or its text where a file dropped the id
       if (!asMaker && n.decided && !n.nd && n.odds > 0 && n.odds < 1) s.rBets.push({ id: n.id, t: n.t, p: n.odds, won: n.won, stake: n.stake, legs: n.picks.map((k) => k.id || 'q:' + k.q) });
@@ -549,7 +573,7 @@
       s.cats[n.cat] = (s.cats[n.cat] || 0) + 1;
       s.catW[n.cat] = (s.catW[n.cat] || 0) + (asMaker ? n.cp : n.stake);
     };
-    const finish = (s, isBettor, addr) => { const decided = s.won + s.lost; s.winRate = decided ? (s.won / decided) * 100 : null; s.appWinRate = s.appWon + s.appLost ? (s.appWon / (s.appWon + s.appLost)) * 100 : null; s.roi = P.roiOf(s.pnl, s.wagered - s.openWagered, s.soldOpen || 0, s.decided > 0); s.avgOdds = s.oddsN ? s.oddsSum / s.oddsN : null; s.avgVig = s.vigN ? s.vigSum / s.vigN : null; s.avgLegs = s.n ? s.legs / s.n : null; s.topCat = P.topCategory(s.cats, s.catW);
+    const finish = (s, isBettor, addr) => { const decided = s.won + s.lost; s.winRate = decided ? (s.won / decided) * 100 : null; s.appWinRate = s.appWon + s.appLost ? (s.appWon / (s.appWon + s.appLost)) * 100 : null; s.roi = P.roiOf(s.pnl, s.wagered - s.openWagered - s.paid, s.soldOpen || 0, s.decided > 0); s.avgOdds = s.oddsN ? s.oddsSum / s.oddsN : null; s.avgVig = s.vigN ? s.vigSum / s.vigN : null; s.avgLegs = s.legsN ? s.legs / s.legsN : null; s.topCat = P.topCategory(s.cats, s.catW);
       s.rec = isBettor && records ? recordOf(s.rBets) : null;
       // open positions as Meridian counts them: one per pick configuration and side with a balance; one this wallet sold
       // out of, or matched in full with the other side's tokens it bought (a maker buying the bettor's side back burns
@@ -558,7 +582,10 @@
       s.openPos = new Set((s.openNs || []).filter((n) => !(bp && bp[n.id] && riskOf(bp[n.id]) < 1e-6)).map((n) => P.posKey(n, side))).size;
       // with the balances, what this row has to claim is what its winning tokens still held pay
       if (claimBal) s.unclaimedPayout = U.sum(Array.from(s.claimKeys || []), (k) => claimBal.get(addr + '|' + k) || 0);
-      for (const k of ['oddsSum', 'oddsN', 'vigSum', 'legs', 'rBets', 'catW', 'soldOpen', 'openNs', 'claimKeys']) delete s[k]; return s; };   // vigN stays: how many predictions avgVig covers
+      // sponsored: what a sponsor paid of the stakes its PnL and ROI count (decided, and the sold share of open ones); on a
+      // row that has any only
+      if (s.paid > 0) s.sponsored = s.paid;
+      for (const k of ['oddsSum', 'oddsN', 'vigSum', 'legs', 'legsN', 'rBets', 'catW', 'soldOpen', 'openNs', 'claimKeys', 'paid']) delete s[k]; return s; };   // vigN stays: how many predictions avgVig covers
     // The record against the odds (bettors): rec = { n bets, of them won, expected wins (the sum of their locked chances),
     // luck, predictions }, luck = P.luckOf: how likely that many wins or more would be if every bet's true chance were
     // exactly its locked odds. Counted in wins, not money: one 50× long shot that hit weighs one win, not fifty.
@@ -612,6 +639,7 @@
       const tradedPc = new Set(trades.map((t) => t.pc).filter(Boolean));
       const decidedBy = {}; for (const n of norms) if (n.decided) (decidedBy[n.predictor] || (decidedBy[n.predictor] = [])).push(n);   // each bettor's decided predictions (its best win)
       const byW = {}; for (const n of norms) if (n.pc && tradedPc.has(n.pc)) { (byW[n.predictor] || (byW[n.predictor] = [])).push(n); if (n.counterparty !== n.predictor) (byW[n.counterparty] || (byW[n.counterparty] = [])).push(n); }
+      for (const n of rest) if (n.pc && tradedPc.has(n.pc) && makers[n.counterparty]) (byW[n.counterparty] || (byW[n.counterparty] = [])).push(n);   // (a maker's tokens cost it what every bet it took on those picks did)
       const wallets = new Set(); for (const t of trades) if (t.pc) { wallets.add(t.seller); wallets.add(t.buyer); }
       secondary = { trades: trades.length, mapped: trades.filter((t) => t.pc).length, volume: U.sum(trades, (t) => t.paid), toBettors: 0, toMakers: 0, toOthers: 0 };
       for (const w of wallets) {
@@ -625,11 +653,12 @@
         // what is still held)
         if (row && !claimBal) for (const n of byW[w] || []) { const bp = L.byPrediction[n.id]; if (!bp || !n.unclaimed) continue; const ownWin = row === b ? n.won : n.lost; if (ownWin && bp.held < 1) { row.unclaimedPayout -= n.pool * (1 - bp.held); if (bp.held < 1e-6) row.unclaimedWon--; } }
         // a sale out of a still-open prediction is realized at the sale, so its stake joins the ROI base (finish, P.roiOf)
-        if (row) for (const n of byW[w] || []) { const bp = L.byPrediction[n.id]; if (!bp || n.decided || !(bp.held < 1)) continue; if ((row === b ? n.predictor : n.counterparty) === w) row.soldOpen = (row.soldOpen || 0) + (row === b ? n.stake : n.cp) * (1 - bp.held); }
+        if (row) for (const n of byW[w] || []) { const bp = L.byPrediction[n.id]; if (!bp || n.decided || !(bp.held < 1)) continue; if ((row === b ? n.predictor : n.counterparty) === w) { row.soldOpen = (row.soldOpen || 0) + (row === b ? n.stake : n.cp) * (1 - bp.held); if (row === b) row.paid += (n.sponsored || 0) * (1 - bp.held); } }
         // the best win counts the bettor's own result where it traded the tokens (as big wins do): a win sold before the verdict is not its win
         if (b) { let best = 0; for (const n of decidedBy[w] || []) { const bp = L.byPrediction[n.id]; const v = bp ? bp.pnl : n.pnl; if (v > best) best = v; } b.biggestWin = best; }
       }
     }
+    for (const n of rest) if (makers[n.counterparty]) tally(makers[n.counterparty], n, true);
     const rowsOf = (m, key) => Object.keys(m).map((a) => Object.assign({ [key]: a }, finish(m[a], m === bettors, a)));
     const vigSummary = (list) => ({ n: list.length, avg: avg(list), median: median(list), share: list.length ? list.filter((v) => v > 0).length / list.length : null });
     const vig = {
@@ -678,7 +707,7 @@
     const realizedOf = (list) => {
       const k = list.length; if (!k) return { n: 0, implied: null, hit: null, ci: null, gap: null, stake: 0, pnl: 0, roi: null, comboStake: 0 };
       const implied = list.reduce((a, n) => a + n.odds, 0) / k, hit = list.filter((n) => n.won).length / k;
-      const stake = list.reduce((a, n) => a + n.stake, 0), pnl = list.reduce((a, n) => a + n.pnl, 0);
+      const stake = list.reduce((a, n) => a + n.stake, 0), pnl = list.reduce((a, n) => a - P.makerPnl(n), 0);   // on the whole stake, whoever paid it: the maker's side turned round
       // how much of it was staked on combos (on Meridian the long odds come almost only from combos: the Vig & edge page says so)
       const comboStake = list.reduce((a, n) => a + (n.combo ? n.stake : 0), 0);
       // without the simulation (a single wallet's figures): the Wilson interval, which stays honest at a 0 % or 100 % hit
@@ -711,6 +740,9 @@
       bigBets: norms.filter((n) => n.stake >= P.BIG_BET).sort((a, b) => b.t - a.t).slice(0, bigBetsSize).map((n) => Object.assign(P.compact(n), sold(n))),
       bigWins: bigWins ? bigList() : undefined,
     };
+    // what sponsors paid of the stakes the bettors' results count: the bettors' and the makers' results on the same bets
+    // add up to it, not to zero (always there, so a page can tell a snapshot from before it was read, which says nothing)
+    out.totals.sponsored = U.sum(out.bettors, (b) => b.sponsored || 0);
     // with the balances the bettors' payout to claim is theirs, not the pots of the predictions they won (a pot shared
     // with a twin, or partly sold, pays only what is held)
     // (fromBalances: the unclaimed counts follow the balances, so a page can say so)
@@ -726,7 +758,8 @@
     // holding nothing) counts once, at its largest bet, with its own result: its sales, and the verdict on what it still
     // held. Listed when over P.BIG_WIN as a cash-out (it sold), whatever the verdict, or as a win (it held to a win). A
     // cash-out counts from its last sale when it sold everything or the picks are still open. Records keep the slip's
-    // own h and lp (sold) and add gp {n, s, pool, in (stakes + tokens bought), lp, h (share still held)} and, for the
+    // own h and lp (sold) and add gp {n, s, pool, in (stakes + tokens bought), lp, h (share still held), sp (what a sponsor
+    // paid of the stakes, where one did)} and, for the
     // sales, co {t, cash, cost, tok} (P.unslim: group, cashOut). Newest first.
     function bigList() {
       const out = [];
@@ -741,7 +774,7 @@
           if (!cashed && !(pos.decided && won)) continue;   // nothing sold and no win: no result of its own yet (or a hedge's)
           const top = pos.bets.slice().sort((x, y) => y.stake - x.stake || x.t - y.t)[0];
           const rec = Object.assign(P.slim(top, { ids: true }), sold(top));
-          rec.gp = { n: pos.bets.length, s: r4(pos.stake), pool: r4(U.sum(pos.bets, (x) => x.pool)), in: r4(pos.in), lp: r4(pos.pnl), h: r4(pos.held) };
+          rec.gp = { n: pos.bets.length, s: r4(pos.stake), pool: r4(U.sum(pos.bets, (x) => x.pool)), in: r4(pos.in), lp: r4(pos.pnl), h: r4(pos.held), sp: pos.sponsored > 0 ? r4(pos.sponsored) : undefined };
           if (cashed) rec.co = { t: pos.t1, cash: r4(U.sum(pos.sales, (e) => e.cash)), cost: r4(U.sum(pos.sales, (e) => e.cost)), tok: r4(U.sum(pos.sales, (e) => e.tokens)) };
           out.push({ at: cashed && (pos.out || !pos.decided) ? pos.t1 : P.decidedAt(top) || top.t, rec });
         }
@@ -802,7 +835,7 @@
     // won / n / expected: the record against the odds, which the tier rests on; appWon / appLost / appWinRate: the row's
     // record as Meridian's app counts it (P.appRecord, claimed predictions only), the one the page shows (added: a file
     // from before them has none, and the page shows the record against the odds as it did)
-    const bettors = ranked.map((b) => ({ address: b.address, luck: b.rec.luck, tier: tierOf(b), n: b.rec.n, predictions: b.rec.predictions, won: b.rec.won, expected: b.rec.expected, appWon: b.appWon, appLost: b.appLost, appWinRate: r2(b.appWinRate), pnl: r4(b.pnl), roi: r2(b.roi), wagered: r2(b.wagered), last: b.last, topCat: b.topCat, ideas: count[b.address] || 0 }));
+    const bettors = ranked.map((b) => ({ address: b.address, luck: b.rec.luck, tier: tierOf(b), n: b.rec.n, predictions: b.rec.predictions, won: b.rec.won, expected: b.rec.expected, appWon: b.appWon, appLost: b.appLost, appWinRate: r2(b.appWinRate), pnl: r4(b.pnl), roi: r2(b.roi), wagered: r2(b.wagered), last: b.last, topCat: b.topCat, ideas: count[b.address] || 0, sponsored: b.sponsored > 0 ? r2(b.sponsored) : undefined }));
     return { bettors, ideas, tested: tested.length };
   };
 
@@ -821,18 +854,19 @@
   // groups its open bets into Meridian's positions by it and finds the balances it still has to claim (P.applyClaims)
   // tc: P.compact's (the winner still holds its winning tokens, where the balances were read); tk: claimed with its token's
   // claim (P.markTokenClaims: st 1, while the API, and so Meridian's app, still counts it pending; P.appRecord)
+  // sp: what a sponsor paid of the stake s, where one did (a record from before it was kept reads as the bettor's own)
   const legResult = (k) => (k.settled ? (k.nonDecisive ? 2 : k.resolvedToYes ? 1 : 0) : null);
   function slimLegs(n, ids, vt) { return n.picks.map((k) => { const a = [k.q, k.yes ? 1 : 0, k.ep, k.endTime, k.cat, (ids || !n.settled) && k.id ? k.id : null, k.priceAtBet == null ? null : r4(k.priceAtBet), n.picks.length > 1 ? k.event || null : null, legResult(k), k.settled && k.settledAt ? Math.round(k.settledAt / 1000) : null, vt && k.verdictAt ? Math.round(k.verdictAt / 1000) : null]; while (a.length > 5 && a[a.length - 1] == null) a.pop(); return a; }); }
   P.slim = (n, o) => ({ id: n.id, t: n.t, sa: n.settledAt, p: n.predictor, c: n.counterparty, s: r4(n.stake), cp: r4(n.cp), st: n.settled ? 1 : 0, pc: n.pcTraded ? n.pc : undefined, dv: n.decided && !n.settled ? (n.won ? 1 : n.nd ? 2 : 0) : undefined, r: n.result, tx: n.tx, cat: n.cat, da: n.decidedAt || undefined, k: slimLegs(n, !!(o && o.ids), !!(o && o.vt)), stx: o && o.stx && n.stx ? n.stx : undefined,
-    pk: o && o.stx && !n.pcTraded && n.pc ? n.pc : undefined, tc: tcOf(n), tk: n.viaToken ? 1 : undefined });
+    pk: o && o.stx && !n.pcTraded && n.pc ? n.pc : undefined, tc: tcOf(n), tk: n.viaToken ? 1 : undefined, sp: spOf(n) });
   P.unslim = function (s) {
     if (s.picks) return s;                               // already a full record
-    const stake = s.s || 0, cp = s.cp || 0, pool = stake + cp;
+    const stake = s.s || 0, cp = s.cp || 0, pool = stake + cp, sponsored = Math.min(stake, s.sp || 0);
     const picks = (s.k || []).map(([q, yes, ep, endTime, cat, id, pb, ev, res, sat, vt]) => ({ id: id || null, q, short: q, yes: !!yes, ep, fair: ep == null ? null : (yes ? ep : 1 - ep), priceAtBet: pb == null ? null : pb, event: ev || null, settled: res != null, resolvedToYes: res === 1 ? true : res === 0 ? false : null, nonDecisive: res === 2, settledAt: res != null && sat ? sat * 1000 : null, verdictAt: vt ? vt * 1000 : null, cat: cat || s.cat, catSlug: null, endTime: endTime || null, tags: [] }));
     let fair = null; if (picks.length && picks.every((k) => k.fair != null)) { fair = 1; for (const k of picks) fair *= k.fair; }
     const odds = pool > 0 ? stake / pool : null; const settled = !!s.st; const decided = settled || s.dv != null;
     const won = settled ? s.r === 'PREDICTOR_WINS' : s.dv === 1; const nd = settled ? s.r === 'NON_DECISIVE' : s.dv === 2;
-    const n = { id: s.id, t: s.t, settledAt: s.sa || null, predictor: s.p, counterparty: s.c, stake, cp, pool, odds, multiple: stake > 0 ? pool / stake : null, legs: picks.length, combo: picks.length > 1, picks, fair, fairNow: fair, vigNow: odds != null && fair != null ? odds - fair : null, fairAtBet: null, vig: null, vigPct: null, cat: s.cat, cats: Array.from(new Set(picks.map((k) => k.cat))), settled, decided, unclaimed: decided && !settled, result: settled ? (s.r || null) : decided ? (won ? 'PREDICTOR_WINS' : nd ? 'NON_DECISIVE' : 'COUNTERPARTY_WINS') : null, won, lost: decided && !won && !nd, nd, pnl: decided && !nd ? (won ? cp : -stake) : 0, endsAt: null, tx: s.tx || null, stx: s.stx || null, pc: s.pc || null, pcTraded: !!s.pc,   // a file keeps pc only where its tokens were traded
+    const n = { id: s.id, t: s.t, settledAt: s.sa || null, predictor: s.p, counterparty: s.c, stake, cp, pool, sponsored, odds, multiple: stake > 0 ? pool / stake : null, legs: picks.length, combo: picks.length > 1, picks, fair, fairNow: fair, vigNow: odds != null && fair != null ? odds - fair : null, fairAtBet: null, vig: null, vigPct: null, cat: s.cat, cats: Array.from(new Set(picks.map((k) => k.cat))), settled, decided, unclaimed: decided && !settled, result: settled ? (s.r || null) : decided ? (won ? 'PREDICTOR_WINS' : nd ? 'NON_DECISIVE' : 'COUNTERPARTY_WINS') : null, won, lost: decided && !won && !nd, nd, pnl: decided && !nd ? ownPnl(won, stake, cp, sponsored) : 0, endsAt: null, tx: s.tx || null, stx: s.stx || null, pc: s.pc || null, pcTraded: !!s.pc,   // a file keeps pc only where its tokens were traded
       // big wins and tape rows: when it was decided (from the source markets' resolution), and for a bettor who traded its
       // position tokens the share it still held at the verdict and its own result, the sale included (P.aggregate)
       decidedAt: s.da || null, held: s.h == null ? null : s.h, tradedPnl: s.lp == null ? null : s.lp,
@@ -851,7 +885,7 @@
     if (x.p) return P.unslim(x);
     const decided = !!x.decided, settled = !!x.settled;
     const n = P.unslim({ id: x.id, t: x.t, sa: x.sa, p: x.predictor, c: x.counterparty, s: x.stake, cp: x.cp, st: settled ? 1 : 0, pc: x.pc, dv: decided && !settled ? (x.won ? 1 : x.nd ? 2 : 0) : undefined,
-      r: settled ? (x.won ? 'PREDICTOR_WINS' : x.nd ? 'NON_DECISIVE' : 'COUNTERPARTY_WINS') : null, tx: x.tx, stx: x.stx, cat: x.cat, h: x.h, lp: x.lp, da: x.da, tc: x.tc, k: x.k || [[x.q || '', x.yes ? 1 : 0]] });
+      r: settled ? (x.won ? 'PREDICTOR_WINS' : x.nd ? 'NON_DECISIVE' : 'COUNTERPARTY_WINS') : null, tx: x.tx, stx: x.stx, cat: x.cat, h: x.h, lp: x.lp, da: x.da, tc: x.tc, sp: x.sp, k: x.k || [[x.q || '', x.yes ? 1 : 0]] });
     if (!x.k) Object.assign(n, { legs: x.legs || 1, combo: (x.legs || 1) > 1, partial: true });
     return n;
   };
@@ -862,7 +896,7 @@
     const at = (t) => { const k = dayKey(t); return days[k] || (days[k] = { t: k, pnl: 0, volume: 0, total: 0, won: 0, lost: 0, pending: 0, nonDecisive: 0, deployed: 0, claimable: 0 }); };
     for (const n of norms) {
       const d = at(n.t); d.total++; d.volume += asMaker ? n.cp : n.stake;
-      if (n.settled && n.settledAt) { const s = at(n.settledAt); const pnl = asMaker ? -n.pnl : n.pnl; s.pnl += pnl; if ((asMaker ? n.lost : n.won)) s.won++; else if (n.result === 'NON_DECISIVE') s.nonDecisive++; else s.lost++; }
+      if (n.settled && n.settledAt) { const s = at(n.settledAt); const pnl = asMaker ? P.makerPnl(n) : n.pnl; s.pnl += pnl; if ((asMaker ? n.lost : n.won)) s.won++; else if (n.result === 'NON_DECISIVE') s.nonDecisive++; else s.lost++; }
       else if (!n.settled) d.pending++;
     }
     const rows = Object.values(days).sort((a, b) => a.t - b.t);
@@ -897,9 +931,10 @@
 
   /** The tax center's compact rows for a wallet file that keeps only its newest predictions (rowsFmt 1): every
    *  prediction of the wallet in either role (self-matches left out), newest first, as
-   *  [t (ms), stakeW (its own collateral), pnlW (its result once decided, signed for its role; 0 while open or void),
+   *  [t (ms), stakeW (its own money: collateral less what a sponsor paid), pnlW (its result once decided, signed for its role; 0 while open or void),
    *   code, claimable (s, P.decidedAt), verdict (s, P.sourceVerdictAt), claim (s, the claim that settled it, by either
-   *   side), traded (1: a pick configuration the wallet traded, booked through P.ledger)], 0 where a time is not there.
+   *   side), traded (1: a pick configuration the wallet traded, booked through P.ledger), sponsored (what a sponsor paid of the
+   *   stake, on top of stakeW; on a row that has any only)], 0 where a time is not there.
    *  code: the result from the wallet's side in bits 0-1 (0 open, 1 won, 2 lost, 3 void), +4 claimable estimated, +8
    *  verdict without its source time (the Meridian settlement or less), +16 the wallet is the maker. */
   P.ROWS_FMT = 1;
@@ -912,14 +947,16 @@
       const exactDec = n.decided && !!(P.legVerdictAt(n) || n.decidedAt);
       const v = n.decided ? P.sourceVerdictAt(n) : null;
       const code = res + (n.decided && !exactDec ? 4 : 0) + (v && !v.exact ? 8 : 0) + (mk ? 16 : 0);
-      return [n.t, r4(mk ? n.cp : n.stake), r4(mk ? -n.pnl : n.pnl), code, n.decided ? s(P.decidedAt(n)) : 0, v ? s(v.t) : 0, n.settled ? s(n.settledAt) : 0, isTraded && isTraded(n) ? 1 : 0];
+      const row = [n.t, r4(mk ? n.cp : P.ownStake(n)), r4(mk ? P.makerPnl(n) : n.pnl), code, n.decided ? s(P.decidedAt(n)) : 0, v ? s(v.t) : 0, n.settled ? s(n.settledAt) : 0, isTraded && isTraded(n) ? 1 : 0];
+      if (!mk && n.sponsored > 0) row.push(r4(n.sponsored));   // added at the end: a page from before it reads the row as it did
+      return row;
     });
   };
   /** One P.taxRows row as {t, stakeW, pnlW, res ('open' | 'won' | 'lost' | 'void'), maker, claimable {t, exact},
-   *  verdict {t, exact}, claim (ms or null), traded}. */
+   *  verdict {t, exact}, claim (ms or null), traded, and sponsored where a sponsor paid part of the stake}. */
   P.fromTaxRow = (r) => {
     const code = r[3] | 0, res = ['open', 'won', 'lost', 'void'][code & 3];
-    return { t: r[0], stakeW: r[1], pnlW: r[2], res, maker: !!(code & 16), claimable: r[4] ? { t: r[4] * 1000, exact: !(code & 4) } : null, verdict: r[5] ? { t: r[5] * 1000, exact: !(code & 8) } : null, claim: r[6] ? r[6] * 1000 : null, traded: !!r[7] };
+    return Object.assign({ t: r[0], stakeW: r[1], pnlW: r[2], res, maker: !!(code & 16), claimable: r[4] ? { t: r[4] * 1000, exact: !(code & 4) } : null, verdict: r[5] ? { t: r[5] * 1000, exact: !(code & 8) } : null, claim: r[6] ? r[6] * 1000 : null, traded: !!r[7] }, r[8] > 0 ? { sponsored: r[8] } : null);
   };
   /** Compact question row for the snapshot's question explorer. The source market's volume (USD, not wei): v24 / v7 its
    *  last 24 hours and 7 days; va all time, f24 / f7 the windows without low-odds trading, the figures Meridian's app shows

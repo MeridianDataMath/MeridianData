@@ -66,7 +66,7 @@
    * Meridian Predict's results booked in the period under a date basis (T.predict.book), like a class: n results (won,
    * lost, void, sales, matched sets, tokens held to the verdict; one counted in the ledger's events is counted there),
    * proceeds (what each paid: a win's payout, a void's refund, a sale's price, what tokens held to the verdict paid; a
-   * loss pays nothing), costs (proceeds − result: the stake, collateral or average cost), gains, losses, net (= the
+   * loss pays nothing), costs (proceeds − result: the own stake, collateral or average cost), gains, losses, net (= the
    * Realized PnL tile), each with C. prep: T.predict.prepare; money optional.
    */
   S.predict = (prep, mode, period, money) => {
@@ -156,7 +156,7 @@
   /** What the by-class figures are, for a file's methodology rows. */
   S.classNotes = () => [
     ['Gains and losses by class', 'each perps disposal counted once, on its own date, after its own trading fees; proceeds and costs are its cash flows (credits: a positive result, funding received when inside; debits: a negative result, fees, funding paid and position fees when inside), not notional; gains are the sum of the positive results, losses of the negative ones; both readings of funding and position fees are given, neither marked as the one that applies'],
-    ['Predict in the classes', 'per result booked in the period under each date basis: proceeds are what it paid (a win\'s payout, a void\'s refund, a sale\'s price; a loss pays nothing), costs the stake, collateral or average cost'],
+    ['Predict in the classes', 'per result booked in the period under each date basis: proceeds are what it paid (a win\'s payout, a void\'s refund, a sale\'s price; a loss pays nothing), costs the wallet\'s own stake, collateral or average cost'],
     ['Classes', 'by the market\'s base token: BTC, ETH, SOL, HYPE: crypto perps; XAU, XAG: commodity mPerps; SPY, QQQ: equity-ETF mPerps; any other market by its ticker; perps, Predict and USDe lots are never summed together'],
   ];
   /** The 'Gains and losses by class' file (a site report). ctx: as S.classRows, plus fname and warnings. */
@@ -220,9 +220,11 @@
       // the gross split under the report's basis (G11): winnings − lost stakes + ledger gains + ledger losses = its
       // realized PnL; payouts, void refunds and wagered beside them, never netted
       const G = PR.figures(PR.book(pr.prep, mode), null, P, money, tz), at = ', results dated ' + PR.MODE_FILE[mode];
-      rows.push(...[['Predict winnings (payout − stake of won predictions)' + at, 'winGain'], ['Predict payouts of won predictions (stake included)' + at, 'payouts'], ['Predict lost stakes (collateral of lost predictions)' + at, 'lostStakes'],
+      const sp = G.sponsored > 0.005 || G.sponsoredWon > 0.005;   // stakes a sponsor paid: two rows, for the few wallets that have any
+      rows.push(...[[`Predict winnings (payout − ${sp ? 'own ' : ''}stake of won predictions)` + at, 'winGain'], ['Predict payouts of won predictions (stake included)' + at, 'payouts'], ['Predict lost stakes (collateral of lost predictions)' + at, 'lostStakes'],
         ['Predict void refunds' + at, 'refunds'], ['Predict ledger gains (sales, matched sets, tokens held to the verdict)' + at, 'ledgerGains'], ['Predict ledger losses' + at, 'ledgerLosses'],
-        ['Predict wagered (stakes and maker collateral placed in the period)', 'wagered']].map(([k, f]) => [k, n6(G[f]), C ? n6(G[f + 'C']) : '']));
+        ['Predict wagered (stakes and maker collateral placed in the period)', 'wagered'],
+        ...(sp ? [['Predict stakes paid by a sponsor (part of the wagered, not this wallet\'s cost; how they are taxed is a question for a tax adviser)', 'sponsored'], ['Predict winnings that are the sponsor\'s part of won stakes (part of the winnings)' + at, 'sponsoredWon']] : [])].map(([k, f]) => [k, n6(G[f]), C ? n6(G[f + 'C']) : '']));
       // the results not claimed by the period's end, per basis (PR.tail): decided in it under the claim basis (outside
       // its total), booked in it under the others (inside theirs)
       for (const m of PR.MODES) {

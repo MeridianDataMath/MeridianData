@@ -91,7 +91,7 @@
     }
 
     const cmp = PR.compare(prep, period, money);
-    const cov = PR.coverageNote(prep);
+    const cov = PR.coverageNote(prep), makerNote = PR.makerText(prep);
     // what a file says when it cannot be whole: the period figures (totals) or the per-prediction list (file)
     // (and a snapshot built before an ended period's end: every Predict file is then incomplete)
     const late = PR.snapshotNote(prep, period);
@@ -120,12 +120,15 @@
       // buys tokens has its whole result there); a purchase books nothing by itself
       const secParts = [S.sales ? `${plural(S.sales, 'sale')} · ${money.fmt(S.proceedsC)} proceeds` : null, S.sets ? `${plural(S.sets, 'matched set')} (both sides held)` : null,
         S.buys ? `${S.buys} bought · ${money.fmt(S.paidC)} paid` : null, S.sales ? (S.sets ? 'sales and sets in the realized total' : 'sales in the realized total') : S.sets ? 'sets in the realized total' : 'no sales'].filter(Boolean);
+      // what a sponsor paid of the stakes is in the wagered and in no cost: its own tile, for the few wallets that have any
+      const sp = F.sponsored > 0.005 || F.sponsoredWon > 0.005, own = sp ? 'own ' : '';
       const tiles = h('div.stats',
         UI.stat('Realized PnL', money.fmt(F.pnlC, { sign: true }), PR.madeOfText(PR.madeOf(ev, prep, mode, period), mode) + ' · in period', U.pnlClass(F.pnl)),
-        UI.stat('Winnings', money.fmt(F.winGainC, { sign: true }), 'payout − stake of won predictions', U.pnlClass(F.winGain)),
+        UI.stat('Winnings', money.fmt(F.winGainC, { sign: true }), `payout − ${own}stake of won predictions`, U.pnlClass(F.winGain)),
         UI.stat('Payouts', money.fmt(F.payoutsC), (mode === 'claim' ? 'claimed (paid out) on won predictions' : 'of won predictions booked') + ', stake included'),
-        UI.stat('Lost stakes', money.fmt(F.lostStakesC), 'collateral of lost predictions'),
+        UI.stat('Lost stakes', money.fmt(F.lostStakesC), `${own}collateral of lost predictions`),
         UI.stat('Wagered', money.fmt(F.wageredC), 'stakes or maker collateral placed in period' + (money.rates ? ', each at its own date\'s rate' : '')),
+        sp ? UI.stat('Paid by a sponsor', money.fmt(F.sponsoredC), 'of the stakes placed in period, not this wallet\'s cost' + (F.sponsoredWon > 0.005 ? ` · ${money.fmt(F.sponsoredWonC)} of the winnings is the sponsor\'s part of won stakes` : '')) : null,
         UI.stat('Predictions', String(F.placed), `placed in period · ${PR.countsLabel(mode)}: ${counts}`),
         tl.n ? UI.stat(tl.title, money.fmt(tl.pnlC, { sign: true }), `${tl.won} won · ${tl.lost} lost` + (tl.void ? ` · ${tl.void} void` : '') + (tl.booked ? ' · booked in period, in the total, not claimed (paid out) yet' : ' · decided in period, not in the total until claimed (paid out)'), U.pnlClass(tl.pnl)) : null,
         S.sales || S.sets || S.buys ? UI.stat('Secondary market', money.fmt(S.pnlC, { sign: true }), secParts.join(' · '), U.pnlClass(S.pnl)) : null,
@@ -169,6 +172,7 @@
       headRow(h('span.dim.small', MODE_LBL + ' '), sel, selPrint),
       h('div.small.dim', { style: { marginBottom: '8px' } }, (live ? 'From the wallet\'s predictions (collateral now from the exchange\'s account stats)' : 'From the wallet\'s predictions in the published snapshot') + ` · this wallet ${roleText} · USDe`),
       cov ? h('div.small', { style: { color: 'var(--amber)', marginBottom: '10px' } }, cov.text) : null,
+      makerNote ? h('div.small', { style: { color: 'var(--amber)', marginBottom: '10px' } }, makerNote) : null,
       body, foot);
     draw(PR.modeOf(ctx.mode));
     return out;

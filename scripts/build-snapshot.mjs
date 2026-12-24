@@ -892,9 +892,112 @@ export function mergeRaw(kept, fresh) {
 }
 /** The settled ones of a build's predictions, by id: the next build's `kept` */
 export const settledRaw = (raw) => { const o = dict(); for (const x of raw || []) if (x && x.settled && x.predictionId) o[x.predictionId] = x; return o; };
+/** The pick configurations that only the bets in `more` are on, none of the predictions listed (norms): no file names one.
+ *  Lower-case ids. */
+export function unlistedPicks(norms, more) {
+  const pc = (n) => String(n.pc || '').toLowerCase(), listed = new Set(norms.map(pc));
+  return new Set(more.map(pc).filter((k) => k && !listed.has(k)));
+}
+/** What a wallet's file says of every prediction of its role (list: as the bettor, or mk: as the maker), for a page that
+ *  cannot add them up itself: {curve (its cumulative PnL), daily ([UTC day, its stakes])}. A maker's curve has one point
+ *  per UTC day, as the exchange's account history. */
+export function roleHistory(list, trades, addr, mk) {
+  const curve = KC.curveFromPredictions(list, trades || [], addr, { byDay: mk }), d = {};
+  for (const n of list) { const k = Math.floor(n.t / 864e5) * 864e5; d[k] = (d[k] || 0) + (mk ? n.cp : n.stake); }
+  return { curve: curve && curve.length >= 2 ? curve : undefined, daily: Object.entries(d).map(([t, v]) => [Number(t), Math.round(v * 100) / 100]).sort((a, b) => a[0] - b[0]) };
+}
+/** The raw cache's format. 2: each prediction with who paid part of its stake (P.F.prediction's sponsorship) */
+export const RAW_V = 2;
+/** The raw cache as read, or null when a build cannot add to it: none, or one of another format (one from before the
+ *  sponsorship was asked for would count sponsored stakes as the bettors' own), so everything is read again, once */
+export const usableRaw = (j) => (j && j.v === RAW_V && j.nodes && typeof j.nodes === 'object' ? j : null);
 /** Whether a build reads every prediction: forced (--full, a test run), no cache, or the first build of a UTC day from
  *  03:00 on (once a day, so what the kept ones carry of their legs is never more than a day old) */
 export const fullRead = (cache, now, force) => !!force || !cache || !cache.at || (new Date(now).getUTCHours() >= 3 && new Date(cache.full || 0).toISOString().slice(0, 10) !== new Date(now).toISOString().slice(0, 10));
+// ---------- the site's PnL against the exchange's ----------
+// Every build compares the PnL the site shows with the exchange's own account history (statsHistory) for a few wallets:
+// every market maker, the bettors with the largest results and the largest sponsored stakes, and a few more by turns, so
+// that every wallet has been looked at after some days. A way of counting that parts from the exchange's shows there first.
+export const CHECK = { tolerance: 0.05, top: 2, turns: 4, makerDays: 40, maxDays: 365, atOnce: 4, readMs: 6000, allMs: 30000 };
+/** The wallets a build compares. rows: [{address, pnl, sponsored, maker (a market maker: compared every time)}]; from: the
+ *  last wallet the build before took by turns (they go in address order). Returns {list, next (this build's last one)}. */
+export function checkPlan(rows, from, { top = CHECK.top, turns = CHECK.turns } = {}) {
+  const list = rows.filter((r) => r.maker).map((r) => r.address), rest = rows.filter((r) => !r.maker);
+  const most = (f) => list.push(...rest.filter((r) => f(r) > 0 && !list.includes(r.address)).sort((a, b) => f(b) - f(a) || (a.address < b.address ? -1 : 1)).slice(0, top).map((r) => r.address));
+  most((r) => Math.abs(r.pnl || 0)); most((r) => r.sponsored || 0);
+  const order = rest.map((r) => r.address).sort(), start = Math.max(0, order.findIndex((a) => a > (from || '')));   // past the last one: from the first again
+  let next = from || null, left = turns;
+  for (let i = 0; i < order.length && left > 0; i++) { const a = order[(start + i) % order.length]; if (list.includes(a)) continue; list.push(a); next = a; left--; }
+  return { list, next };
+}
+/** The requests for a wallet's daily buckets (UTC days) from fromSec to toSec, at most `days` in each: [[gte, lte], …] in
+ *  unix seconds. The exchange refuses more than 365, and a large maker's take it seconds: fewer at a time there. */
+export function checkWindows(fromSec, toSec, days) {
+  const out = [], step = days * 86400;
+  for (let a = Math.floor(fromSec / 86400) * 86400; a <= toSec; a += step) out.push([a, Math.min(a + step - 1, toSec)]);
+  return out;
+}
+/** A wallet's results as the site counts them, each at its date: its decided predictions at the verdict, what its token
+ *  trades made of the ones it traded (P.ledger) at theirs: [{t (ms), pnl}]. Together they are its PnL on the site. */
+export function datedResults(list, trades, addr) {
+  const L = P.ledger(list, trades || [], addr), out = L.events.map((e) => ({ t: e.t, pnl: e.pnl }));
+  for (const n of list) if (n.decided && !P.selfMatch(n) && !L.byPrediction[n.id]) out.push({ t: P.decidedAt(n), pnl: (n.predictor === addr ? n.pnl : 0) + (n.counterparty === addr ? P.makerPnl(n) : 0) });
+  return out;
+}
+/** The instants, besides now, at which the two must differ as well: the last two UTC midnights at least six hours before
+ *  the predictions were read (ms). What was decided between the two reads, or reaches the exchange's account history
+ *  late, is after them, so it raises no alarm; a wrong way of counting shows at all of them. */
+export const checkCuts = (readStart) => { const d = Math.floor((readStart - 6 * 3600000) / 86400000) * 86400000; return [d, d - 86400000]; };
+/** Whether a wallet's PnL is off: site (what its rows show), results (datedResults), days (the exchange's buckets: [{t,
+ *  pnl}]). null, or {site, exchange} as they stand now where they differ now and at every cut. */
+export function pnlOff(site, results, days, cuts, tolerance = CHECK.tolerance) {
+  const sum = (list, f) => list.reduce((a, x) => a + (f(x) ? x.pnl : 0), 0), exchange = sum(days, () => true);
+  if (!(Math.abs(site - exchange) > tolerance)) return null;
+  return cuts.every((t) => Math.abs(site - sum(results, (x) => x.t >= t) - sum(days, (x) => x.t < t)) > tolerance) ? { site: Math.round(site * 100) / 100, exchange: Math.round(exchange * 100) / 100 } : null;
+}
+/** Compares the wallets with the exchange: [{address, site, results, days (buckets per request)}]; read(address, gte, lte)
+ *  → its daily buckets. At most `atOnce` requests at a time, of one wallet one after another (four of the largest maker's
+ *  at once ran into the time limit, in turn each takes one to three seconds), a failed one once more, and `allMs` in all,
+ *  whatever a request does; a wallet not read whole by then is not compared, and named to `missed`. Never throws.
+ *  Returns {at, checked, off: [{address, site, exchange}]}. */
+export async function exchangeCheck(wallets, read, { cuts, from = P.LAUNCH_SEC, now = Date.now(), atOnce = CHECK.atOnce, allMs = CHECK.allMs, tolerance = CHECK.tolerance, missed = () => {} } = {}) {
+  const todo = wallets.slice(), got = new Map();
+  let over = false, timer;
+  const days = async (w, a, b) => { const d = await read(w.address, a, b); if (!Array.isArray(d) || !d.every((x) => Number.isFinite(x.t) && Number.isFinite(x.pnl))) throw new Error('no account history'); return d; };
+  const lane = async () => {
+    while (!over && todo.length) {
+      const w = todo.shift(), all = [];
+      try {
+        for (const [a, b] of checkWindows(from, Math.floor(now / 1000), w.days)) all.push(...await days(w, a, b).catch((e) => { if (over) throw e; return days(w, a, b); }));
+        if (!over) got.set(w, all);
+      } catch (_) { /* not read: not compared */ }
+    }
+  };
+  await Promise.race([Promise.all(Array.from({ length: atOnce }, lane)), new Promise((r) => { timer = setTimeout(r, allMs); })]);
+  over = true; clearTimeout(timer);
+  const done = wallets.filter((w) => got.has(w)); if (done.length < wallets.length) missed(wallets.filter((w) => !got.has(w)).map((w) => w.address));
+  const off = done.map((w) => { const d = pnlOff(w.site, w.results, got.get(w), cuts, tolerance); return d ? Object.assign({ address: w.address }, d) : null; }).filter(Boolean);
+  return { at: now, checked: done.length, off };
+}
+/** A wallet's daily PnL at the exchange between two unix seconds */
+async function readPnlDays(address, gte, lte) {
+  const d = await P.gql('query Check($a: Address!, $from: Int, $to: Int) { account(address: $a) { statsHistory(interval: DAY, filter: { timestamp: { gte: $from, lte: $to } }) { nodes { timestamp realizedPnl } } } }', { a: address, from: gte, to: lte }, { retry: false, signal: AbortSignal.timeout(CHECK.readMs) });
+  return d.account.statsHistory.nodes.map((x) => ({ t: x.timestamp * 1000, pnl: P.usd(x.realizedPnl) }));
+}
+/** The check of a build: agg (P.aggregate), every prediction it counted (all), the trades, the wallets not to compare
+ *  (skip) and when the predictions were read. */
+async function checkExchange(agg, all, trades, skip, readStart) {
+  const rows = new Map(), row = (r) => rows.get(r.address) || rows.set(r.address, { address: r.address, pnl: 0, sponsored: 0, maker: false }).get(r.address);
+  for (const r of agg.bettors) { const x = row(r); x.pnl += r.pnl; x.sponsored = r.sponsored || 0; }
+  for (const r of agg.makers) { const x = row(r); x.pnl += r.pnl; x.maker = P.isMarketMaker(r.n); }
+  const plan = checkPlan(Array.from(rows.values()).filter((r) => !skip.has(r.address)), readCache().checkedLast);
+  const wallets = plan.list.map((a) => ({ address: a, site: rows.get(a).pnl, days: rows.get(a).maker ? CHECK.makerDays : CHECK.maxDays, results: datedResults(all.filter((n) => n.predictor === a || n.counterparty === a), trades, a) }));
+  let missed = [];
+  const res = await exchangeCheck(wallets, readPnlDays, { cuts: checkCuts(readStart), missed: (list) => { missed = list; } });
+  if (plan.next) updateCache({ checkedLast: plan.next });
+  console.log(`  predict: PnL compared with the exchange's for ${res.checked} of ${wallets.length} wallets, ${res.off.length} off` + (missed.length ? `; no answer for ${missed.map((a) => a.slice(0, 8)).join(', ')}` : ''));
+  return res;
+}
 async function buildPredict() {
   const t0 = Date.now();
   const toSec = Math.floor(Date.now() / 1000);
@@ -917,7 +1020,7 @@ async function buildPredict() {
   // 03:00 UTC, --full, or without that cache), which also refreshes what the settled ones carry of their legs (a lost
   // combo's other legs keep resolving after it is settled).
   const rawFile = path.join(path.dirname(cacheFile), 'predict-raw.json');
-  const rawCache = (() => { try { const j = JSON.parse(fs.readFileSync(rawFile, 'utf8')); return j && j.v === 1 && j.nodes && typeof j.nodes === 'object' ? j : null; } catch (_) { return null; } })();
+  const rawCache = (() => { try { return usableRaw(JSON.parse(fs.readFileSync(rawFile, 'utf8'))); } catch (_) { return null; } })();
   const readStart = Date.now(); let full = fullRead(rawCache, readStart, !!limit || flag('full'));
   const win = { toSec, concurrency: 4, maxPagesPerWindow: limit ? 1 : 600, onProgress: (n) => { if (Date.now() - lastLog > 10000) { lastLog = Date.now(); console.log(`  predict: ${n} predictions so far (${P.stats.requests} requests, ${P.stats.retries} retries)`); } } };
   const readAll = () => P.predictionsWindowed(Object.assign({ fromSec: P.LAUNCH_SEC, windows: 24 }, win));
@@ -943,12 +1046,16 @@ async function buildPredict() {
   // every prediction the API counts was read (left-out wallets' included: they leave below): the kit refuses a build
   // that is not (predict-status.json health.complete), as after an indexer resync
   const complete = !!limit || raw.length >= 0.98 * (probe - preLaunch);
-  const all = (limit ? raw.slice(0, limit) : raw).map(P.norm).filter((n) => !P.excluded(n));
+  const read = (limit ? raw.slice(0, limit) : raw).map(P.norm);
+  const all = read.filter((n) => !P.excluded(n));
   const norms = all.filter((n) => [n.predictor, n.counterparty].filter(keepWallet).length === 2);   // both checked: both logged
   const dropped = all.length - norms.length;
   // a claim pays every prediction the wallet holds on that token, the API flags one: the others count as claimed with it
   // (before attachDecidedAt, whose dates are never after the claim)
   console.log('  predict: ' + P.markTokenClaims(norms) + ' decided predictions paid by a claim on the same token');
+  // a maker's totals count every bet it took, as the exchange does (claims marked on copies: norms stay as they are)
+  const taken = read.filter((n) => P.excluded(n) && !P.selfMatch(n) && isAddr(n.predictor) && isAddr(n.counterparty));
+  if (taken.length) P.markTokenClaims(norms.map((n) => Object.assign({}, n)).concat(taken));
   // each prediction's legs in the API's order as read (P.norm sorts them): what prices kept by position were stored in
   const apiOrder = new Map(raw.map((x) => [x && x.predictionId, ((x && x.pickConfig && x.pickConfig.picks) || []).map((k) => k.conditionId)]));
   try { await attachPricesAtBet(norms, apiOrder); } catch (e) { lost('prices', e, 'price-at-bet lookup failed, vig will be missing for new predictions'); }
@@ -966,7 +1073,7 @@ async function buildPredict() {
   catch (e) { lost('claims', e, 'claimable positions failed, the files go out without them'); }
   let claimOnChain = false;
   if (claims) { try { claimOnChain = await checkClaimsOnChain(norms, claims); } catch (e) { lost('claims-onchain', e, 'on-chain read of the claimable positions failed, the API\'s balances stand'); } }
-  const agg = P.aggregate(norms, { tapeSize: 25, trades, claims: claims ? claims.of : null });   // the Overview's tape shows 25
+  const agg = P.aggregate(norms.concat(taken), { tapeSize: 25, trades, claims: claims ? claims.of : null });   // the Overview's tape shows 25
   if (claims) { agg.claimAt = claims.at; if (claimOnChain) agg.claimOnChain = true; }
   if (agg.secondary) console.log(`  predict: secondary market ${agg.secondary.trades} trades (${agg.secondary.mapped} mapped), ${agg.secondary.volume.toFixed(2)} USDe; to bettors ${agg.secondary.toBettors.toFixed(2)}, makers ${agg.secondary.toMakers.toFixed(2)}, others ${agg.secondary.toOthers.toFixed(2)}`);
   console.log(`  predict: vig coverage ${agg.vig.coverage.withAtBet}/${agg.vig.coverage.total} predictions have a source price at bet time`);
@@ -1087,7 +1194,18 @@ async function buildPredict() {
     fs.writeFileSync(path.join(qdir, q.id + '.json'), JSON.stringify({ id: q.id, q: q.q, total: list.length, predictions: list.slice(0, 400).map((n) => Object.assign(P.slim(n, { ids: true }), agg.soldOf(n))) }));
     qfiles++;
   }
-  const out = { builtAt: Date.now(), source: process.env.GITHUB_ACTIONS ? 'github-actions' : 'pc', fromSec: P.LAUNCH_SEC, predictions: norms.length, apiTotal: probe, preLaunch, oiFrom, relayFee, competitions, questionsFile: 'predict-questions.json', questions: counts ? { all: counts.all.totalCount, open: counts.open.totalCount, settled: counts.settled.totalCount } : null, agg, recentFrom, trades, tradesTotal: trades.total || trades.length, durationMs: Date.now() - t0, requests: P.stats.requests, retries: P.stats.retries, health: { complete, failed: Array.from(new Set(failed)) } };
+  // a void with a sponsored stake has never been: who gets the sponsor's part back is not known, so its bettor's result is
+  // left at 0 and the build says that there is one
+  if (norms.some((n) => n.nd && n.sponsored > 0)) lost('sponsored void', new Error('check who got the sponsor\'s part'), 'a sponsored prediction ended void');
+  // the site's PnL against the exchange's own, for a few wallets each build (an incomplete read says so by itself)
+  let check;
+  if (!limit && complete) {
+    try {
+      check = await checkExchange(agg, norms.concat(taken), trades, new Set(read.filter((n) => P.excluded(n) || !isAddr(n.counterparty)).map((n) => n.predictor)), readStart);
+      if (check.off.length) lost('exchange check', new Error(check.off.map((x) => `${x.address.slice(0, 8)} ${x.site} here, ${x.exchange} there`).join('; ')), 'PnL differs from the exchange\'s');
+    } catch (e) { console.warn('predict: the comparison with the exchange failed:', e && e.message); }
+  }
+  const out = { builtAt: Date.now(), source: process.env.GITHUB_ACTIONS ? 'github-actions' : 'pc', fromSec: P.LAUNCH_SEC, predictions: norms.length, apiTotal: probe, preLaunch, oiFrom, relayFee, competitions, questionsFile: 'predict-questions.json', questions: counts ? { all: counts.all.totalCount, open: counts.open.totalCount, settled: counts.settled.totalCount } : null, agg, recentFrom, trades, tradesTotal: trades.total || trades.length, durationMs: Date.now() - t0, requests: P.stats.requests, retries: P.stats.retries, health: { complete, failed: Array.from(new Set(failed)), check } };
   fs.writeFileSync(path.join(outDir, 'predict.json'), JSON.stringify(out));
   // the questions with money on them, the matches they belong to, Meridian's Hot lists and tags: more than half of what
   // predict.json held, and only the Questions page and a prediction's leg links read them (P.loadQuestions)
@@ -1101,6 +1219,8 @@ async function buildPredict() {
   // one file per wallet (bettor or maker) so a bettor page works without API access; makers keep their latest 600
   const byWallet = dict();
   for (const n of norms) for (const a of [n.predictor, n.counterparty]) if (keepWallet(a)) (byWallet[a] || (byWallet[a] = [])).push(n);
+  // (a maker's curve and stakes per day count every bet it took, as its totals do)
+  const unlisted = unlistedPicks(norms, taken), everyTaken = dict(); for (const n of taken) if (byWallet[n.counterparty]) (everyTaken[n.counterparty] || (everyTaken[n.counterparty] = [])).push(n);
   // each wallet's secondary-market trades travel with its file (a buyer who never bet gets a file for them alone)
   const tradesOf = dict();
   for (const t of trades) for (const a of new Set([t.seller, t.buyer])) { if (!keepWallet(a)) continue; (tradesOf[a] || (tradesOf[a] = [])).push(t); if (!byWallet[a]) byWallet[a] = []; }
@@ -1125,12 +1245,12 @@ async function buildPredict() {
     const kept = truncated ? list.slice(0, 600).concat(list.slice(600).filter((n) => !n.decided || (n.pcTraded && (tradesOf[addr] || []).some((t) => t.pc === n.pc)))) : list;
     // a truncated file holds the newest 600 and older traded ones only, so what needs every prediction is written here,
     // for the role the page counts (loadBettor: the side with more predictions in the file): its curve and its stake per
-    // UTC day. newest: how many of the file's predictions are the newest (the rest are the older traded ones)
+    // UTC day (roleHistory; in every maker's file). newest: how many of the file's predictions are the newest (the rest
+    // are the older traded ones)
     const own = list.filter((n) => !P.selfMatch(n)), keptOwn = kept.filter((n) => !P.selfMatch(n));
     const mk = keptOwn.filter((n) => n.counterparty === addr).length > keptOwn.filter((n) => n.predictor === addr).length;
     const role = own.filter((n) => (mk ? n.counterparty : n.predictor) === addr);
-    const curve = truncated ? KC.curveFromPredictions(role, tradesOf[addr] || [], addr) : null;
-    const daily = truncated ? (() => { const d = {}; for (const n of role) { const k = Math.floor(n.t / 864e5) * 864e5; d[k] = (d[k] || 0) + (mk ? n.cp : n.stake); } return Object.entries(d).map(([t, v]) => [Number(t), r2(v)]).sort((a, b) => a[0] - b[0]); })() : undefined;
+    const { curve, daily } = truncated || mk ? roleHistory(mk ? role.concat(everyTaken[addr] || []) : role, tradesOf[addr], addr, mk) : {};
     // the tax center: each prediction's claim transaction and its legs' source-market resolution (stx, vt), the wallet's
     // own redemptions (rd), and in a truncated file a compact row for every prediction of the wallet (rows, rowsFmt), so
     // its period figures are whole
@@ -1140,13 +1260,14 @@ async function buildPredict() {
       catch (e) { rows = undefined; if (!failed.includes('tax-rows')) failed.push('tax-rows'); console.warn('  predict: tax rows failed for', addr, e.message); }
     }
     // what it can claim now, as the app's Claim card counts it (attachClaims; [] for nothing, left out when the read failed)
-    const claim = claims ? claims.of[addr] || [] : undefined;
+    const claim = claims ? (claims.of[addr] || []).filter((c) => !unlisted.has(String(c.pc).toLowerCase())) : undefined;
     // a bettor who traded its position tokens carries what it still held and its own result (h, lp), as the slips do, so
     // its prediction opened from the maker's page shows the bettor's side as it stood
     // its deposits and withdrawals (the newest 200) and daily cash as last read (cash.at), when read yet
     const cs = cash[addr];
-    const aggRow = truncated ? (mk ? agg.makers : agg.bettors).find((r) => r.address === addr) : null;
-    fs.writeFileSync(path.join(dir, addr + '.json'), JSON.stringify({ address: addr, total: list.length, truncated, newest: Math.min(list.length, 600), aggRow: aggRow ? { role: mk ? 'maker' : 'bettor', row: aggRow } : undefined, curve: curve && curve.length >= 2 ? curve : undefined, daily, predictions: kept.map((n) => Object.assign(P.slim(n, { stx: true, vt: true }), agg.soldOf(n))), trades: tradesOf[addr] || undefined, rd: rdOf[addr] || undefined, rows, rowsFmt: rows ? P.ROWS_FMT : undefined, claim,
+    // (its aggregate row: in every maker's file, whose totals count every bet it took, and in a truncated bettor's)
+    const aggRow = truncated || mk ? (mk ? agg.makers : agg.bettors).find((r) => r.address === addr) : null;
+    fs.writeFileSync(path.join(dir, addr + '.json'), JSON.stringify({ address: addr, total: list.length, truncated, newest: Math.min(list.length, 600), aggRow: aggRow ? { role: mk ? 'maker' : 'bettor', row: aggRow } : undefined, curve, daily, predictions: kept.map((n) => Object.assign(P.slim(n, { stx: true, vt: true }), agg.soldOf(n))), trades: tradesOf[addr] || undefined, rd: rdOf[addr] || undefined, rows, rowsFmt: rows ? P.ROWS_FMT : undefined, claim,
       cash: cs ? { at: cs.at, xf: publicCash(cs.xf.slice(0, 200)), xfN: cs.xf.length, xfMore: cs.more || undefined, bh: cs.bh } : undefined }));
     files++;
   }
@@ -1166,7 +1287,7 @@ async function buildPredict() {
   // the API's count calls incomplete is not kept either, and the day's full read counts as done only once one is complete
   // (one cut short by a resync at 03:09 UTC kept every build from then refused until the next day's); short: what that
   // complete full read lacked against the API's count, which the check above allows for
-  if (!limit && complete) { try { writeAtomic(rawFile, JSON.stringify({ v: 1, at: readStart, full: full ? readStart : rawCache.full, short: full ? (preLaunchOk ? Math.max(0, probe - preLaunch - raw.length) : 0) : (rawCache.short || 0), nodes: settledRaw(raw) })); } catch (e) { console.warn('  predict: the prediction cache was not saved:', e.message); } }
+  if (!limit && complete) { try { writeAtomic(rawFile, JSON.stringify({ v: RAW_V, at: readStart, full: full ? readStart : rawCache.full, short: full ? (preLaunchOk ? Math.max(0, probe - preLaunch - raw.length) : 0) : (rawCache.short || 0), nodes: settledRaw(raw) })); } catch (e) { console.warn('  predict: the prediction cache was not saved:', e.message); } }
   else if (!limit) console.warn('  predict: the prediction cache is kept as it was (this read is incomplete): the next build reads everything again');
   console.log(`wrote ${path.join(outDir, 'predict.json')}: ${norms.length} predictions (API says ${probe}), ${agg.bettors.length} bettors, ${agg.makers.length} makers, ${withOi.length} questions, ${trades.length} trades, ${files} wallet files, ${qfiles} question files, ${P.stats.requests} requests, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }

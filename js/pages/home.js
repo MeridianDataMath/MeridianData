@@ -250,10 +250,10 @@
         else {
           const age = () => [' · snapshot ' + U.fmtAgo(pr.builtAt), UI.staleNote(pr.builtAt, 'the Predict publishing job may be down')];
           const wins = pr.wins.map(P.full);
-          U.replace(winsNote, h('span', { title: 'Net PnL = payout − stake; a bettor who sold its position tokens before the verdict counts its own result, sales included' }, 'profit over ' + usd0(P.BIG_WIN), ...age()));
+          U.replace(winsNote, h('span', { title: 'Net PnL = payout − the bettor\'s own stake; a bettor who sold its position tokens before the verdict counts its own result, sales included' }, 'profit over ' + usd0(P.BIG_WIN), ...age()));
           U.replace(winsBody, wins.length ? h('div.feed', wins.map((n) => predRow(n, MD.homeSummary.winAt(n),
             P.fromSale(n) ? UI.chip('cashed out', 'amber') : null,
-            h('span.num.fix', { class: U.pnlClass(P.bigPnl(n)) }, usd0(P.bigPnl(n), { sign: true }))))) : UI.empty(pr.hasWins ? 'No win over ' + usd0(P.BIG_WIN) + ' yet' : 'Big wins arrive with the next snapshot'));
+            h('span.num.fix', { class: U.pnlClass(P.bigPnl(n)), title: ((s) => (s > 0.005 ? `A sponsor paid ${U.fmtUsd(s)} of the stake: the profit counts the bettor's own part only` : null))(n.group ? n.group.sp : n.sponsored) }, usd0(P.bigPnl(n), { sign: true }))))) : UI.empty(pr.hasWins ? 'No win over ' + usd0(P.BIG_WIN) + ' yet' : 'Big wins arrive with the next snapshot'));
           const bets = pr.bets.map(P.full);
           U.replace(betsNote, h('span', 'stakes of ' + usd0(P.BIG_BET) + ' or more', ...age()));
           U.replace(betsBody, bets.length ? h('div.feed', bets.map((n) => predRow(n, n.t,

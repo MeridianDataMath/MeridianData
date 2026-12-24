@@ -91,7 +91,7 @@ ${t(x + w, y + h + 30, date(t1 * 1000), 15, { fill: C.text3, anchor: 'end' })}`;
      * o: { kind: 'perps' | 'bettor' | 'maker' | 'counterparty' (a maker side under P.MAKER_MIN predictions), address,
      * period ('All time', '30 days', …), pnl, roi (percent), curve [[unix s, USD from 0], …] or null, noCurveText (why
      * there is no curve, where it is not a lack of history), stats [[label, value], …] (four), statsHidden (the four with
-     * dollar amounts hidden), hideAmounts, footRight, fontCss (a <style> body with @font-face rules; the browser embeds
+     * dollar amounts hidden), hideAmounts, footRight, footHidden (the foot with them hidden, where it names one), fontCss (a <style> body with @font-face rules; the browser embeds
      * the fonts, resvg brings its own) }
      */
     function flexSvg(o) {
@@ -145,7 +145,7 @@ ${[0, 1, 2, 3].map(cell).join('\n')}
 ${chart(o.curve, box, col, hide, o.noCurveText)}
 <line x1="64" y1="578" x2="${W - 64}" y2="578" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1.5"/>
 ${t(64, 610, site.replace(/^https?:\/\//, ''), 19, { w: 600, fill: C.accent })}
-${t(W - 64, 610, o.footRight || '', 17, { anchor: 'end', fill: C.text3 })}
+${t(W - 64, 610, (hide && o.footHidden) || o.footRight || '', 17, { anchor: 'end', fill: C.text3 })}
 </svg>`;
     }
 
@@ -175,28 +175,31 @@ ${t(W - 64, 610, o.footRight || '', 17, { anchor: 'end', fill: C.text3 })}
     // ---------------------------------------------------------------- Predict wallets
     /** Cumulative result the way the snapshot counts it: decided predictions at their decision time and, on pick
      *  configurations the wallet traded on the secondary market, the token ledger's events instead (sales, sets,
-     *  verdicts). Ends at the wallet's PnL. norms: normalised predictions (P.norm / P.unslim). */
-    const curveFromPredictions = (norms, trades, addr) => {
+     *  verdicts). Ends at the wallet's PnL. norms: normalised predictions (P.norm / P.unslim). byDay: one point per UTC
+     *  day, at its start, as in the exchange's account history (a market maker's, in its file). */
+    const curveFromPredictions = (norms, trades, addr, { byDay = false } = {}) => {
       const L = P.ledger(norms, trades || [], addr);
       const ev = [];
       for (const n of norms) {
         if (!n.decided || L.byPrediction[n.id]) continue;
-        const mine = (n.predictor === addr ? n.pnl : 0) + (n.counterparty === addr ? -n.pnl : 0);
+        const mine = (n.predictor === addr ? n.pnl : 0) + (n.counterparty === addr ? P.makerPnl(n) : 0);
         if (n.predictor === addr || n.counterparty === addr) ev.push([P.decidedAt(n), mine]);
       }
       for (const e of L.events) ev.push([e.t, e.pnl]);
       if (!ev.length) return null;
       ev.sort((a, b) => a[0] - b[0]);
-      const pts = [[Math.floor(ev[0][0] / 1000) - 3600, 0]]; let acc = 0;
-      for (const [tt, v] of ev) { acc += v; const s = Math.floor(tt / 1000), y = Math.round(acc * 100) / 100; if (pts[pts.length - 1][0] === s) pts[pts.length - 1][1] = y; else pts.push([s, y]); }   // one point per second: events settled in the same second have no order between them
+      const sec = (t) => (byDay ? Math.floor(t / 864e5) * 86400 : Math.floor(t / 1000));
+      const pts = [[sec(ev[0][0]) - (byDay ? 86400 : 3600), 0]]; let acc = 0;
+      for (const [tt, v] of ev) { acc += v; const s = sec(tt), y = Math.round(acc * 100) / 100; if (pts[pts.length - 1][0] === s) pts[pts.length - 1][1] = y; else pts.push([s, y]); }   // one point per second: events settled in the same second have no order between them
       return thin(pts, 90);
     };
     // at most max points, evenly spaced, plus the first, the last, the high and the low (evenly spaced samples alone dropped
     // the real peak the card tags)
     const thin = (pts, max) => { if (pts.length <= max) return pts; let hi = 0, lo = 0; pts.forEach((p, i) => { if (p[1] > pts[hi][1]) hi = i; if (p[1] < pts[lo][1]) lo = i; }); const keep = new Set([0, pts.length - 1, hi, lo]); const step = (pts.length - 1) / (max - 3); for (let f = 0; f < pts.length - 1; f += step) keep.add(Math.round(f)); return Array.from(keep).sort((a, b) => a - b).map((i) => pts[i]); };
     /** The same from a wallet's snapshot file. A truncated file holds only its newest predictions (and older traded
-     *  ones), so its curve is the one the snapshot built from every prediction (file.curve); null in a file built before. */
-    const walletCurve = (file, addr) => (!file || !Array.isArray(file.predictions) ? null : file.truncated ? (Array.isArray(file.curve) && file.curve.length >= 2 ? file.curve : null) : curveFromPredictions(file.predictions.map(P.unslim), file.trades, addr));
+     *  ones), so its curve is the one the snapshot built from every prediction (file.curve, in every market maker's file
+     *  too); null in a truncated file built before. */
+    const walletCurve = (file, addr) => (!file || !Array.isArray(file.predictions) ? null : Array.isArray(file.curve) && file.curve.length >= 2 ? file.curve : file.truncated ? null : curveFromPredictions(file.predictions.map(P.unslim), file.trades, addr));
     /** A wallet's card input from its snapshot row; isMaker: the row is a counterparty's, a market maker from
      *  P.MAKER_MIN predictions (fewer: a one-off counterparty, as on the Market makers page). */
     /** A wallet row's record as Meridian's app counts it (P.rowRecord: claimed predictions only, its Positions Won / Lost),
@@ -206,6 +209,9 @@ ${t(W - 64, 610, o.footRight || '', 17, { anchor: 'end', fill: C.text3 })}
       const rec = walletRecord(row), record = rec.text;
       const n = U.fmtNum(row.n || 0, 0);
       const mm = isMaker && P.isMarketMaker(row.n || 0);
+      // what a sponsor paid of a bettor's stakes is in neither its PnL nor its ROI: said on its card, where there is any
+      const paid = !isMaker && row.sponsored > 0.005;
+      const foot = isMaker ? (mm ? 'Market maker' : 'One-off counterparty') + (row.first ? ' since ' + date(row.first) : '') : (row.topCat ? 'Top category ' + row.topCat : 'Meridian Predict') + (row.first ? ' · since ' + date(row.first) : '');
       return {
         kind: isMaker ? (mm ? 'maker' : 'counterparty') : 'bettor', address: row.address, period: 'All time', pnl: row.pnl || 0, roi: row.roi, curve,
         periodRange: curve ? range(curve[0][0] * 1000, curve[curve.length - 1][0] * 1000) : row.first ? 'since ' + date(row.first) : null,
@@ -216,7 +222,7 @@ ${t(W - 64, 610, o.footRight || '', 17, { anchor: 'end', fill: C.text3 })}
           ? [['Win rate', rec.rate], ['Record', record], ['Taken', n], ['Open', U.fmtNum(row.open || 0, 0)]]
           : [['Win rate', rec.rate], ['Record', record], ['Predictions', n], ['Avg odds', row.avgOdds == null ? '—' : pct(row.avgOdds * 100, 0)]],
         // the top category is the one with the most predictions, often a plurality: not "mostly"
-        footRight: isMaker ? (mm ? 'Market maker' : 'One-off counterparty') + (row.first ? ' since ' + date(row.first) : '') : (row.topCat ? 'Top category ' + row.topCat : 'Meridian Predict') + (row.first ? ' · since ' + date(row.first) : ''),
+        footRight: foot + (paid ? ` · a sponsor paid ${U.fmtUsd(row.sponsored, { compact: true })} of its stakes` : ''), footHidden: paid ? foot + ' · a sponsor paid part of its stakes' : undefined,
       };
     };
     const walletSvg = (row, file, isMaker) => {
@@ -225,7 +231,7 @@ ${t(W - 64, 610, o.footRight || '', 17, { anchor: 'end', fill: C.text3 })}
       return flexSvg(inp);
     };
     const walletText = (row, isMaker) => {
-      const bits = [`${U.fmtNum(row.n || 0, 0)} prediction${row.n === 1 ? '' : 's'}${isMaker ? ' taken' : ''}`, walletRecord(row).text, row.roi != null ? pct(row.roi, 1, true) + ' ROI' : null, U.fmtUsd(row.wagered || 0, { compact: true }) + (isMaker ? ' committed' : ' wagered'), !isMaker && row.topCat ? 'top category ' + row.topCat : null].filter(Boolean);
+      const bits = [`${U.fmtNum(row.n || 0, 0)} prediction${row.n === 1 ? '' : 's'}${isMaker ? ' taken' : ''}`, walletRecord(row).text, row.roi != null ? pct(row.roi, 1, true) + ' ROI' : null, U.fmtUsd(row.wagered || 0, { compact: true }) + (isMaker ? ' committed' : ' wagered'), !isMaker && row.topCat ? 'top category ' + row.topCat : null, !isMaker && row.sponsored > 0.005 ? `a sponsor paid ${U.fmtUsd(row.sponsored, { compact: true })} of its stakes, not counted as its own` : null].filter(Boolean);
       return { title: `${short(row.address)} on Meridian Predict: ${money(row.pnl || 0, true)} ${isMaker ? (P.isMarketMaker(row.n || 0) ? 'maker PnL' : 'counterparty PnL') : 'net'}`, description: bits.join(' · ') + '. Every prediction, its legs and how each resolved, on MeridianDataHub.' };
     };
 
@@ -295,6 +301,9 @@ ${t(W - 64, 610, 'Unofficial · not affiliated with Meridian', 17, { anchor: 'en
       const note = (verb) => (all ? `the bettor ${verb} its tokens` : part ? `the bettor ${verb} ${U.fmtPct((1 - held) * 100, { dp: 0 })} of its tokens` : own != null ? 'the bettor traded position tokens on these picks' : '');
       return { own, held, all, part, note };
     };
+    /** A slip's stake in words, with what a sponsor paid of it where one did: '$25.00 stake ($12.50 from a sponsor)'. The
+     *  payout goes to the bettor whole, so its result is the payout less its own part (n.pnl). */
+    const stakeText = (n) => cash(n.stake) + ' stake' + (n.sponsored > 0.005 ? (P.ownStake(n) < 0.005 ? ' (all from a sponsor)' : ` (${cash(n.sponsored)} from a sponsor)`) : '');
     /** A Predict slip (a full record, P.full): the result or what it can win, and every leg with where it stands.
      *  o: { fontCss (the browser), now (the time it is judged at: can it still be copied?) } */
     function slipSvg(n, o = {}) {
@@ -303,14 +312,14 @@ ${t(W - 64, 610, 'Unofficial · not affiliated with Meridian', 17, { anchor: 'en
       const combo = n.legs > 1 ? `${n.legs}-leg combo` : 'Single';
       const x = mult(n.multiple);
       const { own, held, all, part, note } = ownOf(n);
-      const hero = st === 'open' ? cash(n.pool) : own != null ? cash(own, true) : st === 'won' ? cash(n.pnl, true) : st === 'lost' ? cash(-n.stake, true) : cash(0);
+      const hero = st === 'open' ? cash(n.pool) : own != null ? cash(own, true) : st === 'won' || st === 'lost' ? cash(n.pnl, true) : cash(0);
       // a self-match (one wallet on both sides) moves no money: shown as the bettor side only, and said so
       const self = P.selfMatch(n);
       const heroLabel = (st === 'won' ? 'Won' : st === 'lost' ? 'Lost' : st === 'void' ? 'Void' : 'Pays') + (self ? ' · bettor side' : own != null ? ' · bettor PnL incl. token ' + (all || part ? 'sale' : 'trades') : '');
       // a sold-out winner's payout went to whoever bought its tokens; a loser's tokens paid nothing to anyone
-      const sub = (st === 'won' ? `${cash(n.pool)} paid on a ${cash(n.stake)} stake` + (all ? ' to the token buyer' : part ? ' · ' + note('sold') : '')
-        : st === 'lost' ? `${cash(n.stake)} stake · would have paid ${cash(n.pool)}` + (own != null ? ' · ' + note('sold') : '')
-          : st === 'void' ? 'Stake returned' : `on a ${cash(n.stake)} stake, if ${n.legs > 1 ? 'every leg wins' : 'it wins'}` + (held < 0.999 ? ' · ' + note('has sold') : '')) + (self ? ' · self-matched: one wallet on both sides' : '');
+      const sub = (st === 'won' ? `${cash(n.pool)} paid on a ${stakeText(n)}` + (all ? ' to the token buyer' : part ? ' · ' + note('sold') : '')
+        : st === 'lost' ? `${stakeText(n)} · would have paid ${cash(n.pool)}` + (own != null ? ' · ' + note('sold') : '')
+          : st === 'void' ? 'Stake returned' : `on a ${stakeText(n)}, if ${n.legs > 1 ? 'every leg wins' : 'it wins'}` + (held < 0.999 ? ' · ' + note('has sold') : '')) + (self ? ' · self-matched: one wallet on both sides' : '');
       const subLines = wrapText(sub, 520, 22, false, 2);   // up to two lines under the hero, clear of the legs panel
       const heroSize = fit(hero, 460, 104, 44);
       const heroY = 250 + heroSize;
@@ -397,7 +406,7 @@ ${t(W - 64, 610, copyable ? 'Copy this slip on MeridianDataHub' : 'Meridian Pred
           : st === 'void' ? `${cash(n.stake)} ${combo}: void`
             : `${cash(n.stake)} ${combo} at ${mult(n.multiple)}: pays ${cash(n.pool)} if ${n.legs > 1 ? 'every leg wins' : 'it wins'}`;
       // a question ending in "?" takes no full stop after it
-      return { title: P.selfMatch(n) ? title : title + ' · Meridian Predict', description: legs + (/[?.!…]$/.test(legs) ? ' ' : '. ') + 'Placed ' + (date(n.t) || '') + ' by ' + short(n.predictor) + (copyable ? '. Copy it on MeridianDataHub.' : '.') };
+      return { title: P.selfMatch(n) ? title : title + ' · Meridian Predict', description: legs + (/[?.!…]$/.test(legs) ? ' ' : '. ') + 'Placed ' + (date(n.t) || '') + ' by ' + short(n.predictor) + (n.sponsored > 0.005 ? `, with ${cash(n.sponsored)} of the stake from a sponsor` : '') + (copyable ? '. Copy it on MeridianDataHub.' : '.') };
     };
     // a near-certain slip keeps the digits that show it pays more than its stake (1.000076 reads 1.0001×, not 1.00×)
     const mult = (m) => (m == null || !Number.isFinite(m) ? '—' : U.fmtNum(m, m < 1.01 ? 4 : m >= 100 ? 0 : 2) + '×');

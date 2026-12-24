@@ -172,6 +172,13 @@ test('never an empty card: a period whose only event is an unclaimed win, or a v
   assert.deepEqual([T2.n, T2.void, T2.won, T2.lost], [1, 1, 0, 0]);
 });
 
+test('a market maker is told what its report adds up, on the card and in every report file\'s methodology; nobody else is', () => {
+  const taken = Array.from({ length: P.MAKER_MIN }, (_, i) => mk({ id: 'm' + i, predictor: B(i), stake: 5, cp: 5, t: T0 + i * HOUR })), of = (norms, addr = W) => PR.makerText(PR.prepare({ norms, trades: [], addr }));
+  assert.match(of(taken), /^This report adds up the predictions listed on this site: compare a market maker's total with the exchange's own account history before using it\.$/);
+  assert.equal(of(taken.slice(1)), null, 'a one-off counterparty is no market maker'); assert.equal(of(taken, B(1)), null, 'nor is a bettor');
+  assert.equal(of(taken.concat(Array.from({ length: 6 }, (_, i) => mk({ id: 'n' + i, predictor: W, counterparty: X, stake: 5, cp: 5, t: T0 + i * HOUR })))), null, 'or a wallet that mostly bets'); assert.equal(PR.makerText(null), null);
+});
+
 test('a truncated maker file: the rows give the whole period, the same as every prediction loaded; without rows the figures say they are incomplete', () => {
   // 300 predictions of the maker, a few bought back; the file keeps the newest 100 and the traded ones (as the builder does)
   const norms = [], trades = [];
@@ -205,6 +212,7 @@ test('a truncated maker file: the rows give the whole period, the same as every 
   assert.equal(PR.fileNote(without), note.text, 'every Predict file carries it');
   assert.equal(PR.coverageNote(withRows).blocking, false);
   assert.match(PR.fileNote(withRows), /lists the newest .* of the wallet's 300 predictions only/);
+  assert.match(PR.coverageNote(withRows).text, /the snapshot's row for every prediction listed on this site, the per-prediction export/, 'a market maker\'s rows are not called complete');
   assert.equal(PR.coverageNote(full), null);
   // an unknown rows format is not read (an older page meeting a newer file falls back to the note)
   assert.equal(PR.prepare({ norms: fileNorms, trades, rows, rowsFmt: 2, truncated: true, total: 300, newest: 100, addr: W }).coverage.rows, false);

@@ -62,6 +62,7 @@ test('the record names the wallet, the period in local time and UTC, the zone, t
   const text = m.map((r) => r[1]).join(' ');
   assert.doesNotMatch(text, /\byou (must|should)\b|\bis taxable\b|\bthe correct\b/i);
   // a Predict-only wallet: no perps rows; Predict that did not load says so; lots built say how
+  assert.match(get(M.build(base({ predict: { mode: 'claim', live: false, builtAt: 0, sponsor: 'About a sponsor.', maker: 'About a maker.' } })), 'Meridian Predict'), /average cost\. About a sponsor\. About a maker\.$/, 'what a wallet with sponsored stakes and a market maker are told');
   const p = M.build(base({ sid: null, subName: null, perps: false, predict: { failed: true }, pw: null, warnings: ['x', 'y'], lots: { method: 'fifo', scope: 'pool', dep: 'transfer', opening: 2, valuation: { kind: 'market', name: 'DefiLlama USDe/USD', rule: 'daily' } } }));
   assert.equal(get(p, 'Perps disposals'), undefined);
   assert.match(get(p, 'Subaccount'), /^none/);

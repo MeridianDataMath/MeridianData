@@ -172,7 +172,9 @@ math: the Predict secondary-market ledger with the cases checked against the exc
 that refuses wide ranges (`predict-burns`: the width the refusal names kept across runs, every
 token read once to the head under each run's cap, a wallet's `rd` only once each position it held
 at a paying verdict is accounted for), prediction semantics, result chips and a bettor page's headline figures
-(`predict-analytics`), the copy simulator's and paper copy's sizing, cap, reductions, funding
+(`predict-analytics`), stakes a sponsor paid and a market maker's totals (`predict-sponsor`; on the wallet page, the
+cards and in the tax report `predict-sponsor-views`), the makers' pages as drawn (`predict-makers-page`), the build's comparison with the exchange's account history
+(`predict-exchange-check`), the copy simulator's and paper copy's sizing, cap, reductions, funding
 share, position records and cost basis (`copy-engines`), the copy agent's decisions (`agent`:
 the lines between `@pure-begin` and `@pure-end` in `agent/copy-agent.mjs`, loaded on their own
 since the agent needs ethers and a key), account analytics, the copy profile and the
@@ -252,10 +254,11 @@ any account, not only those in the snapshot. The perps figures are the Overview 
 period; a Predict wallet's curve is the exchange's own history when the API is reachable, otherwise
 its predictions counted the snapshot's way (decided at the verdict, traded positions through the
 token ledger), so it ends at the headline figure. A wallet whose predictions are not all in its
-file gets the curve the snapshot built from every prediction (the file's `curve`, also on its
+file, and every market maker, gets the curve the snapshot built from every prediction (the file's `curve`, also on its
 share card); a file built before carried one gets the card without a curve, saying why ("over 600
 predictions"), rather than a partial one. That curve has one point per second (results
-settled in the same second have no order between them) and is thinned to 90 points that always
+settled in the same second have no order between them), a market maker's one per UTC day like the exchange's account
+history, and is thinned to 90 points that always
 keep its high and low, so the card's *peak* tag is the real one.
 
 **Share links with preview cards.** Link unfurlers (Discord, X, Telegram, Slack…) never see the
@@ -271,7 +274,7 @@ the Open Graph and Twitter tags and sends people on to the page itself. Served a
 `https://meridian.thedatahub.xyz/a/<address>` and `/p/<address>` (wrangler's auto-trailing-slash
 drops the `.html`); the Share buttons on account and bettor pages copy these links. Predict slips
 get the same at `/s/<prediction id>` (`cards/s/<id>.png`, `s/<id>.html`): the hero is the result
-(net PnL once won, the stake once lost, the payout while open; where the bettor sold or traded
+(net PnL once won, the bettor's own stake once lost, the payout while open; where the bettor sold or traded
 its position tokens, its own result with the sale, as on the slip page, so a win sold for $25
 on a $500 stake reads −$475 and the payout goes "to the token buyer") beside the legs with a mark
 for each. The pill reads *Live* until a leg is past the end time Meridian lists (a listed end,
@@ -753,9 +756,17 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     compact row for every prediction). Live, the claims the snapshot saw through another wallet's twin prediction
     and the source times are merged in from the file, so live and snapshot give the same claim-basis total.
     * **Both sides.** Every prediction the wallet is part of counts from its own side (a bet against itself is left
-      out: it moves no money). As the bettor, its stake against the maker's collateral; as the market maker, its
-      collateral against the bettor's stake. Wagered is the wallet's own collateral; tiles, tail and files are
-      signed for its role.
+      out: it moves no money). As the bettor, its own stake against the maker's collateral; as the market maker, its
+      collateral against the bettor's whole stake. Wagered is the wallet's own collateral, a bettor's with what a
+      sponsor paid of it; tiles, tail and files are signed for its role.
+    * **Sponsored stakes** (see *Sponsored stakes* in the Predict section): what a sponsor paid of a stake is no cost
+      of the wallet's. Its cost, its lost stakes and its open stakes are its own part, and a win pays it the whole
+      pool, so the sponsor's part of a won stake is in its winnings. A wallet that has any gets a tile (*Paid by a
+      sponsor*), a column at the end of the record, two at the end of the daily ledger, two rows in the summary and one
+      text (`PR.sponsorText`: on the card and in the methodology, which heads every report file) that ends by leaving
+      the tax treatment to a tax adviser. Nothing changes in the report of any other wallet.
+    * **Market makers.** A market maker's report adds up the predictions listed on this site and says so in the same two
+      places (`PR.makerText`): its total is to be compared with the exchange's own account history before use.
     * **Date basis** (a select in the card, `pdate=`): *claim* (the default): a win or a void's refund when this
       wallet claims it, a loss when the counterparty claims the pool (a note says that claim is the other side's
       transaction and moves none of this wallet's money), tokens held to the verdict when this wallet redeems them
@@ -768,7 +779,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       realized PnL under all three; none is marked as the one that applies. Words: *decided (settled on Meridian)*,
       *claimed (paid out)*, *source market resolved*; never a bare "settled".
     * **Tiles**: Realized PnL (with what it is made of: claimed predictions, secondary-market sales, matched sets,
-      bought tokens redeemed), winnings (payout − stake of won predictions), payouts, lost stakes, wagered,
+      bought tokens redeemed), winnings (payout − own stake of won predictions), payouts, lost stakes, wagered,
       predictions placed and won · lost · void booked, the results not claimed by the period's end (under claim,
       those decided in the period, outside the total; under the other two, *Booked, not yet claimed*: those the
       basis books in the period, inside it, so a result resolved at the source just before the period and decided
@@ -1064,11 +1075,11 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     trades (the browser build, a failed trades fetch), the tiles and notes that would count
     them say they are not counted.
     **Big wins** sits beside the tape (stacked when the page is narrower than about 1240 px). It
-    lists every bettor win whose net PnL (payout − stake) is above $500 (`P.BIG_WIN`), counted
+    lists every bettor win whose net PnL (payout − the bettor's own stake) is above $500 (`P.BIG_WIN`), counted
     at the verdict, claimed or not. For a bettor who traded its position tokens, the net PnL is
     its own result, sale included, so a win sold for little is not one.
     - *Row.* Each row shows the stake, the multiplier (payout ÷ stake) and the PnL (payout −
-      stake). The payout itself is in the prediction's dialog.
+      its own stake). The payout itself is in the prediction's dialog.
     - *Sorting.* Latest settlement first by default, or by PnL or multiplier. A row's time is
       when the win was settled (decided), never when its payout was claimed, which can be weeks
       later: 0x4a72… settled Sep 13 and was claimed Sep 29. A win settled but not claimed yet is
@@ -1111,7 +1122,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     Meridian's Contracts page lists it.
   * *Any prediction opens a dialog.* This covers the tape, big wins, a question's predictions and
     a bettor page's history and open positions. The dialog shows:
-    - the result, stake, payout, odds, PnL and vig;
+    - the result, stake (with the part a sponsor paid, where one did), payout, odds, PnL and vig;
     - the bettor and the market maker, and the placed, settled and claimed times;
     - every leg with its result: Meridian's own once it has settled the question, before that
       Polymarket's. Leg questions link to that question's dialog, and ⓘ opens the resolution
@@ -1188,9 +1199,11 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     predictions their Avg vig covers), `recentFrom` in `predict.json` and `predict-status.json`
     (how far back the Questions list's recently settled tail reaches), a wallet file's `newest`
     (how many of its predictions are the newest; in a truncated file the rest are older ones on
-    traded positions), and in a truncated file `curve` (the cumulative PnL from every prediction,
+    traded positions), and in a truncated file and in every market maker's `curve` (the cumulative PnL from every prediction,
     `curveFromPredictions`) and `daily` (the stake per UTC day, `[day, USD]`), both for the role
-    its page counts.
+    its page counts; and since December 2026 the sponsored stakes: `sp` on a prediction's record and in a big win's
+    `gp`, `sponsored` on a bettor's row (each only where there is any) and `agg.totals.sponsored` (always there, 0
+    with none: a snapshot without it is from before, and the pages then say nothing about sponsors).
   * *Bettors* – every bettor ranked by net PnL with ROI, win rate, average odds, combo share,
     average vig paid, best win and last bet; click through to a bettor page. The count line
     says what is filtered (*364 of 733 bettors · 3+ predictions*; the page opens on every
@@ -1210,9 +1223,10 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       against itself (left out here) and one that bet after the snapshot; *(k open)* equals
       Meridian's Open Positions on all 117 wallets with any. The footer now says the PnL is
       Meridian's own for a wallet that only bets.
-    - *ROI* (`P.roiOf`): net PnL, the secondary market included, ÷ the stakes of decided
+    - *ROI* (`P.roiOf`): net PnL, the secondary market included, ÷ the bettor's own stakes of decided
       predictions (claimed or not) plus the sold share of open ones (a sale books its result before
-      the verdict, so its stake joins the base). A bettor page counts it the same way, and a maker's
+      the verdict, so its stake joins the base); a dash where those are under half a cent (a sponsor paid
+      them all). A bettor page counts it the same way, and a maker's
       page reads the maker's own row (ROI on its committed collateral, Avg odds = its bettors' odds).
     - *Best win*: the largest net result on one decided prediction; where the bettor traded the
       tokens, its own result with the sale (as the Overview's big wins count it).
@@ -1421,7 +1435,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     prediction's result, claimed or not) while its won / lost counts move only at the claim, so a
     bettor page takes the PnL as the exchange reports it and adds only the decided-but-unclaimed
     predictions to the record. The page loads a wallet's newest 300 predictions (600 in a snapshot
-    file); beyond that (every market maker, heavy bettors) the record, win rate, ROI, open count,
+    file); beyond that (every market maker, heavy bettors), and from a market maker's snapshot file whatever its size, the record, win rate, ROI, open count,
     open stake (less the open positions it sold out of, all of which the file holds) and unclaimed
     winnings come from the snapshot's aggregate for the wallet, which covers all of them; the
     status line says which predictions the tables show, and the *Open positions* header why rows
@@ -1461,7 +1475,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     fetches every trade and ties it to its pick configuration and side through the predictions'
     `predictorToken` / `counterpartyToken`, with the value per token once decided, and ships each
     wallet's trades in its file. `P.ledger` then follows the tokens: per pick configuration and
-    side an average cost (own predictions add the pool at their collateral, purchases what was
+    side an average cost (own predictions add the pool at their collateral, a bettor's less what a sponsor paid of it, purchases what was
     paid); a sale books its price minus the cost of the tokens sold, at the sale; holding both
     sides books the matched amount (it pays for sure), at that moment; what is still held settles
     at the verdict. Only a sale lowers the share a prediction still holds (`held`): a matched set
@@ -1474,6 +1488,22 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     outcome, the sale's result against its cost), and no longer lists a sold winner as the
     seller's unclaimed winnings; the tax center books a sale on its date and the share still held
     when its date basis books it (its redemption, by default), itemised in its secondary-market file.
+  * *Sponsored stakes* – on some bets another address pays part of the stake, or all of it (the API's
+    `sponsorship { sponsor collateral }`, an amount inside `predictorCollateral`; on 22 December 2026 2,294 bets of 91
+    wallets, $31,161 paid by two sponsor contracts). The payout goes to the bettor whole all the same.
+    - The bettor's side counts its own part of the stake, `P.ownStake` (stake − sponsored): a win is the pool less it,
+      a loss minus it, a sale its price less it (before the verdict too), and ROI and every other "per stake"
+      base is made of it. So does the exchange's account PnL.
+    - The bet itself does not depend on who paid: odds, multiplier, pool, payout, vig, volume, wagered, the big-bet
+      limit, records and hit rates stay on the whole stake.
+    - The market maker plays against the whole stake. Its result (`P.makerPnl`) comes from that, never from the
+      bettor's turned round: a bet's two results add up to what the sponsor paid.
+    - Where a sponsor paid part of what a PnL or an ROI counts, the site says how much: under the figures of a wallet
+      page and on its card, in the tooltip of a table's cell, at the stake in a prediction's dialog and on its slip.
+    - A sponsored bet that ends void has never been, so who gets the sponsor's part back is not known: the bettor's
+      result stays 0 as for any void, and the build says that there is one (`sponsored void` in `health.failed`).
+    - Checked on 24 December 2026 against the exchange's account history: all 89 wallets with a sponsored stake decided
+      or sold (four sold such positions), 585 others and every counterparty equal it to the cent.
   * *Market makers* – who takes the other side of the RFQ auctions: share of predictions,
     collateral committed, open collateral, PnL, win rate, average quoted vig (the Overview's
     makers table uses the same columns, `makerCols`). A counterparty counts as a market maker
@@ -1484,13 +1514,17 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     and vig). Their bettor page and share card call them that (*one-off counterparty*,
     *Counterparty PnL*), and a prediction's dialog names them *Counterparty* (`P.isMarketMaker`).
     A maker's page reads from its side: *Maker win rate* and *Maker PnL* in its category and
-    singles-vs-combos tables (which add up to its headline), *Collateral committed* by category,
+    singles-vs-combos tables, *Collateral committed* by category,
     and the bettors' odds labelled as such (*Avg bettor odds*, *Bettor odds*). Since Sep 30, 0xea41…5250 (a plain wallet, no contract, quoting priced odds on
     crypto, weather and sports questions) is a third market maker beside 0x79cb… and 0xdd9b….
-    - The Maker PnL tile states its secondary-market part, and a note under the table works out
-      how it meets the Overview's bettor net result: each prediction is zero-sum, so the two
-      differ only by the secondary market (what wallets that never bet made there, and results
-      booked before the verdict: sales, and both sides held).
+    - *Totals.* A maker's own totals (predictions, collateral, PnL, record, win rate, ROI) and the makers' sums
+      count every bet it took, as the exchange does, so they equal the exchange's account history
+      (`statsHistory`) to the cent. Its page and its card take them from its row, with the curve and the stakes per
+      day of its file (`roleHistory` in the builder), which end at them and add up to them.
+    - The Maker PnL tile states its secondary-market part, and a note under the table says why it is not the
+      Overview's bettor net result with the sign reversed: what sponsors paid of the stakes, results booked before
+      the verdict (sales, and both sides held), what wallets that never bet made on the secondary market, and the
+      makers' totals counting every bet they took.
     - *Fact-checked 2026-10-20* (as the other Predict pages): every column of the four
       counterparties' rows, the tiles and both vig averages were recomputed from the raw
       predictions with separate code, with no difference. Meridian's own account stats give the
@@ -1529,7 +1563,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     keyed by their own event, and 473 combos on one match counted as independent. The page's
     second half is the ex-post view, *Quote-implied vs realized*: on settled bets, the locked
     odds against the realized hit rate and bettor ROI (each bet's result ÷ stake, as if held to
-    the verdict, before secondary-market trades), overall, by bet type, by odds bucket and by
+    the verdict, before secondary-market trades, the whole stake whoever paid it: the mirror of the maker's
+    take), overall, by bet type, by odds bucket and by
     category; that needs no source price and already contains correlation and bettor skill.
     - *The 95% interval.* Bets on the same question win or lose together (41 singles rode on one
       Fed decision), so the interval is not that of independent coin flips: `P.aggregate`
@@ -1601,7 +1636,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   `scripts/build-snapshot.mjs --predict` reads the predictions, paced under the API's 200
   requests/minute: the open ones and those settled since the last build (`settled: false`,
   `settledAt`), the ones settled before from `data/cache/predict-raw.json` (a settled prediction's
-  own fields do not change; `mergeRaw`), and every one again once a day, in the first build from
+  own fields do not change; `mergeRaw`; a cache written before the build asked for another field of them, `RAW_V`, is
+  not used: one full read), and every one again once a day, in the first build from
   03:00 UTC (`fullRead`; also `--full`), which refreshes what the settled ones carry of their legs
   (a lost combo's other legs keep resolving). Nothing is lost to an indexer that lags or resyncs:
   a fresh copy that says open never replaces a settled one kept (a resyncing indexer shows settled
@@ -1639,13 +1675,24 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     without is left out or carried over and named in `health.failed` (the kit logs it, the Data status
     page says it, the health job alarms after six hours): prices at bet time, claimable positions, a competition's standings (the last ones read stand in),
     wallet cash and the like.
+  - **Compared with the exchange at every build** (`exchangeCheck`): the PnL of every market maker, of the two bettors
+    with the largest results, the two with the most sponsored stakes and four more by turns (in address order, the last
+    one kept in the price cache as `checkedLast`, so every bettor comes up within a few days) against the exchange's
+    own account history (`statsHistory`, daily buckets: at most 365 in a request, a maker's 40 days at a time and one
+    request after another, since more of the largest one at once times out). It is over after 30 seconds at the latest, a wallet that does not
+    answer (named in the log) waits for a later build, and nothing in it can stop or fail one.
+    - The result is `health.check` in `predict-status.json` (and `predict.json`): `{ at, checked, off: [{ address,
+      site, exchange }] }`, and `exchange check` in `health.failed` once a wallet is off by more than 5 cents. An
+      incomplete read is not compared (no `check`).
+    - Bets settle between the two reads, and the exchange books some a moment later. So a wallet is off only where the
+      two also differ as they stood at the last two UTC midnights at least six hours before the read.
   - **No build time in the wallet, question and slip files:** the page takes the snapshot's
     (`predict-status.json`, `P.snapshotAt`), so a file whose content did not change is the same
     file at every build, and neither the push nor the deploy carries it again.
   - **The questions apart:** `predict-questions.json` holds the questions with money on them, their
     matches, Meridian's Hot lists and tags (more than half of what `predict.json` held); only the
     Questions page and a prediction's leg links read it (`P.loadQuestions`, which also takes a
-    `predict.json` that still holds them). A truncated wallet file carries its own aggregate row
+    `predict.json` that still holds them). A truncated wallet file, and every market maker's, carries its own aggregate row
     (`aggRow`), so a big wallet's page no longer reads `predict.json` for it. The site reads a
     snapshot file once a minute at most, shared by every caller (`P.snapshotFile`), and the Predict
     Overview watches `predict-status.json` for a newer build instead of re-reading `predict.json`.
@@ -1675,7 +1722,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       (else its earliest own claim, else not redeemed), and without `rd` keeps the older rule
       (its own claim on that side, else the latest claim on the pick configuration);
     - in a truncated file, `rows` with `rowsFmt: 1`: `[t, stakeW, pnlW, code, claimable s,
-      verdict s, claim s, traded]` for every prediction of the wallet, either role (`P.taxRows`);
+      verdict s, claim s, traded]` for every prediction of the wallet, either role (`P.taxRows`), `stakeW` and `pnlW` on
+      its own money, with what a sponsor paid of the stake as a ninth element on a row that has any;
     - trade rows carry `vt` where every leg's source time is known.
     Each new step runs in its own `try`/`catch`: a failure leaves its field out and never stops
     the snapshot.
