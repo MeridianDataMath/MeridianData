@@ -43,11 +43,14 @@ jobs:
         with:
           node-version: '24'
       - name: Install wrangler (package-lock.json)
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        id: tools
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          echo "wrangler=$(node -p "require('./package.json').devDependencies.wrangler")" >> "$GITHUB_OUTPUT"
       - name: Deploy the timer (cron/)
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd   # v3.15.0
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: '4.141.0'   # the one package-lock.json installs, as in pages.yml
+          wranglerVersion: ${{ steps.tools.outputs.wrangler }}   # the one package-lock.json installed, as in pages.yml
           command: deploy --config cron/wrangler.jsonc

@@ -186,10 +186,13 @@ jobs:
       # renderer and wrangler. Installed where no secret is in the environment and without install scripts (resvg ships
       # prebuilt binaries; an assets-only deploy needs neither esbuild's nor workerd's), so the deploy action finds this
       # wrangler and skips its own `npm i`, which would run with the token set. Required: without it nothing deploys.
-      # To update wrangler: bump it in package.json, `npm install --package-lock-only --ignore-scripts`, and change
-      # wranglerVersion below (and in cron.yml) to match.
+      # To update wrangler: bump it in package.json, `npm install --package-lock-only --ignore-scripts`; the deploy step
+      # takes its version from there.
       - name: Install the build tools (package-lock.json)
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        id: tools
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          echo "wrangler=$(node -p "require('./package.json').devDependencies.wrangler")" >> "$GITHUB_OUTPUT"
         timeout-minutes: 3
 
       # link previews: a card image per perps account, Predict wallet and shared Predict slip plus the small pages behind
@@ -221,7 +224,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: '4.141.0'   # the one package-lock.json installs above (the action's default, wrangler 3, cannot deploy an assets-only Worker)
+          wranglerVersion: ${{ steps.tools.outputs.wrangler }}   # the one package-lock.json installed above (the action's default, wrangler 3, cannot deploy an assets-only Worker)
           command: deploy
 
   # Fails the run (GitHub mails it) when the site's data has stopped updating: the Predict snapshot live on the site over

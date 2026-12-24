@@ -4,7 +4,9 @@
   "private": true,
   "description": "MeridianDataHub copy agent: mirrors leaders' Meridian positions into your own subaccount through a linked signer, with size and risk limits. Runs on your machine; the key never leaves it.",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "keygen": "node copy-agent.mjs keygen",
     "link": "node copy-agent.mjs link",
@@ -13,6 +15,6 @@
     "status": "node copy-agent.mjs status"
   },
   "dependencies": {
-    "ethers": "6.17.0"
+    "ethers": "6.18.0"
   }
 }

@@ -1,0 +1,19 @@
+# Once a month: newer versions of the build tools, of the copy agent's one package and of the Actions, one pull request for
+# each. Nothing on the site changes until one is merged (README, "Packages"). A release waits two weeks before it is
+# proposed: a hijacked one is usually found and withdrawn within days.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 14 }
+    groups: { build-tools: { patterns: ['*'] } }
+  - package-ecosystem: npm
+    directory: /agent
+    schedule: { interval: monthly }
+    cooldown: { default-days: 14 }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 14 }
+    groups: { actions: { patterns: ['*'] } }

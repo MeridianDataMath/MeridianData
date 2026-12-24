@@ -140,13 +140,17 @@ test('the leaderboard on the site goes stale: its file not rebuilt, or most of i
   assert.equal(leaderboardProblem(null, now), null); assert.equal(leaderboardProblem({}, now), null);
 });
 
-test('the three wrangler versions agree (a bumped one would make the deploy action install its own, with the token set)', () => {
+test('the deploy action is told the wrangler that npm ci installed (any other one it would install itself, with the token set)', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const want = String((pkg.devDependencies || {}).wrangler || (pkg.dependencies || {}).wrangler || '').replace(/^[~^]/, '');
   assert.ok(/^\d+\.\d+\.\d+$/.test(want), 'package.json pins wrangler exactly');
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')); assert.equal(lock.packages['node_modules/wrangler'].version, want, 'package-lock.json installs that one');
   for (const f of ['.github/workflows/pages.yml', '.github/workflows/cron.yml']) {
-    const got = Array.from(fs.readFileSync(path.join(root, f), 'utf8').matchAll(/wranglerVersion:\s*['"]?([\d.]+)/g), (m) => m[1]);
-    assert.ok(got.length, f + ' sets wranglerVersion'); for (const v of got) assert.equal(v, want, f);
+    const text = fs.readFileSync(path.join(root, f), 'utf8'), at = (s) => text.indexOf(s);
+    assert.equal(text.match(/uses: cloudflare\/wrangler-action@/g).length, 1, f); assert.equal(text.match(/wranglerVersion:.*/g).join('|').split('#')[0].trim(), 'wranglerVersion: ${{ steps.tools.outputs.wrangler }}', f);
+    // that step installs from the lock and passes on the version package.json names, before the deploy step and without the token
+    const step = text.slice(at('id: tools')).split(/\n {6}- /)[0]; assert.match(step, /npm ci --ignore-scripts/); assert.ok(at('id: tools') < at('uses: cloudflare/wrangler-action@'), f); assert.ok(!/secrets\./.test(step), f);
+    const line = step.match(/echo "wrangler=\$\((node -p .*)\)" >> "\$GITHUB_OUTPUT"/); assert.ok(line, f + ' passes the version on'); assert.match(line[1], /require\('\.\/package\.json'\)\.devDependencies\.wrangler/);
   }
 });
 

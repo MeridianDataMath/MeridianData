@@ -83,8 +83,12 @@ so it never runs a new deploy's scripts on an old page (the host answers any `?v
 How the workflow keeps the Cloudflare token safe:
 - Only the deploy step receives the token. The tests, builders, npm and git never do.
 - Third-party actions are pinned to commit SHAs.
-- The build tools (the card renderer and wrangler 4.141.0) install from the root
+- The build tools (the card renderer and wrangler) install from the root
   `package-lock.json` with `npm ci --ignore-scripts`, every package with its integrity hash.
+- Once a month Dependabot proposes newer versions as pull requests (`.github/dependabot.yml`): the build
+  tools, the Actions, and the copy agent's one package, none younger than two weeks. Merging one starts
+  a deploy run that tests before it publishes; if it fails, the site stays as it is. The agent's package
+  (ethers) handles the signing key and no test uses the real one: read what its release changed first.
 - Nothing is checked out with stored credentials.
 - From the snapshot repository, only regular JSON files in the published layout are copied
   (`scripts/check-snapshot.mjs`), at most 8,000 files and 150 MB in all (25 MB a file).
@@ -1973,7 +1977,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   `copy-agent.mjs`, `package.json`, `package-lock.json` and `config.example.json`. Keys, configs,
   link requests, state and logs are gitignored: everything in `agent/` except those four files.
   Hardening of the key-holding process:
-  - **Pinned dependency.** ethers is pinned to 6.17.0 with its lockfile; install with
+  - **Pinned dependency.** ethers is pinned to 6.18.0 with its lockfile; install with
     `npm ci --ignore-scripts`.
   - **Key permissions.** `keygen` restricts `signer.key` to the current user (icacls on Windows,
     0600 elsewhere), and `run` warns if a key is still readable by others.
@@ -2234,7 +2238,7 @@ js/copy/sim.js          copy simulator engine: fills → position episodes → a
 js/copy/paper.js        paper copy: a virtual account mirroring a leader live, kept in localStorage
 js/copy/alerts.js       leader alerts: followed accounts, WebSocket classification, toast / notification / ntfy
 agent/copy-agent.mjs    the copy agent (runs on the user's machine): keygen, link, run [--dry], status
-agent/package.json      its one dependency (ethers 6.17.0, pinned with package-lock.json); config.example.json documents every setting
+agent/package.json      its one dependency (ethers 6.18.0, pinned with package-lock.json); config.example.json documents every setting
 js/dev/*                development only, not loaded by the site: sim-tax.js (a fake busy account for the tax center),
                         sim-leaders.mjs (twenty synthetic traders through the copyability score and the simulator)
 js/predict/api.js       Predict (Sapience) GraphQL client; asks again after a 429, a network error, an HTTP 5xx or
