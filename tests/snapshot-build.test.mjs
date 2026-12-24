@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './_load.mjs';
-import { readPayouts, payoutPage, payoutRows, fullAtOf, publicCash, prevDrift, needsRebuild, mergeRows, stalestFirst, publishProblem, completeTrades, mergeRaw, settledRaw, fullRead, cachedPrices, needsPrice, REPRICE_PER_RUN, carryStandings, mergeTransfers, mergeBalances, CARRY_MAX_MS, claimCandidates, claimPlan, claimEntries, claimReads, balanceCall, capClaims, escrowReads, escrowSum, CLAIM_RECHECK_MS, CLAIM_REFRESH, compactCompetition, COMP_STANDINGS, compactMatch, hotRows, hotFilter, HOT_WINDOWS, readHot, stakeByGroup, hotStakes, legacyCycle, legacyStandings, legacyCompetitions, LEGACY_PAYOUTS, cashPlan, cashTransfers, cashBalances, cashFrom, CASH_STALE_MS } from '../scripts/build-snapshot.mjs';
+import { readPayouts, payoutPage, payoutRows, LEGACY_PAYOUTS, fullAtOf, publicCash, prevDrift, needsRebuild, mergeRows, stalestFirst, publishProblem, completeTrades, mergeRaw, settledRaw, fullRead, cachedPrices, needsPrice, carryStandings, mergeTransfers, mergeBalances, CARRY_MAX_MS, claimCandidates, claimPlan, claimEntries, claimReads, balanceCall, capClaims, escrowReads, escrowSum, CLAIM_RECHECK_MS, CLAIM_REFRESH, compactCompetition, COMP_STANDINGS, compactMatch, hotRows, hotFilter, HOT_WINDOWS, readHot, stakeByGroup, hotStakes, legacyCycle, legacyStandings, legacyCompetitions, cashPlan, cashTransfers, cashBalances, cashFrom, CASH_STALE_MS } from '../scripts/build-snapshot.mjs';
 
 const MD = globalThis.MD;   // the builder loaded util, api, analytics and Predict into this process
 MD.router = MD.router || { pages: {} }; MD.ui = MD.ui || {};
@@ -433,23 +433,27 @@ test('prices at bet by condition id: a combo the API lists in another order keep
   const entry = { p: [0.435, 0.71, 0.575, 0.335], ids: ['0xnz', '0xws', '0xsk', '0xal'], at: now - 1000, w: 1 };
   // the API's order today: Ann Li first
   assert.deepEqual(cachedPrices(n(['0xal', '0xnz', '0xsk', '0xws']), entry), [0.335, 0.435, 0.575, 0.71]);
-  assert.equal(needsPrice(n(['0xal', '0xnz', '0xsk', '0xws']), entry, now), false, 'kept by id: nothing to look up');
-  assert.equal(needsPrice(n(['0xal', '0xnz', '0xsk', '0xother']), entry, now), true, 'a leg it does not cover');
-  // an entry from before the ids were kept: a single leg stands, a combo is priced again (its order then is unknown)
-  assert.equal(needsPrice(n(['0xa']), { p: [0.5], at: 1 }, now), false);
+  assert.equal(needsPrice(n(['0xal', '0xnz', '0xsk', '0xws']), entry), false, 'kept by id: nothing to look up');
+  assert.equal(needsPrice(n(['0xal', '0xnz', '0xsk', '0xother']), entry), true, 'a leg it does not cover');
+  // an entry from before the ids were kept (before 25 October 2026) stands, a combo's too: its prices cannot be read
+  // again, as no source keeps that time minute by minute (they were asked for again while Polymarket still did)
+  assert.equal(needsPrice(n(['0xa']), { p: [0.5], at: 1 }), false);
   assert.deepEqual(cachedPrices(n(['0xa']), { p: [0.5], at: 1 }), [0.5]);
-  assert.equal(needsPrice(n(['0xa', '0xb']), { p: [0.5, 0.4], at: 1, w: 1 }, now), true);
-  // until then its old prices stand, mapped through the API's leg order as read (they were stored in it), never by
+  assert.equal(needsPrice(n(['0xa', '0xb']), { p: [0.5, 0.4], at: 1, w: 1 }), false);
+  assert.equal(needsPrice(n(['0xa', '0xb']), { p: [0.5, null], at: 1, w: 1 }), false, 'nor what it lacks');
+  // its prices are mapped through the API's leg order as read (they were stored in it), never by
   // position onto the legs P.norm sorted: the API listed this combo NZ, WS, SK, AL; the legs are sorted AL, NZ, SK, WS
   const old = { p: [0.435, 0.71, 0.575, 0.335], at: 1, w: 1 };
   assert.deepEqual(cachedPrices(n(['0xal', '0xnz', '0xsk', '0xws']), old, ['0xnz', '0xws', '0xsk', '0xal']), [0.335, 0.435, 0.575, 0.71]);
   assert.equal(cachedPrices(n(['0xal', '0xnz', '0xsk', '0xws']), old), null, 'without the order a combo kept by position has no prices (rather than wrong ones)');
   assert.deepEqual(cachedPrices(n(['0xa', '0xb']), { p: [0.5, 0.4], at: 1 }, ['0xb', '0xa']), [0.4, 0.5]);
-  // legs that came back without a price are asked again after 3 days; no entry at all, at once
-  assert.equal(needsPrice(n(['0xa']), { p: [null], ids: ['0xa'], at: now - 86400000, w: 1 }, now), false);
-  assert.equal(needsPrice(n(['0xa']), { p: [null], ids: ['0xa'], at: now - 4 * 86400000, w: 1 }, now), true);
-  assert.equal(needsPrice(n(['0xa']), undefined, now), true);
-  assert.ok(REPRICE_PER_RUN > 0);
+  // legs without a price are asked for in the next build, whether the request failed or their source was not asked (the
+  // questions mirrored from Kalshi were kept as null while only Polymarket was); never again once the source has answered
+  // that there is none (x)
+  assert.equal(needsPrice(n(['0xa']), { p: [null], ids: ['0xa'], at: now - 1000, w: 1 }), true);
+  assert.equal(needsPrice(n(['0xa', '0xb']), { p: [0.5, null], ids: ['0xa', '0xb'], at: now - 1000, w: 1 }), true);
+  assert.equal(needsPrice(n(['0xa']), { p: [null], ids: ['0xa'], at: 1, w: 1, x: 1 }), false);
+  assert.equal(needsPrice(n(['0xa']), undefined), true);
 });
 
 test('incremental Predict reads: kept settled predictions under those read now; everything once a day from 03:00 UTC', () => {

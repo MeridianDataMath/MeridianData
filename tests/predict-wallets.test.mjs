@@ -18,13 +18,13 @@ const REF = '0x48aac392000000000000000000000000000000000000000000000000000000000
 const word = (a) => '0x' + a.slice(2).padStart(64, '0');
 const derived = (owner) => (owner === OWNER ? WALLET : '0xaa' + owner.slice(4));   // any other owner's account, never deployed
 
-// stubbed network: the RPC (factory + validator), snapshot files for the addresses in FILES (value: file body), GraphQL counts
-const log = [], FILES = new Map(), COUNTS = new Map();
+// stubbed network: the RPC (factory + validator, and the USDe held by the addresses in CASH), snapshot files for the addresses in FILES (value: file body), GraphQL counts
+const log = [], FILES = new Map(), COUNTS = new Map(), DOWN = new Set(), CASH = new Map();   // DOWN: addresses whose file cannot be read (one that is not there is a 404); a count of 'down' fails
 let fail429 = 0; const factoryFails = new Set();
 globalThis.fetch = async (url, init) => {
   const u = String(url);
-  if (u.startsWith('data/bettors/')) { const a = u.slice(13, 55); return FILES.has(a) ? { ok: true, json: async () => FILES.get(a) } : { ok: false, json: async () => null }; }
-  if (u === P.URL) { const b = JSON.parse(init.body); const a = b.variables.filter && b.variables.filter.participant; return { ok: true, status: 200, json: async () => ({ data: { predictions: { totalCount: COUNTS.get(a) || 0 } } }) }; }
+  if (u.startsWith('data/bettors/')) { const a = u.slice(13, 55); return FILES.has(a) ? { ok: true, json: async () => FILES.get(a) } : { ok: false, status: DOWN.has(a) ? 503 : 404, json: async () => null }; }
+  if (u === P.URL) { const b = JSON.parse(init.body); const a = b.variables.filter && b.variables.filter.participant; if (COUNTS.get(a) === 'down') return { ok: false, status: 400, json: async () => ({ errors: [{ message: 'down' }] }) }; return { ok: true, status: 200, json: async () => ({ data: { predictions: { totalCount: COUNTS.get(a) || 0 } } }) }; }
   const calls = JSON.parse(init.body); log.push(calls);
   if (fail429 > 0) { fail429--; return { status: 429, json: async () => ({ jsonrpc: '2.0', error: { code: 429, message: 'Too Many Requests' } }) }; }
   return { status: 200, json: async () => calls.map((c) => {
@@ -32,10 +32,11 @@ globalThis.fetch = async (url, init) => {
     // the owner sits before hookData, initConfig and the call's padding
     if (to === W.FACTORY) { const owner = '0x' + data.slice(-248, -208); return factoryFails.has(owner) ? { id: c.id, error: { message: 'execution reverted' } } : { id: c.id, result: word(derived(owner)) }; }
     if (to === W.ECDSA) { const acct = '0x' + data.slice(-40); return { id: c.id, result: word(acct === WALLET || acct === FAKE ? OWNER : '0x' + '0'.repeat(40)) }; }
+    if (to === W.USDE && data.startsWith('0x70a08231')) { const x = CASH.get('0x' + data.slice(-40)); return { id: c.id, result: x === undefined ? '0x' : '0x' + x.toString(16).padStart(64, '0') }; }   // ('0x': no answer from the contract)
     return { id: c.id, error: { message: 'unknown' } };
   }) };
 };
-const reset = () => { mem.clear(); FILES.clear(); COUNTS.clear(); factoryFails.clear(); fail429 = 0; log.length = 0; P._live = false; };
+const reset = () => { mem.clear(); FILES.clear(); COUNTS.clear(); DOWN.clear(); factoryFails.clear(); fail429 = 0; log.length = 0; P._live = false; };
 const bets = { predictions: [{ id: 'x' }] };
 
 test('the factory call matches what ethers encodes for the Meridian app\'s account', () => {
@@ -94,8 +95,8 @@ test('predictAddress: the perps owner\'s predictions are its wallet\'s', async (
   const d = await W.predictAddress(direct);
   assert.equal(d.address, direct); assert.equal(d.via, null); assert.equal(d.active, true);
   // activity under both: the wallet's is shown and the other one is named
-  FILES.set(OWNER, bets);
-  assert.equal((await W.predictAddress(OWNER)).also, OWNER);
+  const both = '0x' + '13'.repeat(20); FILES.set(both, bets); FILES.set(derived(both), bets);
+  const b = await W.predictAddress(both); assert.equal(b.address, derived(both)); assert.equal(b.also, both);
   // nobody home: the Predict wallet is where predictions would be, and nothing is active
   const none = await W.predictAddress('0x' + '34'.repeat(20));
   assert.equal(none.address, derived('0x' + '34'.repeat(20))); assert.equal(none.active, false);
@@ -111,6 +112,24 @@ test('a wallet whose only activity is secondary-market trades counts, live or no
   assert.equal(await W.hasActivity('0x' + '99'.repeat(20)), false);
   const r = await W.predictAddress(trader);
   assert.equal(r.address, trader, 'keeps the trader, not its empty derived wallet'); assert.equal(r.active, true);
+});
+
+test('a record that cannot be read is an error, not "no activity"', async () => {
+  reset(); const at = (x) => '0x' + x.repeat(20), read = async (x) => W.predictAddress(x);
+  const x = at('21'), w = derived(x); DOWN.add(w); await assert.rejects(W.hasActivity(w), /could not be read \(HTTP 503\)/);
+  let r = await read(x); assert.equal(r.active, null, 'not known'); assert.equal(r.address, w, 'the page to open is the one that was not read: it says so and asks again'); assert.equal(r.via, w); assert.match(r.unread.message, /could not be read/); assert.ok(!r.error, 'the wallet itself was found');
+  const y = at('22'); DOWN.add(y); r = await read(y); assert.equal(r.active, null); assert.equal(r.address, y); assert.equal(r.via, null);
+  // activity in the other record is an answer
+  const z = at('23'); DOWN.add(z); FILES.set(derived(z), bets); r = await read(z); assert.equal(r.active, true); assert.equal(r.address, derived(z)); assert.equal(r.also, null);
+  const d = at('24'); DOWN.add(derived(d)); FILES.set(d, bets); r = await read(d); assert.equal(r.active, true); assert.equal(r.address, d); assert.ok(r.unread);
+  // live: a count that fails says nothing either where there is no file
+  P._live = true; const c = at('25'); COUNTS.set(c, 'down'); await assert.rejects(W.hasActivity(c), /down/); FILES.set(at('26'), bets); COUNTS.set(at('26'), 'down'); assert.equal(await W.hasActivity(at('26')), true, 'its file has some');
+});
+
+test('the USDe a wallet holds now is the token\'s own figure, all of its digits; no answer is an error, not zero', async () => {
+  reset(); CASH.set(WALLET, 870441490000000000000000n); CASH.set(OWNER, 0n);
+  assert.deepEqual(await Promise.all([W.balanceOf(WALLET.toUpperCase().replace('0X', '0x')), W.balanceOf(OWNER)]), [870441.49, 0]); assert.equal(log.length, 1, 'one request for both');
+  await assert.rejects(W.balanceOf(FAKE)); CASH.clear();
 });
 
 test('an unreachable RPC falls back to the address itself, with the error', async () => {

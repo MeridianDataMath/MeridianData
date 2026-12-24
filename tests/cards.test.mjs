@@ -101,16 +101,18 @@ test('a one-off counterparty (under P.MAKER_MIN predictions) is not called a mar
   assert.match(K.walletText({ address: ME, n: 1, won: 1, lost: 0, pnl: 25, wagered: 25, topCat: 'Sports' }, false).description, /^1 prediction · .* · top category Sports\./);
 });
 
-test('a wallet card\'s record and win rate are Meridian\'s app\'s: claimed predictions only, the rate to two decimals (0xdd9b…: 1,158 / 1,954, 37.21 %)', () => {
+test('a wallet card\'s record and win rate are Meridian\'s app\'s, the rate to two decimals (0xdd9b…: 1,158 / 1,954, 37.21 %)', () => {
   const T = Date.UTC(2026, 8, 1);
   // a snapshot row carries both counts: won / lost at the verdict (the site's), appWon / appLost as the app counts them
-  const row = { address: MAKER, n: 4095, won: 1781, lost: 2233, winRate: 44.37, appWon: 1158, appLost: 1954, appWinRate: (1158 / 3112) * 100, pnl: 1000, roi: 1, wagered: 1e6, first: T };
+  const row = { address: MAKER, n: 4095, won: 1781, lost: 2233, winRate: 44.37, appWon: 1158, appLost: 1954, appWinRate: (1158 / 3112) * 100, appV: MD.predict.APP_V, pnl: 1000, roi: 1, wagered: 1e6, first: T };
   const svg = K.walletSvg(row, null, true); clean(svg);
   assert.match(svg, />1,158W \/ 1,954L</); assert.match(svg, />37\.21%</); assert.doesNotMatch(svg, /1,781W/);
   assert.match(K.walletText(row, true).description, / · 1,158W \/ 1,954L · /);
   // a row from a snapshot built before the app's counts: its own
   const old = K.walletSvg({ address: ME, n: 16, won: 5, lost: 11, winRate: 31.25, pnl: -6.2, wagered: 50, first: T }, null, false); clean(old);
   assert.match(old, />5W \/ 11L</); assert.match(old, />31\.25%</);
+  // and one whose app's counts follow the exchange's former rule (claimed predictions only: no appV)
+  assert.match(K.walletSvg(Object.assign({}, row, { appV: undefined }), null, true), />1,781W \/ 2,233L</);
 });
 
 test('a long curve is thinned to 90 points and keeps its real high and low; one point per second', () => {
@@ -284,6 +286,8 @@ test('the deploy makes cards for the slips people share', () => {
   // P.BIG_WIN is net PnL, a bettor's token sale included
   assert.equal(W({ won: true, pnl: 20, tradedPnl: 600, decidedAt: now - 90 * D }), true, 'a big win of the bettor\'s own');
   assert.equal(W({ won: true, pnl: 600, tradedPnl: 20, decidedAt: now - 90 * D }), false, 'payout − stake over $500, but the bettor sold first');
+  // its week is counted on the exchange's clock, not on a device that is a day behind
+  const U = MD.util, skew = U.clockSkew, lost = { decided: true, won: false, pnl: 0, decidedAt: Date.now() - 6.5 * D }; try { assert.equal(K.slipCardWanted(lost), true); U.clockSkew = D; assert.equal(K.slipCardWanted(lost), false); } finally { U.clockSkew = skew; }
 });
 
 test('a slip\'s share page lives at /s/<prediction id> and opens the slip page', () => {

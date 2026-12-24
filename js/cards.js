@@ -202,7 +202,7 @@ ${t(W - 64, 610, (hide && o.footHidden) || o.footRight || '', 17, { anchor: 'end
     const walletCurve = (file, addr) => (!file || !Array.isArray(file.predictions) ? null : Array.isArray(file.curve) && file.curve.length >= 2 ? file.curve : file.truncated ? null : curveFromPredictions(file.predictions.map(P.unslim), file.trades, addr));
     /** A wallet's card input from its snapshot row; isMaker: the row is a counterparty's, a market maker from
      *  P.MAKER_MIN predictions (fewer: a one-off counterparty, as on the Market makers page). */
-    /** A wallet row's record as Meridian's app counts it (P.rowRecord: claimed predictions only, its Positions Won / Lost),
+    /** A wallet row's record as Meridian's app counts it (P.rowRecord, its Positions Won / Lost),
      *  its win rate to two decimals as the app shows it; a row from before the snapshot kept those: its own count. */
     const walletRecord = (row) => { const r = P.rowRecord(row); return { text: `${U.fmtNum(r.won, 0)}W / ${U.fmtNum(r.lost, 0)}L`, rate: pct(r.winRate, 2) }; };
     const walletInput = (row, curve, isMaker) => {
@@ -284,11 +284,11 @@ ${t(W - 64, 610, 'Unofficial · not affiliated with Meridian', 17, { anchor: 'en
     /** Does the site still offer to copy the slip: undecided and no leg past the end time Meridian lists (no betting
      *  cutoff: Meridian has taken bets after it). (The one thing on a card that changes with time alone: the image
      *  changes once, when the first leg passes it.) */
-    const slipCopyable = (n, now = Date.now()) => !n.decided && !n.picks.some((k) => k.endTime && k.endTime <= now);
+    const slipCopyable = (n, now = U.now()) => !n.decided && !n.picks.some((k) => k.endTime && k.endTime <= now);
     /** Whether the deploy makes a slip's card and share page (scripts/build-cards.mjs): what people share, which is a slip
      *  still open, one decided in the last week, a win of the last 30 days or a big win (P.BIG_WIN is net PnL, a bettor's
      *  token sale included, as on the Overview). */
-    const slipCardWanted = (n, now = Date.now()) => {
+    const slipCardWanted = (n, now = U.now()) => {
       if (!n.decided) return true;
       const age = now - (P.decidedAt(n) || 0), DAY = 864e5;
       return age < 7 * DAY || (!!n.won && (age < 30 * DAY || (Number(n.tradedPnl != null ? n.tradedPnl : n.pnl) || 0) > P.BIG_WIN));

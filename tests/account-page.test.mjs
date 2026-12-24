@@ -36,6 +36,11 @@ test('a liquidation lists the positions it closed, a short by its negative size'
   assert.deepEqual(it.positions, [{ ticker: 'XAUUSD', px: '4100.5', sz: -0.5 }, { ticker: 'XAGUSD', px: '48.1', sz: 10 }]);
 });
 
+test('a Predict wallet\'s winnings to claim, or an estimate said as one where its balances were not read', () => {
+  const read = P.toClaim({ unclaimedPayout: 60, claim: { payout: 60 } }); assert.equal(read.text, '$60.00 to claim'); assert.equal(read.cls, 'pos'); assert.equal(read.title, null);
+  const guess = P.toClaim({ unclaimedPayout: 60, claim: null }); assert.equal(guess.text, '$60.00 won, not marked as claimed'); assert.equal(guess.cls, 'muted'); assert.match(guess.title, /^An estimate: the balances to claim were not read/);
+});
+
 test('a LayerZero destination reads as the address in it', () => {
   assert.equal(U.lzAddress('0x0000000000000000000000002f46c3fce6bda596c2771bca618c4f69ae3e56b2'), '0x2f46c3fce6bda596c2771bca618c4f69ae3e56b2');
   assert.equal(U.lzAddress('0xabc'), '0xabc'); assert.equal(U.lzAddress(null), null);

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { load } from './_load.mjs';
+import { page } from './_dom.mjs';
 
 const MD = load(['js/util.js', 'js/router.js', 'js/pages/status.js']);
 const S = MD.router.pages.status;
@@ -29,7 +30,9 @@ test('the parts of the Predict build that failed are named in words, each one th
   assert.deepEqual(S.failedParts({ failed: ['standings', 'a-new-part', 'constructor'] }), ['the standings of a competition: the ones read last are carried over', 'a-new-part', 'constructor']);
   const src = fs.readFileSync(new URL('../scripts/build-snapshot.mjs', import.meta.url), 'utf8'), names = new Set(Array.from(src.matchAll(/(?:lost\(|failed\.push\()'([^']+)'/g), (m) => m[1]));
   names.delete('exchange check');   // no part that failed: the line of the comparison itself says it (below)
-  assert.ok(names.size >= 19, 'the builder names its parts'); for (const n of names) assert.ok(S.PARTS.has(n), n + ' has words on the Data status page');
+  assert.ok(names.size >= 21, 'the builder names its parts'); for (const n of names) assert.ok(S.PARTS.has(n), n + ' has words on the Data status page');
+  for (const n of S.PARTS.keys()) assert.ok(names.has(n), n + ' is a part the builder still names');
+  assert.deepEqual(S.failedParts({ missing: 1204, failed: ['predictions'] }), ['1,204 predictions the exchange counts: missing from every figure here until a build reads them'], 'with their number');
   assert.deepEqual(S.failedParts({ failed: ['exchange check'], check: { at: 1, checked: 3, off: [{}] } }), []);
   assert.deepEqual(S.failedParts({ failed: ['sponsored void', 'exchange check'] }).length, 1); assert.match(S.failedParts({ failed: ['sponsored void'] })[0], /^a void prediction with a sponsored stake: its bettor's result is left at 0/);
 });
@@ -40,4 +43,19 @@ test('the build\'s comparison with Meridian: said when it was made, with the wal
   assert.equal(S.checkText({ at, checked: 12, off: [] }), 'the PnL of 12 wallets is the same here as on Meridian · compared 12m ago');
   const off = [1, 2, 3, 4].map((n) => ({ address: '0x' + String(n).repeat(40), site: 1000.5 * n, exchange: n === 2 ? null : -3 }));
   assert.equal(S.checkText({ checked: 12, off }), '4 of 12 wallets compared show another PnL here than on Meridian: 0x1111…1111 1,000.50 here, -3.00 there; 0x2222…2222 2,001.00 here, — there; 0x3333…3333 3,001.50 here, -3.00 there; and 1 more');
+});
+
+test('the Predict card says how many predictions the build has not read; a file from before it counted them goes by the exchange\'s total', async () => {
+  page(); const M = load(['js/util.js', 'js/router.js', 'js/ui.js', 'js/api.js', 'js/pages/status.js']); M.setTopbar = () => {};
+  const card = async (status) => {
+    globalThis.fetch = async (u) => { if (!String(u).includes('predict-status')) throw new Error('no network'); return new Response(JSON.stringify(Object.assign({ builtAt: Date.now(), predictions: 16000, apiTotal: 16100, preLaunch: 15 }, status)), { headers: { 'content-type': 'application/json' } }); };
+    const root = document.createElement('div'), left = new AbortController(); document.body.appendChild(root); M.router.pages.status.mount(root, {}, { signal: left.signal, onCleanup() {} });
+    const el = () => root.querySelectorAll('.card').find((c) => /^Predict snapshot/.test(c.textContent) && c.textContent.includes('16,000'));
+    for (const end = Date.now() + 5000; !el() && Date.now() < end;) await new Promise((r) => setTimeout(r, 5));
+    left.abort(); const text = el().textContent; root.remove(); return text;
+  };
+  const few = await card({ health: { complete: true, missing: 4, failed: [] } }); assert.match(few, /4 more counted by the exchange, not read yet/); assert.match(few, /all read, none carried over/); assert.doesNotMatch(few, /Fewer predictions than/);
+  const many = await card({ health: { complete: true, missing: 85, failed: ['predictions'] } }); assert.match(many, /1 part failed/); assert.match(many, /85 predictions the exchange counts: missing from every figure/);
+  assert.doesNotMatch(await card({ health: { complete: true, missing: 0, failed: [] } }), /not read yet|Fewer predictions than/);
+  assert.match(await card({ health: { complete: true, failed: [] } }), /Fewer predictions than the API counts/, 'an older file: 85 short of the exchange\'s total'); assert.doesNotMatch(await card({ apiTotal: 16040 }), /Fewer predictions than|not read yet/);
 });

@@ -30,7 +30,9 @@
   // ---- what the last Predict build says of itself (predict-status.json's health; pure: tests/status.test.mjs) ----
   // each part scripts/build-snapshot.mjs can name in health.failed: what it is, and what the pages go by without it
   const PARTS = new Map(Object.entries({
+    predictions: ['predictions the exchange counts', 'missing from every figure here until a build reads them'],
     prices: ['Polymarket\'s prices at the moment of each bet', 'the newest predictions show no vig yet'],
+    'kalshi-prices': ['Kalshi\'s prices at the moment of each bet', 'the newest predictions on its questions show no vig yet'],
     'settlement-times': ['when wins were decided', 'the pages estimate it from the questions\' end'],
     redemptions: ['when wallets cashed in tokens they had bought', 'the tax center dates those claims by the latest one it knows'],
     payouts: ['when the payouts of the newest wins arrived', 'the tax center dates them by their settlement for now'],
@@ -48,13 +50,14 @@
     hot: ['Meridian\'s Hot lists', 'left out'],
     tags: ['Meridian\'s tags', 'the tag filters are left out'],
     kalshi: ['the state of the questions from Kalshi', 'left out'],
-    cash: ['the deposits, withdrawals and cash of the wallets', 'left out of their pages'],
+    cash: ['the deposits, withdrawals and cash of the wallets', 'their pages show them as last read, or not at all'],
     'tax-rows': ['the tax rows of a wallet with over 600 predictions', 'its tax figures cover the newest ones only'],
     'sponsored void': ['a void prediction with a sponsored stake', 'its bettor\'s result is left at 0, as it is not known yet who gets the sponsor\'s part back'],
   }));
   /** The parts that failed in the build, in words (a name without any here as it is); null for a file that does not say. The
-   *  comparison with Meridian that found a difference is no part that failed: its own line says it (checkText) */
-  const failedParts = (health) => (health && Array.isArray(health.failed) ? health.failed.filter((p) => p !== 'exchange check').map((p) => (PARTS.has(p) ? PARTS.get(p).join(': ') : String(p))) : null);
+   *  comparison with Meridian that found a difference is no part that failed: its own line says it (checkText). Missing
+   *  predictions come with their number (health.missing) */
+  const failedParts = (health) => (health && Array.isArray(health.failed) ? health.failed.filter((p) => p !== 'exchange check').map((p) => (p === 'predictions' && health.missing > 0 ? U.fmtNum(health.missing, 0) + ' ' : '') + (PARTS.has(p) ? PARTS.get(p).join(': ') : String(p))) : null);
   /** The build's comparison of some wallets' PnL with Meridian's own figure, in words; null when it made none */
   const checkText = (c) => {
     if (!c || !(c.checked > 0)) return null;
@@ -117,8 +120,10 @@
           if (ctx.signal.aborted) return;
           const [state, cls] = s && s.error ? ['failed', 'red'] : ageState(s && s.builtAt);
           const failed = failedParts(s && s.health), check = checkText(s && s.health && s.health.check), differs = !!check && (s.health.check.off || []).length > 0;
-          // (its own count of what it read, or, in a file that lacks it, more than 50 short of what the API counts)
-          const short = !!s && ((s.health && s.health.complete === false) || (s.apiTotal && s.predictions < s.apiTotal - (s.preLaunch || 0) - 50));
+          // (its own count of what it read, or, in a file that lacks it, more than 50 short of what the API counts; a count of
+          // the missing ones, where the build made one, names them itself: over 10 are a part that failed)
+          const missing = (s && s.health && s.health.missing) || 0, counted = !!s && !!s.health && s.health.missing != null;
+          const short = !!s && ((s.health && s.health.complete === false) || (!counted && s.apiTotal && s.predictions < s.apiTotal - (s.preLaunch || 0) - 50));
           U.replace(predict, h('div.row.wrap', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Predict snapshot'), UI.chip(state, cls), failed && failed.length ? UI.chip(failed.length === 1 ? '1 part failed' : failed.length + ' parts failed', 'amber') : null, differs ? UI.chip('differs from Meridian', 'amber') : null),
             s ? kvL([
               ['Built', when(s.builtAt)],
@@ -126,13 +131,13 @@
               check ? ['Compared with Meridian', check, differs ? 'neg' : ''] : null,
               ['Builder', s.source === 'pc' ? 'a Mac on a home connection' : s.source === 'github-actions' ? 'GitHub Actions' : s.source || '—'],
               s.error ? ['Error', s.error, 'neg'] : null,
-              s.predictions != null ? ['Predictions', `${U.fmtNum(s.predictions, 0)}` + (s.preLaunch ? ` · ${s.preLaunch} dated before launch (29 Jun 2026) left out` : '') + (s.selfMatched ? ` · ${s.selfMatched} self-matched (one wallet on both sides) left out of the Predict figures` : ''), short ? 'neg' : ''] : null,
+              s.predictions != null ? ['Predictions', `${U.fmtNum(s.predictions, 0)}` + (s.preLaunch ? ` · ${s.preLaunch} dated before launch (29 Jun 2026) left out` : '') + (s.selfMatched ? ` · ${s.selfMatched} self-matched (one wallet on both sides) left out of the Predict figures` : '') + (missing ? ` · ${U.fmtNum(missing, 0)} more counted by the exchange, not read yet` : ''), short || missing > 10 ? 'neg' : ''] : null,
               short ? ['', 'Fewer predictions than the API counts: some are missing from this snapshot', 'neg'] : null,
               s.bettors != null ? ['Bettors · market makers', `${U.fmtNum(s.bettors, 0)} · ${U.fmtNum(s.makers || 0, 0)}`] : null,
               // the tail is the questions of recently settled predictions (a lost combo's other legs may not be settled yet), not recently settled questions
               s.questions != null ? ['Questions page list', (s.questionsLive != null ? `${U.fmtNum(s.questions, 0)}: ${U.fmtNum(s.questionsLive, 0)} with money on them, then the ${U.fmtNum(s.questions - s.questionsLive, 0)} other questions of the most recently settled predictions` : `${U.fmtNum(s.questions, 0)}: the questions with money on them, then those of the most recently settled predictions`) + (s.recentFrom ? ` (settled since ${U.fmtDateTime(s.recentFrom)})` : '')] : null,
               // predictions with the source market's price at the moment of the bet (the vig needs it), on the base the Vig & edge page uses
-              s.vigCoverage != null ? ['Priced at bet time', `${U.fmtNum(s.vigCoverage, 0)} of ${U.fmtNum(s.vigTotal != null ? s.vigTotal : s.predictions - (s.selfMatched || 0), 0)}` + (s.vigClean != null ? ` · ${U.fmtNum(s.vigClean, 0)} in the vig figures, ${U.fmtNum(s.vigSameEvent || 0, 0)} combos with legs on one match or asset shown apart` : '')] : null,
+              s.vigCoverage != null ? ['Priced at bet time', `${U.fmtNum(s.vigCoverage, 0)} of ${U.fmtNum(s.vigTotal != null ? s.vigTotal : s.predictions - (s.selfMatched || 0), 0)}` + (s.vigClean != null ? ` · ${U.fmtNum(s.vigClean, 0)} in the vig figures, ${U.fmtNum(s.vigSameEvent || 0, 0)} combos with legs on one match or asset shown apart` + (s.vigCoverage > s.vigClean + (s.vigSameEvent || 0) ? `, ${U.fmtNum(s.vigCoverage - s.vigClean - (s.vigSameEvent || 0), 0)} whose legs may be on one match left out` : '') : '')] : null,
               s.requests != null ? ['API requests', `${U.fmtNum(s.requests, 0)}` + (s.retries ? ` · ${s.retries} retried` : '')] : null,
               s.durationMs ? ['Build took', U.fmtDuration(s.durationMs)] : null,
             ]) : h('div.empty', 'No Predict snapshot published yet.'),

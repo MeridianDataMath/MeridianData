@@ -17,7 +17,7 @@
   W.ECDSA = '0x845adb2c711129d4f3966735ed98a9f09fc4ce57';     // ZeroDev ECDSA validator: holds each account's owner
   W.BATCH = 10;
   W.NONE_TTL = 86400000;   // "no owner" is remembered for a day, an owner or a derived address for good
-  const SEL = { getAddress: '48aac392', initialize: '3c3b752b', owner: '20709efc' };
+  const SEL = { getAddress: '48aac392', initialize: '3c3b752b', owner: '20709efc', balanceOf: '70a08231' };
   const lc = (a) => String(a || '').toLowerCase();
   const hex = (s) => lc(s).replace(/^0x/, '');
   const word = (s) => hex(s).padStart(64, '0');
@@ -65,6 +65,10 @@
   }
   const call = (to, data) => new Promise((resolve, reject) => { queue.push({ to, data, resolve, reject }); if (!timer) timer = setTimeout(flush, 0); });
 
+  /** The USDe a wallet holds now (what Meridian counts its cash in), from the token's contract on Robinhood Chain */
+  W.USDE = '0x5d3a1ff2b6bab83b63cd9ad0787074081a52ef34';
+  W.balanceOf = async (address) => Number(BigInt(await call(W.USDE, '0x' + SEL.balanceOf + word(hex(address))))) / 1e18;
+
   // ---- cache: memory for requests in flight, localStorage for answers ----
   const STORE = 'md.predict.wallets.v1';
   const pending = new Map();
@@ -106,26 +110,31 @@
     return { owner: a, wallet: d.value, isWallet: false };
   };
   /** Whether an address has any Meridian Predict activity: live, a count of its predictions; either way, its snapshot
-   *  file (which also carries secondary-market trades, the only activity of some wallets). */
+   *  file (which also carries secondary-market trades, the only activity of some wallets). Throws when neither says yes
+   *  and one could not be read (a file that is not there is an answer: none): not known is not "no activity". */
   W.hasActivity = async (address, { signal } = {}) => {
-    const a = lc(address);
-    if (await P.live()) { try { if ((await P.predictionsCount({ participant: a }, { signal })) > 0) return true; } catch (e) { if (e && e.name === 'AbortError') throw e; } }
-    const f = await P.snapshotFile('bettors/' + a + '.json', { signal }).catch(() => null);
-    return !!(f && ((f.predictions && f.predictions.length) || (f.trades && f.trades.length)));
+    const a = lc(address); let failed = null;
+    if (await P.live()) { try { if ((await P.predictionsCount({ participant: a }, { signal })) > 0) return true; } catch (e) { if (e && e.name === 'AbortError') throw e; failed = e; } }
+    const f = await P.snapshotFile('bettors/' + a + '.json', { signal });
+    if (f && ((f.predictions && f.predictions.length) || (f.trades && f.trades.length))) return true;
+    if (failed) throw failed;
+    return false;
   };
   /** The address whose predictions belong to `address`: its Predict wallet when that has activity, else the address
    *  itself (a Predict wallet, or a wallet that bets directly). { address, owner, wallet, via, active, also }: via is set
    *  when the predictions come from the derived wallet; active says whether there are any (null for a Predict wallet
    *  itself: not checked); also is the address itself when it has activity of its own besides its wallet's (none do
    *  today, but the figures shown would leave it out). Falls back to the address itself, with `error`, if the RPC
-   *  cannot be reached. */
+   *  cannot be reached. unread: one of the two records could not be read (the error), so whether it has activity is not
+   *  known: active is null then, unless the other one has some, and address is the one not read, whose page says so. */
   W.predictAddress = async (address, { signal } = {}) => {
     const a = lc(address);
     let r; try { r = await W.resolve(a); } catch (e) { return { address: a, owner: null, wallet: null, via: null, active: null, also: null, error: e }; }
     if (r.isWallet || !r.wallet || r.wallet === a) return { address: a, owner: r.owner, wallet: r.wallet, via: null, active: null, also: null };
-    const [inWallet, own] = await Promise.all([W.hasActivity(r.wallet, { signal }), W.hasActivity(a, { signal })]);
-    if (inWallet) return { address: r.wallet, owner: a, wallet: r.wallet, via: r.wallet, active: true, also: own ? a : null };
-    if (own) return { address: a, owner: a, wallet: r.wallet, via: null, active: true, also: null };
+    const [inWallet, own] = await Promise.all([r.wallet, a].map((x) => W.hasActivity(x, { signal }).catch((e) => { if (e && e.name === 'AbortError') throw e; return { unread: e }; })));
+    if (inWallet === true) return { address: r.wallet, owner: a, wallet: r.wallet, via: r.wallet, active: true, also: own === true ? a : null };
+    if (own === true) return Object.assign({ address: a, owner: a, wallet: r.wallet, via: null, active: true, also: null }, inWallet || null);
+    if (inWallet || own) return Object.assign({ address: inWallet ? r.wallet : a, owner: a, wallet: r.wallet, via: inWallet ? r.wallet : null, active: null, also: null }, inWallet || own);
     return { address: r.wallet, owner: a, wallet: r.wallet, via: r.wallet, active: false, also: null };   // nothing either way: the Predict wallet is where it would be
   };
 })();

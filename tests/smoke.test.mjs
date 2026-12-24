@@ -35,15 +35,13 @@ async function visit(hash, stored = {}) {
 }
 const figures = () => root.querySelectorAll('.v, .num').filter((x) => x.tagName !== 'TH' && x.tagName !== 'INPUT').map((x) => x.textContent.trim());
 const NONSENSE = /NaN|undefined|Infinity|\[object|\bnull\b/, says = (t) => !!root.querySelector('.error') || /could not|did not (load|answer)|failed|unreachable|not published|snapshot yet/i.test(t);
-// (what is read from Meridian Predict still says a 200 it cannot read in the script's words: js/predict/api.js)
-const known = (t) => /Cannot read properties of (null|undefined) \(reading '(data|totalCount)'\)/.test(t);
 const NONE = /\bNo (open |working )?(positions?|orders?|trades?|fills?|data|accounts?|transfers?|liquidations?|points|predictions?|bets?|questions?|bettors?|markets?|Meridian perps)\b|\bNone of\b|\bNothing (yet|here|found)/;
 
 test('the pages below are all the router knows', () => assert.deepEqual(Object.keys(MD.router.pages).filter((n) => !ALL.some((h) => MD.router.parse(h).name === n)), []));
 
 /** What is wrong with a page as it stands: something thrown, a word no visitor should read, a figure where `may` allows none */
 function wrong(hash, t, may) {
-  const out = []; if (errors.length) out.push('threw ' + errors[0]); if (hash !== '#/notfound' && /There is no page at this address/.test(t)) out.push('not opened: there is no such page'); if (NONSENSE.test(t) && !known(t)) out.push('"' + /.{0,30}(NaN|undefined|Infinity|\[object|\bnull\b).{0,20}/.exec(t)[0] + '"');
+  const out = []; if (errors.length) out.push('threw ' + errors[0]); if (hash !== '#/notfound' && /There is no page at this address/.test(t)) out.push('not opened: there is no such page'); if (NONSENSE.test(t)) out.push('"' + /.{0,30}(NaN|undefined|Infinity|\[object|\bnull\b).{0,20}/.exec(t)[0] + '"');
   const f = figures().filter((x) => /\d/.test(x) && !may(x)); if (f.length) out.push('figures: ' + f.slice(0, 5).join(' | ')); return out.map((x) => hash.replace(ACCOUNT, '…') + ': ' + x);
 }
 

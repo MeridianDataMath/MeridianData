@@ -15,10 +15,16 @@ const exchange = async () => { asked++; if (down) return { ok: false, status: 40
 globalThis.fetch = exchange;
 const check = async () => { MD.checkClock(); await U.clockReady; };
 
+test('the glossary says what the Predict figures do: records at the verdict, claimed or not; prices of Kalshi\'s markets too', () => {
+  const d = new Map(MD.DEFINITIONS); assert.match(d.get('Win rate'), /over the decided predictions, each at its verdict, claimed or not, except those whose tokens the wallet had sold before it/);
+  for (const k of ['Win rate', 'Settled vs claimed (Predict)']) assert.doesNotMatch(d.get(k), /predictions that have been claimed|only once it is claimed|but the won \/ lost counts/);
+  assert.match(d.get('Vig (Predict)'), /Polymarket's or, for a question mirrored from Kalshi, Kalshi's/);
+});
+
 test('an error of hours is corrected, one of seconds is left alone, and a clock set right meanwhile is measured again', async () => {
   off = 2 * H; await check(); near(assert, U.clockSkew, -2 * H, 5000); near(assert, U.now(), real(), 5000); assert.equal(asked, 1);
   near(assert, AN.startFor('24h'), real() - U.DAY, 5000, 'the 24h window'); assert.equal(AN.appWindow('24h').from, Math.floor(real() / H) * H - U.DAY);
-  assert.equal(U.fmtAgo(real() - 5.5 * 60000), '5m ago');
+  assert.equal(U.fmtAgo(real() - 5.5 * 60000), '5m ago');   // (not at the edge of a minute: the measured error may be half a millisecond off)
   await check(); assert.equal(asked, 1, 'nothing changed: not asked again');
   off = 0; await check(); assert.equal(U.clockSkew, 0, 'the old correction would now be wrong by two hours'); assert.equal(asked, 2);
   off = 5000; await check(); assert.equal(asked, 2); assert.equal(U.clockSkew, 0);
@@ -41,6 +47,17 @@ test('an exchange that does not answer holds the first window back for a second,
     off = H; MD.checkClock(); let gone = false; U.clockSoon.then(() => { gone = true; }); const turn = () => new Promise((r) => setImmediate(r));
     mock.timers.tick(900); await turn(); assert.equal(gone, false); mock.timers.tick(150); await turn(); assert.equal(gone, true); assert.equal(U.clockSkew, 0);
   } finally { mock.timers.reset(); globalThis.fetch = exchange; off = 0; }
+});
+
+test('the search says "no activity" only when it knows: a Predict record that could not be read is said and can be tried again', async () => {
+  const x = '0x' + '5c'.repeat(20), went = [], keep = [MD.api.subaccountsOf, MD.api.signerByAddress, MD.predict, MD.router.navigate, globalThis.location]; let found; globalThis.location = { hash: '#/' };
+  MD.api.subaccountsOf = async () => []; MD.api.signerByAddress = async () => null; MD.router.navigate = (path, params) => went.push([path, params && params.address]);
+  MD.predict = { wallets: { predictAddress: async () => found, hasActivity: async () => false } };
+  try {
+    found = { address: x, owner: x, via: x, active: null, unread: new Error('HTTP 503') }; assert.match((await MD.search(x)).error, /could not be read just now: try again/); assert.deepEqual(went, []);
+    found = { address: x, owner: x, via: x, active: false }; assert.match((await MD.search(x)).error, /No Meridian perps account or Predict activity found/);
+    found = { address: x, owner: x, via: x, active: true }; assert.ok((await MD.search(x)).ok); assert.deepEqual(went, [['/predict/bettor', x]]);
+  } finally { [MD.api.subaccountsOf, MD.api.signerByAddress, MD.predict, MD.router.navigate, globalThis.location] = keep; }
 });
 
 test('the search box opens an address, a subaccount or a slip, also from a pasted link or without the 0x', () => {

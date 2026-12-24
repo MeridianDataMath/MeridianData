@@ -8,10 +8,14 @@ import { load } from './_load.mjs';
 const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/predict/resolution.js']);
 const R = MD.predict.res;
 
-// Gamma records served by a stubbed fetch, keyed by condition id; CLOB price histories keyed by token id
+// Gamma records served by a stubbed fetch, keyed by condition id; price histories (Polymarket's Data API: the CLOB's own
+// address answers 410 to everyone since 11 December 2026) keyed by token id, paid: the payout a settled one ends with
 const GAMMA = {}, PRICES = {};
 globalThis.fetch = async (url) => {
-  if (/prices-history/.test(url)) { const tok = /market=([^&]+)/.exec(url)[1]; return { ok: true, json: async () => ({ history: PRICES[tok] || [] }) }; }
+  if (/prices-history/.test(url)) {
+    if (!String(url).startsWith('https://data-api.polymarket.com/v2/prices-history?')) return { ok: false, status: 410, json: async () => ({}) };
+    const p = new URL(url).searchParams, all = PRICES[p.get('token_id')] || []; return { ok: true, json: async () => ({ data: all.filter((x) => x.t >= Number(p.get('start')) && x.t < Number(p.get('end'))).map((x) => ({ timestamp: x.t, price: x.p, resolution_seconds: x.paid ? 0 : 3600 })) }) };
+  }
   const ids = Array.from(String(url).matchAll(/condition_ids=([^&]+)/g)).map((x) => x[1]);
   const closedPass = /closed=true/.test(url);
   return { ok: true, json: async () => ids.map((id) => GAMMA[id]).filter((m) => m && !!m.closed === closedPass) };
@@ -130,6 +134,22 @@ test('NPB Rakuten–SoftBank, Sep 21: rained out, still listed on its date, odds
   assert.match(s.sub, /the market stays open until the make-up game has been played; if it is cancelled instead, it resolves 50-50, which Meridian settles as a loss for the bettor/);
   assert.equal(s.m.source, 'https://npb.jp/');
   assert.equal(R.oddsText(s.m), 'Tohoku Rakuten Golden Eagles 27% · Fukuoka SoftBank Hawks 73%');
+});
+
+test('the payout a settled market\'s price history ends with is no price', async () => {
+  const id = '0xpaid', g = '2026-09-21T04:00:00Z'; market(id, { sportsMarketType: 'moneyline', gameStartTime: '2026-09-21 04:00:00+00', clobTokenIds: '["tokPaid", "x"]', slug: 'npb-a-b-2026-09-21' });
+  PRICES.tokPaid = series(g, 0.4, [0.4, 0.41, 0.4, 0.4, 0.4]).concat([{ t: Date.parse(g) / 1000 + 6 * 3600, p: 1, paid: true }]);
+  await R.load([id], { deep: true, now: Date.parse('2026-09-22T04:00:00Z') }); const hv = R.get(id).hv; assert.equal(hv.n, 4, 'the samples from two hours after the start on'); assert.equal(hv.moved, false);
+});
+
+test('"now" is the exchange\'s clock for the tracker: what has ended, and how long a payout is owed', async () => {
+  const U = MD.util, H = 3600000, now = Date.now(), open = '0xclock1', won = '0xclock2'; market(open, { endDate: new Date(now + H).toISOString() });
+  market(won, { closed: true, acceptingOrders: false, outcomePrices: '["1", "0"]', umaResolutionStatus: 'resolved', umaEndDate: new Date(now - 6.5 * 24 * H).toISOString() }); await R.load([open, won], { deep: false });
+  const q = { end: now + H, settled: false }, owed = { op: [{ id: 'p', s: 5, k: [[won, 1]] }] };
+  try {
+    assert.doesNotMatch(R.state(q, open).main, /has passed/); assert.equal(R.owed(owed).stuck, 0);
+    U.clockSkew = 24 * H; assert.match(R.state(q, open).main, /has passed/, 'this device is a day behind'); assert.equal(R.owed(owed).stuck, 1, 'seven days ago, not six');
+  } finally { U.clockSkew = 0; }
 });
 
 test('a played game: the odds go to 99 % → the leader is shown, and odds that moved without a winner → "no result"', async () => {
@@ -310,4 +330,33 @@ test('the explainer quotes the relay fee the snapshot read, and says a small fee
   assert.match(R.explainer(), /for a fee of about 0\.111 POL/);
   assert.match(R.explainer(), /4–6 days in all, per Polymarket's docs/);
   R.relayFee = null;
+});
+
+test('an address that never answers counts as failed: the oracle is read at the next one, a game whose prices never come is left unread, and the page goes on', async () => {
+  const at = '2026-09-21T04:00:00Z', uma = '0x' + '12'.repeat(32); market('0xhangs', { negRisk: true, questionID: '0xq', negRiskRequestID: uma, resolvedBy: '0x' + '34'.repeat(20), endDate: at });
+  market('0xgame', { sportsMarketType: 'moneyline', gameStartTime: '2026-09-21 04:00:00+00', endDate: '2026-09-28T04:00:00Z', clobTokenIds: '["tokHang", "tokHang2"]' });
+  const get = globalThis.fetch, ms = R.TIMEOUT_MS, asked = []; R.TIMEOUT_MS = 30;
+  globalThis.fetch = (url, o) => {
+    if (/prices-history/.test(url)) return new Promise(() => {});
+    if (!R.RPCS.includes(url)) return get(url, o); asked.push(url); return url === R.RPCS[0] ? new Promise(() => {}) : Promise.resolve({ ok: true, json: async () => [] });
+  };
+  let cap; try { await Promise.race([R.load(['0xhangs', '0xgame'], { now: Date.parse('2026-09-23T20:00:00Z') }), new Promise((_, no) => { cap = setTimeout(() => no(new Error('still waiting for an address that hangs')), 5000); })]); } finally { clearTimeout(cap); globalThis.fetch = get; R.TIMEOUT_MS = ms; }
+  assert.deepEqual(asked, R.RPCS); assert.equal(R.get('0xhangs').loaded, true); assert.equal(R.get('0xhangs').o, null, 'the second address had no such question'); assert.equal(R.get('0xgame').hv, undefined, 'no prices, so nothing said about whether it was played');
+});
+
+// (last in this file: the pause a refusal asks for is kept to by whatever comes after it)
+test('questions whose request failed: named, with the pause before asking again; the others are read all the same', async () => {
+  const id = (i) => '0xgap' + i, ids = Array.from({ length: 100 }, (_, i) => id(i)); ids.forEach((x) => market(x)); const get = globalThis.fetch, now0 = Date.now; let asked = 0, down = null, late = 0;
+  const refusal = (status, after) => ({ ok: false, status, headers: { get: (k) => (/retry-after/i.test(k) && after ? String(after) : null) }, json: async () => ({}) });
+  Date.now = () => now0() + late; globalThis.fetch = async (url) => { asked++; const no = down(String(url)); if (no instanceof Error) throw no; return no || get(url); };
+  try {
+    down = (u) => (u.includes(id(50) + '&') ? refusal(502) : null); let x = await R.load(ids, { deep: false }); assert.deepEqual(x, { failed: ids.slice(40, 80), wait: R.RETRY_MS }); assert.equal(asked, 3); assert.equal(R.get(id(99)).loaded, true); assert.equal(R.get(id(50)).loaded, false, 'not read, which is not "Polymarket has no such market"');
+    // only the missing ones are asked again, and a refusal for asking too often is kept to by everyone
+    asked = 0; down = () => refusal(429, 40); x = await R.load(ids, { deep: false }); assert.equal(asked, 1); assert.deepEqual(x, { failed: ids.slice(40, 80), wait: 40000 }); down = () => null;
+    late = 30000; asked = 0; x = await R.load(ids, { deep: false }); assert.equal(asked, 0); assert.ok(x.wait > 9000 && x.wait <= 10000); assert.equal(x.failed.length, 40);
+    late = 41000; x = await R.load(ids, { deep: false }); assert.equal(asked, 1); assert.deepEqual(x, { failed: [], wait: 0 }); assert.equal(R.get(id(50)).loaded, true);
+    // no connection: the round ends; an answer that is too old stays the answer (it is asked again next time)
+    late += R.TTL_MARKET + 1000; asked = 0; down = () => new TypeError('Failed to fetch'); x = await R.load(ids.concat('0xgapnew'), { deep: false }); assert.equal(asked, 1); assert.deepEqual(x, { failed: ['0xgapnew'], wait: R.RETRY_MS });
+    down = () => refusal(429, 86400); assert.equal((await R.load(ids, { deep: false })).wait, 300000, 'five minutes at most');
+  } finally { globalThis.fetch = get; late = 0; Date.now = now0; }
 });

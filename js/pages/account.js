@@ -237,7 +237,7 @@
   ]);
 
   MD.router.pages.account = {
-    reasonTxt, transferItem, wsTransferItem, wsLiqItem, pushEvent,   // tests/account-page.test.mjs
+    reasonTxt, transferItem, wsTransferItem, wsLiqItem, pushEvent, toClaim,   // tests/account-page.test.mjs
     async mount(root, route, ctx) {
       const page = h('div.page');
       root.appendChild(page);
@@ -1254,6 +1254,12 @@
 
   /** One line on the Overview: the account's Predict result, the same figures as its Predict tab, loaded after the page.
    *  Nothing when the account has no Predict activity or its Predict wallet cannot be looked up. */
+  /** A Predict wallet's winnings to claim: read from the winning tokens it holds (F.claim), else an estimate, said as one
+   *  (as on its Predict page) */
+  function toClaim(F, dp = () => ({})) {
+    const v = U.fmtUsd(F.unclaimedPayout, dp(F.unclaimedPayout));
+    return F.claim ? { text: v + ' to claim', cls: 'pos', title: null } : { text: v + ' won, not marked as claimed', cls: 'muted', title: 'An estimate: the balances to claim were not read. A prediction already paid through another claim on the same picks still counts here' };
+  }
   async function predictGlance(slot, st, cx) {
     await MD.need('predict');   // P.walletHeadline is in the Predict pages' scripts
     const P = MD.predict;
@@ -1267,9 +1273,9 @@
     const toTab = h('a.small', { href: U.accountUrl(st.addr, st.sa.id, 'predict'), title: 'Open the Predict tab', onclick: (e) => { if (st.showTab) { e.preventDefault(); st.showTab('predict'); } } }, 'Predict tab →');
     U.replace(slot, UI.chip('Predict', 'accent'),
       h('span.small', { title: F.sponsorNote ? U.capitalize(F.sponsorNote) : null }, h('span.dim', x.isMaker ? (x.marketMaker ? 'Maker PnL ' : 'Counterparty PnL ') : 'Net PnL '), U.pnlEl(F.pnl, dp(F.pnl)), F.sponsorNote ? h('span.dim', ' on its own stakes') : null), sep(),
-      // the record as Meridian's app counts it (claimed predictions only), the site's count at the verdict in the title
+      // the record as Meridian's app counts it (each prediction at its verdict, unless sold before), the site's count in the title
       h('span.small', `${U.fmtNum(n, 0)} prediction${n === 1 ? '' : 's'} · `, h('span', { title: F.recordTitle || null }, `${U.fmtNum(F.won || 0, 0)}W / ${U.fmtNum(F.lost || 0, 0)}L`), F.open ? ` · ${U.fmtNum(F.open, 0)} open` : ''),
-      F.unclaimedWon && !x.isMaker ? [sep(), h('span.small.pos', `${U.fmtUsd(F.unclaimedPayout, dp(F.unclaimedPayout))} to claim`)] : null,
+      F.unclaimedWon && !x.isMaker ? [sep(), ((w) => h('span.small.' + w.cls, { title: w.title }, w.text))(toClaim(F, dp))] : null,
       sep(), toTab);
     slot.title = 'Meridian Predict, from ' + (r.via ? 'this account\'s Predict wallet ' + r.via + ' (the smart account the Meridian app places its predictions from)' : r.address);
   }

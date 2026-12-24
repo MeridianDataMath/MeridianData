@@ -30,6 +30,16 @@ test('P.gql asks again after the API\'s query timeout (twice), other errors at o
   });
 });
 
+test('P.gql: an answer without data (a page of the host, one cut off, a list) is a failed read said in words, and is not kept', async () => {
+  for (const bad of [null, {}, { data: null }, { data: {} }, { data: [{ x: 1 }, { x: 2 }] }]) {
+    const v = { bad: JSON.stringify(bad) };
+    await withAnswers([bad, { data: { ok: 1 } }], async (calls) => {
+      await assert.rejects(P.gql('{ ok }', v, { ttl: 60000 }), (e) => e instanceof P.GqlError && /Unreadable answer from the Predict API/.test(e.message));
+      assert.deepEqual(await P.gql('{ ok }', v, { ttl: 60000 }), { ok: 1 }); assert.equal(calls(), 2);
+    });
+  }
+});
+
 test('P.gql in the snapshot builder (P.strict): a partial answer is asked twice more and then fails; the pages take it', async () => {
   const PARTIAL = { data: { a: 1, b: null }, errors: [{ message: 'b failed', path: ['b'] }] };
   await withAnswers([PARTIAL, { data: { a: 1, b: 2 } }], async (calls) => { assert.deepEqual(await P.gql('{ a b }'), { a: 1, b: null }, 'the pages: what came back'); assert.equal(calls(), 1); });
@@ -74,4 +84,31 @@ test('P.snapshotFile: one read of a file for a minute, shared by every caller (a
     await P.snapshotFile('shared.json');
     assert.equal(n, 1); assert.equal(a, b);
   } finally { globalThis.fetch = fetch0; }
+});
+
+test('P.account: an account older than the exchange\'s 365 days an answer is read in pieces, every day once', async () => {
+  const D = 86400, start = P.EXCHANGE_START_SEC, keep = [P.gql, Date.now, U.clockSkew], wei = (x) => String(BigInt(x) * 10n ** 18n); let asked = [], now = start + 500 * D + 3600;
+  Date.now = () => now * 1000;
+  // the exchange: a bucket for every UTC day the window touches, its cumulative PnL counted from the account's start
+  P.gql = async (q, v) => {
+    const to = v.to || Date.now() / 1000 + U.clockSkew / 1000, days = []; asked.push([v.from, v.to]); for (let d = Math.floor(v.from / D); d * D <= to; d++) days.push(d);
+    if (days.length > 366 || to - v.from > 365 * D) throw new Error('Too many buckets (' + days.length + '). Maximum for DAY interval is 365');
+    return { account: { stats: { totalVolume: wei(900) }, collateralBalance: { amount: wei(7) }, statsHistory: { nodes: days.map((d) => ({ timestamp: d * D, realizedPnl: wei(1), cumulativePnl: wei(d - start / D + 1), volume: wei(2), predictionsTotal: 1 })) } } };
+  };
+  const whole = (x, days) => { assert.equal(x.history.length, days); x.history.forEach((h, i) => { assert.equal(h.t, (start + i * D) * 1000); assert.equal(h.cumPnl, i + 1); }); assert.equal(x.balance, 7); assert.equal(x.totalVolume, 900); };
+  try {
+    whole(await P.account('0xA', { fromSec: start }), 501); assert.equal(asked.length, 2);
+    now = start + 1100 * D; asked = []; whole(await P.account('0xA', { fromSec: start }), 1101); assert.equal(asked.length, 4);
+    now = start + 200 * D; asked = []; whole(await P.account('0xA', { fromSec: start }), 201); assert.deepEqual(asked, [[start, null]], 'one question while it fits');
+    // a window in the middle of the days, and one with an end; a device whose clock is behind asks as the exchange counts
+    now = start + 500 * D; asked = []; const mid = await P.account('0xA', { fromSec: start + 50000, toSec: start + 400 * D + 5 }); assert.equal(mid.history.length, 401); assert.equal(new Set(mid.history.map((h) => h.t)).size, 401); assert.equal(asked[asked.length - 1][1], start + 400 * D + 5);
+    U.clockSkew = 200 * D * 1000; now = start + 300 * D; whole(await P.account('0xA', { fromSec: start }), 501);
+    // a piece that fails fails the account: half a history is none
+    const ok = P.gql; let n = 0; P.gql = async (...a) => { if (++n === 2) throw new Error('down'); return ok(...a); }; await assert.rejects(P.account('0xA', { fromSec: start }), /down/);
+  } finally { [P.gql, Date.now, U.clockSkew] = keep; }
+});
+
+test('P.predictionsWindowed: its window ends at the exchange\'s now, not this device\'s', async () => {
+  const keep = [P.predictionsAll, U.clockSkew]; let to = 0; P.predictionsAll = async ({ filter }) => { to = Math.max(to, filter.createdAt.lte); return []; };
+  try { U.clockSkew = 7200000; await P.predictionsWindowed({ fromSec: Math.floor(Date.now() / 1000) - 86400 }); assert.ok(Math.abs(to - (Date.now() + 7200000) / 1000) < 60); } finally { [P.predictionsAll, U.clockSkew] = keep; }
 });

@@ -73,11 +73,10 @@
     // combos whose legs sit on the same match or asset are correlated, so "fair = product of the legs" is not the fair price
     // and the measured vig includes the maker's correlation pricing; sameEvent is null when a leg's event is unknown.
     // A leg's event is one or more match keys (build-snapshot.mjs: root event, gameId, asset and date), space-separated;
-    // legs sharing any key are on one match (an older bare event id is a single key)
+    // legs sharing any key are on one match (an older bare event id is a single key), whatever is known of the others
     const evs = n.picks.map((k) => k.event);
     if (n.picks.length < 2) n.sameEvent = false;
-    else if (evs.some((e) => !e)) n.sameEvent = null;
-    else { const seen = new Set(); n.sameEvent = evs.some((e) => { const ks = String(e).split(' '); const hit = ks.some((x) => seen.has(x)); ks.forEach((x) => seen.add(x)); return hit; }); }
+    else { const seen = new Set(); const hit = evs.some((e) => { const ks = e ? String(e).split(' ') : []; const h = ks.some((x) => seen.has(x)); ks.forEach((x) => seen.add(x)); return h; }); n.sameEvent = hit ? true : evs.some((e) => !e) ? null : false; }
     return n;
   };
 
@@ -212,37 +211,43 @@
   };
 
   /** Won / lost and the win rate (percent) as Meridian's app counts them: its Predict portfolio's Positions Won / Lost
-   *  are the sums of the exchange's statsHistory predictionsWon / predictionsLost, and a prediction leaves pending there
-   *  only when the API flags it settled (settled on Meridian, which a claim does, though a win can be settled while its tokens
-   *  are still held: settled is not claimed; checked 2026-10-06 and 2026-10-25: the flag's counts equal
-   *  the stats exactly on four bettors and on the maker 0xdd9b…f223, 1,158 / 1,954 of 4,095). So a decided prediction
-   *  nobody has claimed, and one a claim on its token paid without flagging it (viaToken, P.markTokenClaims), is still
-   *  pending, and a void (NON_DECISIVE) is neither. asMaker: from the maker's side. */
-  P.appRecord = function (norms, asMaker) {
+   *  are the sums of the exchange's statsHistory predictionsWon / predictionsLost. A prediction leaves pending there at its
+   *  verdict, claimed or not, and counts for the wallet as long as it still held tokens of it: one it had sold (or matched
+   *  in full with the other side's tokens) is neither won nor lost, and a sale takes from the oldest of its bets on the
+   *  same picks first (kept, P.ledger). A void (NON_DECISIVE) is neither. Checked 2026-12-24 on 306 wallets, the three
+   *  market makers among them: the same as the exchange's counts on 301, where the API's settled flag alone, which they
+   *  followed until at least 2026-10-25, gives 28. asMaker: from the maker's side; byPrediction: the wallet's ledger's,
+   *  if it traded position tokens. */
+  P.appRecord = function (norms, asMaker, byPrediction) {
     let won = 0, lost = 0;
-    for (const n of norms || []) { if (!n.settled || n.viaToken || n.nd) continue; if (asMaker ? n.lost : n.won) won++; else lost++; }
+    for (const n of norms || []) { if (!n.decided || n.nd || soldBefore(byPrediction, n)) continue; if (asMaker ? n.lost : n.won) won++; else lost++; }
     return { won, lost, winRate: won + lost ? (won / (won + lost)) * 100 : null };
   };
-  /** A row's record for display (a P.aggregate bettor or maker row, or a page's): the app's counts (appWon / appLost /
-   *  appWinRate) with app true, or from a snapshot built before the rows kept them, the row's own verdict count (won /
-   *  lost / winRate: every decided prediction, claimed or not) with app false. */
-  P.rowRecord = (r) => (r && r.appWon != null ? { won: r.appWon, lost: r.appLost || 0, winRate: r.appWinRate, app: true } : { won: (r && r.won) || 0, lost: (r && r.lost) || 0, winRate: r && r.winRate != null ? r.winRate : null, app: false });
+  const soldBefore = (byPrediction, n) => { const bp = byPrediction && byPrediction[n.id]; return !!bp && !bp.kept; };
+  /** A row's record for display (a P.aggregate bettor or maker row, its totals, or a page's): the app's counts (appWon /
+   *  appLost / appWinRate) with app true, or from a snapshot built before the rows kept them, the row's own verdict count
+   *  (won / lost / winRate: every decided prediction, claimed or not) with app false. appV says that they follow
+   *  P.appRecord: builders until 24 December 2026 counted claimed predictions only, by then the exchange's figure for 460
+   *  of 833 bettors, while the verdict count was for 738, so theirs are not shown either. */
+  P.APP_V = 2;
+  P.rowRecord = (r) => (r && r.appWon != null && r.appV === P.APP_V ? { won: r.appWon, lost: r.appLost || 0, winRate: r.appWinRate, app: true } : { won: (r && r.won) || 0, lost: (r && r.lost) || 0, winRate: r && r.winRate != null ? r.winRate : null, app: false });
   /** ROI in percent on one base, for the snapshot's rows (P.aggregate) and a wallet page (P.bettorFigures): the PnL (secondary market included) over the stakes that have met their result, i.e. decided predictions' stakes plus the sold share of open ones (a sale books its result before the verdict, so its stake belongs in the base). A bettor's stakes are its own money (P.ownStake). Null with neither, and where they come to less than half a cent: a wallet whose bets were all paid by a sponsor has a PnL, no return on a stake. */
   P.roiOf = (pnl, decidedStake, soldOpenStake, anyDecided) => { const base = decidedStake + (soldOpenStake || 0); return (anyDecided || soldOpenStake > 1e-9) && base >= 0.005 ? (pnl / base) * 100 : null; };
   /**
    * A wallet's headline figures from its own loaded predictions (all of them: the page uses the snapshot aggregate when
    * they are not) and its history: exchange stats when live (P.account), else rebuilt from claims (P.historyFromPredictions).
-   * Checked against the exchange: its history books PnL at the verdict (claimed or not) and already follows secondary-
-   * market trades, while its won / lost counts move only at the claim. So live the PnL is the exchange's as it stands; the
-   * claim-based fallback adds the decided-but-unclaimed results and the ledger's adjustment. A won prediction whose tokens
-   * were sold is not this wallet's to claim.
-   * The record is the app's (won / lost: its Positions Won / Lost, claimed predictions only): live the exchange's own
-   * counts, else P.appRecord of the loaded predictions. vWon / vLost are the site's count, every decided prediction at
-   * its verdict, claimed or not (the exchange's counts plus the unclaimed predictions and the twins a token claim paid).
+   * Checked against the exchange: its history books PnL and won / lost at the verdict (claimed or not) and already follows
+   * secondary-market trades. So live the PnL is the exchange's as it stands; the claim-based fallback adds the decided-
+   * but-unclaimed results and the ledger's adjustment. A won prediction whose tokens were sold is not this wallet's to
+   * claim.
+   * The record is the app's (won / lost: its Positions Won / Lost, P.appRecord): live the exchange's own counts, else
+   * counted from the loaded predictions. vWon / vLost are the site's count, every decided prediction at its verdict, sold
+   * before it or not.
    * ROI is this PnL as the snapshot's rows count it (P.roiOf; soldOpen: the sold share of open stakes in its base). Avg
    * odds and legs come from the wallet's own row for its role: a maker's are its bettors' odds, as on the Market makers page.
-   * Open counts the loaded predictions when they are all loaded; otherwise (truncated) the exchange's pending count, less
-   * the unclaimed ones and its self-matched ones still pending (selfPending: the site leaves a self-match out). openPos
+   * Open counts the loaded predictions when they are all loaded; otherwise (truncated) the exchange's pending count (a
+   * history rebuilt from claims: less the unclaimed ones), less its self-matched ones still pending (selfPending: the site
+   * leaves a self-match out). openPos
    * counts them as Meridian's Open Positions do (one per pick configuration and side, P.posKey, with tokens still held:
    * six bets on one pick are one position, a position sold out is none), null when not all are loaded.
    * claim (P.applyClaims, when the wallet's token balances are known): the winnings to claim are its balances, in place
@@ -256,9 +261,10 @@
     // maker took is its most profitable counterparty, whose ROI and odds the page used to show)
     const sm = P.bettorSummary(mine); const s = (isMaker ? (sm.makers || [])[0] : sm.stats) || {};
     const unclaimed = mine.filter((n) => n.unclaimed);
-    // live, the exchange's won / lost / pending follow the API's settled flag, which a claim sets on one prediction per
-    // token only (P.markTokenClaims): the others it paid are still pending there
-    const unflagged = live ? mine.filter((n) => n.unclaimed || n.viaToken) : unclaimed;
+    // the site's count at the verdict: of the loaded predictions, or where they are not all loaded the history's counts
+    // plus what those leave out (live, predictions it had sold before; rebuilt from claims, the unclaimed ones)
+    const bp = ledger && ledger.byPrediction, leftOut = live ? mine.filter((n) => soldBefore(bp, n)) : unclaimed;
+    const atVerdict = (won) => (truncated ? totals[won ? 'won' : 'lost'] : 0) + (truncated ? leftOut : mine).filter((n) => n.decided && !n.nd && !!(isMaker ? n.lost : n.won) === won).length;
     const uWon = unclaimed.filter((n) => (isMaker ? n.lost : n.won));
     const uPnl = U.sum(unclaimed, (n) => (isMaker ? P.makerPnl(n) : n.pnl));
     const pnl = live ? totals.pnl : totals.pnl + uPnl + (ledger ? ledger.adj : 0);
@@ -269,14 +275,13 @@
     // with the balances: this role's won predictions still held, or where none is (tokens bought, a truncated file) the
     // positions, so a payout to claim always comes with a count (the account page shows the line on it)
     const cWon = claim ? (isMaker ? claim.wonC : claim.wonP) || (claim.payout > 0.005 ? claim.positions : 0) : 0;
-    // offline the history is rebuilt from the claims a file records, twins paid through their token included, which the
-    // exchange still counts as pending: the app's record comes from the API's own flag on each prediction
-    const app = live ? { won: totals.won, lost: totals.lost } : P.appRecord(mine, isMaker);
+    // offline the history is rebuilt from the claims a file records: the app's record comes from the predictions themselves
+    const app = live ? { won: totals.won, lost: totals.lost } : P.appRecord(mine, isMaker, bp);
     return {
       pnl,
       won: app.won, lost: app.lost,
-      vWon: totals.won + unflagged.filter((n) => (isMaker ? n.lost : n.won)).length, vLost: totals.lost + unflagged.filter((n) => !n.nd && !(isMaker ? n.lost : n.won)).length, nd: totals.nd,
-      open: truncated ? Math.max(0, totals.pending - unflagged.length - (selfPending || 0)) : mine.filter((n) => !n.decided).length,
+      vWon: atVerdict(true), vLost: atVerdict(false), nd: totals.nd,
+      open: truncated ? Math.max(0, totals.pending - (live ? 0 : unclaimed.length) - (selfPending || 0)) : mine.filter((n) => !n.decided).length,
       openPos: truncated ? null : new Set(mine.filter((n) => !n.decided && riskShare(n) > 1e-6).map((n) => P.posKey(n, isMaker ? 'C' : 'P'))).size,
       unclaimedWon: claim ? cWon : uWon.filter((n) => heldOf(n) > 1e-6).length, unclaimedPayout: claim ? claim.payout : U.sum(uWon, (n) => n.pool * heldOf(n)), claim: claim || null,
       roi: P.roiOf(pnl, U.sum(decided, stakeOf), soldOpen, decided.length > 0), soldOpen, avgOdds: s.avgOdds, avgLegs: s.avgLegs,
@@ -343,8 +348,9 @@
    * Returns {events: [{t, pc, kind 'sale' | 'set' | 'verdict', pnl, tokens, cash, cost, claimAt}], pnl (realized, verdict
    * basis), replaced (the per-prediction results of the wallet's own decided predictions on those pick configurations),
    * adj = pnl − replaced, byPrediction: {id: {pnl, held (the share of its side's tokens not sold; a matched set still
-   * holds them), decided, hedged (part of them matched with the other side)}}, open: {pc: {tokens, cost}}, trades (the
-   * wallet's, newest first)}.
+   * holds them), kept (some of its own tokens are left when what was sold or matched comes out of the oldest of the
+   * wallet's bets on those picks first: the exchange's won / lost and pending count only these, P.appRecord), decided,
+   * hedged (part of them matched with the other side)}}, open: {pc: {tokens, cost}}, trades (the wallet's, newest first)}.
    * A verdict event also carries side (the side whose tokens it settles), heldP / heldC (tokens held at the verdict) and
    * vt / vtExact (when the source markets resolved: P.sourceVerdictAt of an own prediction, else the trades' vt, else the
    * Meridian decision). Its claimAt, for tokens that pay: the wallet's own redemption (rd: {'<pc>|<P|C>': ms}, the
@@ -425,16 +431,17 @@
       } else open[b.pc] = { tokens: heldP + heldC, cost: heldCost };
       // the per-prediction results this replaces, and each own prediction's share of the pick configuration's result
       const ownPoolP = U.sum(b.own.filter((n) => n.predictor === addr), (n) => n.pool), ownPoolC = U.sum(b.own.filter((n) => n.counterparty === addr), (n) => n.pool);
-      const ownPool = ownPoolP + ownPoolC;
-      for (const n of b.own) {
+      const ownPool = ownPoolP + ownPoolC, gone = { P: Math.max(0, ownPoolP - heldP), C: Math.max(0, ownPoolC - heldC) };
+      for (const n of b.own.slice().sort((x, y) => x.t - y.t)) {
         if (n.decided) replaced += (n.predictor === addr ? n.pnl : 0) + (n.counterparty === addr ? P.makerPnl(n) : 0);
         const side = n.predictor === addr ? 'P' : 'C'; const sidePool = side === 'P' ? ownPoolP : ownPoolC;
         // under a thousandth of a token left is rounding (the files keep stake and collateral to 4 decimals), not a holding
         const heldTok = (side === 'P' ? heldP : heldC) + setQ;   // a matched set still holds its tokens (it pays the same whatever the verdict): only a sale lowers held
         const share = (tok) => (sidePool > 0 && tok >= 1e-3 ? Math.max(0, Math.min(1, tok / sidePool)) : 0);
+        const out = Math.min(gone[side], n.pool); gone[side] -= out;
         // held: the share not sold (labels, claimability); atRisk: the share the verdict itself settles, a matched set's
         // result already booked at the set (the tax center's settled-bets export multiplies the result by it)
-        byPrediction[n.id] = { pnl: ownPool > 0 ? pcPnl * (n.pool / ownPool) : 0, held: share(heldTok), atRisk: share(side === 'P' ? heldP : heldC), decided: b.vP != null, hedged: setQ > EPS };
+        byPrediction[n.id] = { pnl: ownPool > 0 ? pcPnl * (n.pool / ownPool) : 0, held: share(heldTok), atRisk: share(side === 'P' ? heldP : heldC), kept: n.pool - out >= 1e-3, decided: b.vP != null, hedged: setQ > EPS };
       }
     }
     events.sort((a, b) => a.t - b.t);
@@ -506,8 +513,7 @@
    *  shared by every prediction on the same picks), but the API flags only the prediction the claim went through as
    *  settled; the wallet's other decided predictions on that token were paid by the same claim (checked on-chain:
    *  2026-10-01, bettors' 251 such wins, $32.7K; 2026-10-02, the makers' 726 on 305 tokens; every token at 0). They are
-   *  marked claimed at that claim's time; viaToken says the API (and so the exchange's won / lost / pending counts) still
-   *  calls them unsettled. Returns how many were marked. */
+   *  marked claimed at that claim's time; viaToken says the API still calls them unsettled. Returns how many were marked. */
   P.markTokenClaims = function (norms) {
     const key = (n) => (n.won ? n.predictor + '|' + n.tokP : n.counterparty + '|' + n.tokC);   // the winner's wallet and token
     const at = new Map();
@@ -580,14 +586,13 @@
     const acc = (m, k, init) => m[k] || (m[k] = init());
     // decided = verdict in (claimed or not); settled = claimed; unclaimed = decided, not claimed (unclaimedWon / unclaimedPayout: money this side can collect)
     // (r*: the record against the odds, see finish; decided predictions with odds, not void)
-    // (won / lost / winRate: the site's count, every decided prediction at its verdict, claimed or not; appWon / appLost /
-    // appWinRate: Meridian's app's, P.appRecord, the claimed ones only: the pages show these, a snapshot from before them
-    // the site's)
-    const side = () => ({ n: 0, wagered: 0, open: 0, openWagered: 0, decided: 0, settled: 0, unclaimed: 0, unclaimedWon: 0, unclaimedPayout: 0, won: 0, lost: 0, appWon: 0, appLost: 0, pnl: 0, combos: 0, legs: 0, legsN: 0, oddsSum: 0, oddsN: 0, vigSum: 0, vigN: 0, biggestWin: 0, biggestStake: 0, first: null, last: null, cats: {}, catW: {}, rBets: [], paid: 0 });
+    // (won / lost / winRate: the site's count, every decided prediction at its verdict, sold before it or not; appWon /
+    // appLost / appWinRate: Meridian's app's, P.appRecord, without those it had sold, soldWon / soldLost: the pages show
+    // these, a snapshot from before them the site's)
+    const side = () => ({ n: 0, wagered: 0, open: 0, openWagered: 0, decided: 0, settled: 0, unclaimed: 0, unclaimedWon: 0, unclaimedPayout: 0, won: 0, lost: 0, soldWon: 0, soldLost: 0, pnl: 0, combos: 0, legs: 0, legsN: 0, oddsSum: 0, oddsN: 0, vigSum: 0, vigN: 0, biggestWin: 0, biggestStake: 0, first: null, last: null, cats: {}, catW: {}, rBets: [], paid: 0 });
     // a side's totals (paid: what sponsors paid of a bettor's decided stakes, neither its cost nor its loss)
     const tally = (s, n, asMaker) => {
       s.n++; s.wagered += asMaker ? n.cp : n.stake;
-      if (n.settled && !n.viaToken && !n.nd) { if (asMaker ? n.lost : n.won) s.appWon++; else s.appLost++; }   // as P.appRecord
       if (n.decided) { s.decided++; if (!toClaim(n)) s.settled++; else { s.unclaimed++; const w = asMaker ? n.lost : n.won; if (w) { s.unclaimedWon++; s.unclaimedPayout += n.pool; if (claimBal) (s.claimKeys || (s.claimKeys = new Set())).add(pcOf(n) + '|' + (asMaker ? 'C' : 'P')); } } if (n.nd) s.nd = (s.nd || 0) + 1; else { const w = asMaker ? n.lost : n.won; if (w) s.won++; else s.lost++; } s.pnl += asMaker ? P.makerPnl(n) : n.pnl; if (!asMaker) s.paid += n.sponsored || 0; }
       else { s.open++; s.openWagered += asMaker ? n.cp : n.stake; (s.openNs || (s.openNs = [])).push(n); }
     };
@@ -595,7 +600,7 @@
       tally(s, n, asMaker);
       s.legs += n.legs; s.legsN++; if (n.combo) s.combos++;
       if (n.odds != null) { s.oddsSum += n.odds; s.oddsN++; }
-      if (cleanVig(n)) { s.vigSum += n.vig; s.vigN++; }
+      if (cleanVig(n)) { s.vigSum += n.vig; s.vigN++; if (!(s.vigTo >= n.t)) s.vigTo = n.t; }
       if (n.decided) { const pnl = asMaker ? P.makerPnl(n) : n.pnl; if (pnl > s.biggestWin) s.biggestWin = pnl; }
       const st = asMaker ? n.cp : n.stake; if (st > s.biggestStake) s.biggestStake = st;
       // the record against the odds (bettors; recordOf): a leg is its question id, or its text where a file dropped the id
@@ -604,7 +609,7 @@
       s.cats[n.cat] = (s.cats[n.cat] || 0) + 1;
       s.catW[n.cat] = (s.catW[n.cat] || 0) + (asMaker ? n.cp : n.stake);
     };
-    const finish = (s, isBettor, addr) => { const decided = s.won + s.lost; s.winRate = decided ? (s.won / decided) * 100 : null; s.appWinRate = s.appWon + s.appLost ? (s.appWon / (s.appWon + s.appLost)) * 100 : null; s.roi = P.roiOf(s.pnl, s.wagered - s.openWagered - s.paid, s.soldOpen || 0, s.decided > 0); s.avgOdds = s.oddsN ? s.oddsSum / s.oddsN : null; s.avgVig = s.vigN ? s.vigSum / s.vigN : null; s.avgLegs = s.legsN ? s.legs / s.legsN : null; s.topCat = P.topCategory(s.cats, s.catW);
+    const finish = (s, isBettor, addr) => { const decided = s.won + s.lost; s.winRate = decided ? (s.won / decided) * 100 : null; s.appWon = s.won - s.soldWon; s.appLost = s.lost - s.soldLost; s.appWinRate = s.appWon + s.appLost ? (s.appWon / (s.appWon + s.appLost)) * 100 : null; s.appV = P.APP_V; s.roi = P.roiOf(s.pnl, s.wagered - s.openWagered - s.paid, s.soldOpen || 0, s.decided > 0); s.avgOdds = s.oddsN ? s.oddsSum / s.oddsN : null; s.avgVig = s.vigN ? s.vigSum / s.vigN : null; s.avgLegs = s.legsN ? s.legs / s.legsN : null; s.topCat = P.topCategory(s.cats, s.catW);
       s.rec = isBettor && records ? recordOf(s.rBets) : null;
       // open positions as Meridian counts them: one per pick configuration and side with a balance; one this wallet sold
       // out of, or matched in full with the other side's tokens it bought (a maker buying the bettor's side back burns
@@ -616,7 +621,7 @@
       // sponsored: what a sponsor paid of the stakes its PnL and ROI count (decided, and the sold share of open ones); on a
       // row that has any only
       if (s.paid > 0) s.sponsored = s.paid;
-      for (const k of ['oddsSum', 'oddsN', 'vigSum', 'legs', 'legsN', 'rBets', 'catW', 'soldOpen', 'openNs', 'claimKeys', 'paid']) delete s[k]; return s; };   // vigN stays: how many predictions avgVig covers
+      for (const k of ['oddsSum', 'oddsN', 'vigSum', 'legs', 'legsN', 'rBets', 'catW', 'soldOpen', 'soldWon', 'soldLost', 'openNs', 'claimKeys', 'paid']) delete s[k]; return s; };   // vigN stays: how many predictions avgVig covers, the last of them placed at vigTo
     // The record against the odds (bettors): rec = { n bets, of them won, expected wins (the sum of their locked chances),
     // luck, predictions }, luck = P.luckOf: how likely that many wins or more would be if every bet's true chance were
     // exactly its locked odds. Counted in wins, not money: one 50× long shot that hit weighs one win, not fifty.
@@ -643,13 +648,12 @@
       return { n: ps.length, won, expected: r4(U.sum(ps)), luck: P.luckOf(ps, won), predictions: bets.length };
     }
     // a defensible vig needs a defensible fair: singles and combos with every leg on a different match; legs on the same
-    // match or asset are correlated
-    const cleanVig = (n) => n.vig != null && n.sameEvent !== true;
+    // match or asset are correlated, and so may be legs whose match is not known
+    const cleanVig = (n) => n.vig != null && n.sameEvent === false;
     const vigAll = [], vigByCat = {};
-    let totals = { n: 0, wagered: 0, cpCommitted: 0, decided: 0, settled: 0, unclaimed: 0, unclaimedWon: 0, unclaimedWonPayout: 0, unclaimedLost: 0, won: 0, lost: 0, appWon: 0, appLost: 0, bettorPnl: 0, open: 0, openWagered: 0, combos: 0 };
+    let totals = { n: 0, wagered: 0, cpCommitted: 0, decided: 0, settled: 0, unclaimed: 0, unclaimedWon: 0, unclaimedWonPayout: 0, unclaimedLost: 0, won: 0, lost: 0, bettorPnl: 0, open: 0, openWagered: 0, combos: 0 };
     for (const n of norms) {
       totals.n++; totals.wagered += n.stake; totals.cpCommitted += n.cp; if (n.combo) totals.combos++;
-      if (n.settled && !n.viaToken && !n.nd) { if (n.won) totals.appWon++; else totals.appLost++; }   // the bettors' side, as the rows
       if (n.decided) { totals.decided++; if (!toClaim(n)) totals.settled++; else { totals.unclaimed++; if (n.won) { totals.unclaimedWon++; totals.unclaimedWonPayout += n.pool; } else if (!n.nd) totals.unclaimedLost++; } if (n.nd) totals.nd = (totals.nd || 0) + 1; else if (n.won) totals.won++; else totals.lost++; totals.bettorPnl += n.pnl; } else { totals.open++; totals.openWagered += n.stake; }
       const b = acc(bettors, n.predictor, side); bump(b, n, false);
       const m = acc(makers, n.counterparty, side); bump(m, n, true);
@@ -685,12 +689,15 @@
         if (row && !claimBal) for (const n of byW[w] || []) { const bp = L.byPrediction[n.id]; if (!bp || !n.unclaimed) continue; const ownWin = row === b ? n.won : n.lost; if (ownWin && bp.held < 1) { row.unclaimedPayout -= n.pool * (1 - bp.held); if (bp.held < 1e-6) row.unclaimedWon--; } }
         // a sale out of a still-open prediction is realized at the sale, so its stake joins the ROI base (finish, P.roiOf)
         if (row) for (const n of byW[w] || []) { const bp = L.byPrediction[n.id]; if (!bp || n.decided || !(bp.held < 1)) continue; if ((row === b ? n.predictor : n.counterparty) === w) { row.soldOpen = (row.soldOpen || 0) + (row === b ? n.stake : n.cp) * (1 - bp.held); if (row === b) row.paid += (n.sponsored || 0) * (1 - bp.held); } }
+        // decided predictions whose tokens it had sold before the verdict: not in its record as the app counts it (finish)
+        for (const n of byW[w] || []) { const asMaker = n.counterparty === w, r = asMaker ? m : b; if (r && n.decided && !n.nd && soldBefore(L.byPrediction, n)) { if (asMaker ? n.lost : n.won) r.soldWon++; else r.soldLost++; } }
         // the best win counts the bettor's own result where it traded the tokens (as big wins do): a win sold before the verdict is not its win
         if (b) { let best = 0; for (const n of decidedBy[w] || []) { const bp = L.byPrediction[n.id]; const v = bp ? bp.pnl : n.pnl; if (v > best) best = v; } b.biggestWin = best; }
       }
     }
     for (const n of rest) if (makers[n.counterparty]) tally(makers[n.counterparty], n, true);
     const rowsOf = (m, key) => Object.keys(m).map((a) => Object.assign({ [key]: a }, finish(m[a], m === bettors, a)));
+    const since30 = U.now() - 30 * 86400000, vigNew = vigAll.filter((n) => n.t > since30);
     const vigSummary = (list) => ({ n: list.length, avg: avg(list), median: median(list), share: list.length ? list.filter((v) => v > 0).length / list.length : null });
     const vig = {
       overall: vigSummary(vigAll.map((n) => n.vig)),
@@ -702,8 +709,12 @@
       combosUnknown: vigSummary(norms.filter((n) => n.vig != null && n.combo && n.sameEvent == null).map((n) => n.vig)),
       byOddsBucket: [[0, 0.1], [0.1, 0.25], [0.25, 0.5], [0.5, 0.75], [0.75, 0.9], [0.9, 1.01]].map(([a, b]) => Object.assign({ from: a, to: Math.min(1, b) }, vigSummary(vigAll.filter((n) => n.odds >= a && n.odds < b).map((n) => n.vig)))),
       weekly: Object.values(weeks).sort((a, b) => a.t - b.t).map((w) => ({ t: w.t, n: w.n, wagered: w.wagered, avg: avg(w.vig), median: median(w.vig) })),
-      // how many predictions have a source price at bet time (the rest have no Polymarket history yet or no source market)
-      coverage: { withAtBet: norms.filter((n) => n.vig != null).length, clean: vigAll.length, sameEvent: norms.filter((n) => n.vig != null && n.sameEvent === true).length, total: norms.length, source: 'polymarket-history' },
+      // how many predictions have a source price at bet time (the rest have none yet, or no source market), and what the
+      // averages rest on: clean of total are counted, the first placed at from, the last at to, kalshi of them with a leg
+      // priced from Kalshi; d30: the same for the 30 days before now, with their own average
+      coverage: { withAtBet: norms.filter((n) => n.vig != null).length, clean: vigAll.length, sameEvent: norms.filter((n) => n.vig != null && n.sameEvent === true).length, total: norms.length, source: 'price history',
+        from: vigAll.length ? vigAll.reduce((a, n) => Math.min(a, n.t), Infinity) : null, to: vigAll.length ? vigAll.reduce((a, n) => Math.max(a, n.t), 0) : null, kalshi: vigAll.filter((n) => n.kalshi).length,
+        d30: { clean: vigNew.length, total: norms.filter((n) => n.t > since30).length, sameEvent: norms.filter((n) => n.t > since30 && n.vig != null && n.sameEvent === true).length, avg: avg(vigNew.map((n) => n.vig)) } },
     };
     // Ex-post view, no source price needed: on settled bets, the odds the bettors locked (their implied win probability)
     // against how often they actually won, and the money-weighted result. Correlation and bettor skill are in the outcomes,
@@ -735,18 +746,31 @@
         return Math.sqrt(hs.reduce((a, b) => a + (b - m) * (b - m), 0) / (hs.length - 1));
       };
     }
+    // The 95 % range of a return (roiLo to roiHi), measured between bettors: one bettor's bets win and lose together (the
+    // same pick again, the same method), and a few of them stake most of the money, so it is the bettors that are drawn
+    // again, 4,000 times with a fixed seed and in a fixed order (a rebuild gives the same figures), and the middle 95 % of
+    // the returns that come out is the range. Fewer than 20 bettors are too few to tell from each other: no range
+    const roiRange = (list) => {
+      if (!records) return null;   // (one wallet's figures, worked out in its page: nothing shows them)
+      const by = new Map(); for (const n of list) { let g = by.get(n.predictor); if (!g) by.set(n.predictor, g = [0, 0]); g[0] -= P.makerPnl(n); g[1] += n.stake; }
+      const g = Array.from(by.keys()).sort().map((a) => by.get(a)), G = g.length; if (G < 20) return null;
+      let seed = 1; const draw = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return g[Math.floor((seed / 4294967296) * G)]; };
+      const rois = Float64Array.from({ length: 4000 }, () => { let pnl = 0, stake = 0; for (let i = 0; i < G; i++) { const x = draw(); pnl += x[0]; stake += x[1]; } return stake > 0 ? pnl / stake : 0; }).sort();
+      return [rois[99], rois[3900]];
+    };
     const realizedOf = (list) => {
-      const k = list.length; if (!k) return { n: 0, implied: null, hit: null, ci: null, gap: null, stake: 0, pnl: 0, roi: null, comboStake: 0 };
+      const k = list.length; if (!k) return { n: 0, implied: null, hit: null, ci: null, gap: null, stake: 0, pnl: 0, roi: null, roiLo: null, roiHi: null, comboStake: 0 };
       const implied = list.reduce((a, n) => a + n.odds, 0) / k, hit = list.filter((n) => n.won).length / k;
       const stake = list.reduce((a, n) => a + n.stake, 0), pnl = list.reduce((a, n) => a - P.makerPnl(n), 0);   // on the whole stake, whoever paid it: the maker's side turned round
       // how much of it was staked on combos (on Meridian the long odds come almost only from combos: the Vig & edge page says so)
       const comboStake = list.reduce((a, n) => a + (n.combo ? n.stake : 0), 0);
+      const [roiLo, roiHi] = roiRange(list) || [null, null];
       // without the simulation (a single wallet's figures): the Wilson interval, which stays honest at a 0 % or 100 % hit
       // rate (a one-bet bucket reaches that trivially); it is centred off the raw hit rate, so its bounds are given as well
       const z = 1.96;
-      if (sharedSd) return { n: k, implied, hit, ci: z * sharedSd(list), ciKind: 'shared', gap: implied - hit, stake, pnl, roi: stake > 0 ? pnl / stake : null, comboStake };
+      if (sharedSd) return { n: k, implied, hit, ci: z * sharedSd(list), ciKind: 'shared', gap: implied - hit, stake, pnl, roi: stake > 0 ? pnl / stake : null, roiLo, roiHi, comboStake };
       const ci = (z * Math.sqrt((hit * (1 - hit)) / k + (z * z) / (4 * k * k))) / (1 + (z * z) / k), c = (hit + (z * z) / (2 * k)) / (1 + (z * z) / k);
-      return { n: k, implied, hit, ci, ciKind: 'wilson', lo: Math.max(0, c - ci), hi: Math.min(1, c + ci), gap: implied - hit, stake, pnl, roi: stake > 0 ? pnl / stake : null, comboStake };
+      return { n: k, implied, hit, ci, ciKind: 'wilson', lo: Math.max(0, c - ci), hi: Math.min(1, c + ci), gap: implied - hit, stake, pnl, roi: stake > 0 ? pnl / stake : null, roiLo, roiHi, comboStake };
     };
     const realized = {
       overall: realizedOf(settledBets),
@@ -759,7 +783,7 @@
     };
     vig.realized = realized;
     const out = {
-      totals: Object.assign(totals, { selfMatched, bettors: Object.keys(bettors).length, makers: Object.keys(makers).length, winRate: totals.won + totals.lost ? (totals.won / (totals.won + totals.lost)) * 100 : null, appWinRate: totals.appWon + totals.appLost ? (totals.appWon / (totals.appWon + totals.appLost)) * 100 : null }),
+      totals: Object.assign(totals, { selfMatched, bettors: Object.keys(bettors).length, makers: Object.keys(makers).length, winRate: totals.won + totals.lost ? (totals.won / (totals.won + totals.lost)) * 100 : null }),
       bettors: rowsOf(bettors, 'address').sort((a, b) => b.pnl - a.pnl),
       makers: rowsOf(makers, 'address').sort((a, b) => b.n - a.n),
       categories: Object.values(cats).map((c) => ({ cat: c.cat, n: c.n, wagered: c.wagered, settled: c.settled, won: c.won, winRate: c.settled ? (c.won / c.settled) * 100 : null, pnl: c.pnl, avgVig: avg(c.vig) })).sort((a, b) => b.wagered - a.wagered),
@@ -774,6 +798,9 @@
     // what sponsors paid of the stakes the bettors' results count: the bettors' and the makers' results on the same bets
     // add up to it, not to zero (always there, so a page can tell a snapshot from before it was read, which says nothing)
     out.totals.sponsored = U.sum(out.bettors, (b) => b.sponsored || 0);
+    // the bettors' records as the app counts them, added up
+    const appWon = U.sum(out.bettors, (b) => b.appWon), appLost = U.sum(out.bettors, (b) => b.appLost);
+    Object.assign(out.totals, { appWon, appLost, appWinRate: appWon + appLost ? (appWon / (appWon + appLost)) * 100 : null, appV: P.APP_V });
     // with the balances the bettors' payout to claim is theirs, not the pots of the predictions they won (a pot shared
     // with a twin, or partly sold, pays only what is held)
     // (fromBalances: the unclaimed counts follow the balances, so a page can say so)
@@ -864,9 +891,9 @@
     }
     const count = {}; for (const r of ideas) count[r.p] = (count[r.p] || 0) + 1;
     // won / n / expected: the record against the odds, which the tier rests on; appWon / appLost / appWinRate: the row's
-    // record as Meridian's app counts it (P.appRecord, claimed predictions only), the one the page shows (added: a file
+    // record as Meridian's app counts it (P.appRecord, appV), the one the page shows (added: a file
     // from before them has none, and the page shows the record against the odds as it did)
-    const bettors = ranked.map((b) => ({ address: b.address, luck: b.rec.luck, tier: tierOf(b), n: b.rec.n, predictions: b.rec.predictions, won: b.rec.won, expected: b.rec.expected, appWon: b.appWon, appLost: b.appLost, appWinRate: r2(b.appWinRate), pnl: r4(b.pnl), roi: r2(b.roi), wagered: r2(b.wagered), last: b.last, topCat: b.topCat, ideas: count[b.address] || 0, sponsored: b.sponsored > 0 ? r2(b.sponsored) : undefined }));
+    const bettors = ranked.map((b) => ({ address: b.address, luck: b.rec.luck, tier: tierOf(b), n: b.rec.n, predictions: b.rec.predictions, won: b.rec.won, expected: b.rec.expected, appWon: b.appWon, appLost: b.appLost, appWinRate: r2(b.appWinRate), appV: b.appV, pnl: r4(b.pnl), roi: r2(b.roi), wagered: r2(b.wagered), last: b.last, topCat: b.topCat, ideas: count[b.address] || 0, sponsored: b.sponsored > 0 ? r2(b.sponsored) : undefined }));
     return { bettors, ideas, tested: tested.length };
   };
 
@@ -884,7 +911,7 @@
   // configuration of a prediction whose tokens were not traded (pk; pc stays the mark of a traded one): a wallet page
   // groups its open bets into Meridian's positions by it and finds the balances it still has to claim (P.applyClaims)
   // tc: P.compact's (the winner still holds its winning tokens, where the balances were read); tk: claimed with its token's
-  // claim (P.markTokenClaims: st 1, while the API, and so Meridian's app, still counts it pending; P.appRecord)
+  // claim (P.markTokenClaims: st 1, while the API still calls it unsettled)
   // sp: what a sponsor paid of the stake s, where one did (a record from before it was kept reads as the bettor's own)
   // pa (with o.stx): when a win's payout arrived (n.paid, P.matchPayouts): 1 with the transaction that settled it, else
   // [ms, tx]; left out where no payout was found or looked up

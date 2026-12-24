@@ -40,9 +40,9 @@ test('a price source that never answers costs one round of tries, not one for ev
   });
 });
 
-test('the whole Predict build has an end: it says why, leaves its lock and publishes no data', () => {
+test('the whole Predict build has an end: it says why, leaves its lock and publishes no data', (t) => {
   assert.ok(PREDICT_MAX > 30 * 60000 && PREDICT_MAX < 3600000 && PREDICT_MAX_COLD > PREDICT_MAX);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-build-')), stub = path.join(dir, 'stub.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-build-')), stub = path.join(dir, 'stub.mjs'); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(stub, 'globalThis.fetch = (url, opts) => new Promise(() => { if (!(opts && opts.signal)) console.log("no limit: " + url); setTimeout(() => {}, 1e6); });');
   // (the requests of this build never end: one without an end of its own is stopped here after a minute, with no status)
   const r = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, builder, '--predict', '--out', path.join(dir, 'out'), '--cache', path.join(dir, 'cache/prices.json'), '--max-min', '0.02'], { encoding: 'utf8', timeout: 60000 });

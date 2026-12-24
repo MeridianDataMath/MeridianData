@@ -88,6 +88,9 @@
         if ((j.data || /^Query timeout/i.test(String(j.errors[0].message || ''))) && attempt < 2 && opts.retry !== false) { P.stats.retries++; await U.sleep(3000 * (attempt + 1)); continue; }
         throw new GqlError((j.data ? 'Partial answer: ' : '') + j.errors[0].message, (j.errors[0].extensions || {}).code);
       }
+      // status 200 without data (a page of the host in its place, an answer cut off): a failed read, never an empty one
+      // (a real answer names each thing asked for, one that is not there as null; a list is another service's answer)
+      if (!(j && j.data && !Array.isArray(j.data) && Object.keys(j.data).length)) throw new GqlError('Unreadable answer from the Predict API', res.status);
       if (opts.ttl) cache.set(key, { exp: Date.now() + opts.ttl, value: j.data });
       return j.data;
     }
@@ -203,7 +206,7 @@
    * concurrently (the API allows 25 rows per page but accepts a createdAt range filter).
    */
   P.predictionsWindowed = async function ({ fromSec, toSec, windows = 6, concurrency = 6, maxPagesPerWindow = 400, signal, onProgress, baseFilter }) {
-    toSec = toSec || Math.floor(Date.now() / 1000);
+    toSec = toSec || Math.floor(U.now() / 1000);
     const span = Math.max(1, toSec - fromSec); const w = Math.ceil(span / windows);
     const ranges = []; for (let s = fromSec; s <= toSec; s += w) ranges.push([s, Math.min(toSec, s + w - 1)]);
     const seen = new Map(); let done = 0; let fetched = 0; let truncated = false;
@@ -226,11 +229,22 @@
   P.tape = (first, o) => P.predictionsPage({ first: first || 25, signal: o && o.signal, ttl: (o && o.ttl) || 0 }).then((pg) => pg.nodes);
 
   // ---------- accounts ----------
+  // The exchange gives at most 365 daily buckets an answer ("Too many buckets"), less than its whole history from June
+  // 2027 on, so a longer window is asked for in pieces that begin with a UTC day (its cumulative PnL counts from the
+  // account's start in each). One day fewer than allowed: its clock and this one need not agree to the minute
+  const DAYS_AT_ONCE = 364;
   P.account = async function (address, { interval = 'DAY', fromSec, toSec, signal, ttl } = {}) {
-    const d = await P.gql(`query Acct($a: Address!, $i: TimeInterval!, $from: Int, $to: Int) { account(address: $a) { stats { totalVolume } collateralBalance { amount } statsHistory(interval: $i, filter: { timestamp: { gte: $from, lte: $to } }) { nodes { ${P.F.stats} } } } }`,
-      { a: address.toLowerCase(), i: interval, from: fromSec || null, to: toSec || null }, { signal, ttl });
-    const acc = d.account || {};
-    const hist = ((acc.statsHistory && acc.statsHistory.nodes) || []).map((n) => ({
+    const pieces = [];
+    if (interval === 'DAY' && fromSec) {
+      if (!toSec) await U.clockSoon;
+      const end = toSec || U.now() / 1000;
+      for (let next; (next = (Math.floor(fromSec / 86400) + DAYS_AT_ONCE) * 86400) <= end; fromSec = next) pieces.push([fromSec, next - 1]);
+    }
+    pieces.push([fromSec || null, toSec || null]);
+    const ask = ([from, to]) => P.gql(`query Acct($a: Address!, $i: TimeInterval!, $from: Int, $to: Int) { account(address: $a) { stats { totalVolume } collateralBalance { amount } statsHistory(interval: $i, filter: { timestamp: { gte: $from, lte: $to } }) { nodes { ${P.F.stats} } } } }`,
+      { a: address.toLowerCase(), i: interval, from, to }, { signal, ttl });
+    const got = (await Promise.all(pieces.map(ask))).map((d) => d.account || {}), acc = got[got.length - 1];
+    const hist = got.flatMap((x) => (x.statsHistory && x.statsHistory.nodes) || []).map((n) => ({
       t: n.timestamp * 1000, pnl: P.usd(n.realizedPnl), cumPnl: P.usd(n.cumulativePnl), volume: P.usd(n.volume),
       total: n.predictionsTotal || 0, won: n.predictionsWon || 0, lost: n.predictionsLost || 0, pending: n.predictionsPending || 0, nonDecisive: n.predictionsNonDecisive || 0,
       deployed: P.usd(n.deployedCollateral), claimable: P.usd(n.claimableCollateral),

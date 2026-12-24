@@ -20,19 +20,17 @@
   // win rates to two decimals, as Meridian's app shows them (24.01 %)
   const winPct = (x) => (x == null || !Number.isFinite(x) ? '—' : U.fmtPct(x, { dp: 2 }));
   // Records and win rates are Meridian's app's (its Positions Won / Lost and Win Rate, P.appRecord): a prediction counts
-  // once it is settled on-chain and stays pending until then. Settling is its own call, which anyone can send once the
-  // verdict is in (Meridian's docs, Resolution & Settlement: settle, then redeem to claim); a winner's claim sends it when
-  // nobody has, as for 62 of the 63 big wins (2026-10-20), while the makers' wins are mostly settled by a bot that redeems
-  // later. The site's own count, every decided prediction at its verdict, settled or not, goes in the title. app false: a
-  // snapshot from before its rows kept the app's counts, whose figure is the site's count.
+  // at its verdict, claimed or not, unless the wallet had sold its tokens before. The site's own count, every decided
+  // prediction, sold or not, goes in the title. app false: a snapshot from before its rows kept the app's counts, whose
+  // figure is the site's count.
   const recTitle = (app, vWon, vLost) => (app
-    ? `As Meridian's app counts them (Positions Won / Lost, Win Rate): a prediction counts once it is settled on-chain (a winner's claim settles it, unless someone already has) and stays pending until then. Site's figure, every decided prediction at its verdict, settled or not: ${U.fmtNum(vWon, 0)}W / ${U.fmtNum(vLost, 0)}L, ${winPct(vWon + vLost ? (vWon / (vWon + vLost)) * 100 : null)}`
-    : 'Every decided prediction at its verdict, settled or not (this snapshot predates the app\'s counts, which take a prediction only once it is settled on-chain)');
+    ? `As Meridian's app counts them (Positions Won / Lost, Win Rate): a prediction counts once its verdict is in, claimed or not, unless its tokens were sold before. Site's figure, every decided prediction, sold or not: ${U.fmtNum(vWon, 0)}W / ${U.fmtNum(vLost, 0)}L, ${winPct(vWon + vLost ? (vWon / (vWon + vLost)) * 100 : null)}`
+    : 'Every decided prediction at its verdict, sold before it or not (this snapshot predates the app\'s counts, which leave out a prediction whose tokens were sold before)');
   /** A row's win rate as the app counts it (P.rowRecord: a bettor's or a maker's row, from its own side), the site's count in its title. */
   const winCell = (r) => { const rec = P.rowRecord(r); return h(rec.winRate == null ? 'span.dim' : 'span', { title: recTitle(rec.app, r.won || 0, r.lost || 0) }, winPct(rec.winRate)); };
-  const WIN_COL_TITLE = 'Won ÷ (won + lost) as Meridian\'s app counts them (its Win Rate): only predictions settled on-chain count (a winner\'s claim settles one, unless someone already has), and one decided but not settled yet is still pending there. A figure\'s tooltip has the site\'s own count, every decided prediction at its verdict';
+  const WIN_COL_TITLE = 'Won ÷ (won + lost) as Meridian\'s app counts them (its Win Rate): each prediction once its verdict is in, claimed or not, unless its tokens were sold before. A figure\'s tooltip has the site\'s own count, every decided prediction, sold or not';
   // a breakdown by category or legs has no counterpart in the app: it counts every decided prediction at its verdict
-  const BREAKDOWN_WIN_TITLE = 'Won ÷ (won + lost) over the decided predictions in this row, settled or not, each at its verdict. Meridian\'s app has no such breakdown; its Win Rate, which counts only predictions settled on-chain, is the one the win-rate tiles and the wallets\' rows show';
+  const BREAKDOWN_WIN_TITLE = 'Won ÷ (won + lost) over the decided predictions in this row, claimed or not, each at its verdict. Meridian\'s app has no such breakdown; its Win Rate, which leaves out predictions whose tokens were sold before the verdict, is the one the win-rate tiles and the wallets\' rows show';
   // the launch (P.LAUNCH_SEC) as its UTC day: what the snapshot starts from
   const LAUNCH_DAY = new Date(P.LAUNCH_SEC * 1000).toISOString().slice(0, 10);
   const pnlEl = (x) => h('span', { class: 'num ' + U.pnlClass(x) }, usd(x, { sign: true }));
@@ -63,7 +61,34 @@
   /** A prediction's result from one side (the bettor's unless asMaker). "Unclaimed" is shown only where that side has
    *  something to collect (its win, or a void's refund): a loss is simply lost, whether or not the winner has claimed. */
   const resultChip = (n, asMaker, held = 1, claims = true) => { const r = P.resultFor(n, asMaker, held, claims); return h('span.chip', { class: r.tone, title: r.title || '' }, r.label); };
-  const vigCell = (v, n) => (v == null ? h('span.dim', '—') : h('span', { class: v > 0.02 ? 'neg' : v < -0.02 ? 'pos' : '' }, pp(v), n && n.sameEvent ? h('span.dim.xs', { title: 'Legs on the same match or asset: fair assumes independence, so this includes correlation pricing' }, ' corr.') : null));
+  const vigTone = (v) => (v > 0.02 ? 'neg' : v < -0.02 ? 'pos' : '');
+  const vigCell = (v, n) => (v == null ? h('span.dim', '—') : h('span', { class: vigTone(v) }, pp(v), n && n.sameEvent ? h('span.dim.xs', { title: 'Legs on the same match or asset: fair assumes independence, so this includes correlation pricing' }, ' corr.') : null));
+  // An average vig rests on the predictions with a price at the bet for every leg: agg.vig.coverage counts them for the
+  // averages over everyone, vigN in a bettor's or a maker's row. Where they are fewer than half (of the last 30 days'
+  // predictions, or of the row's own) the average is mostly about other bets than those a reader has in mind: it is
+  // grey then, never a signal colour. (The combos with legs on one match, which no average over everyone counts, are no
+  // gap: d30.sameEvent of the 30 days' predictions, where the snapshot counts them.) A snapshot from before the builder
+  // wrote the period and the 30 days says the count alone, and no average over everyone is coloured on it.
+  const enough = (part, all) => (part == null || !(all > 0) ? null : part * 2 >= all);
+  const vigNow = (cov) => (cov && cov.d30 ? enough(cov.d30.clean, cov.d30.total - (cov.d30.sameEvent || 0)) : null);
+  const avgVigEl = (v, ok, title) => (v == null ? h('span.dim', '—') : h('span', { class: ok === false ? 'muted' : ok ? vigTone(v) : '', title: title || null }, pp(v)));
+  // the source market's price: Polymarket's, and Kalshi's for the questions mirrored from there once the builder reads
+  // those too (coverage.kalshi: how many of the predictions counted have such a leg)
+  const srcPrice = (cov) => (cov && cov.kalshi != null ? 'the source market\'s price' : 'Polymarket\'s price');
+  const srcNote = (cov) => (cov && cov.kalshi != null ? ' (Polymarket\'s, or Kalshi\'s for a question mirrored from there)' : '');
+  const dayUTC = (t) => U.fmtDayUTC(t).replace(' (UTC day)', '');
+  const daySpan = (a, b) => { const x = dayUTC(a), y = dayUTC(b); return x === y ? y : (x.slice(-4) === y.slice(-4) ? x.slice(0, -6) : x) + ' to ' + y; };   // "Jun 25 to Dec 23, 2026"
+  /** What the averages over everyone rest on, for a tile's second line: how many predictions, from which days, and the
+   *  last 30 days: their own average, or their count where it is what makes the tile grey. The tooltip (vigTitle) says
+   *  the rest. */
+  const vigLine = (cov, n) => [`${U.fmtNum(n, 0)} of ${U.fmtNum(cov.total, 0)} predictions`, cov.from && cov.to ? daySpan(cov.from, cov.to) : null, vigNow(cov) === false ? `${U.fmtNum(cov.d30.clean, 0)} of ${U.fmtNum(cov.d30.total, 0)} in the last 30 days` : cov.d30 && cov.d30.avg != null ? 'last 30 days ' + pp(cov.d30.avg) : null].filter(Boolean).join(' · ');
+  const vigTitle = (cov) => `Locked odds minus ${srcPrice(cov)} at the moment of the bet${srcNote(cov)}, averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out.`
+    + (cov && cov.kalshi ? ` ${U.fmtNum(cov.kalshi, 0)} of the predictions counted have a leg priced on Kalshi.` : '')
+    + (cov && cov.d30 ? ` Of the ${U.fmtNum(cov.d30.total, 0)} predictions placed in the 30 days before the snapshot, ${U.fmtNum(cov.d30.clean, 0)} are counted` + (cov.d30.sameEvent ? ` and ${U.fmtNum(cov.d30.sameEvent, 0)} are such combos` : '') + (vigNow(cov) === false ? ': too few, so the average is mostly about older bets and is shown in grey.' : cov.d30.avg != null ? `; the average of those counted is ${pp(cov.d30.avg)}.` : '.') : '');
+  const vigStat = (label, v, cov, sub) => UI.stat(label, v == null ? '—' : h('span', { title: vigTitle(cov) }, pp(v)), sub ? h('span', { title: vigTitle(cov) }, sub) : null, vigNow(cov) === false ? 'muted' : '');
+  /** A bettor's or a maker's own average: vigN of its n predictions, the last of them placed at vigTo (an older snapshot
+   *  has no vigTo, one from before October no vigN) */
+  const rowVigEl = (r, cov) => { const ok = enough(r.vigN, r.n); return avgVigEl(r.avgVig, ok, r.vigN == null ? null : `Average of ${U.fmtNum(r.vigN, 0)} of ${U.fmtNum(r.n, 0)} predictions` + (r.vigTo ? `, the last of them placed on ${dayUTC(r.vigTo)}` : '') + `: those with ${srcPrice(cov)} at bet time for every leg, combos with legs on the same match or asset left out` + (ok === false ? '. Fewer than half of them, so it is shown in grey' : '')); };
   const probBar = (p, label, dp = 1) => { const v = p == null ? null : U.clamp(Number(p), 0, 1); return h('div.prob', { title: v == null ? '' : (label || 'YES: ') + pct(v) }, h('i', { style: { width: (v == null ? 0 : v * 100) + '%' } }), h('span', v == null ? '—' : pct(v, dp))); };
   // a question's source market is a link the API hands over: only a web address becomes a button
   const webUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
@@ -76,7 +101,7 @@
     open: { key: 'o', label: 'Open collateral', num: true, title: 'Maker collateral in predictions not decided yet, as Meridian\'s own account stats count it (deployed collateral). It includes predictions whose bettor-side tokens the maker has since bought back: holding both sides, or having merged them for the collateral, it gets stake + collateral whatever the result, so that part is not at risk.', render: (r) => usd(r.openWagered, { compact: true }) },
     pnl: { key: 'p', label: 'Maker PnL', num: true, title: 'Decided predictions, claimed or not: + the bettor\'s stake on wins, − own collateral on losses' + (a.secondary ? ', plus secondary-market trades' : ''), render: (r) => pnlEl(r.pnl) },
     winRate: { key: 'wr', label: 'Maker win rate', num: true, title: WIN_COL_TITLE + ', from the maker\'s side', render: winCell },
-    vig: { key: 'v', label: 'Avg vig quoted', num: true, title: 'Locked odds minus the Polymarket price at the moment of the bet (quoted, not what the maker realized), averaged over the singles and the combos with every leg on a different match that this maker took. Combos with legs on the same match or asset are left out: those legs are correlated, so the product of their prices is not a fair price (see Vig & edge).', render: (r) => vigCell(r.avgVig) },
+    vig: { key: 'v', label: 'Avg vig quoted', num: true, title: `Locked odds minus ${srcPrice(a.vig.coverage)} at the moment of the bet (quoted, not what the maker realized), averaged over the singles and the combos with every leg on a different match that this maker took. Combos with legs on the same match or asset are left out: those legs are correlated, so the product of their prices is not a fair price (see Vig & edge). Grey: fewer than half of its predictions are in it; a figure's tooltip has the count`, render: (r) => rowVigEl(r, a.vig.coverage) },
     odds: { key: 'ao', label: 'Avg bettor odds', num: true, title: 'Average locked odds of the bettors it took: stake ÷ (stake + collateral)', render: (r) => pct(r.avgOdds, 0) },
     topCat: { key: 'cat', label: 'Top category', title: 'The category with the most predictions taken (a tie goes to the larger stake). Mixed: a combo with legs in more than one category.', render: (r) => r.topCat || '—' },
   });
@@ -112,7 +137,7 @@
     const found = await Promise.all(P.SNAPSHOT_URLS.map(async (u) => { try { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) { why = why || (r.status === 404 ? 'not published' : 'HTTP ' + r.status); return null; } const j = await readJson(r, tell); return j && j.agg ? j : null; } catch (e) { why = why || (e && e.name === 'SyntaxError' ? 'not published' : 'no connection'); return null; } }));
     const best = found.filter(Boolean).sort((a, b) => b.builtAt - a.builtAt)[0];
     if (best && (!P._snap || best.builtAt >= P._snap.builtAt)) { P._snap = Object.assign(P.dropExcluded(best), { remote: true }); P._snapAt = Date.now(); return P._snap; }
-    if (P._snap && P._snap.builtAt > Date.now() - 15 * 60000) return P._snap;
+    if (P._snap && P._snap.builtAt > U.now() - 15 * 60000) return P._snap;
     // building one in the browser needs the Predict API, which answers this domain only once it allows it (P.live): the
     // public site says the snapshot could not be read (and keeps an older one it has) instead of 28 refused requests
     if (!(await P.live())) {
@@ -121,12 +146,12 @@
     }
     if (!P._building) {
       P._building = (async () => {
-        const days = 14; const to = Math.floor(Date.now() / 1000); const from = to - days * 86400;
+        await U.clockSoon; const days = 14; const to = Math.floor(U.now() / 1000); const from = to - days * 86400;
         // not tied to the page that started it (as the download above): a page change must not leave the next page
         // waiting on a build that was aborted
         const raw = await P.predictionsWindowed({ fromSec: from, toSec: to, windows: 7, concurrency: 7, onProgress });
         const norms = raw.map(P.norm); P.markTokenClaims(norms);   // as the snapshot builder does
-        const snap = { builtAt: Date.now(), source: 'browser', windowDays: days, fromSec: from, agg: P.aggregate(norms), remote: false };
+        const snap = { builtAt: U.now(), source: 'browser', windowDays: days, fromSec: from, agg: P.aggregate(norms), remote: false };
         P._snap = snap; P._snapAt = Date.now();
         return snap;
       })().finally(() => { P._building = null; });
@@ -220,14 +245,14 @@
     };
     const list = Array.isArray(snap.competitions) ? snap.competitions.slice() : [];
     if (!list.length) return null;
-    const t0 = Date.now();
+    const t0 = U.now();
     const stateOf = (c) => (c.start && c.start > t0 ? 'upcoming' : c.end && c.end <= t0 ? 'ended' : 'running');
     const ORDER = { running: 0, upcoming: 1 };
     const live = list.filter((c) => stateOf(c) !== 'ended').sort((a, b) => ORDER[stateOf(a)] - ORDER[stateOf(b)] || (a.end || 0) - (b.end || 0));
     const past = list.filter((c) => stateOf(c) === 'ended').sort((a, b) => (b.end || 0) - (a.end || 0));
     // one competition: its window, prizes, conditions and standings
     const details = (c) => {
-      const st = stateOf(c), t = Date.now();
+      const st = stateOf(c), t = U.now();
       // the prize for a place: its amount in the competition's unit, plus the token bonus of the monthly leaderboard
       const bonus = c.bonus && Array.isArray(c.bonus.payouts) ? c.bonus : null;
       const prizeOf = (r) => { const a = r >= 1 && r <= c.payouts.length ? c.payouts[r - 1] : 0, b = bonus && r >= 1 && r <= bonus.payouts.length ? bonus.payouts[r - 1] : 0; return a || b ? [a ? U.fmtNum(a, 0) + ' ' + c.unit : null, b ? U.fmtNum(b, b % 1 ? 1 : 0) + ' ' + bonus.unit : null].filter(Boolean).join(' + ') : null; };
@@ -294,6 +319,7 @@
     await withSnapshot(body, ctx, async (snap) => {
       const a = snap.agg; const T = a.totals; const MK = P.splitMakers(a.makers); const M = makerCols(T, a);
       const withSec = !!a.secondary;   // no secondary-market trades in this aggregate (the browser build, or a failed trades fetch)
+      const vigCov = a.vig.coverage || null, vigNOf = new Map((a.vig.byCat || []).map((c) => [c.cat, c.n]));   // what the average vigs rest on, and each category's own count
       const own = sponsored(T.sponsored) ? 'own ' : '';   // the bettors' PnL counts their own stakes: said where sponsors paid any
       const tiles = h('div.stats',
         UI.stat('Predictions', U.fmtNum(T.n, 0), T.decided != null ? `${U.fmtNum(T.open, 0)} open · ${U.fmtNum(T.decided, 0)} decided` : `${U.fmtNum(T.open, 0)} open · ${U.fmtNum(T.settled, 0)} settled`),
@@ -301,12 +327,12 @@
         UI.stat('Maker collateral', usd(T.cpCommitted, { compact: true }), 'put up against those stakes'),
         UI.stat('Bettors', U.fmtNum(T.bettors, 0), `${MK.makers.length} market maker${MK.makers.length === 1 ? '' : 's'}`),
         // every bettor's record as Meridian's app counts it, added up (the rows' appWon / appLost)
-        UI.stat('Bettor win rate', h('span', { title: recTitle(T.appWon != null, T.won || 0, T.lost || 0) }, winPct(T.appWon != null ? T.appWinRate : T.winRate)), T.appWon != null ? 'of settled predictions, as Meridian\'s app counts them' : 'of decided predictions'),
+        UI.stat('Bettor win rate', winCell(T), P.rowRecord(T).app ? 'of decided predictions, as Meridian\'s app counts them' : 'of decided predictions'),
         UI.stat('Bettor net result', usd(T.bettorPnl, { sign: true }), (withSec ? 'decided, claimed or not · incl. positions sold on the secondary market' : 'decided, claimed or not · secondary-market sales not counted') + (own ? ` · their own money: sponsors paid ${usd(T.sponsored, { compact: true })} of the stakes` : ''), U.pnlClass(T.bettorPnl)),
         UI.stat('Combos', T.n ? U.fmtPct((T.combos / T.n) * 100, { dp: 0 }) : '—', 'of predictions are multi-leg'),
-        UI.stat('Avg vig paid', a.vig.overall.avg == null ? '—' : pp(a.vig.overall.avg), a.vig.overall.avg == null ? 'odds vs Polymarket price at bet time' : `odds vs Polymarket price at bet time · ${U.fmtNum(a.vig.overall.n, 0)} of ${U.fmtNum((a.vig.coverage || {}).total || T.n, 0)} predictions; combos with legs on the same match or asset left out`));
+        vigStat('Avg vig paid', a.vig.overall.avg, vigCov, a.vig.overall.avg == null ? `odds vs ${srcPrice(vigCov)} at bet time` : vigLine(vigCov || { total: T.n }, a.vig.overall.n)));
       // Claiming is only the cash step: PnL and the category and combo win rates count a prediction at its verdict, so
-      // unclaimed wins change none of them; the Bettor win rate is the app's (settled predictions only, recTitle). They get
+      // unclaimed wins change none of them, nor the Bettor win rate, which is the app's (recTitle). They get
       // a line under the tiles, not tiles of their own; the questions stuck on Meridian's side live on the Questions page
       // (Ended · unsettled).
       const cWager = h('canvas'), cCount = h('canvas');
@@ -349,7 +375,7 @@
         { key: 'w', label: 'Wagered', num: true, render: (r) => usd(r.wagered, { compact: true }) },
         { key: 'wr', label: 'Bettor win rate', num: true, title: BREAKDOWN_WIN_TITLE, render: (r) => (r.winRate == null ? '—' : U.fmtPct(r.winRate, { dp: 0 })) },
         { key: 'p', label: 'Bettor PnL', num: true, title: tblPnlTitle, render: (r) => pnlEl(r.pnl) },
-        { key: 'v', label: 'Avg vig', num: true, title: 'Average of locked odds − Polymarket price at bet time, over this category\'s predictions that have that price. Combos with legs on the same match or asset are left out: for those, the product of the legs\' prices is not a fair price.', render: (r) => vigCell(r.avgVig) },
+        { key: 'v', label: 'Avg vig', num: true, title: `Average of locked odds − ${srcPrice(vigCov)} at bet time, over this category's predictions that have that price. Combos with legs on the same match or asset are left out: for those, the product of the legs' prices is not a fair price.` + (vigNow(vigCov) === false ? ' Grey: too few of the last 30 days\' predictions are in the averages, so they are mostly about older bets.' : ''), render: (r) => avgVigEl(r.avgVig, vigNow(vigCov), vigNOf.has(r.cat) ? `Average of ${U.fmtNum(vigNOf.get(r.cat), 0)} of ${U.fmtNum(r.n, 0)} predictions` : null) },
       ], rows: a.categories });
       const comboTbl = UI.table({ cols: [
         { key: 'l', label: 'Legs', render: (r) => (r.legs === 1 ? 'Single' : r.legs + '-leg combo') },
@@ -389,7 +415,7 @@
         h('div.grid.cols-2', UI.card('By category', catTbl), UI.card('Singles vs combos', comboTbl)),
         h('div.card.tight', h('div.card-head', h('h2', 'Market makers'), h('span.dim.small', 'who takes the other side of the auctions · click a row for the maker'), h('span.grow'), h('a.small', { href: '#/predict/makers' }, 'all makers')), makersTbl),
         secCard,
-        h('div.footer-note', 'Odds = stake ÷ (stake + maker collateral). Vig = those odds minus Polymarket\'s price for the same picks at the moment of the bet (its order-book midpoint; a combo multiplies its legs\' prices); positive means the bettor paid more than that price' + (a.vig.coverage && a.vig.coverage.sameEvent ? `; the vig averages leave out the ${U.fmtNum(a.vig.coverage.sameEvent, 0)} combos with legs on the same match or asset` : '') + '. Predictions, stakes and the per-day charts count at placement; PnL and the category and singles-vs-combos win rates count a prediction at its verdict, claimed or not' + (T.unclaimed ? ` (${U.fmtNum(T.unclaimed, 0)} are not claimed yet${T.fromBalances && a.claimAt ? (a.claimOnChain ? ': their winners still held the winning tokens on-chain when the snapshot read them, ' : ': Meridian\'s app listed their payouts as still to claim when the snapshot read them, ') + U.fmtDateTime(a.claimAt) : ''}; ${U.fmtNum(T.unclaimedLost || 0, 0)} of them maker wins)` : '') + ': claiming only moves the cash.' + (T.appWon != null ? ' The Bettor win rate and the makers\' win rates are Meridian\'s app\'s Win Rate, which counts a prediction only once it is settled on-chain (a winner\'s claim settles it, unless someone already has); their tooltips have the count at the verdict.' : '') + (withSec ? ` The bettor net result and maker PnL also count position tokens traded on the secondary market (a sale when it happens, tokens still held at the verdict): ${usd(a.secondary.toBettors, { sign: true })} for bettors. The category and singles-vs-combos tables count each prediction's own result without those trades, so their Bettor PnL adds up to ${usd(T.bettorPnl - a.secondary.toBettors, { sign: true })}.` : '')));
+        h('div.footer-note', 'Odds = stake ÷ (stake + maker collateral). Vig = those odds minus ' + srcPrice(vigCov) + ' for the same picks at the moment of the bet (' + (vigCov && vigCov.kalshi != null ? 'Polymarket\'s order-book midpoint, or Kalshi\'s for a question mirrored from there' : 'its order-book midpoint') + '; a combo multiplies its legs\' prices); positive means the bettor paid more than that price' + (vigCov && vigCov.sameEvent ? `; the vig averages leave out the ${U.fmtNum(vigCov.sameEvent, 0)} combos with legs on the same match or asset` : '') + '. Predictions, stakes and the per-day charts count at placement; PnL and the category and singles-vs-combos win rates count a prediction at its verdict, claimed or not' + (T.unclaimed ? ` (${U.fmtNum(T.unclaimed, 0)} are not claimed yet${T.fromBalances && a.claimAt ? (a.claimOnChain ? ': their winners still held the winning tokens on-chain when the snapshot read them, ' : ': Meridian\'s app listed their payouts as still to claim when the snapshot read them, ') + U.fmtDateTime(a.claimAt) : ' by Meridian\'s own mark: the balances to claim were not read for this snapshot, so some may be claimed already'}; ${U.fmtNum(T.unclaimedLost || 0, 0)} of them maker wins)` : '') + ': claiming only moves the cash.' + (T.appWon != null ? ' The Bettor win rate and the makers\' win rates are Meridian\'s app\'s Win Rate, which leaves out a prediction whose tokens were sold before its verdict; their tooltips have the count with those.' : '') + (withSec ? ` The bettor net result and maker PnL also count position tokens traded on the secondary market (a sale when it happens, tokens still held at the verdict): ${usd(a.secondary.toBettors, { sign: true })} for bettors. The category and singles-vs-combos tables count each prediction's own result without those trades, so their Bettor PnL adds up to ${usd(T.bettorPnl - a.secondary.toBettors, { sign: true })}.` : '')));
       UI.balanceStats();   // the tiles' even rows at once, not a moment later: the charts and the tape under them jumped up then
       const col = C.colors();
       // a.daily is keyed by UTC day: the tooltip names that day, not a local clock time
@@ -543,12 +569,11 @@
           { key: 'wagered', label: 'Wagered', num: true, sortVal: 1, render: (r) => usd(r.wagered, { compact: true }) },
           { key: 'pnl', label: 'Net PnL', num: true, sortVal: 1, render: ownPnlEl },
           { key: 'roi', label: 'ROI', num: true, sortVal: 1, title: 'Net PnL ÷ its own stakes on decided predictions (claimed or not), plus the sold share of open predictions\' stakes', render: ownRoiEl },
-          // (by result, whoever claimed: a prediction whose tokens it sold before the verdict counts too, its sale in Net PnL)
-          { key: 'winRate', label: 'Win rate', num: true, sortVal: 1, title: WIN_COL_TITLE + '. Predictions whose tokens it sold before the verdict count by their result (the sale is in Net PnL)', render: winCell },
+          // (as the app: a prediction whose tokens it sold before the verdict is not in it, its sale is in Net PnL)
+          { key: 'winRate', label: 'Win rate', num: true, sortVal: 1, title: WIN_COL_TITLE + '. What it sold them for is in Net PnL', render: winCell },
           { key: 'avgOdds', label: 'Avg odds', num: true, sortVal: 1, title: 'Average locked odds, stake ÷ (stake + maker collateral), over all its predictions, open ones included', render: (r) => pct(r.avgOdds, 0) },
           { key: 'combos', label: 'Combos', num: true, sortVal: 1, title: 'Share of its predictions with two or more legs', render: (r) => U.fmtPct((r.combos / r.n) * 100, { dp: 0 }) },
-          // vigN: how many predictions the average covers (older snapshots have none: no title)
-          { key: 'avgVig', label: 'Avg vig paid', num: true, sortVal: 1, title: 'Locked odds minus Polymarket\'s price (its order-book midpoint) at the moment of the bet, averaged over this bettor\'s singles and its combos with every leg on a different match', render: (r) => h('span', { title: r.vigN != null ? `Average of ${r.vigN} of ${r.n} predictions: those with a Polymarket price at bet time for every leg; combos with legs on the same match or asset left out` : null }, vigCell(r.avgVig)) },
+          { key: 'avgVig', label: 'Avg vig paid', num: true, sortVal: 1, title: `Locked odds minus ${srcPrice(snap.agg.vig.coverage)} at the moment of the bet${srcNote(snap.agg.vig.coverage)}, averaged over this bettor's singles and its combos with every leg on a different match. Grey: fewer than half of its predictions are in it; a figure's tooltip has the count`, render: (r) => rowVigEl(r, snap.agg.vig.coverage) },
           { key: 'biggestWin', label: 'Best win', num: true, sortVal: 1, title: 'Largest net result on one decided prediction, claimed or not: payout − its own stake, or for a position traded on the secondary market, the bettor\'s own result with the sale', render: (r) => (r.biggestWin > 0 ? usd(r.biggestWin) : h('span.dim', '—')) },
           { key: 'cat', label: 'Top category', title: 'The category with the most predictions (a tie goes to the larger stake). Mixed: a combo with legs in more than one category.', render: (r) => r.topCat || '—' },
           { key: 'last', label: 'Last bet', sortVal: 1, title: 'When this wallet last placed a prediction', render: (r) => h('span.dim', U.agoEl(r.last)) },
@@ -764,7 +789,7 @@
     if (!times.length) return null;
     const at = n.won ? Math.max(...times) : Math.min(...times);
     if (at < U.num(n.t)) return null;   // only a listed end from before the bet: nothing dates the verdict
-    return Math.min(at, n.settledAt || Infinity, Date.now());
+    return Math.min(at, n.settledAt || Infinity, U.now());
   };
   /** The bettor's hold on its position tokens: the share it still held at the verdict and its own result with the sale,
    *  from the caller's ledger (opts.held / opts.ledgerPnl: a bettor page) or the record's (the snapshot's h / lp). */
@@ -773,8 +798,8 @@
     const soldAll = held < 1e-6;
     return { held, ownPnl: opts.ledgerPnl != null ? opts.ledgerPnl : n.tradedPnl, soldAll, soldPart: !soldAll && held < 0.999, soldPct: U.fmtPct((1 - held) * 100, { dp: 0 }) };
   }
-  /** A question the snapshot has a file for (money still on it, then the questions of the most recently settled
-   *  predictions, about 1,200 in all): its row. */
+  /** A question the snapshot has a file for (money still on it, then those of the most recently settled
+   *  predictions): its row. */
   const qRows = new WeakMap();
   const snapQuestion = (id) => { const s = P._snap; if (!id || !s || !s.questionsWithOi) return null; let m = qRows.get(s); if (!m) { m = new Map(s.questionsWithOi.map((q) => [q.id, q])); qRows.set(s, m); } return m.get(id) || null; };
   /**
@@ -851,7 +876,7 @@
                 // lost on its legs, only the settlement pending: what the bettor stands to lose, not what it could win
                 : pv === 'lost' ? UI.stat('Bettor PnL', cents(-P.ownStake(n) * held || 0, { sign: true }), (held < 0.999 ? 'on the tokens it still holds, ' : '') + 'once the prediction is settled', 'neg')
                   : UI.stat('To win', cents((n.cp + (n.sponsored || 0)) * held, { sign: true }), held < 0.999 ? 'on the tokens it still holds' : 'the maker\'s collateral' + (paidBy ? ' and the sponsor\'s part of the stake' : '')),
-          UI.stat('Vig', n.vig == null || self ? '—' : pp(n.vig), self ? 'not counted: one wallet on both sides' : 'odds vs Polymarket at bet time' + (n.sameEvent ? ' · some legs on one match or asset' : ''))),
+          UI.stat('Vig', n.vig == null || self ? '—' : pp(n.vig), self ? 'not counted: one wallet on both sides' : 'odds vs the source market at bet time' + (n.sameEvent ? ' · some legs on one match or asset' : ''))),
         h('div.kv', { style: { marginBottom: '14px' } },
           kv('Bettor', who(n.predictor)), kv(makerRow && P.isMarketMaker(makerRow.n) ? 'Market maker' : 'Counterparty', n.counterparty ? who(n.counterparty) : null),
           kv('Note', self ? 'Self-matched: the same wallet is the bettor and the market maker, so it nets to zero. It is left out of the Predict figures (totals, leaderboards, vig, the wallet\'s own page and the Questions page).' : null),
@@ -877,7 +902,7 @@
             // cutoff (Meridian has taken bets after it) and can be long before the question resolves
             k.settled ? h('div.xs.dim', 'settled on Meridian' + (k.settledAt ? ' ' + U.fmtDateTime(k.settledAt) : '')) : k.endTime ? h('div.xs.dim', 'listed end ' + U.fmtDateTime(k.endTime)) : null); } },
           { key: 'c', label: 'Category', render: (k) => k.cat || '—' },
-          { key: 'p', label: 'Polymarket at bet', num: true, title: 'The source market\'s probability for this pick when the bet was placed', render: (k) => pct(k.fairAtBet, 1) },
+          { key: 'p', label: 'Source at bet', num: true, title: 'The source market\'s probability (Polymarket\'s, or Kalshi\'s for a question mirrored from there) for this pick when the bet was placed', render: (k) => pct(k.fairAtBet, 1) },
           { key: 'r', label: 'Result', title: 'Meridian\'s result once it has settled the question, before that the source market\'s', render: (k) => { const o = legOutcome(k, n); return h('div.row', { style: { gap: '4px', flexWrap: 'nowrap' } },
             o ? h('span.chip', { class: o.tone, title: o.text }, o.label) : h('span.dim', '—'),
             k.id ? h('button.btn.sm.icon.ghost', { title: 'Resolution details', onclick: (e) => { e.stopPropagation(); R.openDetails(legView(k), k.id, { appUrl: questionAppUrl(k.id) }); } }, U.icon('info')) : null); } },
@@ -912,7 +937,7 @@
    *  taken bets after it, but the page stops there), settled on Meridian, or its source market closed. */
   const legClosed = (k, now) => (!!k.endTime && k.endTime <= now) || !!k.settled || !!(k.id && R.get(k.id).m && R.get(k.id).m.closed);
   /** Does this page still offer to copy the slip: undecided, with no leg past its listed end time, settled or closed. */
-  function slipOpen(n) { const now = Date.now(); return !!n && !n.decided && !n.partial && !!n.picks.length && !n.picks.some((k) => legClosed(k, now)); }
+  function slipOpen(n) { const now = U.now(); return !!n && !n.decided && !n.partial && !!n.picks.length && !n.picks.some((k) => legClosed(k, now)); }
   /** A leg whose game has finished (Polymarket's game feed): its result is known though Meridian may still take bets. */
   const gameOver = (k) => { const m = k.id ? R.get(k.id).m : null; return !!(m && m.ended); };
   /** An idea worth showing: the slip is still offered and none of its games has finished. */
@@ -1017,7 +1042,7 @@
     const wrap = h('div.slip-wrap');
     U.replace(body, wrap);
     const render = () => {
-      const now = Date.now(), open = slipOpen(n), own = ownership(n);
+      const now = U.now(), open = slipOpen(n), own = ownership(n);
       const closed = n.picks.filter((k) => legClosed(k, now)).length;
       const kind = n.legs > 1 ? `${n.legs}-leg combo` : 'single';
       // undecided, but the legs Meridian has settled already tell (a leg went against the bettor, or every leg its way), as
@@ -1136,11 +1161,11 @@
   // combos can make one bet); the PnL is something else, the bettor's over all its predictions, token trades included
   const recordText = (b) => `${U.fmtNum(b.n, 0)} decided bets${b.predictions > b.n ? ` (${U.fmtNum(b.predictions, 0)} predictions: those linked by a shared question, directly or through others, count as one bet)` : ''}, ${U.fmtNum(b.won, 0)} won where the locked odds implied ${U.fmtNum(b.expected, 1)}. PnL over all its predictions, position-token trades included: ${usd(b.pnl, { sign: true })}${b.roi != null ? ' (ROI ' + U.fmtPct(b.roi, { sign: true, dp: 0 }) + ' on its decided stake)' : ''}.${sponsored(b.sponsored) ? ` A sponsor paid ${usd(b.sponsored)} of its stakes: PnL and ROI count its own money only.` : ''} If every bet had exactly the chance its odds priced, a record this good would come ${luckPhrase(b.luck)} by luck alone.`;
   // the record the cells show is Meridian's app's (P.ideas' appWon / appLost / appWinRate: its Positions Won / Lost and
-  // Win Rate, each prediction once it is settled on Meridian); the record against the odds, which the chip and By luck rest on, goes
+  // Win Rate, each prediction at its verdict unless its tokens were sold before); the record against the odds, which the chip and By luck rest on, goes
   // in the title. An ideas file from before the app's counts shows the record against the odds, as it did.
-  const ideaApp = (b) => b.appWon != null;
+  const ideaApp = (b) => P.rowRecord(b).app;
   const ideaRecord = (b) => (ideaApp(b) ? `${U.fmtNum(b.appWon, 0)}W / ${U.fmtNum(b.appLost || 0, 0)}L · ${winPct(b.appWinRate)}` : `${U.fmtNum(b.won, 0)} of ${U.fmtNum(b.n, 0)} bets won`);
-  const ideaTitle = (b) => (ideaApp(b) ? `Won / lost and win rate as Meridian's app counts them (Positions Won / Lost, Win Rate): every prediction, each once it is settled on Meridian; one decided but not settled yet is still pending there. Site's record, which the chip and By luck rest on: ` : '') + recordText(b);
+  const ideaTitle = (b) => (ideaApp(b) ? `Won / lost and win rate as Meridian's app counts them (Positions Won / Lost, Win Rate): every prediction on its own, at its verdict, claimed or not, unless its tokens were sold before. Site's record, which the chip and By luck rest on: ` : '') + recordText(b);
   // a badge where the bettor also beat its odds by a margin luck rarely gives (P.ideas' tier); none otherwise: the list is
   // ranked by what they made, and the By luck column has every bettor's figure
   const recordChip = (b) => (b.tier ? h('span.chip', { class: b.tier === 'strong' ? 'green' : 'blue', title: recordText(b) }, b.tier === 'strong' ? 'strong record' : 'good record') : null);
@@ -1158,7 +1183,7 @@
     const footText = (f) => [
       `Winning bettors: at least ${P.IDEAS.minDecided} decided bets and at least ${usd(P.IDEAS.minPnl)} of profit (PnL over all their predictions, position-token trades included), the biggest first, as the large exchanges rank their lead traders by what they made. `,
       `A chip marks the ones that have also won more of their bets than their locked odds implied, by a margin luck alone rarely gives one bettor: strong at 1 in ${Math.round(1 / P.IDEAS.strongLuck)} or rarer, good at 1 in ${Math.round(1 / P.IDEAS.goodLuck)} or rarer; hover it for the numbers. For that record, predictions that share a question, directly or through a chain of other predictions that do (the same pick placed again, overlapping combos on one match or one round of fixtures), count as one bet, at its largest-stake prediction's own odds and with its own result; and wins count, not money: a long shot that hit counts as one win, however much it paid. `,
-      f && f.bettors && f.bettors.some(ideaApp) ? 'The record shown beside it is Meridian\'s app\'s (its Positions Won / Lost and Win Rate): every prediction on its own, each once it is settled on Meridian, so it can read very differently from the record against the odds; hover it for both. ' : '',
+      f && f.bettors && f.bettors.some(ideaApp) ? 'The record shown beside it is Meridian\'s app\'s (its Positions Won / Lost and Win Rate): every prediction on its own, at its verdict unless its tokens were sold before, so it can read very differently from the record against the odds; hover it for both. ' : '',
       f && f.tested ? `These are thresholds for one bettor, not a test across all of them: ${U.fmtNum(f.tested, 0)} bettors have at least ${P.IDEAS.minDecided} decided bets, and if every bet had exactly the chance its odds priced, luck alone would on average give at most about ${Math.max(1, Math.round(f.tested * P.IDEAS.goodLuck))} of them a record at 1 in ${Math.round(1 / P.IDEAS.goodLuck)} or rarer and at most about ${Math.max(1, Math.round(f.tested * P.IDEAS.strongLuck))} a record at 1 in ${Math.round(1 / P.IDEAS.strongLuck)} or rarer. A tier ranks records; on its own it does not show skill. ` : '',
       'An idea is one of their predictions this page still offers to copy: undecided, with no leg past the end time Meridian lists, settled or closed on Polymarket. A slip on a game that has finished is left out, even while Meridian still takes bets on it. Copy to Meridian opens it there, press Add To Slip and choose your amount. ',
       'Meridian\'s makers quote fresh odds and their margin applies to you too; across all bettors, decided bets have returned less than they staked (', h('a', { href: '#/predict/vig' }, 'Vig & edge'), '). A record is no promise.'];
@@ -1174,7 +1199,7 @@
     const render = () => {
       segShow.style.display = segSort.style.display = st.view === 'slips' ? '' : 'none';
       if (!file) { U.replace(body, UI.empty('The first ideas arrive with the next Predict snapshot (published every 30 minutes).')); U.replace(summary, ''); U.replace(foot, footText(null)); return; }
-      const now = Date.now();
+      const now = U.now();
       const appRec = Array.from(bettors.values()).some(ideaApp);   // the file has the app's records (P.ideas)
       let rows = ideas.filter(ideaOpen);
       const openCount = new Map(); for (const n of rows) openCount.set(n.predictor, (openCount.get(n.predictor) || 0) + 1);
@@ -1185,7 +1210,7 @@
           { key: 'b', label: 'Bettor', render: (b) => h('div.row', { style: { gap: '6px' } }, bettorLink(b.address, 5), recordChip(b)) },
           { key: 'p', label: 'PnL', num: true, title: 'Over all its predictions, position-token trades included: the list is ranked by it', render: ownPnlEl },
           { key: 'roi', label: 'ROI', num: true, render: ownRoiEl },
-          { key: 'r', label: 'Record', title: appRec ? 'Won / lost and win rate as Meridian\'s app counts them (its Positions Won / Lost and Win Rate: every prediction, each once it is settled on Meridian). The chip and By luck rest on the site\'s record, decided bets (predictions linked by a shared question, directly or through others, count as one) against the number their locked odds implied: hover a cell for it' : 'Decided bets won (predictions linked by a shared question, directly or through others, count as one), against the number their locked odds implied', render: (b) => h('span', { title: ideaTitle(b) }, ideaRecord(b), ideaApp(b) ? null : h('span.dim.xs', ' · odds implied ' + U.fmtNum(b.expected, 1))) },
+          { key: 'r', label: 'Record', title: appRec ? 'Won / lost and win rate as Meridian\'s app counts them (its Positions Won / Lost and Win Rate: every prediction on its own, at its verdict unless its tokens were sold before). The chip and By luck rest on the site\'s record, decided bets (predictions linked by a shared question, directly or through others, count as one) against the number their locked odds implied: hover a cell for it' : 'Decided bets won (predictions linked by a shared question, directly or through others, count as one), against the number their locked odds implied', render: (b) => h('span', { title: ideaTitle(b) }, ideaRecord(b), ideaApp(b) ? null : h('span.dim.xs', ' · odds implied ' + U.fmtNum(b.expected, 1))) },
           { key: 'z', label: 'By luck', num: true, title: 'How rarely a record this good comes about by luck alone, if every bet had exactly the chance its odds priced', render: (b) => luckText(b.luck) },
           { key: 'w', label: 'Wagered', num: true, render: (b) => usd(b.wagered, { compact: true }) },
           { key: 'o', label: 'Open slips', num: true, title: 'Its open predictions this page still offers to copy, on games that have not finished', render: (b) => { const k = openCount.get(b.address) || 0; return k ? h('b', String(k)) : h('span.dim', '0'); } },
@@ -1317,7 +1342,7 @@
         const ended = st.status === 'ended';
         const res = await P.conditions({ search: st.search || undefined, categorySlug: st.cat || undefined, settled: st.status === 'all' ? null : st.status === 'settled', orderBy: ended ? 'END_TIME' : st.sort, dir: ended || st.sort === 'END_TIME' ? 'ASC' : 'DESC', first: PAGE, after: cursors[p - 1], signal: ctx.signal, ttl: 30000 });
         if (my !== reqId || ctx.signal.aborted) return;
-        const now = Date.now() / 1000;
+        const now = U.now() / 1000;
         rows = ended ? res.nodes.filter((c) => c.endTime && c.endTime < now) : res.nodes;
         hasNext = res.pageInfo.hasNextPage && rows.length === res.nodes.length; page = p; if (hasNext && cursors.length === p) cursors.push(res.pageInfo.endCursor);
         U.replace(summary, ended ? `${rows.length} ended, unsettled on this page` : `${U.fmtNum(res.totalCount, 0)} questions`);
@@ -1336,8 +1361,8 @@
   }
 
   /** Questions people have actually bet on through Meridian (from the snapshot): those with money still on them (open
-   *  predictions, or decided ones not yet claimed), then the questions of the most recently settled predictions, about
-   *  1,200 in all. Rows carry n = predictions ever, b = open predictions, s = open stake. */
+   *  predictions, or decided ones not yet claimed), then those of the most recently settled predictions.
+   *  Rows carry n = predictions ever, b = open predictions, s = open stake. */
   const hasBets = (q) => q.oi > 0 || q.b > 0 || q.n > 0 || q.n == null;   // n == null: snapshot older than this field
   const betsNote = (c) => { const parts = []; if (c.b) parts.push(`${c.b} open bet${c.b > 1 ? 's' : ''}${c.s ? ' · ' + usd(c.s, { compact: true }) + ' staked' : ''}`); if (c.u) parts.push(`${c.u} decided, unclaimed`); return parts.length ? parts.join(' · ') : null; };
   /** Meridian's Hot lists as of the snapshot (snap.hot): the first page of its app's question list as it opens (open
@@ -1402,10 +1427,13 @@
       // Settled and All list every question.
       const alive = (q) => !R.questionDead(q);
       // ended questions plus every leg of their open predictions (a combo's fate depends on all its legs); re-checked on
-      // every tick, so questions that pass their end while the page is open get loaded too
-      const loadedEnded = new Set();
-      const endedCountOf = () => { const t = Date.now(); return all.filter((q) => exposure(q) && q.end && q.end < t && alive(q)).length; };
-      const endedCount = endedCountOf();
+      // every tick, so questions that pass their end while the page is open get loaded too. What a failed request left
+      // unread is asked for again after its pause, twice as long each time and ENDED_TRIES times at most
+      const ENDED_TRIES = 5, endedIds = new Set(), loadedEnded = new Set(); let endedTries = 0, endedPause = 0, endedAsk = 'first';   // (endedPause: until when, on this device; endedAsk: first, again, given up)
+      // whether anything is at stake on it is not known: Polymarket's state is missing for an ended leg of every open
+      // prediction on it that is not known to be lost or cashed out
+      const unread = (q) => alive(q) && !!(q.op && q.op.length) && q.op.every((p) => R.cashedOut(p) || R.predictionState(p.k).code === 'lost' || p.k.some(([id]) => endedIds.has(id) && !R.get(id).loaded));
+      const endedLabel = () => { const t = U.now(), rows = all.filter((q) => exposure(q) && q.end && q.end < t && alive(q)); return 'Ended · unsettled' + (rows.length ? ' (' + (rows.some(unread) ? 'up to ' : '') + rows.length + ')' : ''); };
       if (!['open', 'ended', 'settled', 'all'].includes(st.status)) st.status = 'open';
       // Meridian's most used tags (snap.tags) that these questions carry, as filter buttons
       const tagSet = new Set(all.flatMap((q) => q.tags || []));
@@ -1414,15 +1442,15 @@
       const tagRow = tagList.length ? h('div', { style: { marginTop: '8px', overflowX: 'auto' } }, UI.seg([{ v: '', label: 'All tags' }].concat(tagList.map((x) => ({ v: x, label: x, title: 'Questions Meridian tags ' + x + ' (among its most used tags)' }))), st.tag || '', (v) => { st.tag = v; page = 1; render(); }, 'sm')) : null;
       const controls = h('div.card', h('div.row.wrap', search,
         h('select.input.sm', { 'aria-label': 'Category', style: { width: 'auto' }, onchange: (e) => { st.cat = e.target.value; page = 1; render(); } }, h('option', { value: '' }, 'All categories'), cats.map(([slug, name]) => h('option', { value: slug, selected: slug === st.cat }, name + (slug.startsWith('prices-') ? ' (prices)' : '')))),
-        h('span.status-seg', UI.seg(STATUS_OPTS.map((o) => (o.v === 'ended' ? Object.assign({}, o, { label: o.label + (endedCount ? ' (' + endedCount + ')' : '') }) : o)), st.status, (v) => { st.status = v; page = 1; headerSorted = false; render(); renderBacklog(); }, 'sm')),
+        h('span.status-seg', UI.seg(STATUS_OPTS.map((o) => (o.v === 'ended' ? Object.assign({}, o, { label: endedLabel() }) : o)), st.status, (v) => { st.status = v; page = 1; headerSorted = false; render(); renderBacklog(); }, 'sm')),
         h('span.grow'), summary), tagRow);
       // header sorting like the leaderboard; the Ended tab keeps its pipeline order unless a header is chosen
       const SORTS = { q: (q) => (q.q || '').toLowerCase(), c: (q) => (q.cat || '').toLowerCase(), p: (q) => { if (q.settled) return -1; const x = probNow(q); return x ? x.p : -1; }, sw: (q) => (q.sw || 0) * 1e9 + (q.s || 0), oi: (q) => (q.oi || 0) * 1e9 + (q.s || 0), b: (q) => (q.b || 0) * 1e9 + (q.s || 0), v7: (q) => { const v = P.questionVolume(q); return (v.d7 != null ? v.d7 : v.raw7) || 0; }, end: (q) => q.end || Infinity, l: (q) => q.l || 0 };
       let headerSorted = false;
-      const onSort = (k) => { if (!SORTS[k]) return; if (st.col.key === k) st.col.desc = !st.col.desc; else st.col = { key: k, desc: !['q', 'c', 'end'].includes(k) }; headerSorted = true; page = 1; MD.router.setParams({ col: st.col.key === 'sw' ? null : st.col.key, dir: st.col.desc ? null : 'asc' }, { silent: true }); render(); };
+      const onSort = (k) => { if (!SORTS[k]) return; if (st.col.key === k && (headerSorted || st.status !== 'ended')) st.col.desc = !st.col.desc; else st.col = { key: k, desc: !['q', 'c', 'end'].includes(k) }; headerSorted = true; page = 1; MD.router.setParams({ col: st.col.key === 'sw' ? null : st.col.key, dir: st.col.desc ? null : 'asc' }, { silent: true }); render(); };
       // the link to the full explorer appears once the API probe says this origin may query the exchange directly
       Promise.resolve(liveP).then((ok) => { live = !!ok; if (!live || ctx.signal.aborted) return; controls.appendChild(h('div.row.wrap', { style: { marginTop: '8px' } }, h('span.dim.small', 'Only questions with Meridian bets are listed.'), h('a.small', { href: '#/predict/questions?all=1', onclick: (e) => { e.preventDefault(); MD.router.setParams({ all: '1', q: st.search || null, cat: st.cat || null }); } }, 'Search all ' + (snap.questions ? U.fmtCompact(snap.questions.all, 0) + ' ' : '') + 'questions on the exchange'))); }).catch(() => {});
-      const refreshEndedLabel = () => { const n = endedCountOf(); const btn = Array.from(controls.querySelectorAll('.status-seg button')).find((x) => x.textContent.startsWith('Ended')); if (btn) btn.textContent = 'Ended · unsettled' + (n ? ' (' + n + ')' : ''); };
+      const refreshEndedLabel = () => { const btn = Array.from(controls.querySelectorAll('.status-seg button')).find((x) => x.textContent.startsWith('Ended')); if (btn) btn.textContent = endedLabel(); };
       const backlog = h('div');
       const renderBacklog = () => {
         if (st.status !== 'ended') { U.clear(backlog); return; }
@@ -1430,7 +1458,7 @@
         if (!stuck.length) { U.clear(backlog); return; }
         // predictions, not questions: a combo touching several stuck questions is one payout
         const preds = new Map(); let oldest = 0;
-        for (const q of stuck) for (const p of q.op || []) { const ps = R.predictionState(p.k); if (ps.code !== 'won' || R.cashedOut(p) || !(ps.at > 0)) continue; const d = Math.floor((Date.now() - ps.at) / 86400000); if (d < R.STUCK_DAYS) continue; preds.set(p.id, p.s || 0); if (d > oldest) oldest = d; }
+        for (const q of stuck) for (const p of q.op || []) { const ps = R.predictionState(p.k); if (ps.code !== 'won' || R.cashedOut(p) || !(ps.at > 0)) continue; const d = Math.floor((U.now() - ps.at) / 86400000); if (d < R.STUCK_DAYS) continue; preds.set(p.id, p.s || 0); if (d > oldest) oldest = d; }
         const waiting = Array.from(preds.values()).reduce((a, x) => a + x, 0);
         // why: Meridian learns a result only when a relay transaction on Polygon sends it over LayerZero; the settlement
         // bot sends one for every listed question and skips unlisted ones (isPublic false)
@@ -1441,13 +1469,24 @@
       };
       let renderSeq = 0, shown = []; const tracked = new Set();
       const loadEnded = () => {
-        const t = Date.now();
+        const t = U.now();
         const ids = Array.from(new Set(all.filter((q) => exposure(q) && q.end && q.end < t).flatMap((q) => [qId(q)].concat(R.legIds(q))))).filter((id) => !loadedEnded.has(id));
-        if (!ids.length) return;
+        ids.forEach((id) => endedIds.add(id));
+        if (!ids.length || Date.now() < endedPause) return;
         ids.forEach((id) => loadedEnded.add(id));
-        R.load(ids, { signal: ctx.signal, deep: false }).then(() => { if (ctx.signal.aborted) return; refreshEndedLabel(); render(true); renderBacklog(); }).catch(() => {});
+        R.load(ids, { signal: ctx.signal, deep: false }).then(({ failed, wait }) => {
+          if (ctx.signal.aborted) return;
+          // (answered in full: what was given up before is worth asking for again, on the next tick)
+          if (!failed.length) { endedTries = 0; endedAsk = 'first'; for (const id of loadedEnded) if (!R.get(id).loaded) loadedEnded.delete(id); }
+          else if (endedTries >= ENDED_TRIES) endedAsk = 'given up';
+          else {
+            const ms = wait * 2 ** endedTries++; endedAsk = 'again'; endedPause = Date.now() + ms; failed.forEach((id) => loadedEnded.delete(id));
+            U.sleep(ms, ctx.signal).then(loadEnded).catch(() => {});
+          }
+          refreshEndedLabel(); render(true); renderBacklog();
+        }).catch(() => {});
       };
-      loadEnded();
+      loadEnded(); refreshEndedLabel();   // ("up to" while the answer is under way too)
       // the tab, search, category, tag, column and page in the link (silently), so Back from a question's bettor returns to
       // this same view
       // (never once the page is left: a late render would write this page's view into the next page's link)
@@ -1455,7 +1494,7 @@
       function render(keepTracking) {
         if (ctx.signal.aborted) return;
         save();
-        let rows = all.slice(); const t = Date.now();
+        let rows = all.slice(); const t = U.now();
         if (st.search) { const s = st.search.toLowerCase(); rows = rows.filter((q) => (q.q + ' ' + (q.tags || []).join(' ')).toLowerCase().includes(s)); }   // a linked ?q= keeps its case
         if (st.cat) rows = rows.filter((q) => q.slug === st.cat);
         if (st.tag) rows = rows.filter((q) => (q.tags || []).includes(st.tag));
@@ -1479,8 +1518,11 @@
           ...resCols(slice),
           { key: 'l', label: '', render: (c) => (webUrl(c.src) ? srcBtn(c.src) : '') },
         ], rows: slice, phone: { title: 'q', aside: 'sw', wide: ['r'] }, empty: st.status === 'ended' ? 'Nothing waiting for resolution' : 'No questions match', onRow: (c) => openQuestion(c, ctx) }), UI.pager({ page, pageSize: PAGE, total, onPage: (p) => { page = p; render(); wrap.scrollIntoView({ block: 'start' }); } }));
+        // (the Open tab's own questions are not asked for all at once, only what has ended: a combo's ended leg may have lost it)
+        const gap = st.status === 'ended' || (hideDead && endedAsk !== 'first') ? rows.filter(unread).length : 0, some = gap === total ? (gap === 1 ? 'it' : 'any of them') : U.fmtNum(gap, 0) + ' of them';
+        const gapNote = !gap ? '' : endedAsk === 'first' ? ` · checking ${gap === total ? 'them' : some} with Polymarket…` : ` · Polymarket did not answer for ${some}${endedAsk === 'again' ? ' yet (asked again shortly)' : ' (reload the page to ask again)'}: ${gap === 1 ? 'it' : 'some of these'} may have nothing at stake any more`;
         const deadNote = deadN ? ` · ${U.fmtNum(deadN, 0)} more not listed: nothing is at stake on ${deadN === 1 ? 'it' : 'them'} any more (every open bet was cashed out to a market maker, or has a leg resolved against the bettor on Polymarket)` : '';
-        U.replace(summary, (st.status === 'ended' ? `${U.fmtNum(total, 0)} ended, not settled yet` : `${U.fmtNum(total, 0)} question${total === 1 ? '' : 's'} with Meridian bets`) + deadNote);
+        U.replace(summary, (st.status === 'ended' ? `${U.fmtNum(total, 0)} ended, not settled yet` : `${U.fmtNum(total, 0)} question${total === 1 ? '' : 's'} with Meridian bets`) + gapNote + deadNote);
         // rows that move onto the page once their state is known (the Ended tab re-sorts by stage) need their oracle and
         // price checks too, not only the ones visible on the first render
         if (!keepTracking || slice.some((q) => !tracked.has(qId(q)))) { slice.forEach((q) => tracked.add(qId(q))); const my = ++renderSeq; trackResolution(slice, ctx, () => render(true), () => my === renderSeq); }
@@ -1535,9 +1577,9 @@
           UI.stat('Maker collateral', usd(U.sum(a.makers, (m) => m.wagered || 0), { compact: true }), snap.remote ? 'committed since launch' : `on predictions placed in the last ${snap.windowDays} days`),
           UI.stat('Maker PnL', usd(makerPnl, { sign: true }), 'decided predictions, claimed or not' + (a.secondary && Math.abs(a.secondary.toMakers) >= 1 ? ' · incl. ' + usd(a.secondary.toMakers, { sign: true, compact: true }) + ' from secondary-market trades' : ''), U.pnlClass(makerPnl)),
           // the counterparties' records as Meridian's app counts them, added up
-          UI.stat('Maker win rate', h('span', { title: recTitle(rec.app, rec.vWon, rec.vLost) }, rec.won + rec.lost ? winPct((rec.won / (rec.won + rec.lost)) * 100) : '—'), rec.app ? 'of settled predictions, as Meridian\'s app counts them' : null),
-          UI.stat('Avg vig quoted', pp(a.vig.overall.avg), a.vig.coverage ? `locked odds vs Polymarket at bet time · ${U.fmtNum(a.vig.coverage.clean, 0)} of ${U.fmtNum(a.vig.coverage.total, 0)} predictions; combos with legs on the same match or asset left out` : 'locked odds vs Polymarket at bet time'),
-          UI.stat('Stake-weighted vig', pp(a.vig.weighted), 'same predictions · big bets count more')),
+          UI.stat('Maker win rate', h('span', { title: recTitle(rec.app, rec.vWon, rec.vLost) }, rec.won + rec.lost ? winPct((rec.won / (rec.won + rec.lost)) * 100) : '—'), rec.app ? 'of decided predictions, as Meridian\'s app counts them' : null),
+          vigStat('Avg vig quoted', a.vig.overall.avg, a.vig.coverage, a.vig.coverage ? vigLine(a.vig.coverage, a.vig.coverage.clean) : 'locked odds vs Polymarket at bet time'),
+          vigStat('Stake-weighted vig', a.vig.weighted, a.vig.coverage, 'same predictions · big bets count more')),
         h('div.card.tight', tbl, oneOffNote),
         reconcile,
         h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Maker PnL'), h('div.chart-box.sm', cv)));
@@ -1554,7 +1596,7 @@
     const doc = (p, text) => h('a', { href: 'https://docs.meridian.xyz/trading/predictions' + p, target: '_blank', rel: 'noopener' }, text);
     await withSnapshot(body, ctx, (snap) => {
       const v = snap.agg.vig; const cv = h('canvas'), cCat = h('canvas'), cOdds = h('canvas'); const cov = v.coverage || null;
-      if (!cov || !cov.withAtBet) { U.replace(body, h('div.card', h('div.empty', 'No source prices at bet time in this snapshot yet. The snapshot builder fetches them from Polymarket\'s price history; the next published snapshot will have them.'))); return; }
+      if (!cov || !(cov.withAtBet != null ? cov.withAtBet : cov.clean)) { U.replace(body, h('div.card', h('div.empty', 'No source prices at bet time in this snapshot yet. The snapshot builder fetches them from the source markets\' price histories; the next published snapshot will have them.'))); return; }
       const col = C.colors();
       // The page's charts (user 12-09: two charts and five tables read as lacking). A chart card, its note under it; the
       // tables stay, folded behind "The numbers" under their charts, each with its title over it (no card in a card).
@@ -1569,12 +1611,19 @@
       const sumTbl = (rows, labelKey, labelFn) => UI.table({ cols: [
         { key: 'k', label: labelKey, cls: 'cell-wrap', render: labelFn },
         { key: 'n', label: 'Predictions', num: true, render: (r) => U.fmtNum(r.n, 0) },
-        { key: 'avg', label: 'Avg vig', num: true, render: (r) => vigCell(r.avg) },
-        { key: 'med', label: 'Median vig', num: true, render: (r) => vigCell(r.median) },
+        { key: 'avg', label: 'Avg vig', num: true, render: (r) => avgVigEl(r.avg, vigNow(cov)) },
+        { key: 'med', label: 'Median vig', num: true, render: (r) => avgVigEl(r.median, vigNow(cov)) },
         { key: 'sh', label: 'Above fair', num: true, title: 'Share of predictions where the bettor paid more than the source probability', render: (r) => (r.share == null ? '—' : U.fmtPct(r.share * 100, { dp: 0 })) },
       ], rows });
       // ---- ex-post: locked odds vs what actually happened, on settled bets ----
-      const roiCell = (r) => (r.roi == null ? h('span.dim', '—') : h('span', { class: U.pnlClass(r.roi) }, U.fmtPct(r.roi * 100, { sign: true, dp: 1 })));
+      // The 95% range of an ROI (roiLo to roiHi: how far it moves when the bettors behind it are drawn again, since one
+      // bettor's bets are no independent trials). Red or green only where the range leaves out zero: a figure that a few large
+      // bets could have made must not read as a finding. A snapshot from before the ranges colours none.
+      const roiTxt = (x) => U.fmtPct(x * 100, { sign: true, dp: 1 });
+      const hasRange = (r) => r.roi != null && r.roiLo != null && r.roiHi != null;
+      const roiTone = (r) => (!hasRange(r) ? '' : r.roiLo > 0 ? 'pos' : r.roiHi < 0 ? 'neg' : '');
+      const roiRange = (r) => roiTxt(r.roiLo) + ' to ' + roiTxt(r.roiHi);
+      const roiCell = (r) => (r.roi == null ? h('span.dim', '—') : h('span', { class: roiTone(r) }, roiTxt(r.roi), hasRange(r) ? h('span.dim.xs', ' (' + roiRange(r).replace(/%/g, '') + ')') : null));
       // The 95% interval on the hit rate. 'shared' (the snapshot simulates bets on one question winning or losing together):
       // ± around the hit rate, and the gap is outside it when |gap| > ±. Older snapshots carry a Wilson half-width, which is
       // centred off the raw hit rate: its bounds are worked out here and the implied rate is tested against them.
@@ -1592,28 +1641,29 @@
         { key: 'imp', label: 'Implied', num: true, title: 'Average locked odds = the win probability the bettors paid for', render: (r) => (r.implied == null ? '—' : U.fmtPct(r.implied * 100, { dp: 1 })) },
         { key: 'hit', label: 'Realized', num: true, title: 'Share actually won, with its 95% interval (bets on the same question counted as winning or losing together)', render: hitCell },
         { key: 'gap', label: 'Implied − realized', num: true, title: 'Positive = bettors won less often than they paid for; coloured when the implied rate is outside the 95% interval', render: gapCell },
-        { key: 'roi', label: 'Bettor ROI', num: true, title: 'Each bet\'s result (payout − stake, or the stake lost) ÷ stake, whoever paid the stake, as if every position was held to the verdict, before secondary-market trades; the maker side of the same bets is its mirror image', render: roiCell },
-      ], rows });
+        { key: 'roi', label: 'Bettor ROI', num: true, title: 'Each bet\'s result (payout − stake, or the stake lost) ÷ stake, whoever paid the stake, as if every position was held to the verdict, before secondary-market trades; the maker side of the same bets is its mirror image' + (hasRange(v.realized.overall) ? '. In brackets its 95% range, measured between bettors; coloured only where that range leaves out zero' : ''), render: roiCell },
+      ], rows, phone: { wide: ['roi'] } });
       const bucketLabel = (b) => pct(b.from, 0) + '–' + pct(b.to, 0);
       // plain-language card for bettors, written from the numbers so it stays true as the snapshot changes
       const bettorNote = (r) => {
         if (!r || !r.overall.n) return null;
-        const o = r.overall; const roiTxt = (x) => U.fmtPct(x * 100, { sign: true, dp: 1 });
+        const o = r.overall, inRange = (x) => (hasRange(x) ? ` (95% range ${roiRange(x)})` : '');
         // contiguous odds buckets with enough bets and a clearly negative money result, with their wins against the wins
         // their locked odds implied (only these are stated: a positive run can rest on one wallet, which a pooled figure hides)
         // (combo: what of their stakes is on combos, where the snapshot has it: snapshots from before 20 Oct do not)
-        const runs = (pred) => { const out = []; for (const b of r.byOddsBucket) { if (b.n >= 100 && pred(b)) { const w = b.hit * b.n, e = b.implied * b.n, cs = b.comboStake == null ? null : b.comboStake; const last = out[out.length - 1]; if (last && last.to === b.from) { last.to = b.to; last.stake += b.stake; last.pnl += b.pnl; last.wins += w; last.exp += e; last.combo = last.combo == null || cs == null ? null : last.combo + cs; } else out.push({ from: b.from, to: b.to, stake: b.stake, pnl: b.pnl, wins: w, exp: e, combo: cs }); } } return out.map((x) => Object.assign(x, { roi: x.pnl / x.stake })); };
-        const bad = runs((b) => b.roi < -0.1);
+        // with ranges, only the buckets whose whole range is below zero, each on its own beside its range (one of two together is not known)
+        const runs = (pred) => { const out = []; for (const b of r.byOddsBucket) { if (b.n >= 100 && pred(b)) { const w = b.hit * b.n, e = b.implied * b.n, cs = b.comboStake == null ? null : b.comboStake; const last = out[out.length - 1]; if (last && last.to === b.from && !hasRange(b)) { last.to = b.to; last.stake += b.stake; last.pnl += b.pnl; last.wins += w; last.exp += e; last.combo = last.combo == null || cs == null ? null : last.combo + cs; } else out.push({ from: b.from, to: b.to, stake: b.stake, pnl: b.pnl, wins: w, exp: e, combo: cs, roiLo: b.roiLo, roiHi: b.roiHi }); } } return out.map((x) => Object.assign(x, { roi: x.pnl / x.stake })); };
+        const bad = runs((b) => b.roi < -0.1 && (!hasRange(b) || b.roiHi < 0));
         const list = (arr, f) => { const s = arr.map(f); return s.length > 2 ? s.slice(0, -1).join(', ') + ' and ' + s[s.length - 1] : s.join(' and '); };
-        const runTxt = (x) => `${bucketLabel(x)} odds have returned ${roiTxt(x.roi)} of their stakes, winning ${U.fmtNum(x.wins, 0)} times where their odds implied ${U.fmtNum(x.exp, 0)}` + (x.combo != null && x.stake > 0 ? ` (${U.fmtPct((x.combo / x.stake) * 100, { dp: 0 })} of that money on combos)` : '');
+        const runTxt = (x) => `${bucketLabel(x)} odds have returned ${roiTxt(x.roi)} of their stakes${inRange(x)}, winning ${U.fmtNum(x.wins, 0)} times where their odds implied ${U.fmtNum(x.exp, 0)}` + (x.combo != null && x.stake > 0 ? ` (${U.fmtPct((x.combo / x.stake) * 100, { dp: 0 })} of that money on combos)` : '');
         const types = [['singles', r.singles], ['combos with every leg on a different match', r.combosOnly], ['combos with legs on one match or asset', r.combosSameEvent]].filter(([, x]) => x.n >= 100);
         const li = (t, ...c) => h('li', { style: { margin: '0 0 6px' } }, h('b', { style: { color: 'var(--text-1)' } }, t + ' '), ...c);
         return h('div.card', { style: { borderColor: 'var(--accent)' } }, h('h3', { style: { marginBottom: '8px' } }, 'How to read this if you bet'),
           h('ul.muted', { style: { margin: 0, paddingLeft: '18px', maxWidth: '900px' } },
-            li('Two measures.', `Quoted (top of the page): how far the locked odds sat from Polymarket's price at that moment, ${pp(v.overall.avg)} on average (median ${pp(v.overall.median)}), on singles and on combos with every leg on a different match. Realized (bottom): decided bets, claimed or not, have returned ${roiTxt(o.roi)} of their ${U.fmtUsd(o.stake, { compact: true })} in stakes, pooled over all bettors and every bet type. They cover different bets and use different units, so they do not compare directly: the same gap in points costs a larger share of the stake the lower the odds.`),
+            li('Two measures.', `Quoted (top of the page): how far the locked odds sat from ${srcPrice(cov)} at that moment, ${pp(v.overall.avg)} on average (median ${pp(v.overall.median)}), on singles and on combos with every leg on a different match (${vigLine(cov, v.overall.n)}). Realized (bottom): decided bets, claimed or not, have returned ${roiTxt(o.roi)} of their ${U.fmtUsd(o.stake, { compact: true })} in stakes${inRange(o)}, pooled over all bettors and every bet type. They cover different bets and use different units, so they do not compare directly: the same gap in points costs a larger share of the stake the lower the odds.`),
             bad.length ? li('Where the money goes.', `Bets at ${list(bad, runTxt)}. Long shots losing the most is the rule on other markets too (the end of this page).`) : null,
-            types.length ? li('Bet type.', `Returned so far, pooled: ${list(types, ([k, x]) => k + ' ' + roiTxt(x.roi))} of stakes.`) : null,
-            li('Read it right.', 'Look at Bettor ROI, not the hit-rate gap: a one-point shortfall at 3% odds costs a third of the stake, at 60% odds about 1.7% of it. A gap inside the 95% interval could be luck. Results count from the exchange\x27s verdict, so unclaimed wins and losses are in. These are pooled past results, not a forecast and not advice: a few large bets or a small sample can swing a bucket, and a single bettor\x27s own result can differ widely from the pool, in either direction.')));
+            types.length ? li('Bet type.', `Returned so far, pooled: ${list(types, ([k, x]) => k + ' ' + roiTxt(x.roi) + (hasRange(x) ? ` (${roiRange(x)})` : ''))} of stakes${types.some(([, x]) => hasRange(x)) ? ', the 95% range of each in brackets' : ''}.`) : null,
+            li('Read it right.', 'Look at Bettor ROI, not the hit-rate gap: a one-point shortfall at 3% odds costs a third of the stake, at 60% odds about 1.7% of it. A gap inside the 95% interval' + (hasRange(o) ? ', or an ROI whose 95% range includes zero,' : '') + ' could be luck. Results count from the exchange\x27s verdict, so unclaimed wins and losses are in. These are pooled past results, not a forecast and not advice: a few large bets or a small sample can swing a bucket, and a single bettor\x27s own result can differ widely from the pool, in either direction.')));
       };
       // the page's themes on other markets, each with its source (user 10-20: what is not Meridian's own data must be shown to
       // hold elsewhere); every figure checked against its source on 20 Oct 2026
@@ -1623,13 +1673,14 @@
         UKGC = 'https://www.gamblingcommission.gov.uk/licensees-and-businesses/guide/in-play-or-in-running-betting';
       const elsewhere = (r) => {
         const o = r && r.overall && r.overall.n ? r.overall : null;
-        const ours = !o || o.roi == null ? '' : o.roi < 0 ? ` On Meridian, the makers have kept ${U.fmtPct(-o.roi * 100, { dp: 1 })} of the stakes on decided bets so far.` : ` On Meridian, the bettors are ahead of the makers so far (${U.fmtPct(o.roi * 100, { sign: true, dp: 1 })} of the stakes).`;
+        const luck = o && hasRange(o) && !roiTone(o) ? ', which could still be luck: the 95% range of the bettors\' ROI includes zero' : '';
+        const ours = !o || o.roi == null ? '' : o.roi < 0 ? ` On Meridian, the makers have kept ${U.fmtPct(-o.roi * 100, { dp: 1 })} of the stakes on decided bets so far${luck}.` : ` On Meridian, the bettors are ahead of the makers so far (${U.fmtPct(o.roi * 100, { sign: true, dp: 1 })} of the stakes)${luck}.`;
         const li = (t, ...c) => h('li', { style: { margin: '0 0 6px' } }, h('b', { style: { color: 'var(--text-1)' } }, t + ' '), ...c);
         return h('div.card', h('h3', { style: { marginBottom: '8px' } }, 'The same patterns on other markets'),
           h('ul.muted', { style: { margin: 0, paddingLeft: '18px', maxWidth: '900px' } },
             li('The side that quotes the price earns a margin.', 'On Kalshi, traders who posted prices (makers) lost far less than those who took them: −12% against −31% per contract, 2021–25 (', src(KALSHI, 'Bürgi, Deng & Whelan 2026'), '). Sportsbooks build their margin into the odds: Nevada\'s kept 5.73% of all sports bets since 1984 (', src(NEVADA, 'UNLV Center for Gaming Research'), ').' + ours),
             li('Long shots lose the most.', 'Kalshi contracts under 10¢ lost over 60% of the money put on them (', src(KALSHI, 'Bürgi, Deng & Whelan'), '), and horses at 100/1 or longer return about −61% (', src(RACING, 'Snowberg & Wolfers 2010'), '). On Meridian the long odds come mostly from combos, and parlays are where sportsbooks earn most: Nevada\'s kept 30.74% of parlay stakes since 1992. On Polymarket itself the effect is small and depends on how it is measured, and in sports long shots even gained (', src(POLY, 'Cardozo & Rivero-Wildemauwe 2026'), ').'),
-            li('Polymarket\'s price is a fair yardstick.', 'Across 588 million trades, its prices for long shots and favourites were off by less than one percentage point on average (', src(POLY, 'Cardozo & Rivero-Wildemauwe'), '), which is why its price at the moment of a bet stands in for the fair one here.'),
+            li('Polymarket\'s price is a fair yardstick.', 'Across 588 million trades, its prices for long shots and favourites were off by less than one percentage point on average (', src(POLY, 'Cardozo & Rivero-Wildemauwe'), '), which is why its price at the moment of a bet stands in for the fair one here' + (cov.kalshi ? ' (Kalshi\'s own for a question mirrored from there)' : '') + '.'),
             li('Live prices lag.', 'In-play, an offered price can trail a game that has just moved: the UK Gambling Commission describes bots betting on such stale prices, and sportsbooks and exchanges delay in-play bets so their odds keep up (', src(UKGC, 'UK Gambling Commission'), ').')),
           h('p.dim.small', { style: { margin: '6px 0 0' } }, 'Other markets\' figures as each source reports them, checked against it on 20 Oct 2026. Every figure about Meridian on this page is computed from its own data.'));
       };
@@ -1644,22 +1695,25 @@
         const sec = snap.agg.secondary, T = snap.agg.totals;
         const node = h('div.stack', { style: { marginTop: '8px' } },
           h('div.card', h('h2', { style: { marginBottom: '6px' } }, 'Quote-implied vs realized'), h('p.muted', { style: { margin: '0 0 6px', maxWidth: '900px' } }, 'The other way to measure the edge, needing no source price at all: on decided bets (the exchange\x27s verdict is in, claimed or not), the odds the bettors locked are the win probability they paid for; compare that with how often they actually won. Outcomes carry the real correlation between legs and any skill the bettors have, so this is the maker\'s realized edge rather than a quoted one. It costs waiting for the verdict and some luck: the interval shown is a 95% interval on the hit rate that allows for bets on the same question winning or losing together, and a gap inside it may be chance.'), h('p.muted.small', { style: { margin: 0 } }, 'Money matters more than counts here: a bet at 3% odds that hits 2% of the time loses a third of its stakes on average, while the same one-point gap at 60% odds costs about 1.7% (59 ÷ 60 − 1). Bettor ROI is each bet\'s result (payout − stake, or the stake lost) ÷ stake, as if every position was held to the verdict, and is the number to read; the maker side of the same bets is its mirror image.' + (sponsored(T.sponsored) ? ` It is about the price of the bets, so it takes every stake whole, whoever paid it; the Overview\'s bettor net result counts the bettors\' own money only (sponsors paid ${U.fmtUsd(T.sponsored, { compact: true })} of the stakes)` + (sec && Math.abs(sec.toBettors) >= 1 ? ` and the secondary-market trades between wallets (${U.fmtUsd(sec.toBettors, { sign: true, compact: true })} to bettors)` : '') + ', so it differs from ROI × stake by that much.'
-            : sec && Math.abs(sec.toBettors) >= 1 ? ` The Overview\'s bettor net result also counts the secondary-market trades between wallets (${U.fmtUsd(sec.toBettors, { sign: true, compact: true })} to bettors), so it differs from ROI × stake by that much.` : ''))),
-          h('div.stats', UI.stat('Decided bets', U.fmtNum(o.n, 0), U.fmtUsd(o.stake, { compact: true }) + ' staked · claimed or not'), UI.stat('Implied win rate', U.fmtPct(o.implied * 100, { dp: 1 }), 'avg locked odds'), UI.stat('Realized win rate', U.fmtPct(o.hit * 100, { dp: 1 }), o.ciKind === 'shared' ? '± ' + U.fmtNum(o.ci * 100, 1) + ' pp (95%, bets on one question together)' : U.fmtNum(range(o).lo * 100, 1) + '–' + U.fmtNum(range(o).hi * 100, 1) + '% (95%)'), UI.stat('Bettor ROI', U.fmtPct(o.roi * 100, { sign: true, dp: 1 }), 'bet result ÷ stake · before secondary-market trades', U.pnlClass(o.roi)), UI.stat('Maker take', U.fmtPct(-o.roi * 100, { sign: true, dp: 1 }), 'of stakes · the other side of the same bets', U.pnlClass(-o.roi))),
+            : sec && Math.abs(sec.toBettors) >= 1 ? ` The Overview\'s bettor net result also counts the secondary-market trades between wallets (${U.fmtUsd(sec.toBettors, { sign: true, compact: true })} to bettors), so it differs from ROI × stake by that much.` : '')),
+          h('p.muted.small', { style: { margin: '6px 0 0' } }, hasRange(o) ? 'The 95% range beside a Bettor ROI shows how much it hangs on a few bettors: with the bettors drawn again at random, 95 of 100 results fall inside it, so a figure whose range includes zero could be luck, and only one whose range leaves out zero is coloured. A figure with very few bettors behind it has no range, and with not many more the range is rather too narrow than too wide.' : 'This snapshot has no 95% range for the Bettor ROI, so none is coloured: a few large bets can make one.')),
+          h('div.stats', UI.stat('Decided bets', U.fmtNum(o.n, 0), U.fmtUsd(o.stake, { compact: true }) + ' staked · claimed or not'), UI.stat('Implied win rate', U.fmtPct(o.implied * 100, { dp: 1 }), 'avg locked odds'), UI.stat('Realized win rate', U.fmtPct(o.hit * 100, { dp: 1 }), o.ciKind === 'shared' ? '± ' + U.fmtNum(o.ci * 100, 1) + ' pp (95%, bets on one question together)' : U.fmtNum(range(o).lo * 100, 1) + '–' + U.fmtNum(range(o).hi * 100, 1) + '% (95%)'), UI.stat('Bettor ROI', roiTxt(o.roi), (hasRange(o) ? '95% range ' + roiRange(o) + ' · ' : '') + 'bet result ÷ stake · before secondary-market trades', roiTone(o)), UI.stat('Maker take', roiTxt(-o.roi), (hasRange(o) ? '95% range ' + roiRange({ roiLo: -o.roiHi, roiHi: -o.roiLo }) + ' · ' : '') + 'of stakes · the other side of the same bets', { pos: 'neg', neg: 'pos' }[roiTone(o)] || '')),
           h('div.grid.cols-2',
-            chartCard('What bettors got back, by locked odds', cRoi, 'Each bar is a range of locked odds: its bets\' result ÷ their stakes, as if held to the verdict. Hover or tap a bar for the money behind it.'),
+            chartCard('What bettors got back, by locked odds', cRoi, hasRange(o) ? 'Each dot is a range of locked odds: its bets\' result ÷ their stakes, as if held to the verdict. The line through a dot is its 95% range: red when all of it is under 0%, green when all of it is over, grey when it reaches 0%, so that result could be luck. Hover or tap a dot for the money behind it.' : 'Each bar is a range of locked odds: its bets\' result ÷ their stakes, as if held to the verdict. Hover or tap a bar for the money behind it.'),
             chartCard('Wins for every 100 the odds implied', cWin, 'Under 100, bettors won less often than the odds they locked implied. The line through a dot is its 95% interval: red when all of it is under 100, grey when it reaches 100, so that gap could be luck.')),
           foldCard('The numbers', 'win rates and bettor ROI · by bet type, locked odds and category', () => h('div',
             sub('By bet type', realTbl(splits, 'Type', (x) => x.k)),
             h('div.grid.cols-2', sub('By locked odds', realTbl(r.byOddsBucket.filter((b) => b.n), 'Bettor odds', bucketLabel)), sub('By category', realTbl(r.byCat.filter((c) => c.n >= 20), 'Category', (x) => x.cat))))));
         requestAnimationFrame(() => {
-          const roiPct = (x) => U.fmtPct(x * 100, { sign: true, dp: 1 }), name = (b) => 'Locked odds ' + oddsTick(b) + '%';
+          const name = (b) => 'Locked odds ' + oddsTick(b) + '%';
           // what the bets returned: the page's "number to read", so the long shots' losses are seen, not looked up
-          C.bars(cRoi, buckets.map(oddsTick), buckets.map((b) => (b.roi || 0) * 100), {
-            everyLabel: true, catTitle: ODDS_AXIS, axisFmt: (x) => U.fmtPct(x, { dp: 0 }),
-            valueLabels: (i) => (buckets[i].roi == null ? null : roiPct(buckets[i].roi)), tipTitle: (i) => name(buckets[i]),
-            tip: (i) => { const b = buckets[i]; return [roiPct(b.roi) + ' of stakes', usd(b.pnl, { sign: true }) + ' on ' + usd(b.stake) + ' staked', U.fmtNum(b.n, 0) + ' decided bets']; },
-          });
+          // (with its 95% range through it, as the chart beside it; a long shot's can run far past doubling the stake, so the
+          // scale ends at +100% and the tooltip has the figures. Without ranges: bars in one colour)
+          const roiOpts = { catTitle: ODDS_AXIS, axisFmt: (x) => U.fmtPct(x, { dp: 0 }), tipTitle: (i) => name(buckets[i]),
+            tip: (i) => { const b = buckets[i]; return [roiTxt(b.roi) + ' of stakes', hasRange(b) ? '95% range ' + roiRange(b) : null, usd(b.pnl, { sign: true }) + ' on ' + usd(b.stake) + ' staked', U.fmtNum(b.n, 0) + ' decided bets'].filter(Boolean); } };
+          const ys = buckets.map((b) => (b.roi || 0) * 100), end = (k) => buckets.map((b, i) => (hasRange(b) ? b[k] * 100 : ys[i]));
+          if (hasRange(o)) C.dotRange(cRoi, buckets.map(oddsTick), ys, end('roiLo'), end('roiHi'), Object.assign(roiOpts, { ref: 0, colors: buckets.map((b) => ({ pos: col.green, neg: col.red }[roiTone(b)] || '#a1a1a8')), valueLabels: (i) => (buckets[i].roi == null ? null : U.fmtPct(ys[i], { sign: true, dp: 0 })) }, end('roiHi').some((x) => x > 100) && ys.every((x) => x < 95) ? { min: -100, max: 100 } : null));
+          else C.bars(cRoi, buckets.map(oddsTick), ys, Object.assign(roiOpts, { color: '#a1a1a8', everyLabel: true, valueLabels: (i) => (buckets[i].roi == null ? null : roiTxt(buckets[i].roi)) }));
           // realized against implied as one number a range, wins per 100 the odds implied: the same shortfall in points is a
           // third of the wins at 3% odds and a sixtieth at 60%, which two bars side by side on a 0 to 100% axis never showed
           // (the 95% interval is the hit rate's, on the same scale; coloured as the tables' gap is: when 100 is outside it)
@@ -1673,17 +1727,19 @@
         return node;
       };
       U.replace(body,
-        h('div.card', h('h2', { style: { marginBottom: '6px' } }, 'What the auction costs'), h('p.muted', { style: { margin: '0 0 6px', maxWidth: '900px' } }, 'Meridian Predict prices each bet with a short request-for-quote auction: the request goes to every market maker and the quote with the best odds is taken. A win pays the stake plus the maker\'s collateral and Meridian charges no trading fee, so the odds a bet locks, stake ÷ (stake + maker collateral), are its whole price (Meridian\'s docs: ', doc('/placing-a-prediction', 'the auction'), ', ', doc('/odds-and-payouts', 'odds and payouts'), ', ', doc('/fees-and-collateral', 'fees'), '). The fair price is what the mirrored Polymarket market showed at the moment the bet was placed, taken from Polymarket\'s own price history, its order-book midpoint in 1- or 5-minute samples (the last one at or before the bet; for a market with no sample before it, the first one in the 6 hours after). The difference is the vig: how much worse than the source the bettor\'s price was. Positive = the bettor paid more than Polymarket\'s price: the maker\'s margin over that price.'), h('p.muted.small', { style: { margin: 0 } }, 'For combos the fair price is the product of the legs\' prices at bet time, which assumes the legs are independent. Legs on the same match (a game\'s main market and its More Markets, Exact Score or player-prop markets) or on one asset at one date and several strikes are correlated, so for those the product is not the fair price: it understates it when the legs go together (a team to win and to cover, two strikes above the same price) and overstates it for a range (above one strike but not above a higher one), and the gap mixes the maker\'s margin with its pricing of that correlation. Combos with legs on one match or asset are shown separately and kept out of the headline figures' + (cov ? `. Included: ${U.fmtNum(cov.clean != null ? cov.clean : cov.withAtBet, 0)} of ${U.fmtNum(cov.total, 0)} predictions` + ((parts) => (parts.length ? ' (' + parts.join(', ') + ')' : ''))([cov.total > cov.withAtBet ? `${U.fmtNum(cov.total - cov.withAtBet, 0)} without a Polymarket price at bet time, such as bets on the Kalshi markets Meridian has also listed since 13 Oct` : null, cov.sameEvent ? `${U.fmtNum(cov.sameEvent, 0)} combos with legs on one match or asset left out` : null].filter(Boolean)) : '') + '.'),
+        h('div.card', h('h2', { style: { marginBottom: '6px' } }, 'What the auction costs'), h('p.muted', { style: { margin: '0 0 6px', maxWidth: '900px' } }, 'Meridian Predict prices each bet with a short request-for-quote auction: the request goes to every market maker and the quote with the best odds is taken. A win pays the stake plus the maker\'s collateral and Meridian charges no trading fee, so the odds a bet locks, stake ÷ (stake + maker collateral), are its whole price (Meridian\'s docs: ', doc('/placing-a-prediction', 'the auction'), ', ', doc('/odds-and-payouts', 'odds and payouts'), ', ', doc('/fees-and-collateral', 'fees'), '). The fair price is what the mirrored Polymarket market showed at the moment the bet was placed, taken from Polymarket\'s own price history, its order-book midpoint in 1- or 5-minute samples (the last one at or before the bet; for a market with no sample before it, the first one in the 6 hours after' + (cov.kalshi != null ? '; a 5-minute sample read since late December 2026 counts only where the next one is within 5 points of it, because in a fast market five minutes are long' : '') + ')' + (cov.kalshi != null ? ', and for a question mirrored from Kalshi the middle of the best bid and ask there (none where the two are far apart), from Kalshi\'s own price history' : '') + '. The difference is the vig: how much worse than the source the bettor\'s price was. Positive = the bettor paid more than the source market\'s price: the maker\'s margin over that price.'), h('p.muted.small', { style: { margin: 0 } }, 'For combos the fair price is the product of the legs\' prices at bet time, which assumes the legs are independent. Legs on the same match (a game\'s main market and its More Markets, Exact Score or player-prop markets) or on one asset at one date and several strikes are correlated, so for those the product is not the fair price: it understates it when the legs go together (a team to win and to cover, two strikes above the same price) and overstates it for a range (above one strike but not above a higher one), and the gap mixes the maker\'s margin with its pricing of that correlation. Combos with legs on one match or asset are shown separately and kept out of the headline figures' + (cov ? `. Included: ${U.fmtNum(cov.clean != null ? cov.clean : cov.withAtBet, 0)} of ${U.fmtNum(cov.total, 0)} predictions` + (cov.from && cov.to ? ', placed ' + daySpan(cov.from, cov.to) : '') + (cov.kalshi ? `, ${U.fmtNum(cov.kalshi, 0)} of them with a leg priced on Kalshi` : '') + ((parts) => (parts.length ? ' (left out: ' + parts.join('; ') + ')' : ''))([cov.total > cov.withAtBet ? `${U.fmtNum(cov.total - cov.withAtBet, 0)} without ${cov.kalshi != null ? 'a price at bet time for every leg' : 'a Polymarket price at bet time, such as bets on the Kalshi markets Meridian has also listed since 13 Oct'}` : null, cov.sameEvent ? `${U.fmtNum(cov.sameEvent, 0)} combos with legs on one match or asset` : null, cov.withAtBet > cov.clean + (cov.sameEvent || 0) ? `${U.fmtNum(cov.withAtBet - cov.clean - (cov.sameEvent || 0), 0)} combos whose legs may be on one match` : null].filter(Boolean)) : '') + '.'),
+          // the averages are about the past where few recent bets have a price: said in the text, not only by the grey
+          vigNow(cov) === false ? h('p.small', { style: { margin: '6px 0 0' } }, h('b', 'Mostly older bets.'), ` Of the ${U.fmtNum(cov.d30.total, 0)} predictions of the last 30 days only ${U.fmtNum(cov.d30.clean, 0)} are in the vig figures, so these say little about today's margin and are shown in grey.`) : null,
           h('p.muted.small', { style: { margin: '6px 0 0' } }, 'One cost the vig cannot show: a leg that resolves 50/50 (a cancelled or tied match) counts as a loss on Meridian (', doc('/resolution-and-settlement', 'resolution'), '), while on Polymarket each side\'s share then pays 50¢. Where a market can end that way, Polymarket\'s price overstates the bettor\'s chances on Meridian by half the chance of such an end.'),
           h('div.dim.small', { style: { marginTop: '8px' } }, snapNoteEl(snap))),
         bettorNote(v.realized),
-        h('div.stats', UI.stat('Avg vig', pp(v.overall.avg), 'odds vs source price at bet time'), UI.stat('Stake-weighted', pp(v.weighted), 'big bets count more'), UI.stat('Median', pp(v.overall.median)), UI.stat('Above fair', v.overall.share == null ? '—' : U.fmtPct(v.overall.share * 100, { dp: 0 }), 'of predictions'), UI.stat('Singles', pp(v.singles.avg), U.fmtNum(v.singles.n, 0) + ' predictions'), UI.stat('Combos · different matches', pp(v.combosOnly.avg), U.fmtNum(v.combosOnly.n, 0) + ' predictions'), v.combosSameEvent && v.combosSameEvent.n ? UI.stat('Combos · legs on one match or asset', pp(v.combosSameEvent.avg), U.fmtNum(v.combosSameEvent.n, 0) + ' predictions · includes correlation pricing, not in the headline') : null),
+        h('div.stats', vigStat('Avg vig', v.overall.avg, cov, vigLine(cov, v.overall.n)), vigStat('Stake-weighted', v.weighted, cov, 'big bets count more'), vigStat('Median', v.overall.median, cov), UI.stat('Above fair', v.overall.share == null ? '—' : U.fmtPct(v.overall.share * 100, { dp: 0 }), 'of predictions', vigNow(cov) === false ? 'muted' : ''), vigStat('Singles', v.singles.avg, cov, U.fmtNum(v.singles.n, 0) + ' predictions'), vigStat('Combos · different matches', v.combosOnly.avg, cov, U.fmtNum(v.combosOnly.n, 0) + ' predictions'), v.combosSameEvent && v.combosSameEvent.n ? UI.stat('Combos · legs on one match or asset', pp(v.combosSameEvent.avg), U.fmtNum(v.combosSameEvent.n, 0) + ' predictions · includes correlation pricing, not in the headline', vigNow(cov) === false ? 'muted' : '') : null),
         chartCard('Vig per week', cv, 'Weeks start on Monday, 00:00 UTC. The bars are the predictions behind each week: with few of them one bet can move the average a lot, the median much less.'),
         h('div.grid.cols-2',
           chartCard('Average vig by category', cCat, thin.length ? `${thin.map((c) => c.cat).join(', ')}: under ${THIN} predictions each, in the numbers below.` : null),
           chartCard('Average vig by odds', cOdds, 'The same vig in points costs more of the stake the lower the odds: what bettors got back is further down.')),
         foldCard('The numbers', 'average and median vig, share above fair · by category and by odds', () => h('div.grid.cols-2', sub('By category', sumTbl(v.byCat, 'Category', (r) => r.cat)), sub('By odds', sumTbl(v.byOddsBucket.filter((b) => b.n), 'Bettor odds', (r) => pct(r.from, 0) + ' – ' + pct(r.to, 0))))),
-        h('div.footer-note', 'A negative vig means the bettor locked better odds than Polymarket showed at that moment. Nearly all of them are in-play bets: of the bets up to 12 Oct with a sports leg, 92 of the 97 with a negative vig were placed after the game had started, against about a third of all bets (checked against Polymarket\'s game start times). In-play prices move by the minute, so a 1- or 5-minute Polymarket sample can sit minutes away from the price the maker quoted against; in about a third of those bets the locked odds matched Polymarket\'s price from a few minutes earlier. A single value can be off; averages are the meaningful part.'),
+        h('div.footer-note', 'A negative vig means the bettor locked better odds than the source market showed at that moment. Most of them are bets on something already under way. Of the bets up to 12 Oct with a sports leg, 92 of the 97 with a negative vig were placed after the game had started, against about a third of all bets (checked against Polymarket\'s game start times); of the 120 with a negative vig from 13 Oct to 24 Dec, 91 were on crypto "up or down" markets while their minutes were running. Such prices move by the minute or faster, so the one read here can sit seconds to minutes away from the price the maker quoted against; in about a third of those sports bets the locked odds matched Polymarket\'s price from a few minutes earlier. A single value can be off; averages are the meaningful part.'),
         realizedSection(v.realized),
         elsewhere(v.realized));
       // The vig per week: the median beside the average, over the week's predictions. The average alone, as one smooth
@@ -1697,10 +1753,12 @@
         .concat([{ label: 'Average vig', color: withMedian ? '#a1a1a8' : col.amber, dash: withMedian ? [5, 4] : null, fmt: pp2, points: wk.map((w) => ({ x: w.t, y: w.avg * 100 })) }]);
       C.linesOverBars(cv, { lines, bars: { label: 'Predictions', points: wk.map((w) => ({ x: w.t, y: w.n || 0 })), fmt: (x) => U.fmtNum(x, 0) }, yFmt: ppAxis,
         titleFmt: (x) => 'Week of ' + U.fmtDayUTC(x).replace(' (UTC day)', '') + ' (Monday, UTC)' + (snap.builtAt && x + 7 * U.DAY > snap.builtAt ? ' · so far' : '') });
-      // the quoted vig by category and by odds as bars, in the vig's colour (a price, not a gain or a loss)
+      // the quoted vig by category and by odds as bars, in the vig's colour (a price, not a gain or a loss), grey where the
+      // tiles are
+      const vigCol = vigNow(cov) === false ? '#a1a1a8' : col.amber;
       const vigTip = (r) => ['Average vig ' + pp(r.avg, 2), 'Median ' + pp(r.median, 2), U.fmtNum(r.n, 0) + ' predictions' + (r.share == null ? '' : ' · ' + U.fmtPct(r.share * 100, { dp: 0 }) + ' above fair')];
-      C.bars(cCat, cats.map((c) => c.cat), cats.map((c) => c.avg * 100), { horizontal: true, color: col.amber, axisFmt: ppAxis, valueLabels: (i) => pp(cats[i].avg), tipTitle: (i) => cats[i].cat, tip: (i) => vigTip(cats[i]) });
-      C.bars(cOdds, oddsQ.map(oddsTick), oddsQ.map((b) => b.avg * 100), { color: col.amber, everyLabel: true, catTitle: ODDS_AXIS, axisFmt: ppAxis, valueLabels: (i) => pp(oddsQ[i].avg), tipTitle: (i) => 'Locked odds ' + oddsTick(oddsQ[i]) + '%', tip: (i) => vigTip(oddsQ[i]) });
+      C.bars(cCat, cats.map((c) => c.cat), cats.map((c) => c.avg * 100), { horizontal: true, color: vigCol, axisFmt: ppAxis, valueLabels: (i) => pp(cats[i].avg), tipTitle: (i) => cats[i].cat, tip: (i) => vigTip(cats[i]) });
+      C.bars(cOdds, oddsQ.map(oddsTick), oddsQ.map((b) => b.avg * 100), { color: vigCol, everyLabel: true, catTitle: ODDS_AXIS, axisFmt: ppAxis, valueLabels: (i) => pp(oddsQ[i].avg), tipTitle: (i) => 'Locked odds ' + oddsTick(oddsQ[i]) + '%', tip: (i) => vigTip(oddsQ[i]) });
     });
   }
 
@@ -1742,8 +1800,8 @@
       ]);
       const all = raw.map(P.norm);
       const norms = all.filter((n) => (n.predictor === addr || n.counterparty === addr) && !P.selfMatch(n) && !P.excluded(n));   // a bet against itself moves no money
-      P.markTokenClaims(norms);   // decided predictions a claim on the same token already paid (P.bettorFigures still counts them as the exchange does)
-      // the exchange's figures count a self-match (both sides of its volume, pending until claimed); the site leaves it out
+      P.markTokenClaims(norms);   // decided predictions a claim on the same token already paid
+      // the exchange's figures count a self-match (both sides of its volume, pending until its verdict); the site leaves it out
       const self = all.filter((n) => n.predictor === addr && P.selfMatch(n));
       const day = (t) => Math.floor(t / 86400000) * 86400000;
       const hist = self.length ? acct.history.map((x) => { const s = self.filter((n) => day(n.t) === x.t); return s.length ? Object.assign({}, x, { volume: Math.max(0, x.volume - U.sum(s, (n) => n.stake + n.cp)), total: Math.max(0, x.total - s.length) }) : x; }) : acct.history;
@@ -1752,7 +1810,7 @@
       // the API's picks are the bettor's on either side, so a maker's position wins when they do not all win
       const posRows = undecided.map((p) => { const stake = P.usd(p.userCollateral), payout = P.usd(p.totalPayout); const picks = ((p.pickConfig && p.pickConfig.picks) || []).map((k) => ({ id: k.conditionId || null, q: k.condition ? k.condition.question : k.conditionId, yes: String(k.predictedOutcome).toUpperCase() === 'YES', ep: k.condition ? k.condition.estimatedPrice : null, endTime: k.condition && k.condition.endTime ? k.condition.endTime * 1000 : null, settled: !!(k.condition && k.condition.settled), resolvedToYes: k.condition ? k.condition.resolvedToYes : null, nonDecisive: !!(k.condition && k.condition.nonDecisive) })); const f = winProb(picks); const fair = f == null ? null : p.side === 'COUNTERPARTY' ? 1 - f : f; return { id: (p.prediction && p.prediction.predictionId) || null, side: p.side, stake, payout, odds: payout > 0 ? stake / payout : null, picks, fair, t: P.ms(p.createdAt), ends: picks.reduce((m, k) => (k.endTime && (!m || k.endTime > m) ? k.endTime : m), null) }; });
       // openPosTotal: Meridian's Open Positions, the API's own count (positions with a balance, undecided)
-      return { live: true, norms, truncated: !!raw.truncated, hist, totalVolume: Math.max(0, acct.totalVolume - U.sum(self, (n) => n.stake + n.cp)), selfPending: self.filter((n) => !n.settled).length, balance: acct.balance, posRows, openCount: undecided.length, openPosTotal: openPos.totalCount != null ? openPos.totalCount : null, posCapped: (openPos.totalCount || 0) > (openPos.nodes || []).length, builtAt: Date.now(), trades: (tf && tf.trades) || [], curve: null, daily: null, older: null, windowFrom: null,
+      return { live: true, norms, truncated: !!raw.truncated, hist, totalVolume: Math.max(0, acct.totalVolume - U.sum(self, (n) => n.stake + n.cp)), selfPending: self.filter((n) => !n.decided).length, balance: acct.balance, posRows, openCount: undecided.length, openPosTotal: openPos.totalCount != null ? openPos.totalCount : null, posCapped: (openPos.totalCount || 0) > (openPos.nodes || []).length, builtAt: U.now(), trades: (tf && tf.trades) || [], curve: null, daily: null, older: null, windowFrom: null,
         claim: claimRaw ? P.claimRows(claimRaw) : null, selfNorms: self, selfN: self.length, selfVol: U.sum(self, (n) => n.stake + n.cp), pre: null, cash: (tf && tf.cash) || null };
     }
     const f = await P.snapshotFile('bettors/' + addr + '.json', { signal: ctx.signal });
@@ -1797,23 +1855,22 @@
     const claim = m.claim ? P.applyClaims(norms, addr, m.claim, { self: m.selfNorms || [], pcs: L.trades.map((t) => t.pc).filter(Boolean), dropUnknown: !m.live && !m.truncated && !!m.pre && norms.every((n) => n.pc || n.pk) }) : null;
     // a truncated file counts only its newest won predictions: the positions to claim stand for them
     const claimWon = (c) => (m.truncated ? c.positions : (isMaker ? c.wonC : c.wonP) || (c.payout > 0.005 ? c.positions : 0));
-    // The headline figures count from the verdict (claimed or not), the record as the app does (claimed only). The
-    // exchange's own history counts only claimed predictions, so the decided-but-unclaimed ones (the PnL offline, the
-    // site's record in the tooltips) come from the predictions loaded here, which is exact while they are
-    // all loaded (up to 300 live, 600 in a snapshot file). A larger account (every market maker, heavy bettors) would
-    // count only the unclaimed ones inside that window, so its figures come from the published snapshot's aggregate for
+    // The headline figures count from the verdict (claimed or not), the record as the app does (P.appRecord).
+    // Offline the history is rebuilt from the claims, so the decided-but-unclaimed results come from the predictions loaded
+    // here, and so does the site's record in the tooltips: exact while they are all loaded (up to 300 live, 600 in a
+    // snapshot file). A larger account (every market maker, heavy bettors) would count only those inside that window, so its figures come from the published snapshot's aggregate for
     // this wallet instead, which covers every prediction as of its build.
     // (a maker's file has it whatever its size: its totals count every prediction it took, as the exchange does)
     const agg = !m.truncated ? (isMaker && !m.live && m.aggRow && m.aggRow.role === 'maker' ? Object.assign({ at: m.builtAt }, m.aggRow.row) : null) : m.aggRow && m.aggRow.role === (isMaker ? 'maker' : 'bettor') ? Object.assign({ at: m.builtAt }, m.aggRow.row) : await (async () => { try { const snap = await P.loadSnapshot({ signal }); if (!snap || !snap.remote || !snap.agg) return null; const row = (isMaker ? snap.agg.makers : snap.agg.bettors).find((r) => r.address === addr); return row ? Object.assign({ at: snap.builtAt }, row) : null; } catch (e) { return null; } })();
-    // Checked against the exchange: its account history books PnL at the verdict (its cumulative PnL equals the sum of
-    // every decided prediction's result, claimed or not), while its won / lost counts move only when a prediction is
-    // claimed. So live, the PnL is the exchange's as it stands, and so is the record, which is the app's (its Positions
-    // Won / Lost); the site's count at the verdict adds the unclaimed ones, for the tooltips. The snapshot fallback
-    // rebuilds its history from claims, so there the unclaimed results are added to the PnL too.
+    // Checked against the exchange: its account history books PnL and won / lost at the verdict (its cumulative PnL
+    // equals the sum of every decided prediction's result, claimed or not). So live, the PnL is the exchange's as it
+    // stands, and so is the record, which is the app's (its Positions Won / Lost); the site's count has the predictions
+    // sold before their verdict too, for the tooltips. The snapshot fallback rebuilds its history from claims, so there
+    // the unclaimed results are added to the PnL.
     const totals = hist.reduce((a, x) => { a.won += x.won; a.lost += x.lost; a.pending += x.pending; a.nd += x.nonDecisive; a.pnl += x.pnl; return a; }, { won: 0, lost: 0, pending: 0, nd: 0, pnl: 0 });
     const marketMaker = isMaker && P.isMarketMaker(agg ? agg.n : asMaker.length);   // a one-off counterparty (P.MAKER_MIN) is not a market maker, as on the Market makers page
     const fig = agg ? null : P.bettorFigures({ mine, hist, isMaker, live: m.live, ledger: L, truncated: m.truncated, selfPending: m.selfPending || 0, claim });
-    // the record is Meridian's app's (claimed predictions only): live the exchange's own counts, else the snapshot row's
+    // the record is Meridian's app's: live the exchange's own counts, else the snapshot row's
     // (P.rowRecord; a snapshot from before it kept them: its verdict count, appBasis false); vWon / vLost the site's
     // count at the verdict, for the tooltips
     const aRec = agg ? (m.live ? { won: totals.won, lost: totals.lost, app: true } : P.rowRecord(agg)) : null;
@@ -1833,7 +1890,7 @@
     return { asBettor, asMaker, isMaker, marketMaker, mine, L, agg, F };
   }
   /** Headline figures of a wallet for a summary elsewhere (the perps account's Overview): { m, isMaker, marketMaker, mine, L, F } or null.
-   *  F.won / F.lost are the record as Meridian's app counts it (claimed predictions only; F.appBasis false: an older
+   *  F.won / F.lost are the record as Meridian's app counts it (P.appRecord; F.appBasis false: an older
    *  snapshot's count at the verdict), F.vWon / F.vLost the site's count at the verdict, F.recordTitle the tooltip saying both; F.sponsorNote what a sponsor paid
    *  of a bettor's stakes ('' for most). */
   P.walletHeadline = async (addr, ctx) => { const m = await loadBettor(addr, ctx); if (!m) return null; const x = await headline(addr, m, ctx.signal); return x ? Object.assign({ m }, x) : null; };
@@ -1852,6 +1909,12 @@
       U.replace(el, h('div.card', h('div.empty', text)));
       if (opts.embedded) return;
       const r = await P.wallets.predictAddress(addr, { signal: ctx.signal }).catch(() => null);
+      if (r && r.via && P.EXCLUDED.has(r.via)) return;   // (no Predict wallet here: never named, linked or shown)
+      // the lookup of that wallet, or its record, could not be read: the answer above is about this address alone, and says so
+      if (!ctx.signal.aborted && r && (r.error || (r.unread && r.via))) {
+        U.replace(el, h('div.card', h('div.empty', text, h('div.small', { style: { marginTop: '8px' } }, r.error ? 'Whether it places predictions from a Predict wallet (the smart account Meridian\'s app uses) could not be looked up just now. ' : ['The record of its Predict wallet ', h('span.addr', { title: r.wallet }, U.shortAddr(r.wallet, 4)), ' could not be read just now. '], h('button.btn.sm', { type: 'button', onclick: () => P.renderBettor(el, addr, ctx, opts) }, 'Try again')))));
+        return;
+      }
       // only where there is something to see: an address with no activity anywhere may itself be a Predict wallet nobody
       // has deployed yet, and naming a "wallet" derived from it would be false
       if (ctx.signal.aborted || !r || !r.via || !r.active || r.address === addr) return;
@@ -1899,8 +1962,12 @@
     const exclTitle = [selfN ? `${selfN} self-matched prediction${selfN === 1 ? '' : 's'}: this wallet on both sides, which moves no money, so the site leaves ${selfN === 1 ? 'it' : 'them'} out of every figure` : null,
       pre ? `${pre.n} launch-day test prediction${pre.n === 1 ? '' : 's'}, dated on-chain before ${LAUNCH_DAY}, which the snapshot leaves out` : null].filter(Boolean).join('; ') + '. Meridian\'s app counts them.';
     const exclEl = (extra) => (exclText ? h('span', { title: exclTitle + (extra || '') }, exclText) : null);
-    // the app's Claimable Payout and the site's share of it (P.applyClaims), where the balances were read
-    const CL = F.claim || null;
+    // the app's Claimable Payout and the site's share of it (P.applyClaims), where the balances were read. Where they were
+    // not (the read failed, or an older snapshot), the wins Meridian does not mark as claimed stand in for them, and the
+    // tile says that this is not the amount: tokens the wallet bought are missing there, a win already paid through another
+    // claim on the same picks is not
+    const CL = F.claim || null, NOT_READ = 'the balances to claim were not read';
+    const mayClaim = CL ? CL.total > 0.005 : !!F.unclaimedWon || mine.some((n) => n.won) || L.trades.some((t) => t.buyer === addr);
     // offline: the cumulative result from the predictions themselves, each at its settlement (js/cards.js
     // curveFromPredictions). A truncated file's curve, and a market maker's, is the one the snapshot built from every
     // prediction; a file built before it carried one gets none (its loaded predictions are not the whole history). A
@@ -1930,7 +1997,7 @@
         // open: undecided predictions, as the cards the snapshot draws count them; the record is the headline's, the
         // app's where F has it (appWon…, as the snapshot's rows carry it: P.rowRecord)
         const row = { address: addr, pnl: F.pnl, roi: F.roi, won: F.won, lost: F.lost, winRate: decided ? (F.won / decided) * 100 : null,
-          appWon: F.appBasis ? F.won : undefined, appLost: F.appBasis ? F.lost : undefined, appWinRate: F.appBasis ? (decided ? (F.won / decided) * 100 : null) : undefined, wagered: agg && !m.live ? agg.wagered : m.totalVolume, n: agg ? agg.n : mine.length, avgOdds: F.avgOdds, open: F.openPreds != null ? F.openPreds : F.open, topCat, first: agg ? agg.first : mine.length ? Math.min(...mine.map((n) => n.t)) : null };
+          appWon: F.appBasis ? F.won : undefined, appLost: F.appBasis ? F.lost : undefined, appWinRate: F.appBasis ? (decided ? (F.won / decided) * 100 : null) : undefined, appV: F.appBasis ? P.APP_V : undefined, wagered: agg && !m.live ? agg.wagered : m.totalVolume, n: agg ? agg.n : mine.length, avgOdds: F.avgOdds, open: F.openPreds != null ? F.openPreds : F.open, topCat, first: agg ? agg.first : mine.length ? Math.min(...mine.map((n) => n.t)) : null };
         if (F.sponsored) row.sponsored = F.sponsored;
         const inp = K.walletInput(row, curve && curve.length >= 2 ? curve : null, isMaker);
         if (!inp.curve && !m.live && m.truncated) inp.noCurveText = 'Curve not drawn: over 600 predictions';
@@ -1957,26 +2024,27 @@
         : UI.stat('Volume', usd(volume, { compact: true }), exclText ? h('span', 'all time · ', exclEl(` Meridian's Volume, with them: ${cents(appVolume)}.`)) : 'all time'),
       // a decided loss is a loss whether or not the winner has claimed: only this side's own wins waiting to be collected are called out
       // (a maker's uncollected wins are its own business and change none of these figures: not called out)
-      // the record and win rate as Meridian's app counts them (claimed only), the site's count at the verdict in the tooltip
-      UI.stat('Record', h('span', { title: F.recordTitle }, `${U.fmtNum(F.won, 0)}W / ${U.fmtNum(F.lost, 0)}L`), ((s) => (s || exclText ? h('span', s, exclText ? [s ? ' · ' : '', exclEl()] : null) : null))([F.open ? (F.openIsPos ? nPos(F.open) : U.fmtNum(F.open, 0)) + ' open' : null, F.unclaimedWon && !isMaker ? U.fmtNum(F.unclaimedWon, 0) + ' won, not yet claimed' : null, F.nd ? F.nd + ' void' : null].filter(Boolean).join(' · '))),
-      UI.stat('Win rate', h('span', { title: F.recordTitle }, F.won + F.lost ? winPct((F.won / (F.won + F.lost)) * 100) : '—'), F.appBasis ? 'of settled predictions, as Meridian\'s app counts them' : 'of decided predictions'),
+      // the record and win rate as Meridian's app counts them, the site's own count in the tooltip
+      UI.stat('Record', h('span', { title: F.recordTitle }, `${U.fmtNum(F.won, 0)}W / ${U.fmtNum(F.lost, 0)}L`), ((s) => (s || exclText ? h('span', s, exclText ? [s ? ' · ' : '', exclEl()] : null) : null))([F.open ? (F.openIsPos ? nPos(F.open) : U.fmtNum(F.open, 0)) + ' open' : null, F.unclaimedWon && !isMaker ? U.fmtNum(F.unclaimedWon, 0) + (CL ? ' won, not yet claimed' : ' won, not marked as claimed') : null, F.nd ? F.nd + ' void' : null].filter(Boolean).join(' · '))),
+      UI.stat('Win rate', h('span', { title: F.recordTitle }, F.won + F.lost ? winPct((F.won / (F.won + F.lost)) * 100) : '—'), F.appBasis ? 'of decided predictions, as Meridian\'s app counts them' : 'of decided predictions'),
       UI.stat('ROI', F.roi == null ? '—' : U.fmtPct(F.roi, { sign: true, dp: 0 }), !F.sponsorNote ? F.roiNote : F.roi == null ? 'a sponsor paid all of its decided stakes' : F.roiNote.replace('on decided stakes', 'on its own part of decided stakes'), U.pnlClass(F.roi)),
       UI.stat(isMaker ? 'Avg bettor odds' : 'Avg odds', pct(F.avgOdds, 0), F.avgLegs ? 'avg ' + U.fmtNum(F.avgLegs, 1) + ' legs' : null),
       m.balance == null ? UI.stat('Open stake', usd(openHeld), h('span', { title: 'The stakes of its open positions it still holds. Meridian\'s Active Stake (its deployed collateral) also counts open positions whose tokens were sold, or matched with the other side bought back, on the secondary market' + (openAll - openHeld > 0.005 ? `: ${cents(openAll)}` : '') + '.' },
         (m.truncated && !agg && !m.live ? 'in open positions held · among the predictions loaded' : 'in open positions held') + (openAll - openHeld > 0.005 ? ` · Meridian's Active Stake ${usd(openAll)} counts sold ones too` : '')))
         // the claimable part is the app's Claimable Payout (its winning tokens still held, read now), not the daily
         // history's claimable collateral (0x21a6…: $11,582 there, nothing left to claim)
-        : UI.stat('Collateral', usd(m.balance), CL && CL.total > 0.005 ? h('span', { title: 'Meridian\'s Claimable Payout: the winning position tokens this wallet still holds' }, cents(CL.total) + ' claimable') : 'in Predict'),
+        : UI.stat('Collateral', usd(m.balance), CL && CL.total > 0.005 ? h('span', { title: 'Meridian\'s Claimable Payout: the winning position tokens this wallet still holds' }, cents(CL.total) + ' claimable') : 'in Predict' + (CL ? '' : ' · ' + NOT_READ)),
       UI.stat('Open', U.fmtNum(F.open, 0), F.openIsPos
         ? h('span', { title: 'Meridian\'s Open Positions: one per pick configuration and side with tokens still held. Bets on the same picks share one position, and a position whose tokens were all sold is none.' }, `position${F.open === 1 ? '' : 's'} held, not yet decided` + (F.openPreds != null && F.openPreds !== F.open ? ` · ${U.fmtNum(F.openPreds, 0)} undecided prediction${F.openPreds === 1 ? '' : 's'}` : ''))
         : F.open === 1 ? 'prediction, not yet decided' : 'predictions, not yet decided'),
       // winnings are collected in the Meridian app (its Predict portfolio claims them all at once). With the balances
       // (CL) it is the app's Claimable Payout, less a self-matched prediction's pot and, offline, the launch-day tests',
       // which the site leaves out and names with the app's figure; to the cent, as the app shows what there is to claim
-      !isMaker && (CL ? CL.total > 0.005 : F.unclaimedWon) ? UI.stat('Unclaimed winnings', CL ? cents(F.unclaimedPayout) : usd(F.unclaimedPayout), h('span',
-        CL ? h('span', { title: clTip(), onmouseenter: (e) => { e.currentTarget.title = clTip(); } }, `${nPos(CL.positions)} to claim`) : `${U.fmtNum(F.unclaimedWon, 0)} won prediction${F.unclaimedWon > 1 ? 's' : ''} to claim`,
+      !isMaker && mayClaim ? UI.stat('Unclaimed winnings', CL ? cents(F.unclaimedPayout) : F.unclaimedWon ? usd(F.unclaimedPayout) : '—', h('span',
+        CL ? h('span', { title: clTip(), onmouseenter: (e) => { e.currentTarget.title = clTip(); } }, `${nPos(CL.positions)} to claim`)
+          : h('span', { title: 'What there is to claim is read from the winning position tokens the wallet holds. Without that reading only the predictions it won and Meridian does not mark as claimed can be counted: tokens it bought are not among them, and one already paid through another claim on the same picks still is' }, F.unclaimedWon ? `${U.fmtNum(F.unclaimedWon, 0)} won prediction${F.unclaimedWon > 1 ? 's' : ''} not marked as claimed · an estimate: ${NOT_READ}` : NOT_READ),
         CL && (CL.self > 0.005 || CL.other > 0.005) ? h('div.xs', { title: exclTitle }, [CL.self > 0.005 ? `excl. ${cents(CL.self)} on ${CL.selfN === 1 ? 'a self-matched prediction' : CL.selfN + ' self-matched predictions'}` : null, CL.other > 0.005 ? `excl. ${cents(CL.other)} on pre-launch predictions` : null].filter(Boolean).join(' · ') + ` · Meridian's Claimable Payout ${cents(CL.total)}`) : null,
-        h('div', { style: { marginTop: '8px' } }, h('a.btn.sm', { href: P.CLAIM_URL, target: '_blank', rel: 'noopener', title: 'Opens the Predict portfolio in the Meridian app, where the wallet\'s owner claims every payout at once' }, U.icon('external'), 'Claim on Meridian'))), 'pos') : null);
+        h('div', { style: { marginTop: '8px' } }, h('a.btn.sm', { href: P.CLAIM_URL, target: '_blank', rel: 'noopener', title: 'Opens the Predict portfolio in the Meridian app, where the wallet\'s owner claims every payout at once' }, U.icon('external'), 'Claim on Meridian'))), CL ? 'pos' : 'muted') : null);
     const cPnl = h('canvas'), cVol = h('canvas');
     // Cumulative PnL, every result at its settlement (the verdict), never at its claim. Live: the exchange's own daily
     // history, booked at the verdict. Offline that history is rebuilt from claims (the tax center's cash basis), which
@@ -2008,7 +2076,7 @@
     const legView = (k) => ({ end: k.endTime, settled: !!k.settled, yes: k.resolvedToYes, nd: !!k.nonDecisive, question: k.q });
     const legCell = (r) => h('div.legs', r.picks.map((k) => (k.id
       ? h('div', { style: { cursor: 'pointer' }, title: 'Resolution details', role: 'button', tabindex: 0, onclick: (e) => { e.stopPropagation(); R.openDetails(legView(k), k.id, { appUrl: questionAppUrl(k.id) }); }, onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.stopPropagation(); R.openDetails(legView(k), k.id, { appUrl: questionAppUrl(k.id) }); } } }, R.line(legView(k), k.id))
-      : h('div.res-line', h('span.dim.small', k.endTime ? (k.endTime > Date.now() ? 'in ' + U.fmtCountdown(k.endTime - Date.now()) : 'pending') : '—')))));
+      : h('div.res-line', h('span.dim.small', k.endTime ? (k.endTime > U.now() ? 'in ' + U.fmtCountdown(k.endTime - U.now()) : 'pending') : '—')))));
     const openWrap = h('div');
     // a row opens its prediction where it is among the loaded predictions (a live position names it too)
     const byId = new Map(posRows.some((r) => r.id) ? norms.map((n) => [n.id, n]) : []);
@@ -2069,7 +2137,7 @@
       { key: 'c', label: 'Category', render: (n) => marked(n.cat, hwords) },
       { key: 's', label: isMaker ? 'Bettor stake' : 'Stake', num: true, render: isMaker ? (n) => usd(n.stake) : stakeEl },
       { key: 'o', label: isMaker ? 'Bettor odds' : 'Odds', num: true, render: (n) => h('span', oddsPct(n.odds), h('span.dim.xs', ' ' + mult(n.multiple))) },
-      { key: 'v', label: 'Vig', num: true, title: 'Locked odds minus the Polymarket price at the moment of the bet', render: (n) => vigCell(n.vig, n) },
+      { key: 'v', label: 'Vig', num: true, title: 'Locked odds minus the source market\'s price at the moment of the bet', render: (n) => vigCell(n.vig, n) },
       { key: 'cp', label: isMaker ? 'Bettor' : 'Maker', render: (n) => bettorLink(isMaker ? n.predictor : n.counterparty) },
       // 'sold' only for a sale (only a sale lowers held); 'hedged' where the wallet also bought the other side, whose
       // matched amount books its result before the verdict. An undecided prediction is shown as Meridian's app shows it,
@@ -2135,9 +2203,10 @@
     const ownerEl = h('span.small');
     if (!opts.embedded) P.wallets.ownerOf(addr).then((o) => { if (o && !ctx.signal.aborted) U.replace(ownerEl, h('span.dim', 'Predict wallet of '), h('a.addr', { href: U.accountUrl(o, null, 'predict'), title: 'Owner ' + o + ' · its account page (its perps account, if it has one)' }, U.shortAddr(o, 4)), U.copyBtn(o)); }).catch(() => {});
     const nPred = (k) => `${U.fmtNum(k, 0)} prediction${k === 1 ? '' : 's'}`;
-    // the wallet's cash on Meridian's chain as the snapshot last read it (m.cash): its USDe balance day by day, and its
-    // deposits and withdrawals as Meridian's app lists them (transfers that are not the protocol's own: its bets and payouts
-    // are left out, while a position token sold to or bought from a market maker shows up as the maker's payment)
+    // the wallet's cash on Meridian's chain as the snapshot last read it (m.cash): its USDe balance day by day, then what it
+    // holds now, and its deposits and withdrawals as Meridian's app lists them (transfers that are not the protocol's own:
+    // its bets and payouts are left out, while a position token sold to or bought from a market maker shows up as the
+    // maker's payment)
     const cashCard = m.cash ? (() => {
       const c = m.cash, xf = c.xf || [], bh = c.bh || [], all = c.xfN != null ? c.xfN : xf.length;
       const cv = h('canvas');
@@ -2170,12 +2239,24 @@
       ], rows: xf.slice(0, 25), empty: 'No deposits or withdrawals', phone: false });
       // xfMore: the snapshot read the newest 1,000 of more (the oldest are not counted)
       const note = `${U.fmtNum(all, 0)}${c.xfMore ? '+' : ''} in all${all > xf.length || c.xfMore ? ` · the newest ${xf.length}:` : ' ·'} in ${usd(ins)}, out ${usd(outs)}` + (trades ? ` · ${usd(trades, { sign: true })} for position tokens traded` : '') + (xf.length > 25 ? ' · the newest 25 listed' : '');
+      // Meridian's daily history misses some of the money that left (a wallet emptied on 16 November stood at $505 five weeks
+      // later), so the line ends with the balance the wallet has now; where that cannot be read the card says when it ends
+      const days = bh.map((x) => ({ x: x[0], y: x[1] })), box = h('div'), upTo = days.length ? dayUTC(days[days.length - 1].x) : '', cashNote = h('span.dim.xs', 'USDe' + (upTo && ' · up to ' + upTo));
+      const draw = (now) => {
+        const pts = now == null ? days : days.concat({ x: U.now(), y: now });
+        if (pts.length < 2) { U.replace(box, h('div.empty.small', days.length ? 'One day so far: ' + usd(days[0].y) : c.at ? 'Meridian has no balance history for this wallet' : 'No balance read yet')); return; }
+        if (!cv.parentNode) U.replace(box, h('div.chart-box.sm', cv));
+        C.timeSeries(cv, { points: pts, color: C.colors().accent, label: 'USDe' });
+      };
       return {
         el: h('div.grid.cols-2',
-          h('div.card', h('div.row', { style: { marginBottom: '10px' } }, h('h3', { title: 'The USDe the wallet held day by day (Meridian\'s balance history of the account), as the snapshot last read it' }, 'Cash in the wallet'), h('span.grow'), h('span.dim.xs', 'USDe · read ' + U.fmtAgo(c.at))),
-            bh.length >= 2 ? h('div.chart-box.sm', cv) : h('div.empty.small', bh.length ? 'One day so far: ' + usd(bh[0][1]) : c.at ? 'Meridian has no balance history for this wallet' : 'No balance read yet')),
+          h('div.card', h('div.row', { style: { marginBottom: '10px' } }, h('h3', { title: 'The USDe the wallet held day by day (Meridian\'s balance history of the account, read by the snapshot ' + U.fmtAgo(c.at) + '), then what it holds now' }, 'Cash in the wallet'), h('span.grow'), cashNote), box),
           h('div.card.tight', h('div.card-head', h('h3', { title: 'USDe moved in and out of the wallet, as Meridian\'s app lists its deposits and withdrawals: transfers that are not the protocol\'s own, so its bets and payouts are left out. A position token sold to or bought from a market maker shows up as the maker\'s payment, marked, and is not in the in / out totals' }, 'Deposits & withdrawals'), h('span.dim.small', note)), tbl)),
-        draw: () => { if (bh.length >= 2) C.timeSeries(cv, { points: bh.map((x) => ({ x: x[0], y: x[1] })), color: C.colors().accent, label: 'USDe' }); },
+        draw: () => {
+          draw(null);
+          (m.balance != null ? Promise.resolve(m.balance) : P.wallets.balanceOf(addr)).then((b) => { if (ctx.signal.aborted) return; draw(b); U.replace(cashNote, 'USDe · ' + cents(b) + ' now'); },
+            () => { if (!ctx.signal.aborted) U.replace(cashNote, 'USDe · ' + (upTo && 'ends on ' + upTo + ': ') + 'the balance now could not be read'); });
+        },
       };
     })() : null;
     U.replace(el, h('div.stack',
@@ -2195,7 +2276,9 @@
     const endPnl = pnlPts.length ? pnlPts[pnlPts.length - 1].y : 0;
     // the daily history (live: statsHistory; offline without a verdict curve: rebuilt per day) and a maker's curve are in
     // UTC days, any other verdict curve in exact settlement times
-    if (!noCurve) C.timeSeries(cPnl, { points: pnlPts, color: endPnl >= 0 ? col.green : col.red, label: 'PnL', titleFmt: vc && !vc.byDay ? undefined : U.fmtDayUTC });
-    C.timeSeries(cVol, { points: volPts, type: 'bar', color: col.accent, label: isMaker ? 'Collateral' : 'Stakes', titleFmt: U.fmtDayUTC });
+    // (a chart of one single day: a week around it, up to today; its axis would span years otherwise)
+    const week = (pts) => { const x = pts.length ? pts[0].x : 0; if (!x || pts[pts.length - 1].x !== x) return null; const to = Math.min(x + 3 * U.DAY, (Math.floor(U.now() / U.DAY) + 1) * U.DAY); return { xMin: to - 6 * U.DAY, xMax: to }; };
+    if (!noCurve) C.timeSeries(cPnl, Object.assign({ points: pnlPts, color: endPnl >= 0 ? col.green : col.red, label: 'PnL', titleFmt: vc && !vc.byDay ? undefined : U.fmtDayUTC }, week(pnlPts)));
+    C.timeSeries(cVol, Object.assign({ points: volPts, type: 'bar', color: col.accent, label: isMaker ? 'Collateral' : 'Stakes', titleFmt: U.fmtDayUTC, beginAtZero: true }, week(volPts)));
   };
 })();

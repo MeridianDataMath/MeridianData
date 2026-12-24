@@ -13,12 +13,21 @@
   R.RPCS = ['https://polygon-bor-rpc.publicnode.com', 'https://1rpc.io/matic'];
   R.LIVENESS = 7200;                 // UMA default challenge window (s); many sports, price and weather markets set a shorter customLiveness
   R.TTL_MARKET = 5 * 60000; R.TTL_ORACLE = 60000;
+  R.RETRY_MS = 15000;                // the pause before questions whose request failed are asked for again, where the refusal names none
+  R.TIMEOUT_MS = 20000;              // a request still unanswered then has failed
   R.POLYGONSCAN = 'https://polygonscan.com/address/';
   const SEL = { getQuestion: '0x58c039cd', optimisticOracle: '0x22302922', getRequest: '0xa9904f9b' };
   const IDENT = '5945535f4f525f4e4f5f51554552590000000000000000000000000000000000'; // bytes32("YES_OR_NO_QUERY")
   const E18 = 10n ** 18n, HALF = 5n * 10n ** 17n, INT_MIN = -(2n ** 255n);
   const lc = (s) => String(s || '').toLowerCase();
   const isAbort = (e) => e && e.name === 'AbortError';
+  /** f(signal), given up after R.TIMEOUT_MS: a request that hung left the page at "checking…" for minutes. The caller's
+   *  abort still comes through as an AbortError. */
+  const within = async (signal, f) => {
+    const ctl = new AbortController(), stop = () => ctl.abort(); let timer; if (signal) { if (signal.aborted) stop(); signal.addEventListener('abort', stop, { once: true }); }
+    try { return await Promise.race([f(ctl.signal), new Promise((_, no) => { timer = setTimeout(() => { no(new Error('no answer')); stop(); }, R.TIMEOUT_MS); })]); }
+    finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', stop); }
+  };
   const jsonArr = (s) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v : null; } catch (e) { return null; } };
   const ts = (s) => { if (!s) return null; const t = Date.parse(typeof s === 'string' ? s.replace(' ', 'T').replace(/\+00$/, 'Z') : s); return Number.isFinite(t) ? t : null; };
 
@@ -39,7 +48,7 @@
     const mo = MONTHS.indexOf(mm[1].toLowerCase()); const d = Number(mm[2]); if (mo < 0 || d < 1 || d > 31) return null;
     const at = (y) => { const t = Date.UTC(y, mo, d, 23, 59); return t + etOffset(t) * 3600000; };
     if (mm[3]) return at(Number(mm[3]));
-    const ref = near || Date.now(); const y0 = new Date(ref).getUTCFullYear();
+    const ref = near || U.now(); const y0 = new Date(ref).getUTCFullYear();
     return [y0 - 1, y0, y0 + 1].map(at).reduce((a, b) => (Math.abs(b - ref) < Math.abs(a - ref) ? b : a));
   };
 
@@ -125,11 +134,11 @@
   // seen: "POST" (La Liga Levante–Athletic, re-dated), "CAN" (WTA Monterrey Bartunkova–Potapova, never played: 50-50)
   R.feedStatus = (period) => { const p = String(period || '').toLowerCase(); return /^(post|ppd)/.test(p) ? 'postponed' : /^(can|abd|aband)/.test(p) ? 'cancelled' : null; };
 
-  // ---------------------------------------------------------------- odds around a game (Polymarket CLOB)
+  // ---------------------------------------------------------------- odds around a game (Polymarket's Data API)
   // A game that is played moves its odds: the winner trades at 99 % within hours of the final whistle (NPB Rakuten–
   // SoftBank on Sep 20: 38 % at the start, 99.95 % three hours later), and even a tie or an abandoned game leaves the
   // pre-game level. Odds that stay where they were long after the scheduled start mean the game was most likely not played.
-  R.PRICES = 'https://clob.polymarket.com/prices-history';
+  R.PRICES = 'https://data-api.polymarket.com/v2/prices-history';   // (the CLOB's own /prices-history is gone since 11 December 2026: HTTP 410)
   R.NO_RESULT_HOURS = 12;   // this long after the scheduled start with no result, a game is checked for a postponement
   R.IN_PLAY_HOURS = 4;      // where a league's feed never moves (NPB, CPBL: "NS" throughout), a game this soon after its start counts as in play
   R.MOVE = 0.1;             // |median odds after the start − median before| at which the game counts as played (a tie
@@ -143,7 +152,7 @@
     const pre = [], post = [], early = [];
     for (const x of pts || []) {
       const t = Number(x.t) * 1000, p = Number(x.p); if (!Number.isFinite(t) || !Number.isFinite(p)) continue;
-      if (t > end) continue;   // the CLOB appends its latest price even when endTs is long past
+      if (t > end) continue;   // the CLOB's history appended its latest price even when the window's end was long past
       if (t <= gameAt) pre.push(p); else { if (t <= gameAt + 6 * 3600000) early.push(p); if (t >= gameAt + 2 * 3600000) post.push(p); }
     }
     if (!pre.length || post.length < 3) return null;
@@ -153,35 +162,50 @@
     const moved = Math.abs(b - a) >= R.MOVE || swing >= R.SWING || (!decided(a) && post.filter(decided).length >= 2);
     return { pre: a, post: b, swing, moved, n: post.length, to: end };
   };
-  R.history = async function (list, { signal, now = Date.now() } = {}) {
-    const todo = list.filter((m) => m.tokens[0] && m.gameAt && !(hist.get(m.id) && now - hist.get(m.id).at < R.TTL_MARKET));
+  R.history = async function (list, { signal, now = U.now() } = {}) {
+    const todo = list.filter((m) => m.tokens[0] && m.gameAt && !(hist.get(m.id) && Date.now() - hist.get(m.id).at < R.TTL_MARKET));
     await Promise.all(todo.map(async (m) => {
       const from = Math.floor((m.gameAt - 12 * 3600000) / 1000), to = Math.floor(Math.min(now, m.gameAt + 3 * DAY) / 1000);
       try {
-        const r = await fetch(R.PRICES + '?market=' + encodeURIComponent(m.tokens[0]) + '&startTs=' + from + '&endTs=' + to + '&fidelity=60', { signal });
-        if (!r.ok) throw new Error('prices ' + r.status);
-        const j = await r.json(); hist.set(m.id, { at: now, h: R.playedCheck(j && j.history, m.gameAt, to * 1000) });
+        const j = await within(signal, async (signal) => { const r = await fetch(R.PRICES + '?token_id=' + encodeURIComponent(m.tokens[0]) + '&start=' + from + '&end=' + to + '&bucket_seconds=3600', { signal }); if (!r.ok) throw new Error('prices ' + r.status); return r.json(); });
+        // (a settled market's series ends with its payout, marked by a resolution of 0: no price)
+        const pts = ((j && j.data) || []).filter((x) => x.resolution_seconds !== 0).map((x) => ({ t: x.timestamp, p: x.price }));
+        hist.set(m.id, { at: Date.now(), h: R.playedCheck(pts, m.gameAt, to * 1000) });
       } catch (e) { if (isAbort(e)) throw e; }
     }));
   };
 
+  /** Polymarket's record of each question, 40 a request. A request that fails leaves its questions unread (R.get: loaded
+   *  false), which is not "no record", and the others are asked all the same; only a refusal for asking too often, or no
+   *  answer at all, ends the round, and after that refusal nobody asks until its pause is over. Returns { failed: the ids
+   *  without any state, wait: the pause before asking for them again (ms; the refusal's Retry-After where it can be read,
+   *  else R.RETRY_MS) }. */
+  let resume = 0;   // (until when nothing is asked, on this device)
   R.markets = async function (ids, { signal } = {}) {
+    const failed = []; let wait = 0;
     const now = Date.now(); const want = Array.from(new Set(ids.map(lc))).filter((id) => { const c = markets.get(id); return !c || now - c.at > R.TTL_MARKET; });
-    const fetchChunk = async (chunk, closed) => {
+    if (now < resume) return { failed: want.filter((id) => !markets.has(id)), wait: resume - now };
+    const fetchChunk = (chunk, closed) => within(signal, async (signal) => {
       const r = await fetch(R.GAMMA + '?limit=' + chunk.length + (closed ? '&closed=true' : '') + '&' + chunk.map((id) => 'condition_ids=' + id).join('&'), { signal });
-      if (!r.ok) throw new Error('Gamma ' + r.status);
-      const arr = await r.json(); const seen = new Set();
-      for (const m of Array.isArray(arr) ? arr : []) { const c = compact(m); markets.set(c.id, { at: now, m: c }); seen.add(c.id); }
+      if (!r.ok) { const s = Number(r.headers && r.headers.get && r.headers.get('retry-after')); throw Object.assign(new Error('Gamma ' + r.status), { status: r.status, wait: s > 0 ? Math.min(s, 300) * 1000 : 0 }); }
+      const arr = await r.json(); const seen = new Set(); if (!Array.isArray(arr)) throw new Error('Gamma: bad response');   // (not "no record")
+      for (const m of arr) { const c = compact(m); markets.set(c.id, { at: now, m: c }); seen.add(c.id); }
       return chunk.filter((id) => !seen.has(id));
-    };
+    });
     for (let i = 0; i < want.length; i += 40) {
       const chunk = want.slice(i, i + 40);
       try {
         const missing = await fetchChunk(chunk, false);            // Gamma leaves closed (resolved) markets out unless asked
         const gone = missing.length ? await fetchChunk(missing, true) : [];
         for (const id of gone) markets.set(id, { at: now, m: null });
-      } catch (e) { if (isAbort(e)) throw e; break; }   // keep whatever we had; the page renders Meridian-only info
+      } catch (e) {   // keep whatever we had; the page renders Meridian-only info
+        if (isAbort(e)) throw e;
+        const over = !e.status || e.status === 429; wait = Math.max(wait, e.wait || R.RETRY_MS); failed.push(...(over ? want.slice(i) : chunk));
+        if (e.status === 429) resume = Date.now() + wait;
+        if (over) break;
+      }
     }
+    return { failed: failed.filter((id) => !markets.has(id)), wait };
   };
 
   // ---------------------------------------------------------------- UMA oracle on Polygon
@@ -197,9 +221,8 @@
     let last;
     for (const url of R.RPCS) {
       try {
-        const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(calls), signal });
-        if (!r.ok) throw new Error('RPC ' + r.status);
-        const arr = await r.json(); if (!Array.isArray(arr)) throw new Error('RPC: bad response');
+        const arr = await within(signal, async (signal) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(calls), signal }); if (!r.ok) throw new Error('RPC ' + r.status); return r.json(); });
+        if (!Array.isArray(arr)) throw new Error('RPC: bad response');
         const byId = new Map(arr.map((x) => [x.id, x])); return calls.map((c) => byId.get(c.id) || {});
       } catch (e) { if (isAbort(e)) throw e; last = e; }
     }
@@ -261,15 +284,17 @@
   };
 
   // ---------------------------------------------------------------- loading + lookup
-  /** Fetch Polymarket records for these Meridian condition ids and, for the ones past their end or in resolution, the oracle request. */
-  R.load = async function (ids, { signal, deep = true, now = Date.now() } = {}) {
-    await R.markets(ids, { signal });
-    if (!deep) return;
+  /** Fetch Polymarket records for these Meridian condition ids and, for the ones past their end or in resolution, the oracle request.
+   *  Resolves with what R.markets could not read ({ failed, wait }). */
+  R.load = async function (ids, { signal, deep = true, now = U.now() } = {}) {
+    const read = await R.markets(ids, { signal });
+    if (!deep) return read;
     const need = ids.map(lc).map((id) => (markets.get(id) || {}).m).filter((m) => m && !m.closed && (m.uma || !m.acceptingOrders || (m.endAt && m.endAt < now) || (m.gameAt && m.gameAt < now)));
     if (need.length) await R.oracle(need, { signal });
     // games long past their start with no result and no proposal: were they played at all?
     const late = need.filter((m) => m.sport && m.gameAt && now - m.gameAt >= R.NO_RESULT_HOURS * 3600000 && !m.uma && !(R.leader(m) && R.leader(m).p >= R.DECIDED) && !R.feedStatus(m.period));
     if (late.length) await R.history(late, { signal, now });
+    return read;
   };
   R.get = (id) => { const m = markets.get(lc(id)); const km = kalshiMs.get(lc(id)); const o = oracles.get(lc(id)); const hv = hist.get(lc(id)); return { m: m && m.m ? m.m : km || (m ? m.m : undefined), o: o ? o.o : undefined, hv: hv ? hv.h : undefined, loaded: !!m || !!km }; };
   /** Which side of a Meridian question the source market resolved to: true = YES (Polymarket's first outcome, the one
@@ -312,7 +337,7 @@
    *  sale, a loss escaped by it): counted apart (cashed: cashedWon of them won, cashedLost lost), never as owed. lost:
    *  lost ones that were not cashed out.
    *  Returns { won, stake, stuck, stuckStake, oldestD, cashed, cashedWon, cashedLost, lost } */
-  R.owed = (q, now = Date.now()) => {
+  R.owed = (q, now = U.now()) => {
     const out = { won: 0, stake: 0, stuck: 0, stuckStake: 0, oldestD: 0, cashed: 0, cashedWon: 0, cashedLost: 0, lost: 0 };
     for (const p of q.op || []) {
       const st = R.predictionState(p.k);
@@ -386,13 +411,14 @@
     if (end && now >= end + 3 * H) return { code: 'awaiting', chip: ['awaiting result', 'amber'], main: 'Expected to end ' + cd(end) + ' · still trading on Kalshi', sub: 'Kalshi settles once the result is official · ' + asOf, at: end, m };
     return { code: 'trading', chip: ['open', 'accent'], main: 'Trading on Kalshi' + (end ? ' · expected to end ' + U.fmtDateTime(end) + ' (' + cd(end) + ')' : ''), sub: 'resolves on Kalshi, then on Meridian · ' + asOf, at: end, m };
   };
-  R.state = function (q, id, now = Date.now()) {
+  R.state = function (q, id, now = U.now()) {
     const { m, o, hv } = R.get(id);
     const cd = (t) => (t > now ? 'in ' + U.fmtCountdown(t - now) : U.fmtAgo(t));
     const live = (s) => (s === 1 ? '1 s' : s < 3600 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(s % 3600 ? 1 : 0) + ' h');
     if (q.settled) return { code: 'settled', chip: q.nd ? ['50/50', 'amber'] : q.yes ? ['YES', 'green'] : ['NO', 'red'], main: 'Settled on Meridian', sub: m && m.resolvedAt ? (m.kalshi ? 'Kalshi settled ' : 'Polymarket resolved ') + U.fmtDateTime(m.resolvedAt) : null, m, o };
     if (m && m.kalshi) return kalshiState(q, m, now, cd);
-    if (!m) return { code: 'unknown', chip: ['open', 'accent'], main: q.end ? (q.end > now ? 'Ends ' + cd(q.end) : 'Ended ' + cd(q.end)) : 'No end time', sub: m === null ? (/kalshi\.com/i.test(String(q.src || '')) ? 'a Kalshi market: the site reads Kalshi through the Predict snapshot, for the questions with Meridian bets (Kalshi does not answer browser requests from other sites)' : 'no Polymarket record for this question') : null, m, o };
+    const past = !!q.end && q.end <= now;
+    if (!m) return { code: 'unknown', chip: past ? ['ended', ''] : ['open', 'accent'], main: q.end ? (q.end > now ? 'Ends ' + cd(q.end) : 'Ended ' + cd(q.end)) : 'No end time', sub: m === null ? (/kalshi\.com/i.test(String(q.src || '')) ? 'a Kalshi market: the site reads Kalshi through the Predict snapshot, for the questions with Meridian bets (Kalshi does not answer browser requests from other sites)' : 'no Polymarket record for this question') : past ? 'what Polymarket says of it is not read yet' : null, m, o };
     // Meridian's listed end time often comes well before the market itself ends; that is what people mistake for
     // "resolution". It is a listed end, not a betting cutoff: Meridian has taken bets after it
     const meridianEnd = q.end && m.endAt && m.endAt - q.end > 3600000 ? 'Meridian end time ' + (q.end > now ? U.fmtDateTime(q.end) : U.fmtDate(q.end)) : null;
@@ -519,7 +545,7 @@
     const short = (a) => h('a', { href: R.POLYGONSCAN + a, target: '_blank', rel: 'noopener', title: a }, U.shortAddr(a, 6));
     row('Status', h('div', UI.chip(s.chip[0], s.chip[1]), ' ', s.main, s.sub ? h('div.xs.dim', s.sub) : null));
     if (m && m.kalshi) {
-      const k = m.kalshi, when = (t) => U.fmtDateTime(t) + (t > Date.now() ? ' · in ' + U.fmtCountdown(t - Date.now()) : ' · ' + U.fmtAgo(t)), c = (x) => (Number.isFinite(x) ? Math.round(x * 100) + '¢' : '—');
+      const k = m.kalshi, when = (t) => U.fmtDateTime(t) + (t > U.now() ? ' · in ' + U.fmtCountdown(t - U.now()) : ' · ' + U.fmtAgo(t)), c = (x) => (Number.isFinite(x) ? Math.round(x * 100) + '¢' : '—');
       row('Kalshi market', k.t || null);
       row('On Kalshi', ({ active: 'trading', closed: 'trading closed, result not determined yet', determined: 'result determined, settling', finalized: 'settled', settled: 'settled', inactive: 'trading paused', paused: 'trading paused', disputed: 'result under review', amended: 'result amended' }[k.st] || k.st || '—')
         + (m.closed && k.r ? ' · result ' + (k.r === 'scalar' && Number.isFinite(k.sv) ? 'a fair price, $' + k.sv.toFixed(2) + ' a contract' : String(k.r).toUpperCase()) : ''));
@@ -531,8 +557,8 @@
       row('Read', k.at ? 'with the Predict snapshot, ' + U.fmtAgo(k.at) + ' (every 30 minutes: Kalshi does not answer browser requests from other sites)' : 'with the Predict snapshot');
     } else if (m) {
       // the listed date is a deadline, not when the market closes: one still trading past it says so
-      row(m.listedEnd ? 'Deadline in the question' : 'Polymarket end date', m.endAt ? U.fmtDateTime(m.endAt) + (m.endAt > Date.now() ? ' · in ' + U.fmtCountdown(m.endAt - Date.now()) : ' · ' + U.fmtAgo(m.endAt) + (s.code === 'trading' ? ' · the market is still trading' : '')) + (m.listedEnd ? ' · Polymarket lists ' + U.fmtDateTime(m.listedEnd) + ', which is earlier' : '') + (s.code === 'postponed' || s.code === 'noresult' ? ' · only a placeholder for a game: the market runs until the result is in' : '') : '—');
-      if (m.gameAt) row('Fixture', U.fmtDateTime(m.gameAt) + (m.gameAt > Date.now() ? ' · in ' + U.fmtCountdown(m.gameAt - Date.now()) : ' · ' + U.fmtAgo(m.gameAt)) + (s.orig ? ' · re-dated: first listed for ' + U.fmtDate(s.orig) : ''));
+      row(m.listedEnd ? 'Deadline in the question' : 'Polymarket end date', m.endAt ? U.fmtDateTime(m.endAt) + (m.endAt > U.now() ? ' · in ' + U.fmtCountdown(m.endAt - U.now()) : ' · ' + U.fmtAgo(m.endAt) + (s.code === 'trading' ? ' · the market is still trading' : '')) + (m.listedEnd ? ' · Polymarket lists ' + U.fmtDateTime(m.listedEnd) + ', which is earlier' : '') + (s.code === 'postponed' || s.code === 'noresult' ? ' · only a placeholder for a game: the market runs until the result is in' : '') : '—');
+      if (m.gameAt) row('Fixture', U.fmtDateTime(m.gameAt) + (m.gameAt > U.now() ? ' · in ' + U.fmtCountdown(m.gameAt - U.now()) : ' · ' + U.fmtAgo(m.gameAt)) + (s.orig ? ' · re-dated: first listed for ' + U.fmtDate(s.orig) : ''));
       if (s.code === 'postponed' || s.code === 'noresult') {
         const hv = s.hv;
         row('Game status', s.feed ? 'Polymarket\'s game feed: ' + s.feed + (s.orig ? '; the fixture was moved from ' + U.fmtDate(s.orig) : '')

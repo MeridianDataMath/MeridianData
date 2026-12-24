@@ -52,13 +52,14 @@ const badWallets = new Set(), badConds = new Set();
 const keepWallet = (a) => isAddr(a) || (badWallets.add(a), false);
 const keepCond = (id) => isCond(id) || (badConds.add(id), false);
 
-// ---------------------------------------------------------------- Polymarket price at bet time
+// ---------------------------------------------------------------- the source market's price at bet time
 // The Predict API only exposes a question's source probability as it is now, so a real vig needs the price the mirrored
-// Polymarket market showed when the bet was placed. Meridian's conditionId is Polymarket's, so: Gamma API → the YES
-// outcome's CLOB token → CLOB price history around each bet → the last price at or before the bet (1- or 5-minute samples).
+// market showed when the bet was placed. For a question of Polymarket's (Meridian's conditionId is Polymarket's): Gamma API →
+// the YES outcome's token → the price history of Polymarket's Data API (polymarketAt). For one of Kalshi's (most of them
+// since 13 October 2026): the market's ticker in the question's source link → Kalshi's candles (kalshiMid).
 // Results persist in a cache file (data/cache/polymarket-prices.json, gitignored) so a run only fetches new predictions.
 const GAMMA = 'https://gamma-api.polymarket.com/markets';
-const CLOB_HISTORY = 'https://clob.polymarket.com/prices-history';
+const PM_HISTORY = 'https://data-api.polymarket.com/v2/prices-history';   // the CLOB's own /prices-history is gone since 11 December 2026 (HTTP 410)
 const cacheFile = args.includes('--cache') ? path.resolve(args[args.indexOf('--cache') + 1]) : path.join(root, 'data', 'cache', 'polymarket-prices.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The price cache, whole (an unreadable one reads as empty) */
@@ -72,13 +73,14 @@ const updateCache = (fields) => writeAtomic(cacheFile, JSON.stringify(Object.ass
 // minutes), and a host that let every try of a request run out is not asked again in this build: its parts are left to
 // the next one, named in health.failed, instead of holding up all the rest
 const silent = new Set();
-export async function getJson(url, tries = 3) {
+export async function getJson(url, tries = 3, none = null) {
   const { host } = new URL(url);
   for (let i = 0; ; i++) {
     if (silent.has(host)) throw new Error(host + ' does not answer');
     try {
       const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
       if (r.status === 429 || r.status >= 500) throw new Error('HTTP ' + r.status);
+      if (none && r.status === 404 && none.test(await r.text())) return { none: true };   // (none: the source's words for a thing it does not have, which is an answer, not a refusal)
       if (!r.ok) return null;
       return await r.json();
     } catch (e) { if (i >= tries - 1) { if (e && e.name === 'TimeoutError') silent.add(host); throw e; } await sleep(1500 * (i + 1)); }
@@ -98,39 +100,128 @@ export const cachedPrices = (n, c, order) => {
   if (Array.isArray(order) && order.length === c.p.length) return byId(order);
   return c.p.length === 1 && n.picks.length === 1 ? c.p : null;
 };
-/** Whether a prediction's price at bet is looked up (again): no entry, an entry that does not cover its legs, a combo kept
- *  by leg position only, or legs that came back without a price over 3 days ago (asked again until priced) */
-export const needsPrice = (n, c, now) => {
+/** Whether a prediction's price at bet is looked up (again): no entry, an entry that does not cover its legs, or legs
+ *  without a price that their source has not answered for yet (x: it has, and there is none to be had). A combo kept by
+ *  leg position only keeps the prices it has: it is from before 25 October 2026, and no source has that time minute by
+ *  minute any more (PM_REACH). */
+export const needsPrice = (n, c) => {
   if (!c || !Array.isArray(c.p) || c.p.length !== n.picks.length) return true;
   if (Array.isArray(c.ids)) { const ids = new Set(c.ids.map(lc)); if (!n.picks.every((k) => ids.has(lc(k.id)))) return true; }
-  else if (n.picks.length > 1) return true;
-  return !(c.p.every((p) => p != null) || (c.w && now - c.at < 3 * 86400000));
+  else if (n.picks.length > 1) return false;
+  return !(c.x || c.p.every((p) => p != null));
 };
-/** Combos kept by leg position from before the ids were kept are priced again this many a run, the newest first (their old
- *  prices stand until then): 250 add about two minutes to a build, which then still lands before the next deploy; all at
- *  once would take one build an hour */
-export const REPRICE_PER_RUN = 250;
-async function attachPricesAtBet(norms, apiOrder) {
+/** How old a bet may be for Polymarket's history to say its price: five-minute samples are kept for 60 days at least (and
+ *  one-minute ones for 7); older ones are half an hour or three hours apart, which is no price of a game under way */
+const PM_REACH = 62 * 86400000;
+/** Polymarket's YES price at a moment (seconds): its midpoint as last seen at or before it, exact for the last six days,
+ *  from the five-minute samples before that, where the ones around the bet are at most 5 points apart: in a game or a
+ *  15-minute market five minutes are long (of 281 bets priced by the minute before, one in 20 read 6 points off or more
+ *  from the sample alone, 1.5 with this rule, which drops one in eight). For a market without a sample in the 6 hours before,
+ *  the first of the 6 hours after. null: there is none; undefined: not known yet (the 6 hours are not over). Throws when
+ *  Polymarket refuses. */
+export async function polymarketAt(token, t, now = Date.now() / 1000) {
+  const H6 = 6 * 3600;
+  const ask = async (q) => { const j = await getJson(PM_HISTORY + '?token_id=' + encodeURIComponent(token) + '&' + q); if (!j || !Array.isArray(j.data)) throw new Error('Polymarket refused a price history'); return j.data.map((x) => ({ t: x.timestamp, p: Number(x.price), res: x.resolution_seconds })).filter((x) => x.p > 0 && x.p < 1); };
+  if (now - t < 6 * 86400) { const [x] = await ask('as_of=' + t); if (x && x.res < 300 && t - x.t <= H6) return x.p; }
+  // (a settled market's series ends with its payout, marked by a resolution of 0: no price)
+  const s = (await ask('start=' + (t - H6) + '&end=' + (t + H6))).filter((x) => x.res > 0 && x.res <= 300);
+  const before = s.filter((x) => x.t + 60 <= t).pop(), after = s.find((x) => x.t + 60 > t);   // a sample is taken within the minute it is stamped with
+  if (after && (!before || Math.abs(after.p - before.p) <= 0.05)) return (before || after).p;
+  return after || now - t > H6 ? null : undefined;
+}
+/** Kalshi's YES price at a bet (t in seconds): the middle of the best bid and ask at the end of the last candle that ended
+ *  at or before it. Kalshi writes a candle only for a minute in which something moved, so an older one still stands.
+ *  undefined: no candle; null: a book that says no price: a side empty (it reads 0 or 1), or the two further apart than
+ *  KALSHI_SPREAD: the middle is then further from what one pays than the vig it is to measure (about 4 points). Of 14,957
+ *  legs up to 24 December three in four stood 1 cent apart, 97 in 100 at most 5 and 99 in 100 at most 10; beyond 10 the
+ *  vig grew with the book (7 points at 15 cents, 16 above 40), so it measured the book, not the maker. */
+export function kalshiMid(candles, t) {
+  let c = null; for (const x of candles || []) if (x && x.end_period_ts <= t && (!c || x.end_period_ts > c.end_period_ts)) c = x;
+  if (!c) return undefined;
+  const close = (s) => kNum(s && (s.close_dollars != null ? s.close_dollars : s.close)), b = close(c.yes_bid), a = close(c.yes_ask);   // (its archive says close)
+  return b > 0 && a != null && a < 1 && a >= b && a - b <= KALSHI_SPREAD + 1e-9 ? (a + b) / 2 : null;
+}
+export const KALSHI_SPREAD = 0.1;
+/** Kalshi legs ({ k: ticker, t: seconds }) as the fewest requests it accepts (at most 100 markets, and 10,000 candles'
+ *  places over one window common to them), the newest bets first. look: how far before a bet the window begins, step: a
+ *  candle's length, both in seconds. */
+export function kalshiGroups(legs, look, step, markets = 100, places = 10000) {
+  const out = [];
+  for (const l of legs.slice().sort((a, b) => b.t - a.t)) {
+    const g = out[out.length - 1], n = g ? g.k.size + (g.k.has(l.k) ? 0 : 1) : 0;
+    if (g && n <= markets && n * (Math.ceil((g.to - l.t + look) / step) + 1) <= places) { g.k.add(l.k); g.from = l.t - look; g.legs.push(l); }
+    else out.push({ from: l.t - look, to: l.t, k: new Set([l.k]), legs: [l] });
+  }
+  return out;
+}
+/** What a Kalshi ticker is about, as Polymarket's match keys are: the event without the series, so that a game's winner,
+ *  total and both-teams-to-score are one match (KXEPLGAME-, KXEPLTOTAL- and KXEPLBTTS-26DEC26TOTBOU); with the series
+ *  (after a dash) where the event is only a date or a year (KXBTCD-26DEC2417, KXNFLDPOTY-27). */
+export const kalshiKey = (ticker) => { const [series, ev = ''] = String(ticker).split('-'); return 'k' + (/^(\d\d)?((JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d\d)?)?(H?\d{2,4})?$/.test(ev) ? series + '-' + ev : ev); };
+/** Whether a Kalshi leg and a Polymarket leg are known to be about different things: when one is a match and the other is
+ *  not. Each source names its matches its own way (a date and letters, an event's number), so two matches, or two other
+ *  questions (a cup's winner on both), can be the same thing without a key in common. */
+const apart = (kal, pol) => { const game = /(^| )g/.test(pol.event || ''); return kal.event.includes('-') ? game : !game && pol.cat !== 'Sports'; };
+/** At most this long a build asks Kalshi for prices (ms), and at most this many questions are looked up for their ticker:
+ *  a backlog is worked off over the next builds, the newest bets first */
+const KALSHI_MS = 60000, LINKS_PER_RUN = 1000;
+/** Kalshi's words for a market it does not have (its 404 for an address that is gone names no market) */
+const NO_MARKET = /market[^"]*not.found/i;
+/** Kalshi's price at each leg's bet, as l.v (null: it has none; undefined: not asked, or not answered): at most three
+ *  requests a second, for `ms` in all (stat: how many were asked and refused). Throws when Kalshi does not answer, or
+ *  refuses five in a row or half of them; what it did answer stands. */
+async function kalshiAt(legs, ms, stat) {
+  const until = Date.now() + ms, HOUR = 3600; let last = 0, row = 0;
+  const get = async (url) => {
+    await sleep(Math.max(0, last + 340 - Date.now())); last = Date.now(); stat.asked++;
+    // (an answer in another form than these is no answer: "no price" is only what Kalshi said)
+    const a = await getJson(url, 3, NO_MARKET), j = a && (a.markets || a.candlesticks || a.market_settled_ts || a.none) ? a : null; if (j) row = 0; else { row++; stat.bad++; }
+    if (row >= 5) throw new Error('Kalshi refused five requests in a row');
+    return j;
+  };
+  const read = async (groups, step, url, candles) => {
+    for (const g of groups) {
+      if (Date.now() > until) return;
+      const j = await get(url(g) + 'start_ts=' + g.from + '&end_ts=' + g.to + '&period_interval=' + step / 60);
+      if (j) for (const l of g.legs) { const c = candles(j, l); l.v = c ? kalshiMid(c, l.t) : undefined; l.step = c ? step : 0; }
+    }
+  };
+  // minute by minute from an hour before the bet; for a market that did not move in it, hour by hour over the week before
+  const both = async (list, group, url, candles) => {
+    await read(group(list, HOUR, 60), 60, url, candles);
+    const quiet = list.filter((l) => l.step === 60 && l.v === undefined);
+    await read(group(quiet, 7 * 86400, HOUR), HOUR, url, candles);
+    for (const l of quiet) if (l.step === HOUR && l.v === undefined) l.v = null;
+  };
+  // markets settled some weeks ago are only in Kalshi's archive (its own cutoff says from when), one market a request. One
+  // that is in neither is asked for again for a week after the bet (the slip may be Kalshi's); after that it has no price
+  let cutoff = 0;
+  if (legs.some((l) => l.done && Date.now() - l.done > 14 * 86400000)) { const c = await get(KALSHI_OLD + '/cutoff'); cutoff = (c && kTime(c.market_settled_ts)) || 0; }
+  const live = legs.filter((l) => !(l.done && l.done < cutoff));
+  await both(live, kalshiGroups, (g) => KALSHI + '/candlesticks?market_tickers=' + [...g.k].join(',') + '&', (j, l) => { const m = (j.markets || []).find((x) => String(x.market_ticker).toUpperCase() === l.k); return m && (m.candlesticks || []); });
+  const old = legs.filter((l) => !live.includes(l) || l.step === 0), byMarket = (list, look, step) => { const by = new Map(); for (const l of list) { if (!by.has(l.k)) by.set(l.k, []); by.get(l.k).push(l); } return [...by.values()].flatMap((x) => kalshiGroups(x, look, step, 1, 5000)).sort((a, b) => b.to - a.to); };
+  await both(old, byMarket, (g) => KALSHI_OLD + '/markets/' + [...g.k][0] + '/candlesticks?', (j, l) => j.candlesticks || (Date.now() / 1000 - l.t > 7 * 86400 ? [] : null));
+  if (stat.bad && stat.bad * 2 >= stat.asked) throw new Error('Kalshi refused ' + stat.bad + ' of ' + stat.asked + ' requests');
+}
+/** Each prediction's prices at its bet (P.applyAtBet), from the cache or their source; { polymarket, kalshi }: why that
+ *  source gave none, if so (both null: all is well). */
+export async function attachPricesAtBet(norms, apiOrder, { kalshiMs = KALSHI_MS, links = LINKS_PER_RUN } = {}) {
   const orderOf = (n) => (apiOrder ? apiOrder.get(n.id) : null);   // the API's leg order, for entries kept by position (cachedPrices)
   const cache = Object.assign({ v: 1, tokens: {}, preds: {} }, readCache());
   cache.tokens = Object.assign(dict(), cache.tokens); cache.preds = Object.assign(dict(), cache.preds);
   const save = () => updateCache({ v: cache.v || 1, tokens: cache.tokens, preds: cache.preds });
   const now = Date.now();
-  // 1. which predictions still need prices (every leg cached = done; legs that came back null are retried every 3 days until
-  // priced, and at once if they were looked up before the windows were split (w: their history request spanned over 15
-  // days, which the CLOB refuses))
+  // 1. which predictions still need prices, the newest bets first (one of the last minutes waits for the next build: its
+  // source may not have that minute yet)
   // a single leg kept by position has only one place: it takes its id at once
   for (const n of norms) { const c = cache.preds[n.id]; if (c && Array.isArray(c.p) && !Array.isArray(c.ids) && n.picks.length === 1 && c.p.length === 1) c.ids = [n.picks[0].id]; }
-  const need = norms.filter((n) => needsPrice(n, cache.preds[n.id], now));
-  const byPosition = (n) => { const c = cache.preds[n.id]; return !!c && Array.isArray(c.p) && !Array.isArray(c.ids) && c.p.length === n.picks.length; };
-  const legacy = need.filter(byPosition).sort((a, b) => b.t - a.t);
-  const todo = need.filter((n) => !byPosition(n)).concat(legacy.slice(0, REPRICE_PER_RUN));
-  console.log(`  predict: price-at-bet cache ${Object.keys(cache.preds).length} predictions, ${todo.length} to look up${legacy.length ? ` (${Math.min(legacy.length, REPRICE_PER_RUN)} of the ${legacy.length} combos kept by leg position priced again)` : ''}`);
+  const todo = norms.filter((n) => now - n.t > 3 * 60000 && needsPrice(n, cache.preds[n.id])).sort((a, b) => b.t - a.t);
+  console.log(`  predict: price-at-bet cache ${Object.keys(cache.preds).length} predictions, ${todo.length} without all their prices`);
   // 2. YES-token ids from Gamma for the conditions involved (closed markets need a second pass with closed=true)
   // (also the match each market belongs to, so combos with legs on the same match can be told apart; evv 2: the match
   // keys below, so a token cached with the older bare event id is looked up once more)
   const condIds = Array.from(new Set(norms.flatMap((n) => n.picks.map((k) => k.id)).filter(isCond)));   // they go into the URL as they are
-  const needTok = condIds.filter((id) => { const t = cache.tokens[id]; return !t || t.evv !== 2 || (!t.yes && now - t.at > 7 * 86400000); });
+  const needTok = condIds.filter((id) => { const t = cache.tokens[id]; return !t || t.evv !== 2 || (!t.yes && !t.k && now - t.at > 7 * 86400000); });
   // a failed request stops the lookups for this run and keeps what came back: the rest is asked again next run, and the
   // prices below still apply (a throw here would leave every prediction without its vig)
   let tokFailed = false;
@@ -138,10 +229,10 @@ async function attachPricesAtBet(norms, apiOrder) {
     const chunk = needTok.slice(i, i + 40); const seen = new Set();
     for (const closed of [false, true]) {
       const rest = chunk.filter((id) => !seen.has(id)); if (!rest.length) break;
-      let arr = null;
-      try { arr = await getJson(GAMMA + '?limit=' + rest.length + (closed ? '&closed=true' : '') + '&' + rest.map((id) => 'condition_ids=' + id).join('&')); }
-      catch (e) { console.warn('  predict: Gamma market lookup failed, the rest is asked again next run:', e.message); tokFailed = true; break; }
-      for (const m of Array.isArray(arr) ? arr : []) {
+      let arr = null;   // (a refusal, null, is not "Polymarket does not have them": that would leave them without a price for a week)
+      try { arr = await getJson(GAMMA + '?limit=' + rest.length + (closed ? '&closed=true' : '') + '&' + rest.map((id) => 'condition_ids=' + id).join('&')); if (!Array.isArray(arr)) throw new Error('refused'); }
+      catch (e) { console.warn('  predict: Gamma market lookup failed, the rest is asked again next run:', e.message); tokFailed = e; break; }
+      for (const m of arr) {
         let toks = []; try { toks = JSON.parse(m.clobTokenIds || '[]'); } catch (_) {}
         const id = String(m.conditionId || '').toLowerCase(); if (!isCond(id)) continue; seen.add(id);
         const e0 = m.events && m.events[0];
@@ -155,50 +246,48 @@ async function attachPricesAtBet(norms, apiOrder) {
       }
       await sleep(150);
     }
-    if (!tokFailed) for (const id of chunk) if (!seen.has(id)) cache.tokens[id] = Object.assign({ yes: null }, cache.tokens[id], { ev: null, evv: 2, at: now });
+    if (!tokFailed) for (const id of chunk) if (!seen.has(id)) cache.tokens[id] = Object.assign({ yes: null }, cache.tokens[id], { ev: null, evv: 2, at: now, k: undefined });
   }
-  for (const n of norms) for (const k of n.picks) { const t = k.id && cache.tokens[k.id]; k.event = t && t.ev ? t.ev : null; }
-  if (!todo.length) { for (const n of norms) P.applyAtBet(n, cachedPrices(n, cache.preds[n.id], orderOf(n))); save(); return; }
-  // 3. history requests per condition covering its new bets, then the last price at or before each bet
-  const byCond = dict();
-  for (const n of todo) n.picks.forEach((k, i) => { if (k.id && cache.tokens[k.id] && cache.tokens[k.id].yes) (byCond[k.id] || (byCond[k.id] = [])).push({ n, i }); });
-  const conds = Object.keys(byCond); let done = 0, lastLog = Date.now(), next = 0;
-  const failedPred = new Set();   // a history request that failed (not one Polymarket refused): its predictions are asked again next run
-  const oneCondition = async (id) => {
-    // one request per run of bets within 2 days 17 h, so that with the 6 h before and the hour after it spans 3 days at most
-    // and gets one-minute samples (a longer one got five-minute samples: a bet's price then depended on which other bets
-    // were looked up in the same run; and the CLOB refuses any window over 15 days)
-    const sorted = byCond[id].slice().sort((a, b) => a.n.t - b.n.t); const groups = [];
-    for (const l of sorted) { const g = groups[groups.length - 1]; if (g && l.n.t - g[0].n.t <= 3 * 86400000 - 7 * 3600000) g.push(l); else groups.push([l]); }
-    for (const legs of groups) {
-      const times = legs.map((l) => l.n.t);
-      const from = Math.floor(Math.min(...times) / 1000) - 6 * 3600, to = Math.floor(Math.max(...times) / 1000) + 3600;
-      const fidelity = (to - from) / 86400 <= 3 ? 1 : 5;
-      let hist = [];
-      try { const j = await getJson(CLOB_HISTORY + '?market=' + encodeURIComponent(cache.tokens[id].yes) + '&startTs=' + from + '&endTs=' + to + '&fidelity=' + fidelity); if (!j) console.warn('  predict: history refused for', id.slice(0, 12), from, to); hist = (j && j.history) || []; }
-      catch (e) { console.warn('  predict: history failed for', id.slice(0, 12), e.message); for (const { n } of legs) failedPred.add(n.id); }
-      for (const { n, i } of legs) {
-        const t = n.t / 1000; let best = null;
-        for (const h of hist) { if (h.t <= t) best = h; else break; }                         // last sample at or before the bet
-        if (!best) best = hist.find((h) => h.t > t && h.t - t < 6 * 3600) || null;             // else the first one within 6 h after
-        n.picks[i].priceAtBet = best ? Number(best.p) : null;
-      }
+  // a question Gamma does not have mirrors a market of Kalshi's: its ticker is in the question's source link (k; no: the
+  // question's YES is that market's NO), and says which match it is on
+  const why = { polymarket: null, kalshi: null };
+  const noTok = Array.from(new Set(todo.flatMap((n) => n.picks.map((k) => k.id)))).filter((id) => { const t = cache.tokens[id]; return t && !t.yes && t.k === undefined; }).slice(0, links);
+  try {
+    for (let i = 0; i < noTok.length; i += 25) {
+      const pg = await P.conditions({ conditionIds: noTok.slice(i, i + 25), first: 25 });
+      for (const c of pg.nodes || []) { const src = P.compactQuestion(c).src, k = kalshiTicker(src), t = cache.tokens[c.conditionId]; if (t) Object.assign(t, { k }, k ? { ev: kalshiKey(k) } : {}, k && /[?&]op_order_side=no\b/i.test(src) ? { no: 1 } : {}); }
     }
-    done++;
-    if (Date.now() - lastLog > 10000) { lastLog = Date.now(); console.log(`  predict: price history ${done}/${conds.length} conditions`); }
-  };
-  // a few requests in flight, ~8/s overall; the CLOB answered 5/s sequential bursts without complaint
-  await Promise.all(Array.from({ length: 3 }, async () => { while (next < conds.length) { const id = conds[next++]; await oneCondition(id); await sleep(250); } }));
-  // 4. record, apply, save. A leg without a price is kept as such (asked again after 3 days) only when Polymarket answered:
-  // a failed history request, or a market whose token lookup failed this run, leaves its predictions to the next run
-  const unasked = (n) => failedPred.has(n.id) || n.picks.some((k) => isCond(k.id) && !cache.tokens[k.id]);
-  const runOnly = new Map(todo.filter(unasked).map((n) => [n.id, n.picks.map((k) => (k.priceAtBet == null ? null : k.priceAtBet))]));   // this run's prices still count
-  for (const n of todo) if (!runOnly.has(n.id)) cache.preds[n.id] = { p: n.picks.map((k) => (k.priceAtBet == null ? null : Math.round(k.priceAtBet * 10000) / 10000)), ids: n.picks.map((k) => k.id), at: now, w: 1 };
-  for (const n of norms) P.applyAtBet(n, runOnly.get(n.id) || cachedPrices(n, cache.preds[n.id], orderOf(n)));
-  if (runOnly.size) console.warn(`  predict: ${runOnly.size} predictions not cached (a Polymarket request failed): asked again next run`);
+  } catch (e) { why.kalshi = e; }
+  const tok = (k) => (k.id && cache.tokens[k.id]) || {};
+  for (const n of norms) for (const k of n.picks) k.event = tok(k).ev || null;
+  // a combo with legs from both sources counts as one on different matches only where that is known
+  for (const n of norms) { const kal = n.picks.filter((k) => tok(k).k), pol = n.picks.filter((k) => !tok(k).k); if (kal.length && pol.length && P.applyAtBet(n, null).sameEvent === false && !kal.every((a) => pol.every((b) => apart(a, b)))) for (const k of pol) k.event = null; }
+  // 3. the price of every leg that has none yet, from the source its question mirrors
+  const legs = [];   // t: the bet's time in seconds, y: Polymarket's token, k: Kalshi's ticker, v: the answer
+  for (const n of todo) {
+    const have = cachedPrices(n, cache.preds[n.id], orderOf(n));
+    n.picks.forEach((k, i) => { const t = tok(k); if ((!have || have[i] == null) && (t.k || (t.yes && now - n.t < PM_REACH))) legs.push({ n, i, t: Math.floor(n.t / 1000), y: t.yes, k: t.k, done: k.settledAt }); });
+  }
+  const pm = legs.filter((l) => l.y), kal = legs.filter((l) => !l.y); let next = 0, asked = 0, bad = 0, row = 0; const stat = { asked: 0, bad: 0 };
+  // Polymarket: a few requests in flight, about 8 a second (it takes 20); after 20 refusals in a row it is left alone
+  const lane = async () => { while (next < pm.length && row < 20) { const l = pm[next++]; asked++; try { l.v = await polymarketAt(l.y, l.t); row = 0; } catch (e) { bad++; row++; why.polymarket = e; } await sleep(250); } };
+  await Promise.all([lane(), lane(), lane(), kal.length ? kalshiAt(kal, kalshiMs, stat).catch((e) => { why.kalshi = e; }) : null]);
+  if (bad * 2 < asked) why.polymarket = null;   // a few of many: only those bets wait for the next build
+  if (tokFailed) why.polymarket = tokFailed;
+  // 4. record, apply, save. A price is kept for good. A source that answered without one is not asked again once every leg
+  // of the prediction is answered (x); what was refused or not reached is asked again next run, and takes nothing away
+  const byPred = new Map(); for (const l of legs) { if (!byPred.has(l.n)) byPred.set(l.n, []); byPred.get(l.n)[l.i] = l; }
+  for (const [n, ls] of byPred) {
+    if (!ls.some((l) => l && l.v !== undefined)) continue;
+    const have = cachedPrices(n, cache.preds[n.id], orderOf(n));
+    const p = n.picks.map((k, i) => { const l = ls[i], v = l && l.v != null ? (tok(k).no ? 1 - l.v : l.v) : have ? have[i] : null; return v == null ? null : Math.round(v * 10000) / 10000; });
+    cache.preds[n.id] = Object.assign({ p, ids: n.picks.map((k) => k.id), at: now, w: 1 }, p.includes(null) && p.every((x, i) => x != null || (ls[i] && ls[i].v === null)) ? { x: 1 } : {});
+  }
+  for (const n of norms) { P.applyAtBet(n, cachedPrices(n, cache.preds[n.id], orderOf(n))); n.kalshi = n.picks.some((k) => k.priceAtBet != null && !!tok(k).k); }
   save();
-  const got = norms.filter((n) => n.vig != null).length;
-  console.log(`  predict: price-at-bet ready for ${got}/${norms.length} predictions (${conds.length} history requests)`);
+  const got = norms.filter((n) => n.vig != null).length, left = kal.filter((l) => l.v === undefined).length;
+  console.log(`  predict: price-at-bet ready for ${got}/${norms.length} predictions (${asked} legs asked of Polymarket, ${bad} refused; ${kal.length - left} of ${kal.length} of Kalshi, ${stat.asked} requests, ${stat.bad} refused${left ? ', the rest in the next builds' : ''})`);
+  return why;
 }
 
 // ---------------------------------------------------------------- when each prediction settled
@@ -650,6 +739,7 @@ export const compactMatch = (p) => ({ n: p.name || null, t: p.startTime ? Date.p
 // ask Kalshi (its API answers 403 to other sites' pages), so the snapshot carries each one's state, result, prices and
 // times (row.k), read by the market ticker in the question's source link (op_market_ticker) ----
 export const KALSHI = 'https://api.elections.kalshi.com/trade-api/v2/markets';
+const KALSHI_OLD = 'https://api.elections.kalshi.com/trade-api/v2/historical';
 export const kalshiTicker = (src) => { const m = /[?&]op_market_ticker=([A-Za-z0-9._-]+)/.exec(String(src || '')); return m ? m[1].toUpperCase() : null; };
 const kNum = (v) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 const kTime = (v) => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : null; };
@@ -864,19 +954,20 @@ async function readCashOf(addr, budget, first, kept) {
   const balances = lastDay ? mergeBalances(cashBalances(bh.nodes, since, false), kept.bh) : cashBalances(bh.nodes, from);
   return { used, cut: xf.cut || bh.cut, entry: { v: 2, at: Date.now(), xf: transfers, bh: balances, more: xf.capped || (merge && kept.more) || undefined } };
 }
+/** { cache: every wallet's cash as last read, failed: why, when not one of the wallets asked now could be read } */
 async function readCash(active, first) {
-  let cache = dict();
+  let cache = dict(), failed = null;
   try { Object.assign(cache, JSON.parse(fs.readFileSync(cashFile, 'utf8')).w || {}); } catch (_) {}
   let used = 0, read = 0;
   for (const a of cashPlan(active, cache, Date.now(), CASH_BUDGET)) {
     if (used >= CASH_BUDGET) break;
     try { const r = await readCashOf(a, CASH_BUDGET - used, first[a], cache[a]); used += r.used; if (!r.cut) { cache[a] = r.entry; read++; } }
-    catch (e) { used++; console.warn('  predict: the cash of', a, 'failed:', e.message); }
+    catch (e) { used++; failed = e; console.warn('  predict: the cash of', a, 'failed:', e.message); }
   }
   try { writeAtomic(cashFile, JSON.stringify({ v: 1, w: cache })); }
   catch (e) { console.warn('  predict: the cash cache was not saved:', e.message); }
   console.log(`  predict: cash of ${read} wallets read (${used} requests), ${Object.keys(cache).length} kept, ${cashPlan(active, cache, Date.now(), Infinity).length} left for later builds`);
-  return cache;
+  return { cache, failed: read ? null : failed };
 }
 
 // ---------------------------------------------------------------- payouts
@@ -1049,6 +1140,12 @@ async function checkExchange(agg, all, trades, skip, readStart) {
   console.log(`  predict: PnL compared with the exchange's for ${res.checked} of ${wallets.length} wallets, ${res.off.length} off` + (missed.length ? `; no answer for ${missed.map((a) => a.slice(0, 8)).join(', ')}` : ''));
   return res;
 }
+/** How many predictions a read may lack against the exchange's count without being called incomplete: some arrive while it
+ *  is read, some the API files late */
+const MISSING_OK = 10;
+/** How many questions of settled bets the question list holds beside those with money on them. A number of their own: the
+ *  open ones took up more of a common 1,200 every month and left the settled ones a few days */
+const SETTLED_QUESTIONS = 1000;
 async function buildPredict() {
   const t0 = Date.now();
   const toSec = Math.floor(Date.now() / 1000);
@@ -1087,8 +1184,13 @@ async function buildPredict() {
   // a prediction that settled while the indexer lagged (its settledAt older than the last read − 1 h) is in neither read,
   // nor among the kept ones (it was open then): fewer than the API counts, beyond what the last full read already lacked,
   // reads everything now rather than publish without them until the next day's full read
-  const short = probe - preLaunch - raw.length;
-  if (!full && !limit && preLaunchOk && short > ((rawCache && rawCache.short) || 0) + 10) { console.warn(`  predict: ${short} fewer predictions than the API counts after reading only what changed: reading everything again`); raw = await readAll(); full = true; }
+  const short = () => probe - preLaunch - raw.length;
+  if (!full && !limit && preLaunchOk && short() > ((rawCache && rawCache.short) || 0) + MISSING_OK) { console.warn(`  predict: ${short()} fewer predictions than the API counts after reading only what changed: reading everything again`); raw = await readAll(); full = true; }
+  // a full read that lacks some is made once more, and what either of the two saw counts (the indexer was behind, or a page came short)
+  if (full && !limit && preLaunchOk && short() > MISSING_OK) { console.warn(`  predict: ${short()} fewer predictions than the API counts after reading everything: once more`); const was = raw, again = await readAll(); raw = mergeRaw({}, was.concat(again)); raw.truncated = was.truncated || again.truncated; }
+  // still missing: published (a count that stays off must not stop every build), counted, and named beyond a few
+  const missing = limit || !preLaunchOk ? null : Math.max(0, short());
+  if (missing > MISSING_OK) lost('predictions', new Error(`${missing} of ${probe - preLaunch}`), 'predictions the exchange counts are missing');
   // an incomplete history would publish wrong totals for everyone: better no new snapshot (the previous one stays live)
   if (raw.truncated && !limit) { console.error('predict: a time window hit its page cap, so the history is incomplete; not writing a snapshot (raise windows or maxPagesPerWindow)'); process.exit(1); }
   // a prediction whose predictor or counterparty is not an address is left out whole, so every wallet the aggregates list
@@ -1109,7 +1211,11 @@ async function buildPredict() {
   if (taken.length) P.markTokenClaims(norms.map((n) => Object.assign({}, n)).concat(taken));
   // each prediction's legs in the API's order as read (P.norm sorts them): what prices kept by position were stored in
   const apiOrder = new Map(raw.map((x) => [x && x.predictionId, ((x && x.pickConfig && x.pickConfig.picks) || []).map((k) => k.conditionId)]));
-  try { await attachPricesAtBet(norms, apiOrder); } catch (e) { lost('prices', e, 'price-at-bet lookup failed, vig will be missing for new predictions'); }
+  try {
+    const why = await attachPricesAtBet(norms, apiOrder);
+    if (why.polymarket) lost('prices', why.polymarket, 'Polymarket gave no prices at the bets, their vig will be missing');
+    if (why.kalshi) lost('kalshi-prices', why.kalshi, 'Kalshi gave no prices at the bets, their vig will be missing');
+  } catch (e) { lost('prices', e, 'price-at-bet lookup failed, vig will be missing for new predictions'); }
   try { await attachDecidedAt(norms); } catch (e) { lost('settlement-times', e, 'settlement times failed, the page estimates them'); }
   // the secondary market: every trade, tied to its pick configuration and side through the predictions' position tokens,
   // with the verdict (value per token) where it is in, so PnL can follow the tokens rather than the original bettor
@@ -1164,20 +1270,20 @@ async function buildPredict() {
     for (const k of n.picks) { if (!seenQ.has(k.id)) { seenQ.add(k.id); if (keepCond(k.id)) withOi.push(rowOf(k)); } }
   }
   const questionsLive = withOi.length;   // questions with money still on them; the rest of the list is the questions of the most recently settled predictions
-  // … and the questions of predictions settled (decided) in the last 30 days, newest settlement first, up to 1,200 rows
-  // in all, so "Settled" shows what people bet on; dated by the settlement, not by when a winner claimed. The cap usually
-  // cuts the 30-day window to a few days: recentFrom says how far back it reaches (the settlement of the last prediction
-  // taken, or the window's start when the cap was not reached)
+  // … and the questions of predictions settled (decided) in the last 30 days, newest settlement first, up to
+  // SETTLED_QUESTIONS of them, so "Settled" shows what people bet on; dated by the settlement, not by when a winner
+  // claimed. The cap usually cuts the 30-day window to some days: recentFrom says how far back it reaches (the settlement
+  // of the last prediction taken, or the window's start when the cap was not reached)
   const settledAt = (n) => P.decidedAt(n) || 0;
   const cutoff30 = Date.now() - 30 * 86400000;
   const recent = qNorms.filter((n) => n.decided && settledAt(n) > cutoff30).sort((a, b) => settledAt(b) - settledAt(a));
   let recentFrom = null;
   for (const n of recent) {
-    if (withOi.length >= 1200) break;
+    if (withOi.length - questionsLive >= SETTLED_QUESTIONS) break;
     recentFrom = settledAt(n);
     for (const k of n.picks) { if (!seenQ.has(k.id)) { seenQ.add(k.id); if (keepCond(k.id)) withOi.push(rowOf(k)); } }
   }
-  if (withOi.length < 1200) recentFrom = cutoff30;   // the 30-day window, not the cap, set the limit
+  if (withOi.length - questionsLive < SETTLED_QUESTIONS) recentFrom = cutoff30;   // the 30-day window, not the cap, set the limit
   for (const q of withOi) { const a = act[q.id]; q.n = a ? a.n : 0; q.b = a ? a.b : 0; q.s = a ? r2(a.s) : 0; q.l = a ? a.l : null; q.by = a ? a.by : 0; q.bn = a ? a.bn : 0; q.u = a ? a.u : 0; q.sw = a ? r2(a.sw) : 0; }   // sw: bettor stake ever placed on the question
   // the rows taken from predictions carry no source link and no volume: Meridian's API has both (by condition id)
   const byQid = new Map(withOi.map((q) => [String(q.id).toLowerCase(), q]));
@@ -1259,8 +1365,7 @@ async function buildPredict() {
       if (check.off.length) lost('exchange check', new Error(check.off.map((x) => `${x.address.slice(0, 8)} ${x.site} here, ${x.exchange} there`).join('; ')), 'PnL differs from the exchange\'s');
     } catch (e) { console.warn('predict: the comparison with the exchange failed:', e && e.message); }
   }
-  const out = { builtAt: Date.now(), source: process.env.GITHUB_ACTIONS ? 'github-actions' : 'pc', fromSec: P.LAUNCH_SEC, predictions: norms.length, apiTotal: probe, preLaunch, oiFrom, relayFee, competitions, questionsFile: 'predict-questions.json', questions: counts ? { all: counts.all.totalCount, open: counts.open.totalCount, settled: counts.settled.totalCount } : null, agg, recentFrom, trades, tradesTotal: trades.total || trades.length, durationMs: Date.now() - t0, requests: P.stats.requests, retries: P.stats.retries, health: { complete, failed: Array.from(new Set(failed)), check } };
-  fs.writeFileSync(path.join(outDir, 'predict.json'), JSON.stringify(out));
+  const out = { builtAt: Date.now(), source: process.env.GITHUB_ACTIONS ? 'github-actions' : 'pc', fromSec: P.LAUNCH_SEC, predictions: norms.length, apiTotal: probe, preLaunch, oiFrom, relayFee, competitions, questionsFile: 'predict-questions.json', questions: counts ? { all: counts.all.totalCount, open: counts.open.totalCount, settled: counts.settled.totalCount } : null, agg, recentFrom, trades, tradesTotal: trades.total || trades.length, durationMs: Date.now() - t0, requests: P.stats.requests, retries: P.stats.retries, health: { complete, missing, failed, check } };
   // the questions with money on them, the matches they belong to, Meridian's Hot lists and tags: more than half of what
   // predict.json held, and only the Questions page and a prediction's leg links read them (P.loadQuestions)
   fs.writeFileSync(path.join(outDir, 'predict-questions.json'), JSON.stringify({ builtAt: out.builtAt, questionsWithOi: withOi, matches, hot, tags }));
@@ -1268,8 +1373,6 @@ async function buildPredict() {
   const ideas = P.ideas(norms, agg);
   fs.writeFileSync(path.join(outDir, 'predict-ideas.json'), JSON.stringify(Object.assign({ builtAt: out.builtAt, criteria: P.IDEAS }, ideas)));
   console.log(`  predict: ${ideas.bettors.length} winning bettors, ${ideas.ideas.length} open ideas`);
-  // a few hundred bytes the site's status page can read without the 1 MB snapshot
-  fs.writeFileSync(path.join(outDir, 'predict-status.json'), JSON.stringify({ builtAt: out.builtAt, source: out.source, predictions: norms.length, apiTotal: probe, preLaunch, bettors: agg.bettors.length, makers: P.splitMakers(agg.makers).makers.length, questions: withOi.length, questionsLive, recentFrom, vigCoverage: agg.vig.coverage.withAtBet, vigTotal: agg.vig.coverage.total, vigClean: agg.vig.coverage.clean, vigSameEvent: agg.vig.coverage.sameEvent, selfMatched: agg.totals.selfMatched || 0, trades: trades.length, tradesMapped: trades.filter((t) => t.pc).length, requests: P.stats.requests, retries: P.stats.retries, durationMs: out.durationMs, health: out.health }));
   // one file per wallet (bettor or maker) so a bettor page works without API access; makers keep their latest 600
   const byWallet = dict();
   for (const n of norms) for (const a of [n.predictor, n.counterparty]) if (keepWallet(a)) (byWallet[a] || (byWallet[a] = [])).push(n);
@@ -1287,8 +1390,9 @@ async function buildPredict() {
       const ts = list.map((n) => n.t).concat((tradesOf[a] || []).map((t) => t.t || 0)).filter((t) => t > 0);
       active[a] = ts.length ? Math.max(...ts) : 0; first[a] = ts.length ? Math.min(...ts) : null;
     }
-    cash = await readCash(active, first);
-  } catch (e) { lost('cash', e, 'wallet cash failed, the files go out without it'); }
+    const r = await readCash(active, first); cash = r.cache;
+    if (r.failed) throw r.failed;
+  } catch (e) { lost('cash', e, 'wallet cash failed, the files go out with what was read before'); }
   let files = 0;
   for (const [addr, list] of Object.entries(byWallet)) {
     list.sort((a, b) => b.t - a.t || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));   // same second: by id, so an unchanged file stays the same file
@@ -1335,13 +1439,19 @@ async function buildPredict() {
   for (const n of norms) { if (!isPid(n.id)) continue; const k = n.id.slice(2, 4).toLowerCase(); (shards[k] || (shards[k] = dict()))[n.id.toLowerCase()] = Object.assign(P.slim(n), agg.soldOf(n)); slips++; }
   for (const [k, list] of Object.entries(shards)) fs.writeFileSync(path.join(sdir, k + '.json'), JSON.stringify({ slips: list }));
   console.log(`  predict: ${slips} slips in ${Object.keys(shards).length} files`);
+  // these two last, when no part can fail any more: their health.failed names every one that did (written before the
+  // wallet files, they never named the wallets' cash or tax rows)
+  out.health.failed = Array.from(new Set(failed));
+  fs.writeFileSync(path.join(outDir, 'predict.json'), JSON.stringify(out));
+  // a few hundred bytes the site's status page can read without the 1 MB snapshot
+  fs.writeFileSync(path.join(outDir, 'predict-status.json'), JSON.stringify({ builtAt: out.builtAt, source: out.source, predictions: norms.length, apiTotal: probe, preLaunch, bettors: agg.bettors.length, makers: P.splitMakers(agg.makers).makers.length, questions: withOi.length, questionsLive, recentFrom, vigCoverage: agg.vig.coverage.withAtBet, vigTotal: agg.vig.coverage.total, vigClean: agg.vig.coverage.clean, vigSameEvent: agg.vig.coverage.sameEvent, selfMatched: agg.totals.selfMatched || 0, trades: trades.length, tradesMapped: trades.filter((t) => t.pc).length, requests: P.stats.requests, retries: P.stats.retries, durationMs: out.durationMs, health: out.health }));
   if (badWallets.size) console.warn(`  predict: skipped ${badWallets.size} wallet values that are not addresses (${dropped} predictions left out, the rest trade parties without a file), e.g. ${Array.from(badWallets).slice(0, 3).map(shown).join(', ')}`);
   if (badConds.size) console.warn(`  predict: skipped ${badConds.size} question ids that are not condition ids (no question file, not in the list), e.g. ${Array.from(badConds).slice(0, 3).map(shown).join(', ')}`);
   // the settled predictions for the next build (mergeRaw). A test run (--limit) read only a slice and keeps nothing; a read
   // the API's count calls incomplete is not kept either, and the day's full read counts as done only once one is complete
   // (one cut short by a resync at 03:09 UTC kept every build from then refused until the next day's); short: what that
   // complete full read lacked against the API's count, which the check above allows for
-  if (!limit && complete) { try { writeAtomic(rawFile, JSON.stringify({ v: RAW_V, at: readStart, full: full ? readStart : rawCache.full, short: full ? (preLaunchOk ? Math.max(0, probe - preLaunch - raw.length) : 0) : (rawCache.short || 0), nodes: settledRaw(raw) })); } catch (e) { console.warn('  predict: the prediction cache was not saved:', e.message); } }
+  if (!limit && complete) { try { writeAtomic(rawFile, JSON.stringify({ v: RAW_V, at: readStart, full: full ? readStart : rawCache.full, short: full ? missing || 0 : (rawCache.short || 0), nodes: settledRaw(raw) })); } catch (e) { console.warn('  predict: the prediction cache was not saved:', e.message); } }
   else if (!limit) console.warn('  predict: the prediction cache is kept as it was (this read is incomplete): the next build reads everything again');
   console.log(`wrote ${path.join(outDir, 'predict.json')}: ${norms.length} predictions (API says ${probe}), ${agg.bettors.length} bettors, ${agg.makers.length} makers, ${withOi.length} questions, ${trades.length} trades, ${files} wallet files, ${qfiles} question files, ${P.stats.requests} requests, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }
@@ -1476,6 +1586,34 @@ async function previousSnapshots() {
   }
   return out;
 }
+/** What the leaderboard's rows are worked out from, by the exchange's address it is read at: `any` must be there, `num` must be a
+ *  number (or its text). A field that is missing counts as 0 wherever it is added up (U.num): renamed by the exchange, it
+ *  would put every account at $0. */
+export const PERPS_FIELDS = {
+  '/v1/product': { what: 'products', any: ['id', 'ticker', 'displayTicker', 'status', 'marginMode', 'quoteTokenAddress'], num: ['takerFee', 'maxLeverage', 'openMarketInitialMargin', 'maintenanceMargin'] },
+  '/v1/product/market-price': { what: 'market prices', any: ['productId'], num: ['oraclePrice'] },
+  '/v1/subaccount/balance': { what: 'balances', any: ['tokenAddress'], num: ['amount'] },
+  '/v1/position': { what: 'positions', any: ['productId', 'side', 'isLiquidated'], num: ['size', 'cost', 'realizedPnl', 'unrealizedPnl', 'feesAccruedUsd', 'fundingUsd', 'fundingAccruedUsd', 'positionFeeUsd', 'positionFeeAccruedUsd', 'totalIncreaseNotional', 'totalDecreaseNotional', 'totalDecreaseQuantity', 'createdAt', 'updatedAt'] },
+};
+/** The needed fields that a row of the exchange's answer lacks */
+export const lacking = (path, row) => { const f = PERPS_FIELDS[path]; return f ? f.any.filter((k) => row[k] == null || row[k] === '').concat(f.num.filter((k) => U.known(row[k]) == null)) : []; };
+/** Watches the rows read at PERPS_FIELDS' addresses. see(path, rows): the rows, or an error that names what they lack (the
+ *  account then keeps its earlier row); gone(least): what most rows of an address lacked, once `least` of them did, in words
+ *  (the build then writes nothing), else null. */
+export function fieldWatch() {
+  const seen = new Map();
+  const words = (path, names) => `the exchange's ${PERPS_FIELDS[path].what} came without ${Array.from(names).join(', ')}`;
+  return {
+    see(path, rows) {
+      if (!PERPS_FIELDS[path]) return rows;
+      const s = seen.get(path) || { n: 0, bad: 0, names: new Set() }, here = new Set(); seen.set(path, s);
+      for (const r of rows) { const l = lacking(path, r); s.n++; if (l.length) s.bad++; for (const k of l) { s.names.add(k); here.add(k); } }
+      if (here.size) throw new Error(words(path, here));
+      return rows;
+    },
+    gone(least = 1) { for (const [path, s] of seen) if (s.bad >= least && s.bad * 2 > s.n) return words(path, s.names); return null; },
+  };
+}
 async function buildPerps() {
   const started = Date.now();
   // a 429 waits what Retry-After asks, up to a minute (Meridian asks 20 to 60 s; the browsers' 10 s cap made every request of
@@ -1495,11 +1633,19 @@ async function buildPerps() {
   // the setup reads, each tried once more after a pause (every request already retries its own failures)
   const twice = async (what, f) => { try { return await f(); } catch (e) { console.warn(`${what} failed (${e.message}); once more in 20 s`); await sleep(20000); return f(); } };
   const ref = await twice('products', () => A.ref(ctx));
+  // a field the rows need that the exchange does not send (any more) must stop the build, not publish zeros
+  const watch = fieldWatch(), page = A.page, stopIfGone = () => { const g = watch.gone(); if (g) { console.error('::error::the leaderboard is not built: ' + g); throw new Error(g); } };
+  const check = (path, rows) => { try { watch.see(path, rows); } catch (e) { stopIfGone(); console.warn('::warning::' + e.message + ' on some markets'); } };
+  check('/v1/product', ref.products);
+  if (!ref.active.length) throw new Error('the exchange lists no active market');
+  // (the exchange's own rows: the archive serves an account's balance over time at the same address as its balances)
+  A.page = async (base, path, ...rest) => { const rows = await page(base, path, ...rest); try { return base === A.BASE ? watch.see(path, rows) : rows; } finally { if (watch.gone(5)) stop.abort(); } };
   // the left-out wallets' accounts (U.EXCLUDED) are not built at all, nor counted
   const all = await twice('account list', () => A.allSubaccounts({ signal: ctx.signal, ttl: 0 }));
   if (all.truncated) console.warn(`::warning::the account list stopped at ${all.length} accounts (A.allSubaccounts reads 100 pages): raise its maxPages`);
   const subs = all.filter((sa) => !U.isExcluded(sa.account));
   const prices = await twice('prices', () => A.marketPrices(ref.active.map((p) => p.id), ctx));
+  check('/v1/product/market-price', Object.values(prices));
   // copy profiles (Copy trading → Leaders): today's books for slippage at each account's size, and one-minute candles for
   // the price drift after each account's fills, shared across accounts
   ctx.copy = await AN.copyContext(ref, ctx);
@@ -1541,6 +1687,7 @@ async function buildPerps() {
     4,
     (done, total) => { if (done % 25 === 0 || done === total) console.log(`  ${done}/${total} · ${((Date.now() - started) / 1000).toFixed(0)}s`); },
   );
+  stopIfGone();
   const resOf = new Map(order.map((sa, i) => [sa.id, byOrder[i]])); const results = subs.map((sa) => resOf.get(sa.id));
   const built = new Map(), failedAt = [], lastErr = new Map();
   // why a row failed, in a form that adds up across accounts (no addresses, ids or URLs)

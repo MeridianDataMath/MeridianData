@@ -203,11 +203,11 @@ test('the record against the odds, and the ideas from winning bettors: slips tha
   assert.deepEqual(bettors.map((b) => [b.address, b.tier]), [[OTHER, null], [ME, null]], 'both $500+ in profit with 10 decided: the bigger PnL first; neither record reaches good');
   const mine = bettors.find((b) => b.address === ME);
   assert.equal(mine.ideas, 1);
-  // beside the record against the odds, the record the page shows: Meridian's app's, from the bettor's row (claimed only)
+  // beside the record against the odds, the record the page shows: Meridian's app's, from the bettor's row
   assert.deepEqual([mine.won, mine.n, mine.appWon, mine.appLost, mine.appWinRate], [7, 10, 7, 3, 70]);
   const unclaimed = norms.map((n) => (n.id === 'd0' || n.id === 'd9' ? pred(n.id, 150, 150, n.id === 'd0' ? 'PREDICTOR_WINS' : 'COUNTERPARTY_WINS', false) : n));
   const u = P.ideas(unclaimed, P.aggregate(unclaimed), now).bettors.find((b) => b.address === ME);
-  assert.deepEqual([u.won, u.n, u.appWon, u.appLost, u.appWinRate], [7, 10, 6, 2, 75], 'a decided prediction nobody has claimed is in the record against the odds, pending in the app\'s');
+  assert.deepEqual([u.won, u.n, u.appWon, u.appLost, u.appWinRate], [7, 10, 7, 3, 70], 'a decided prediction nobody has claimed is in both: the app counts it at its verdict too');
   assert.deepEqual(P.ideas([], { bettors: [{ address: ME, pnl: 600, rec: { n: 10, won: 7, expected: 5, luck: 0.1, predictions: 10 } }], soldOf: () => null }).bettors.map((b) => b.appWon), [undefined], 'a row without the app\'s counts adds none');
   assert.deepEqual(ideas.map((x) => x.id), ['oo', 'open'], 'only slips still before their cutoff, from winning bettors, the bigger winner first');
   // the same picks placed again are one idea, the newest, with the count
@@ -247,21 +247,26 @@ test('headline figures: the exchange\'s PnL already counts unclaimed results, so
   // claimed: a win of +10 and a loss of −2; decided, unclaimed: a win of +18.94 and a loss of −4
   const mine = [pred('c1', 5, 10, 'PREDICTOR_WINS', true), pred('c2', 2, 3, 'COUNTERPARTY_WINS', true), pred('u1', 10, 18.94, 'PREDICTOR_WINS', false), pred('u2', 4, 6, 'COUNTERPARTY_WINS', false)];
   const verdictPnl = 10 - 2 + 18.94 - 4;
-  // what P.account returns: PnL at the verdict, won / lost at the claim, the unclaimed ones still pending
-  const exchange = [{ t: T0, pnl: verdictPnl, won: 1, lost: 1, pending: 2, nonDecisive: 0 }];
+  // what P.account returns: PnL and won / lost at the verdict, claimed or not (the counts as well since autumn 2026:
+  // until 25 October a decided prediction nobody had claimed was still pending there)
+  const exchange = [{ t: T0, pnl: verdictPnl, won: 2, lost: 2, pending: 0, nonDecisive: 0 }];
   const live = P.bettorFigures({ mine, hist: exchange, isMaker: false, live: true });
   near(assert, live.pnl, verdictPnl, 1e-9, 'live PnL');
-  // the record is the app's (Positions Won / Lost: claimed only); the site's count at the verdict adds the unclaimed ones
-  assert.equal(live.won, 1); assert.equal(live.lost, 1); assert.equal(live.vWon, 2); assert.equal(live.vLost, 2);
+  // the record is the app's (Positions Won / Lost); the site's count at the verdict adds nothing to it a second time
+  assert.equal(live.won, 2); assert.equal(live.lost, 2); assert.equal(live.vWon, 2); assert.equal(live.vLost, 2);
   assert.equal(live.open, 0); assert.equal(live.unclaimedWon, 1);
   near(assert, live.unclaimedPayout, 28.94, 1e-9, 'payout of the unclaimed win');
-  // offline the history is rebuilt from claims, so the unclaimed results are added; the app's record from the API's flag
+  // offline the history is rebuilt from claims, so the unclaimed results are added
   const offline = P.bettorFigures({ mine, hist: P.historyFromPredictions(mine, ME, false), isMaker: false, live: false });
   near(assert, offline.pnl, verdictPnl, 1e-9, 'offline PnL agrees');
-  assert.equal(offline.won, 1); assert.equal(offline.lost, 1); assert.equal(offline.vWon, 2); assert.equal(offline.vLost, 2);
+  assert.equal(offline.won, 2); assert.equal(offline.lost, 2); assert.equal(offline.vWon, 2); assert.equal(offline.vLost, 2);
   // the maker's side of the same predictions, turned round
   const mk = P.bettorFigures({ mine, hist: P.historyFromPredictions(mine, MAKER, true), isMaker: true, live: false });
-  assert.equal(mk.won, 1); assert.equal(mk.lost, 1); assert.equal(mk.vWon, 2); assert.equal(mk.vLost, 2);
+  assert.equal(mk.won, 2); assert.equal(mk.lost, 2); assert.equal(mk.vWon, 2); assert.equal(mk.vLost, 2);
+  // only part of the predictions loaded, and no snapshot row: the exchange's counts have the unclaimed ones in them, a
+  // history rebuilt from claims has not
+  const part = (isLive) => P.bettorFigures({ mine, hist: [{ t: T0, pnl: 0, won: 40, lost: 60, pending: 7, nonDecisive: 0 }], isMaker: false, live: isLive, truncated: true });
+  assert.deepEqual([part(true).vWon, part(true).vLost, part(false).vWon, part(false).vLost], [40, 60, 41, 61]);
 });
 
 test('a claim pays every prediction the wallet holds on that token: the API flags one, the others count as claimed with it', () => {
@@ -280,39 +285,67 @@ test('a claim pays every prediction the wallet holds on that token: the API flag
   assert.equal(other.unclaimed, true, 'a win on another token is still to claim'); assert.equal(voidOpen.unclaimed, true, 'a void is left as it is');
   assert.equal(claimed.viaToken, undefined, 'the claimed one is the API\'s own');
   const s = JSON.parse(JSON.stringify(P.slim(twin))); assert.equal(s.st, 1); assert.equal(s.sa, T0 + 5 * DAY);
-  // live, the exchange's won / pending follow the API's flag: the twin is still pending there, as in the app's record;
-  // the site's count at the verdict adds it back
+  // live, the exchange counts all three as won, whatever the API's flag says (its counts follow the verdict)
   const mine = [claimed, twin, other];
-  const live = P.bettorFigures({ mine, hist: [{ t: T0, pnl: 30 + 15 + 15, won: 1, lost: 0, pending: 2, nonDecisive: 0 }], isMaker: false, live: true });
-  assert.equal(live.won, 1); assert.equal(live.vWon, 3); assert.equal(live.open, 0); assert.equal(live.unclaimedWon, 1, 'only the win on its own token'); near(assert, live.unclaimedPayout, 20, 1e-9);
-  // offline the history is rebuilt from claims, where the twin is now claimed: the same site count, and the app's record
-  // from the API's own flag (the twin, viaToken, is pending there)
+  const live = P.bettorFigures({ mine, hist: [{ t: T0, pnl: 30 + 15 + 15, won: 3, lost: 0, pending: 0, nonDecisive: 0 }], isMaker: false, live: true });
+  assert.equal(live.won, 3); assert.equal(live.vWon, 3); assert.equal(live.open, 0); assert.equal(live.unclaimedWon, 1, 'only the win on its own token'); near(assert, live.unclaimedPayout, 20, 1e-9);
+  // offline the history is rebuilt from claims, where the twin is now claimed: the same counts
   const offline = P.bettorFigures({ mine, hist: P.historyFromPredictions(mine, ME, false), isMaker: false, live: false });
-  assert.equal(offline.won, 1); assert.equal(offline.vWon, 3); assert.equal(offline.open, 0); assert.equal(offline.unclaimedWon, 1); near(assert, offline.pnl, 60, 1e-9);
+  assert.equal(offline.won, 3); assert.equal(offline.vWon, 3); assert.equal(offline.open, 0); assert.equal(offline.unclaimedWon, 1); near(assert, offline.pnl, 60, 1e-9);
   // the wallet files keep the mark (tk), so a page reading them counts the same
   const back = mine.map((n) => P.unslim(JSON.parse(JSON.stringify(P.slim(n, { stx: true })))));
   assert.deepEqual(back.map((n) => !!n.viaToken), [false, true, false]); assert.equal(JSON.parse(JSON.stringify(P.slim(claimed))).tk, undefined, 'only on a twin');
-  assert.deepEqual(P.appRecord(back, false), { won: 1, lost: 0, winRate: 100 });
+  assert.deepEqual(P.appRecord(back, false), { won: 3, lost: 0, winRate: 100 });
 });
 
-test('won / lost as Meridian\'s app counts them: claimed predictions only, by the API\'s flag (0x9c1c…: 4 / 0 in the app, 5 / 11 at the verdict)', () => {
+test('won / lost as Meridian\'s app counts them: every decided prediction, claimed or not (the exchange\'s own counts of 306 wallets, 2026-12-24)', () => {
+  // (until 25 October 2026 at least the exchange counted the claimed ones only, and this test said so)
   // claimed: a win and a loss; decided, nobody has claimed: a win and two losses (the maker has not collected); open; a void
   const mine = [pred('cw', 5, 10, 'PREDICTOR_WINS', true), pred('cl', 2, 3, 'COUNTERPARTY_WINS', true), pred('uw', 10, 20, 'PREDICTOR_WINS', false),
     pred('ul1', 4, 6, 'COUNTERPARTY_WINS', false), pred('ul2', 4, 6, 'COUNTERPARTY_WINS', false), pred('o', 1, 1, null, false), pred('v', 3, 4, 'NON_DECISIVE', true)];
-  assert.deepEqual(P.appRecord(mine, false), { won: 1, lost: 1, winRate: 50 });
-  assert.deepEqual(P.appRecord(mine, true), { won: 1, lost: 1, winRate: 50 }, 'the maker: the same claimed predictions turned round');
-  assert.deepEqual(P.appRecord([pred('x', 1, 1, 'COUNTERPARTY_WINS', false)], false), { won: 0, lost: 0, winRate: null }, 'nothing claimed: no win rate');
-  // the snapshot's rows carry both counts (additive: won / lost / winRate keep the site's count at the verdict)
+  assert.deepEqual(P.appRecord(mine, false), { won: 2, lost: 3, winRate: 40 });
+  assert.deepEqual(P.appRecord(mine, true), { won: 3, lost: 2, winRate: 60 }, 'the maker: the same predictions turned round');
+  assert.deepEqual(P.appRecord([pred('x', 1, 1, null, false), pred('y', 1, 1, 'NON_DECISIVE', true)], false), { won: 0, lost: 0, winRate: null }, 'nothing won or lost: no win rate');
+  // the snapshot's rows carry both counts, the same for a wallet that sold nothing
   const a = P.aggregate(mine);
   const b = a.bettors[0], m = a.makers[0];
   assert.equal(b.won, 2); assert.equal(b.lost, 3); near(assert, b.winRate, 40, 1e-9);
-  assert.equal(b.appWon, 1); assert.equal(b.appLost, 1); near(assert, b.appWinRate, 50, 1e-9);
-  assert.equal(m.won, 3); assert.equal(m.lost, 2); assert.equal(m.appWon, 1); assert.equal(m.appLost, 1);
-  assert.equal(a.totals.appWon, 1); assert.equal(a.totals.appLost, 1); near(assert, a.totals.appWinRate, 50, 1e-9); near(assert, a.totals.winRate, 40, 1e-9);
+  assert.equal(b.appWon, 2); assert.equal(b.appLost, 3); near(assert, b.appWinRate, 40, 1e-9);
+  assert.equal(m.won, 3); assert.equal(m.lost, 2); assert.equal(m.appWon, 3); assert.equal(m.appLost, 2);
+  assert.equal(a.totals.appWon, 2); assert.equal(a.totals.appLost, 3); near(assert, a.totals.appWinRate, 40, 1e-9); near(assert, a.totals.winRate, 40, 1e-9);
   // a row for display: the app's counts, or a row from an older snapshot, its own
-  assert.deepEqual(P.rowRecord(b), { won: 1, lost: 1, winRate: 50, app: true });
+  assert.deepEqual(P.rowRecord(b), { won: 2, lost: 3, winRate: 40, app: true });
   assert.deepEqual(P.rowRecord({ won: 2, lost: 3, winRate: 40 }), { won: 2, lost: 3, winRate: 40, app: false });
-  assert.deepEqual(P.rowRecord({ appWon: 0, appLost: 0, appWinRate: null, won: 1, lost: 0, winRate: 100 }), { won: 0, lost: 0, winRate: null, app: true });
+  assert.deepEqual(P.rowRecord({ appWon: 0, appLost: 0, appWinRate: null, appV: P.APP_V, won: 1, lost: 0, winRate: 100 }), { won: 0, lost: 0, winRate: null, app: true });
+  // a snapshot from a builder that counted the claimed predictions only: its verdict count is shown, and called that
+  assert.deepEqual(P.rowRecord({ appWon: 1, appLost: 1, appWinRate: 50, won: 2, lost: 3, winRate: 40 }), { won: 2, lost: 3, winRate: 40, app: false }); assert.equal(P.rowRecord(a.totals).app, true);
+});
+
+test('a prediction whose tokens the wallet had sold before the verdict is neither won nor lost for the app; a part sale takes the oldest bet on the picks first', () => {
+  const on = (n, pc) => Object.assign(n, { pc }), BUYER = '0x00000000000000000000000000000000000000c1';
+  const sale = (n, tokens, o) => Object.assign({ t: T0 + DAY / 4, seller: ME, buyer: BUYER, tokens, paid: 1, pc: n.pc, side: 'P', vP: n.won ? 1 : 0, vC: n.won ? 0 : 1, dAt: T0 + DAY / 2, sa: null }, o);
+  // sold whole: a win and a loss; held: a win; three bets on the same picks (20 tokens each) with 30 of the 60 tokens sold:
+  // the oldest is gone, half of the second and all of the third are left; one still open and sold whole
+  const sw = pred('sw', 5, 10, 'PREDICTOR_WINS', false), sl = pred('sl', 5, 10, 'COUNTERPARTY_WINS', false), held = pred('h', 5, 10, 'PREDICTOR_WINS', false), open = pred('so', 5, 10, null, false);
+  const same = [2, 0, 1].map((i) => on(pred('m' + i, 10, 10, 'COUNTERPARTY_WINS', false, T0 + i * 1000), 'pc-same'));   // (in no order)
+  const mine = [sw, sl, held, open, ...same], trades = [sale(sw, 15), sale(sl, 15), sale(open, 15, { vP: null, vC: null, dAt: null }), sale(same[0], 30)];
+  const L = P.ledger(mine, trades, ME);
+  assert.deepEqual(['m0', 'm1', 'm2', 'sw', 'so'].map((id) => L.byPrediction[id].kept), [false, true, true, false, false]);
+  assert.deepEqual(P.appRecord(mine, false, L.byPrediction), { won: 1, lost: 2, winRate: (1 / 3) * 100 });
+  assert.deepEqual(P.appRecord(mine, false), { won: 2, lost: 4, winRate: (2 / 6) * 100 }, 'without its trades: every decided one');
+  // the snapshot's row and the totals say the same, the site's own count beside them; the maker sold nothing
+  const a = P.aggregate(mine, { trades }), b = a.bettors[0], m = a.makers[0];
+  assert.deepEqual([b.won, b.lost, b.appWon, b.appLost], [2, 4, 1, 2]); near(assert, b.appWinRate, 100 / 3, 1e-9);
+  assert.deepEqual([a.totals.won, a.totals.lost, a.totals.appWon, a.totals.appLost], [2, 4, 1, 2]);
+  assert.deepEqual([m.won, m.lost, m.appWon, m.appLost], [4, 2, 4, 2]);
+  assert.equal('soldWon' in b, false, 'no helper counts in the file');
+  // a wallet page, live and from its file: the app's record and the site's count at the verdict
+  const hist = [{ t: T0, pnl: 0, won: 1, lost: 2, pending: 0, nonDecisive: 0 }];
+  for (const f of [P.bettorFigures({ mine, hist, isMaker: false, live: true, ledger: L }), P.bettorFigures({ mine, hist: P.historyFromPredictions(mine, ME, false), isMaker: false, live: false, ledger: L })]) assert.deepEqual([f.won, f.lost, f.vWon, f.vLost], [1, 2, 2, 4]);
+  assert.equal(P.bettorFigures({ mine, hist: [{ t: T0, pnl: 0, won: 30, lost: 40, pending: 0, nonDecisive: 0 }], isMaker: false, live: true, ledger: L, truncated: true }).vLost, 42, 'not all loaded: the exchange\'s count and the sold ones among those that are');
+  // a maker that bought the bettor\'s tokens back holds both sides: matched, so not in its record either
+  const back = P.aggregate([sw, held], { trades: [sale(sw, 15, { buyer: MAKER })] }).makers[0];
+  assert.deepEqual([back.won, back.lost, back.appWon, back.appLost], [0, 2, 0, 1]);
 });
 
 test('combo legs on one match: a leg carries its match keys, and legs sharing any key are on one match', () => {
@@ -388,13 +421,15 @@ test('a one-off counterparty is not a market maker', () => {
   assert.deepEqual(makers.map((m) => m.address), ['a', 'b']); assert.deepEqual(oneOff.map((m) => m.address), ['c']);
   assert.equal(P.isMarketMaker(P.MAKER_MIN), true); assert.equal(P.isMarketMaker(4), false); assert.equal(P.isMarketMaker(1), false);
 });
-test('open predictions: the loaded ones when they are all loaded, else the exchange\'s pending less the unclaimed and the self-matched', () => {
-  // 0xf069…: the exchange's pending also counts its self-match until claimed (6), while the site leaves it out (3 open)
+test('open predictions: the loaded ones when they are all loaded, else the exchange\'s pending less the self-matched', () => {
+  // the exchange's pending also counts a self-match (4), which the site leaves out (3 open), and no decided prediction,
+  // claimed or not (2026-12-24: 305 of 306 wallets; until October it had the unclaimed ones too, and this test said so)
   const mine = [pred('o1', 1, 1, null, false), pred('o2', 1, 1, null, false), pred('o3', 1, 1, null, false), pred('u1', 1, 1, 'PREDICTOR_WINS', false), pred('u2', 1, 1, 'COUNTERPARTY_WINS', false)];
-  const hist = [{ t: T0, pnl: 0, won: 0, lost: 0, pending: 6, nonDecisive: 0 }];
-  assert.equal(P.bettorFigures({ mine, hist, isMaker: false, live: true }).open, 3, 'every prediction loaded: counted from them, whatever the exchange says');
-  assert.equal(P.bettorFigures({ mine, hist, isMaker: false, live: true, truncated: true, selfPending: 1 }).open, 3, 'not all loaded: 6 pending − 2 unclaimed − 1 self-match');
+  const hist = [{ t: T0, pnl: 0, won: 1, lost: 1, pending: 4, nonDecisive: 0 }];
+  assert.equal(P.bettorFigures({ mine, hist: [{ t: T0, pnl: 0, won: 0, lost: 0, pending: 9, nonDecisive: 0 }], isMaker: false, live: true }).open, 3, 'every prediction loaded: counted from them, whatever the exchange says');
+  assert.equal(P.bettorFigures({ mine, hist, isMaker: false, live: true, truncated: true, selfPending: 1 }).open, 3, 'not all loaded: 4 pending − 1 self-match');
   assert.equal(P.bettorFigures({ mine, hist, isMaker: false, live: true, truncated: true }).open, 4);
+  assert.equal(P.bettorFigures({ mine, hist: [{ t: T0, pnl: 0, won: 0, lost: 0, pending: 6, nonDecisive: 0 }], isMaker: false, live: false, truncated: true, selfPending: 1 }).open, 3, 'a history rebuilt from claims: 6 pending − 2 unclaimed − 1 self-match');
 });
 test('the realized interval allows for bets on the same question winning or losing together', () => {
   // 40 even-money singles on ONE question (they all win or all lose together) against 40 on 40 different questions
@@ -624,4 +659,45 @@ test('searching a wallet\'s predictions: every word anywhere in a leg, its categ
   assert.deepEqual(P.hitRanges('Fed Decision', ['dec', 'decision']), [[4, 12]]);
   assert.deepEqual(P.hitRanges('Fed Decision', []), []);
   assert.deepEqual(P.hitRanges(null, ['x']), []);
+});
+
+test('the average vig counts singles and combos known to be on different matches, and says what it rests on', () => {
+  const NOW = Date.now(), at = (days) => NOW - days * DAY;
+  /** a bet of 1 to win 1 (locked odds 0.5) with each leg's price at the bet and its match keys */
+  const bet = (id, t, legs) => { const n = P.norm({ predictionId: id, predictor: ME, counterparty: MAKER, predictorCollateral: wei(1), counterpartyCollateral: wei(1), settled: false, createdAt: new Date(t).toISOString(), pickConfig: { pickConfigId: 'pc-' + id, picks: legs.map((l, i) => ({ conditionId: id + i, predictedOutcome: 'YES', condition: { question: 'Q' + id + i, endTime: Math.floor(NOW / 1000) + 86400 } })) } }); n.picks.forEach((k, i) => { k.event = legs[i][1]; }); return P.applyAtBet(n, legs.map((l) => l[0])); };
+  const first = bet('a', at(90), [[0.45, null]]), kal = bet('b', at(20), [[0.6, 'kGAME1'], [0.75, 'kGAME2']]), last = bet('c', at(2), [[0.48, 'r1']]);
+  const out = [bet('d', at(10), [[0.6, 'kGAME1'], [0.75, 'kGAME1']]), bet('e', at(5), [[0.6, 'kGAME1'], [0.75, null]]), bet('f', at(4), [[0.6, 'r1'], [null, 'r2']]), bet('g', at(3), [[null, null]])];
+  kal.kalshi = true;
+  // two legs that share a match are on one, whatever is known of a third; without a shared one, an unknown leg leaves it open
+  assert.equal(bet('x', at(1), [[0.5, 'kGAME1'], [0.5, null], [0.5, 'kGAME1']]).sameEvent, true); assert.equal(out[1].sameEvent, null);
+  const a = P.aggregate([first, kal, last, ...out]), v = a.vig;
+  near(assert, v.overall.avg, (0.05 + 0.05 + 0.02) / 3, 1e-9); assert.equal(v.overall.n, 3); assert.equal(v.combosOnly.n, 1); assert.equal(v.combosUnknown.n, 1, 'a combo that may be on one match has its own line, not a place in the average');
+  assert.deepEqual([v.coverage.clean, v.coverage.total, v.coverage.sameEvent, v.coverage.withAtBet, v.coverage.kalshi], [3, 7, 1, 5, 1]);
+  assert.deepEqual([v.coverage.from, v.coverage.to], [first.t, last.t]);
+  const d30 = v.coverage.d30; assert.deepEqual([d30.clean, d30.total, d30.sameEvent], [2, 6, 1]); near(assert, d30.avg, (0.05 + 0.02) / 2, 1e-9);
+  for (const r of [a.bettors[0], a.makers[0]]) { assert.equal(r.vigN, 3); assert.equal(r.vigTo, last.t, 'the last of them'); near(assert, r.avgVig, 0.04, 1e-9); }
+  const none = P.aggregate([out[3]]); assert.deepEqual([none.vig.coverage.from, none.vig.coverage.to, none.vig.coverage.kalshi, none.vig.coverage.d30.avg], [null, null, 0, null]); assert.equal(none.bettors[0].vigTo, undefined, 'nothing priced');
+});
+
+test('a return\'s 95 % range is measured between bettors: wide with few, none under 20, the same from the same data', () => {
+  let i = 0; const wallet = (k) => '0x' + (k + 4096).toString(16).padStart(40, '0');
+  /** k's bet of `stake` at even odds, won or lost */
+  const bet = (k, stake, won) => Object.assign(pred('r' + i++, stake, stake, won ? 'PREDICTOR_WINS' : 'COUNTERPARTY_WINS', true), { predictor: wallet(k) });
+  const range = (list) => { const r = P.aggregate(list).vig.realized.overall; return [r.roi, r.roiLo, r.roiHi]; };
+  // 60 bettors, two in three of them lose 10: −33 %, and the range tells it from zero (two standard errors of a share, 24 points)
+  const many = Array.from({ length: 60 }, (_, k) => bet(k, 10, k % 3 === 0)), [roi, lo, hi] = range(many);
+  near(assert, roi, -1 / 3, 1e-9); assert.ok(lo < -0.5 && lo > -0.65 && hi < -0.02 && hi > -0.15, `${lo} to ${hi}`);
+  // the same bets placed ten times over by the same bettors say no more than once: the range stays as wide
+  const tenfold = range(Array.from({ length: 10 }, () => many).flatMap((l, r) => l.map((n) => Object.assign({}, n, { id: n.id + '-' + r }))));
+  near(assert, tenfold[1], lo, 1e-9, 'ten times the bets, no more bettors'); near(assert, tenfold[2], hi, 1e-9);
+  // the same from another order, and again
+  const other = range(many.slice().reverse()); near(assert, other[1], lo, 1e-12); near(assert, other[2], hi, 1e-12); assert.deepEqual(range(many), [roi, lo, hi]);
+  // one bettor with most of the money: its result is the row's, so the range spans both ends
+  const big = range(many.concat([bet(70, 5000, true)])); assert.ok(big[0] > 0.8 && big[1] < 0 && big[2] > 0.9, big.join(' '));
+  // fewer than 20 bettors, whatever they bet: no range; every row has the two fields, empty rows too
+  assert.deepEqual(range(many.filter((n) => parseInt(n.predictor, 16) < 4096 + 19).concat(many.slice(0, 19))).slice(1), [null, null]);
+  const v = P.aggregate(many).vig.realized; for (const r of [v.singles, v.combosOnly, v.combosSameEvent, v.combosUnknown, ...v.byOddsBucket, ...v.byCat]) assert.ok('roiLo' in r && 'roiHi' in r);
+  assert.equal(v.byOddsBucket.find((r) => r.from === 0.5).roiHi, hi); assert.equal(v.byOddsBucket[0].roiHi, null);
+  // a wallet page works out one wallet's figures and shows none of these: it does not wait for them
+  assert.equal(P.aggregate(many, { records: false }).vig.realized.overall.roiHi, null);
 });

@@ -195,7 +195,10 @@ token read once to the head under each run's cap, a wallet's `rd` only once each
 at a paying verdict is accounted for), prediction semantics, result chips and a bettor page's headline figures
 (`predict-analytics`), stakes a sponsor paid and a market maker's totals (`predict-sponsor`; on the wallet page, the
 cards and in the tax report `predict-sponsor-views`), the makers' pages as drawn (`predict-makers-page`), the build's comparison with the exchange's account history
-(`predict-exchange-check`), the copy simulator's and paper copy's sizing, cap, reductions, funding
+(`predict-exchange-check`), the Predict pages as drawn (with `tests/_predict.mjs`: `predict-vig-page`, what an
+average vig rests on and when a return gets a colour; `predict-bettor-page`, a wallet's page from its file, live and
+cut short; `predict-questions-page`, the tabs, filters and order, and the gap a failed request leaves;
+`predict-snapshot-page`, where the data comes from and the Bettors table), the copy simulator's and paper copy's sizing, cap, reductions, funding
 share, position records and cost basis (`copy-engines`), the copy agent's decisions (`agent`:
 the lines between `@pure-begin` and `@pure-end` in `agent/copy-agent.mjs`, loaded on their own
 since the agent needs ethers and a key), account analytics, the copy profile and the
@@ -219,7 +222,9 @@ the ECB, NBP, the Bank of Canada and DefiLlama's USDe price, in `tests/fixtures/
 deploy's own scripts (`deploy`: the Predict snapshot gate and the accepted copy it falls back to,
 the files kept from the live site when a build fails, what the workflow's steps hand each other;
 `deploy-health`: what the health job counts as a problem and when it tells it; `timer`: the
-Cloudflare timer against a stand-in GitHub; `build-limits`: the time limits of the Predict build), and its per-fill core
+Cloudflare timer against a stand-in GitHub; `build-limits`: the time limits of the Predict build; `build-predict` and
+`build-perps`: whole builds against a stand-in exchange that lists too few predictions, refuses parts or leaves out a
+field; `bet-prices`: the source's price at a bet against stand-ins of Polymarket and Kalshi), and its per-fill core
 (`tax-fills`, `tax-funding`): fills to positions at a close/open tie, the replay at average entry
 against the exchange's own per-fill realized PnL, every UTC day's disposals against the archive,
 the liquidation fill as a disposal of its own, the holding period in calendar dates (and Form 8949's
@@ -355,7 +360,10 @@ keeps its newest row from an earlier snapshot no older than 7 days, marked `carr
 stalest first (`stalestFirst`: no row yet, then the oldest row), so when the budget runs out it is
 the ones built last run that wait, never the same ones (the account list is newest first). A build
 that would publish no rows, or 5% fewer accounts than a snapshot under 6 hours old, writes nothing
-(`publishProblem`), and the deploy sends the published file out again. Every request has a 60 s
+(`publishProblem`), and the deploy sends the published file out again. The same goes for an exchange that
+leaves out or renames a field the figures rest on (`PERPS_FIELDS`: of a product, its price, a balance, a position):
+read as 0, it would publish every account as empty, so the build stops and names the field in the run's log.
+A few odd rows cost only their accounts. Every request has a 60 s
 limit and is tried again on no answer, one that cannot be read, a 5xx or a 429 (after its Retry-After), the setup reads
 once more after 20 s; an unreadable total volume counts as unknown, never as an inactive account;
 a market whose book cannot be read is named (`booksMissing`); a candle window that fails is read
@@ -368,7 +376,8 @@ trading and Home say how many rows are carried or missing, and a carried row rea
 round trip, maintenance flag and clock offset; the Predict builder writes a few hundred bytes to
 `data/predict-status.json` for it so the page does not need the 1 MB snapshot. From its `health` the
 page names the parts of the last Predict build that failed or were carried over, in words, with what
-the pages go by instead (`PARTS`: every name the builder can report has an entry), and says how
+the pages go by instead (`PARTS`: every name the builder can report has an entry), says how many
+predictions the exchange counts and the build has not read (`health.missing`), and how
 the build's comparison with Meridian's own figures came out (`health.check`), once a snapshot carries one. Its **Exchange
 configuration** card reads the exchange's own set-up: the signing domain from `/v1/rpc/config`
 (the exchange contract deposits go to, Robinhood Chain 4663, the nine signed actions); the
@@ -1203,12 +1212,10 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     states Meridian's mechanics from its docs (USDe collateral, RFQ auctions) and links Sapience's
     own repository ("the Robinhood (Meridian) deployment"); Kalshi questions are listed since
     2026-10-13 (87, each linked to kalshi.com in the API). Meridian's docs separate *settling*
-    (anyone can send it once the verdict is in) from *redeeming* (the claim): the app's Win Rate
-    counts a prediction once it is settled (its account stats equal the settled flags on ten
-    wallets, over the whole history: the stats query without a date window returns only about
-    90 days), and makers' wins are mostly settled by a bot that redeems later, so the texts say
-    *settled on-chain*, and a big win's tooltip names the settle time as such (it was the claim
-    for 62 of 63; one was claimed 6 h later). The unclaimed count matched the winners' token
+    (anyone can send it once the verdict is in) from *redeeming* (the claim), and
+    makers' wins are mostly settled by a bot that redeems later, so a big win's tooltip names the
+    settle time as such (it was the claim for 62 of 63; one was claimed 6 h later). The app's Win
+    Rate went by the settling then, by the verdict now (*Settled vs claimed* below). The unclaimed count matched the winners' token
     balances on-chain except for one wallet that the API still listed 40 tokens for (sold to the
     Vault in the transactions that placed its bets, the rest redeemed on 15 Sep), so the builder
     now reads each claimable position on-chain and keeps the lower balance (`claimReads`,
@@ -1290,14 +1297,16 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     the legs (`k`), so a page that has not reloaded still reads a new snapshot. `P.full` turns
     any stored row back into a full record. The snapshot is published before the page code
     deploys, so its format only ever gains fields: the bettor and maker rows' `vigN` (how many
-    predictions their Avg vig covers), `recentFrom` in `predict.json` and `predict-status.json`
+    predictions their Avg vig covers) and `vigTo` (when the last of those was placed), `recentFrom` in `predict.json` and `predict-status.json`
     (how far back the Questions list's recently settled tail reaches), a wallet file's `newest`
     (how many of its predictions are the newest; in a truncated file the rest are older ones on
     traded positions), and in a truncated file and in every market maker's `curve` (the cumulative PnL from every prediction,
     `curveFromPredictions`) and `daily` (the stake per UTC day, `[day, USD]`), both for the role
     its page counts; and since December 2026 the sponsored stakes: `sp` on a prediction's record and in a big win's
     `gp`, `sponsored` on a bettor's row (each only where there is any) and `agg.totals.sponsored` (always there, 0
-    with none: a snapshot without it is from before, and the pages then say nothing about sponsors).
+    with none: a snapshot without it is from before, and the pages then say nothing about sponsors). The same goes for
+    what an average vig rests on (`agg.vig.coverage`'s `from`, `to`, `kalshi` and `d30`, a row's `vigTo`) and for a
+    return's 95% range (`roiLo`, `roiHi`): without them the Vig & edge figures say less and are not coloured.
   * *Bettors* – every bettor ranked by net PnL with ROI, win rate, average odds, combo share,
     average vig paid, best win and last bet; click through to a bettor page. The count line
     says what is filtered (*364 of 733 bettors · 3+ predictions*; the page opens on every
@@ -1327,9 +1336,9 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     - *Top category*: the category with the most predictions; a tie goes to the larger stake, then
       the name (`P.topCategory`).
   * *Questions* – only the questions people have bet on through Meridian (those with money still
-    on them, open predictions or decided ones not yet claimed, then the questions of the most
-    recently settled predictions, about 1,200 in all; the footer says how far back that tail
-    reaches, `recentFrom`; the exchange itself lists 85k):
+    on them, open predictions or decided ones not yet claimed, then the 1,000 questions of the most
+    recently settled predictions, places of their own that open questions never take, about 1,500 in all;
+    the footer says how far back that tail reaches, `recentFrom`; the exchange itself lists 85k):
     search, category, open / ended-unsettled / settled / all (Open by default), sortable columns
     (stake ever placed on Meridian first); probability, Meridian OI with the number of
     open bets and stake, *Vol 24h* / *Vol 7d* (the mirrored market's volume as Meridian's list
@@ -1395,7 +1404,13 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     (each has a leg resolved against its bettor, or 50/50, on Polymarket, or was cashed out to a
     market maker) is left out and counted under the list; Settled and All list every question. The ended questions and every leg of their open
     predictions are loaded for this, again on each 30-second tick, so a question that passes its
-    end while the page is open joins the tab and its count. The snapshot carries
+    end while the page is open joins the tab and its count. A request that fails (40 questions each, `R.markets`)
+    leaves only its own questions unread: they are asked for again after the pause the refusal names (`Retry-After`,
+    where the browser may read it, else 15 seconds), the pause doubling, five times at most. One that never answers
+    has failed after 20 seconds (`R.TIMEOUT_MS`), as has a price history or one of the oracle's addresses, after which
+    the next address is asked. Until they are read the
+    tab says *up to n*, and the line above the list how many Polymarket did not answer for: some of those may have
+    nothing at stake any more. A refusal for asking too often (429) holds for every reader of these markets. The snapshot carries
     `questions/<conditionId>.json` per question for this.
     Three cases that looked stuck and are not what they seem (investigated 2026-09-23):
     - *Polymarket's end date can be wrong.* "Another GTA VI trailer released by September 30?" was
@@ -1424,12 +1439,13 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       3. Some leagues' feeds never change: NPB and CPBL stay on `NS` whatever happens, and the
          original date stays listed. For these, a sports game `R.NO_RESULT_HOURS` (12) past its start
          with no result and no proposal gets its odds checked (`R.playedCheck`: hourly prices from
-         Polymarket's CLOB `prices-history`, CORS `*`).
+         Polymarket's Data API, `v2/prices-history`, CORS `*`; the CLOB's own `prices-history` answers 410
+         since 2026-12-11).
          - A played game moves its odds: the winner reaches 99 % within hours, and a tie goes to
            50-50.
          - Median odds that stay within `R.MOVE` (10 points) of the pre-game level over the stretch
-           checked (at most the first 3 days after the start; the latest price the CLOB appends
-           past that window is left out) mean the game was most likely not played. Example: NPB
+           checked (at most the first 3 days after the start; the payout a settled market's
+           series ends with is left out) mean the game was most likely not played. Example: NPB
            Rakuten–SoftBank on Sep 21 (NPB: 中止, rained out) was 41 % before the start and a 38 %
            median over the next 2½ days, reading *Probably postponed · no sign it was played on
            Sep 21*. The Sep 20 game went from 38 % to 99.95 % in three hours.
@@ -1472,17 +1488,27 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     the snapshot builder and on a live bettor page). Checked on-chain: on 2026-10-01 the bettors'
     251 such wins ($32.7K), on 2026-10-02 the makers' 726 (on 305 tokens), every token at 0. With
     them the snapshot's decided-but-unclaimed predictions fell from 1,120 to 143, and the bettors'
-    unclaimed wins from 393 ($38.1K) to 142 ($5.5K). Live, the exchange's own won / lost /
-    pending counts still follow the API's flag. The won / lost records and win rates the pages
-    show are those counts, as Meridian's app shows them (Positions Won / Lost, Win Rate: the API's
-    flag, twins paid through a token claim still pending, `P.appRecord`; the snapshot's rows carry
-    them as `appWon` / `appLost` / `appWinRate` beside the site's own `won` / `lost` / `winRate`,
-    and the wallet files mark the twins `tk`), the site's count at the verdict in each figure's
-    tooltip (`P.bettorFigures`: `vWon` / `vLost`); the breakdowns by category and number of legs
-    keep the verdict count, as the app has none. Results, PnL and the ex-post vig count from the
+    unclaimed wins from 393 ($38.1K) to 142 ($5.5K) (the wallet files mark these twins `tk`).
+    - *The record.* The won / lost records and win rates the pages show are Meridian's app's
+      (Positions Won / Lost, Win Rate), which are the exchange's own counts (`statsHistory`): a
+      prediction counts at its verdict, claimed or not, unless the wallet had sold its tokens
+      before; of several bets on the same picks, which share one token, a sale takes the oldest
+      first (`P.appRecord`, with `kept` of `P.ledger`). Checked on 2026-12-24 on 306 wallets
+      (240 bettors with two different records, everyone who ever traded position tokens, the
+      three market makers): the same won / lost on 301, the same pending count on 305. Until
+      late October 2026 at least the exchange counted a prediction only once the API flagged it
+      settled, and so did the site; that rule now gives 28 of the 306. The snapshot's rows
+      carry these counts as `appWon` / `appLost` / `appWinRate`, with `appV` (`P.APP_V`) saying that they
+      follow this rule: from a file without it, built by the former one, the pages show the count at the
+      verdict and call it that (`P.rowRecord`). They stand beside the site's own `won` /
+      `lost` / `winRate`, every decided prediction, sold before the verdict or not, which each
+      figure's tooltip gives (`P.bettorFigures`: `vWon` / `vLost`); the breakdowns by category and
+      number of legs keep the site's count, as the app has none.
+
+    Results, PnL and the ex-post vig count from the
     settlement, and so does every date the site shows for a result (Big wins, slip pages and
     cards, curves, the Questions page's most recently settled predictions): claiming changes none
-    of them but the won / lost counts. The tax center is the one exception: it books Predict results on the claim date by
+    of them. The tax center is the one exception: it books Predict results on the claim date by
     default (a loss at the counterparty's claim of the pool), and offers the decision on Meridian and
     the source market's resolution as the other date bases, with the period under all three side by side.
     - *Settlement time.* The API keeps none for a prediction, but each leg's condition carries
@@ -1495,11 +1521,15 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       it is dated Sep 13 everywhere. As of 2026-09-23 the API flagged 1,102 decided predictions as
     unclaimed: 389 bettor wins and 713 maker wins (most of them, it turned out, paid by a claim on
     the same token; see above). The Overview mentions the count only in its
-    footnote. A bettor page shows an *Unclaimed winnings* tile (money that bettor can collect). A
+    footnote. A bettor page shows an *Unclaimed winnings* tile (money that bettor can collect). Where the
+    claimable balances were not read (no `claim`), the tile is grey and says that it is an estimate from the won
+    predictions not marked as claimed; the Overview's footnote says it too. A
     maker page doesn't (a maker's wins left to collect change none of its figures). A wallet page
     also shows the wallet's cash as the snapshot last read it (`cash` in its file): *Cash in the
     wallet*, its USDe balance day by day (the API's `collateralBalanceHistory`, `intervalSeconds`
-    86400), and *Deposits & withdrawals* as Meridian's app lists them (`collateralTransfers` on
+    86400) up to the balance it has now (`W.balanceOf`: the USDe contract on Robinhood Chain; live, the account's
+    own), since that history can miss money that left (the last withdrawal of 8 of 272 wallets on 2026-12-22); where the
+    balance now cannot be read, the heading names the day the history ends, and *Deposits & withdrawals* as Meridian's app lists them (`collateralTransfers` on
     chain 4663 with `excludeProtocol`: the bets and payouts are not in it, but a position token
     sold to or bought from a market maker is, as the maker's payment: matched to the wallet's
     trades by transaction, marked and kept out of the in / out totals). The other side is named
@@ -1520,21 +1550,21 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     only the newest predictions (and older ones on traded positions), the chart and the *Daily
     volume* bars are the snapshot's, built from every prediction (the file's `curve` and `daily`):
     0x79cb…'s curve is negative through mid-August and ends at its all-time PnL, and its bars add
-    up to its Volume tile. A file built before carried them gets no curve (it says why) and the
+    up to its Volume tile. A wallet with predictions on one single day gets the days around it, not an axis of years. A file built before carried them gets no curve (it says why) and the
     bars of its newest predictions only, captioned, never a curve shifted to end at the headline.
     A combo lost on its first leg is settled while a later leg is still open. A result chip reads from the side of the page it is on (the maker's on a maker's page)
     and says *unclaimed* only where that side has something to collect: a decided loss is simply
     *lost*, whether or not the winner has claimed. Checked against the exchange: an account's
-    `statsHistory` books PnL at the verdict (its cumulative PnL equals the sum of every decided
-    prediction's result, claimed or not) while its won / lost counts move only at the claim, so a
-    bettor page takes the PnL as the exchange reports it and adds only the decided-but-unclaimed
-    predictions to the record. The page loads a wallet's newest 300 predictions (600 in a snapshot
+    `statsHistory` (at most 365 days an answer: `P.account` asks for a longer history in pieces of 364) books PnL and
+    won / lost at the verdict (its cumulative PnL equals the sum of every decided prediction's result, claimed or not), so a
+    bettor page takes both as the exchange reports them; from a snapshot file it counts them from
+    the predictions. The page loads a wallet's newest 300 predictions (600 in a snapshot
     file); beyond that (every market maker, heavy bettors), and from a market maker's snapshot file whatever its size, the record, win rate, ROI, open count,
     open stake (less the open positions it sold out of, all of which the file holds) and unclaimed
     winnings come from the snapshot's aggregate for the wallet, which covers all of them; the
     status line says which predictions the tables show, and the *Open positions* header why rows
     are missing (sold on the secondary market, or older ones not loaded). Live, the exchange's
-    figures count a self-match (both sides in its volume, pending until claimed) and its daily
+    figures count a self-match (both sides in its volume, pending until its verdict) and its daily
     volume counts the wallet's secondary-market trades: the page takes both out, so the bars add
     up to the Volume tile and Open counts the loaded predictions when they are all loaded.
     *Unresolved on Meridian* is the small separate set of questions Meridian's resolver has
@@ -1563,6 +1593,9 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       page for an address without perps, the bettor page (a Perps link and a "Predict wallet of"
       line to the owner; an owner address moves to its Predict wallet) and the global search (a
       Predict wallet opens its owner's Predict tab).
+    - A wallet's record that could not be read is an error, not "no Predict activity" (`W.hasActivity` throws,
+      `W.predictAddress` names it in `unread` and answers with the address it belongs to): the search says so and asks to
+      try again, a page shows the error with a Retry. A file that is not there is an answer: no activity.
   * *Secondary market* – a position can be sold before the verdict. Position tokens belong to a
     pick configuration and a side (every prediction on the same picks shares them, so one trade
     can move many predictions' tokens); a token pays 1 USDe if its side wins. The snapshot builder
@@ -1627,26 +1660,41 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       collateral (statsHistory). The
       maker win-rate tile says *settled*, the open-collateral tooltip names Meridian's figure, and
       the intro links Meridian's page on the auction.
-  * *Vig & edge* – the bettor's locked odds versus the mirrored Polymarket market's price **at
+  * *Vig & edge* – the bettor's locked odds versus the mirrored market's price, Polymarket's or Kalshi's, **at
     the moment of the bet**, overall, per category, per odds bucket, singles vs combos, and per
     week. The Predict API only exposes a question's source probability as it is now, so the
-    snapshot builder fetches the price at bet time from Polymarket's own CLOB price history
-    (`clob.polymarket.com/prices-history`, YES-token, last sample at or before the bet, else the
-    first one up to 6 h after, from 1-minute samples) and caches it per prediction in
+    snapshot builder reads the price at bet time from the source (`attachPricesAtBet`) and keeps it per prediction in
     `data/cache/polymarket-prices.json`, each price with its leg's condition id, so a run only looks
     up new predictions. (The API has listed a combo's legs in different orders; prices kept by leg
-    position alone landed on other legs, e.g. a fair price of 0.032 instead of 0.153. Combos cached
-    that way before 2026-10-24 are priced again, 250 a build, the newest first, their old prices
-    standing until then; `P.norm` now sorts a combo's legs by condition id.) A leg Polymarket has no price for is asked again after 3 days; a request that
-    failed is not cached at all and is asked again next run. The cache is written whole beside
-    itself and swapped in (`writeAtomic`), so a crash never leaves half a file, and a lock beside
-    it keeps a second build on the same machine from running at the same time. The CLOB refuses any window longer than 15 days (HTTP 400 "interval is too
-    long"), and one over 3 days gets 5-minute samples (a bet's price then depended on which other
-    bets were looked up in the same run), so a question's bets are fetched in runs of at most
-    2 days 17 h (3 days with the 6 h before and the hour after). Until 2026-10-01 they
-    went in one window per question, and 549 predictions on questions bet on over more than 15
-    days stayed unpriced (the page called them "without Polymarket history", which was wrong);
-    the builder retries them. Combos multiply the legs, so combos with legs on the same match or
+    position alone landed on other legs, e.g. a fair price of 0.032 instead of 0.153; `P.norm` now sorts a combo's
+    legs by condition id.)
+    - *Polymarket* (`polymarketAt`): the YES token's midpoint in the price history of its Data API
+      (`data-api.polymarket.com/v2/prices-history`; the CLOB's own, used until then, was removed on
+      2026-12-11). A bet of the last six days gets the last observation at or before it. Older
+      ones have samples every five minutes, for about two months: the one before the bet counts
+      when the one after it is within 5 points, because in a game five minutes are long (of 281
+      bets with a price from the minute before, one in 20 was 6 points off or more by the sample
+      alone, 1.5 with this rule, which leaves one in eight without a price). Without a sample in
+      the 6 hours before, the first of the 6 hours after. Older than that there is no price to be had
+      any more: **the price cache is the only copy of those before late October 2026, so keep it.**
+    - *Kalshi* (`kalshiAt`), whose markets most questions mirror since 2026-10-13: the middle of the
+      best bid and ask of YES at the end of the last one-minute candle that ended at or before the
+      bet (its public candles, 100 markets a request, no key; hourly ones over the week before for
+      a market that did not move in the last hour; its archive for one settled weeks ago). The
+      question's source link names the market and its side (`op_market_ticker`,
+      `op_order_side`). No price where a side of the book is empty or the two are over 10 cents
+      apart (`KALSHI_SPREAD`): of 14,957 legs 99 in 100 were closer, and beyond that the vig grew
+      with the book (7 points at 15 cents, 16 above 40), so it measured the book. At most three
+      requests a second and 60 seconds a build, the newest bets first; the rest waits for the next
+      builds. A market in neither of its lists (it says *market not found*) is an answer, not a
+      refusal: it is asked for again until the bet is a week old and has no price after that.
+    - A price once known stays, whatever a source answers later. A request that failed is asked
+      again in the next build; what a source answered it does not have is not (a market Kalshi does
+      not have, once the bet is a week old). The cache is written
+      whole beside itself and swapped in (`writeAtomic`), so a crash never leaves half a file, and
+      a lock beside it keeps a second build on the same machine from running at the same time.
+
+    Combos multiply the legs, so combos with legs on the same match or
     asset (correlated: the product understates fair for legs that go together and overstates it
     for a range) are shown separately and kept out of the headline. Polymarket files one match
     under several events: a game's More Markets, Exact Score and player-prop events are children
@@ -1654,7 +1702,11 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     asset's "above ___ on <date>" and "price on <date>" events are separate events for one price
     at one time. So the builder gives each leg its match keys (the root event, the `gameId`, the
     asset and date), and two legs that share any key are on one match. Until 2026-10-02 legs were
-    keyed by their own event, and 473 combos on one match counted as independent. The page's
+    keyed by their own event, and 473 combos on one match counted as independent. A Kalshi leg's key is
+    the event in its ticker without the series (`kalshiKey`: a game's winner, total and both-teams-to-score
+    end alike), with it where the event is only a date or a year. The two sources name a match differently, so
+    a combo with legs of both counts only where one leg is on a match and the other is not; it is left out where
+    that is not known, as is any combo with a leg whose match is unknown. The page's
     second half is the ex-post view, *Quote-implied vs realized*: on settled bets, the locked
     odds against the realized hit rate and bettor ROI (each bet's result ÷ stake, as if held to
     the verdict, before secondary-market trades, the whole stake whoever paid it: the mirror of the maker's
@@ -1663,15 +1715,32 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     - *The 95% interval.* Bets on the same question win or lose together (41 singles rode on one
       Fed decision), so the interval is not that of independent coin flips: `P.aggregate`
       simulates 1,000 outcomes with every question resolved once for all its bets (YES with its
-      Polymarket price at bet), with a fixed seed, and the ± is 1.96 standard deviations of the
+      price at bet), with a fixed seed, and the ± is 1.96 standard deviations of the
       simulated hit rate. It is 1.1 to 4.4 times the independent one; a gap is coloured only
-      when the implied rate falls outside it. Figures built without the simulation (a single
+      when the implied rate falls outside it. A return's range (`roiLo` to `roiHi`) is another matter: the
+      bettors of its row are drawn again 4,000 times, each with all its bets, and the middle 95% of the returns
+      that come out is the range (a fixed seed and the bettors in address order: a rebuild gives the same).
+      Under 20 bettors there is none, and it is narrow rather than wide: a few large bettors make most of the money, and
+      tried on random groups of real ones it held the true return for 63 to 70 in 100 groups of 3 to 8 bettors, 80 of
+      20 to 30, 87 of 100. Figures built without the simulation (a single
       wallet's) use the Wilson interval, tested against its own bounds (it is not centred on the
       raw hit rate).
+    - *What an average vig rests on.* A bet counts in it only with a price at the bet for every leg, so an
+      average can be about older bets than the reader has in mind. Wherever one stands (the Overview's tile and
+      category table, Bettors, Market makers, Vig & edge; a wallet's own page and the cards show none), its second line or
+      tooltip says how many predictions it covers and from which days (`agg.vig.coverage`: `clean` of `total`, `from`,
+      `to`, and `kalshi`, how many of them have a leg priced on Kalshi; a row's `vigN` and `vigTo`). It is grey, not
+      red or green, when fewer than half of the predictions of the last 30 days (`coverage.d30`; the combos with legs on
+      one match, `d30.sameEvent`, are no gap), or of the row's own, are in it, and Vig & edge says so in its text. Else the
+      tile gives the 30 days' own average (`d30.avg`) too. A snapshot without the 30 days colours no average over everyone.
+    - *The 95% range of a return* (`roiLo` to `roiHi` beside each Bettor ROI). One large bettor can make a return, and
+      one bettor's bets are no independent trials, so the range is measured between bettors: how far the figure moves
+      when the bettors behind it are drawn again at random. A return is red or green only where its range leaves out zero,
+      in the tiles, the tables and the chart; a snapshot without ranges colours none.
     - *The generated note* ("How to read this if you bet") states only figures from the snapshot:
       the quoted vig's mean and median, the pooled realized return, the odds ranges with a clearly
-      negative return (with their wins against the wins their odds implied) and each bet type's
-      pooled return. It names no positive odds range, because a pooled positive return can rest
+      negative return (with ranges, only those with all of it below zero; with their wins against the wins their odds
+      implied) and each bet type's pooled return. It names no positive odds range, because a pooled positive return can rest
       on a single wallet. Where the snapshot has it (`comboStake`, since 2026-10-20), a range's
       share of stakes on combos too: on Meridian the long odds are nearly all combos.
     - *Fact-checked 2026-10-20* (user: every figure must be what Meridian's data says, every
@@ -1680,10 +1749,12 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       on 160 of 161 legs; Meridian's YES is Polymarket's first outcome (111 of 111 open markets).
       The text states Meridian's mechanics from its docs (linked: RFQ auction, odds, no trading
       fee, a 50/50 leg counts as a loss while Polymarket pays 50¢), names the Kalshi markets
-      listed since 2026-10-13 (no Polymarket price, so outside the quoted vig), the midpoint the
+      listed since 2026-10-13 (outside the quoted vig in a snapshot without prices of theirs, against Kalshi's own price
+      in one with `coverage.kalshi`), the midpoint the
       price history holds, and the rare fallback to a sample after the bet. The negative-vig note
-      gives what was measured (92 of 97 with a sports leg were in-play, against about a third of
-      all bets). A last card, *The same patterns on other markets*, sources the general themes:
+      gives what was measured (up to 2026-10-12, 92 of 97 with a sports leg were in-play, against
+      about a third of all bets; from then to 2026-12-24, 91 of 120 were on "up or down" markets
+      while their minutes ran). A last card, *The same patterns on other markets*, sources the general themes:
       makers vs takers and long shots on Kalshi (Bürgi, Deng & Whelan 2026), racing long shots
       (Snowberg & Wolfers 2010), Nevada's hold and parlay hold (UNLV), Polymarket's calibration
       and its weaker long-shot effect (Cardozo & Rivero-Wildemauwe 2026) and stale in-play prices
@@ -1694,8 +1765,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       smooth line, read as the vig doubling in November 2026, when a week held 17 to 91
       predictions against 300 to 760 before; the running week's tooltip says *so far*. *Average
       vig by category* (those with 100 predictions or more) *and by odds*: bars with their value
-      at the end. *What bettors got back, by locked odds*: the return on stakes of each odds
-      range (the money in the tooltip). *Wins for every 100 the odds implied* (`C.dotRange`), in
+      at the end. *What bettors got back, by locked odds*: a dot per odds range at its
+      return on stakes, the 95% range through it (grey bars in a snapshot without ranges; the money in the tooltip). *Wins for every 100 the odds implied* (`C.dotRange`), in
       place of implied and realized bars side by side on a 0 to 100% axis, where a gap of one to
       five points never showed: a dot per odds range, realized ÷ implied × 100, the 95% interval
       through it, a line at 100; red when 100 is outside the interval, grey when it could be
@@ -1737,7 +1808,9 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   a fresh copy that says open never replaces a settled one kept (a resyncing indexer shows settled
   predictions as open for a while); when fewer predictions come out than the API counts (beyond
   what the last complete full read lacked: one that settled while the indexer lagged by more than
-  the hour `settledAt` is read back is in neither read), the build reads everything at once; and
+  the hour `settledAt` is read back is in neither read), the build reads everything at once; a full
+  read more than 10 short is made once more, what is missing then is counted (`health.missing`), and
+  more than 10 are a part that failed (`predictions`); and
   the day's full read counts as done, and the cache is kept, only when the read is complete (one
   cut short by a resync otherwise kept every build refused until the next day). The kit force-pushes a single parentless commit to the
   snapshot's own repository, MeridianData-snapshots (`predict.json` + one slim file per wallet in
@@ -1753,8 +1826,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       is deployed.
     - So a format change only adds fields: the page code that is live must still read the new
       snapshot, and the new page code must read the old one.
-  - **Checked before the push:** the snapshot must parse, the builder must have read every
-    prediction the API counts (`health.complete`), the count must not fall more than 5% below the
+  - **Checked before the push:** the snapshot must parse, the builder must have read at least 98% of
+    the predictions the API counts (`health.complete`), the count must not fall more than 5% below the
     published one, and every wallet and question listed must have its file. Otherwise it logs
     "snapshot not published". `-Force` publishes a real drop once; the deploy's gate, which checks the
     same points again, then needs *accept_drop* once (see Publish it).
@@ -1767,7 +1840,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     missing books wrong PnL for everyone who traded), and any GraphQL answer that came back with
     errors beside its data (`P.strict`: asked twice more, then the build fails). What it can do
     without is left out or carried over and named in `health.failed` (the kit logs it, the Data status
-    page says it, the health job alarms after six hours): prices at bet time, claimable positions, a competition's standings (the last ones read stand in),
+    page says it, the health job alarms after six hours): prices at bet time (Polymarket's and Kalshi's apart), claimable positions, a competition's standings (the last ones read stand in),
     wallet cash and the like.
   - **Compared with the exchange at every build** (`exchangeCheck`): the PnL of every market maker, of the two bettors
     with the largest results, the two with the most sponsored stakes and four more by turns (in address order, the last
@@ -1949,7 +2022,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   - *What the card shows:* the Record column and the bettor line under each slip show the
     bettor's won / lost and win rate as Meridian's app counts them (`appWon` / `appLost` /
     `appWinRate` in `predict-ideas.json`, from the bettor's snapshot row: its Positions Won / Lost
-    and Win Rate, every prediction on its own, each once it is settled on Meridian; the owner's call,
+    and Win Rate, every prediction on its own, each at its verdict unless its tokens were sold before; the owner's call,
     2026-10-06). The record against the odds above, which the chip and *By luck* rest on, is in
     their tooltips. The two can read very differently (0x59e7…: 134W / 424L, 24.01% in the app;
     92 of 231 bets won where 79.8 were implied). An ideas file from before those fields shows the
@@ -2406,7 +2479,7 @@ difference explained (the owner's call, 2026-10-06; the in-app definitions, `MD.
   leaderboard colours it only when it lies two of them from zero.
 * **Win rate** = closed positions with positive net result (realized − trading fees − position
   fees + funding received − funding paid: the site's net figure) ÷ closed positions. On Predict,
-  the won / lost records and win rates are the app's (settled predictions only, `P.appRecord` /
+  the won / lost records and win rates are the app's (the exchange's own counts, `P.appRecord` /
   `P.rowRecord`), the site's count at the verdict in the tooltip. **Trading style** is the average
   holding time of closed positions: Scalper < 1h, Intraday < 1d, Swing < 7d, otherwise Long-term.
 * **Liquidation price** is an estimate from the app's pool maths: maintenance margin =
