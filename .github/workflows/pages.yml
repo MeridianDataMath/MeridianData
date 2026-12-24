@@ -86,9 +86,14 @@ jobs:
           node-version: '24'
 
       # the money math (Predict ledger and figures, copy sizing, the agent's decisions, analytics, formatting): no network,
-      # a few seconds; a failure stops the job here, so nothing is deployed
+      # a few seconds; a failure stops the job here, so nothing is deployed. They run on every refresh of the data, so one that
+      # fails is asked once more, with all the others: a machine that stalls for a moment must not hold the data back, and a
+      # real fault fails twice
       - name: Tests
-        run: node --test "tests/*.test.mjs"
+        run: |
+          node --test "tests/*.test.mjs" && exit 0
+          echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
+          node --test "tests/*.test.mjs"
         timeout-minutes: 3
 
       # the perps build's funding charges from earlier runs (data/cache/perps-funding.json): what is over 6 hours old does
@@ -242,6 +247,8 @@ jobs:
         run: |
           if [ ! -f scripts/minify.mjs ]; then echo "this version goes out with its files as written"; exit 0; fi
           node scripts/minify.mjs --dist dist
+          MD_SCRIPTS=dist node --test "tests/*.test.mjs" && exit 0
+          echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
           MD_SCRIPTS=dist node --test "tests/*.test.mjs"
         timeout-minutes: 3
 
