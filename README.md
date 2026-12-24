@@ -75,7 +75,9 @@ live one before it loads a part of the site on demand (and after one fails to lo
 so it never runs a new deploy's scripts on an old page (the host answers any `?v=` with today's file).
 
 * **Cloudflare** (recommended; works from a **private** repo, free): a Worker with static assets
-  named `meridiandatahub` (`wrangler.jsonc`). Create it once in the dashboard (Workers & Pages →
+  named `meridiandatahub` (`wrangler.jsonc`). Its few lines of code (`worker/site.js`) run only for a
+  request without a file: a missing script or data file is a 404 that nobody keeps, the address of a
+  page gets `index.html`. Create it once in the dashboard (Workers & Pages →
   Create → *Upload assets*, upload the site folder without `.git` and `data/bettors`), create an
   API token, and add two repository secrets: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
   The token needs no more than a custom token with *Account → Workers Scripts → Edit*, for this
@@ -2293,6 +2295,7 @@ scripts/version-assets.mjs  the deploy: ?v=<hash> on every page's scripts and st
 js/copy/sim.js          copy simulator engine: fills → position episodes → a copier's replay
 js/copy/paper.js        paper copy: a virtual account mirroring a leader live, kept in localStorage
 js/copy/alerts.js       leader alerts: followed accounts, WebSocket classification, toast / notification / ntfy
+worker/site.js          the site's Worker, asked only for what has no file: 404 for a file, index.html for a page's address
 agent/copy-agent.mjs    the copy agent (runs on the user's machine): keygen, link, run [--dry], status
 agent/package.json      its one dependency (ethers 6.18.0, pinned with package-lock.json); config.example.json documents every setting
 js/dev/*                development only, not loaded by the site: sim-tax.js (a fake busy account for the tax center),
