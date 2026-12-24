@@ -23,12 +23,12 @@ const run = async (site, { args = ['--deploy', 'success', '--build', 'abc123def4
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-health-')), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {};
   if (state !== undefined) fs.writeFileSync(file, typeof state === 'string' ? state : JSON.stringify(state));
   const fetchImpl = async (url, opts = {}) => {
-    if (opts.method === 'POST') { pushed.push({ url, title: opts.headers.Title, text: opts.body }); return answer(200, 'application/json', '{}'); }
+    if (opts.method === 'POST') { pushed.push({ url, title: opts.headers.Title, text: opts.body }); return site.ntfy || answer(200, 'application/json', '{}'); }
     const u = new URL(url), at = u.host === 'api.github.com' ? 'timer' : u.pathname; asked[at] = (asked[at] || 0) + 1;
     const a = site[at]; return typeof a === 'function' ? a(asked[at]) : a || answer(200, 'text/html', PAGE);   // the host answers an unknown address with the page
   };
   const code = await main(['--state', file].concat(args), { env: Object.assign({ GH_TOKEN: 't', GITHUB_REPOSITORY: 'o/r', NTFY_TOPIC: 'topic' }, env), fetchImpl, pause: 0, edge, now, log: (s) => log.push(s) });
-  return { code, log: log.join('\n'), pushed, asked, state: JSON.parse(fs.readFileSync(file, 'utf8')) };
+  return { code, log: log.join('\n'), pushed, asked, state: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null };
 };
 const down = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
 
@@ -43,6 +43,31 @@ test('a problem is told when first seen, after six hours, then once a day; the r
   // over: said once, and forgotten; the same problem later is a new one
   const over = judge(state, { age: null }, start + 73 * H); assert.equal(over.over.length, 1); assert.match(over.over[0], /the age of the Predict snapshot \(after 7\d\.\d h\)/); assert.deepEqual(over.state.open, {});
   assert.deepEqual(judge(over.state, { age: null }, start + 74 * H).over, []); assert.equal(judge(over.state, { age: 'old again' }, start + 75 * H).alarm.length, 1);
+});
+
+test('a problem that comes and goes is told at most every six hours, and its end only when its start was told', () => {
+  let state = null; const said = [];
+  for (let i = 0; i < 96; i++) {   // two days, one bad run in four: it was 24 alarms and as many "fine again"
+    const r = judge(state, { home: i % 4 === 1 ? 'no answer' : null }, NOW + i * 30 * M); state = JSON.parse(JSON.stringify(r.state));
+    if (r.alarm.length) said.push('!' + i / 2); if (r.over.length) said.push('ok' + i / 2);
+  }
+  assert.deepEqual(said, ['!0.5', 'ok1', '!6.5', 'ok7', '!12.5', 'ok13', '!18.5', 'ok19', '!24.5', 'ok25', '!30.5', 'ok31', '!36.5', 'ok37', '!42.5', 'ok43']);
+  // back soon after and then staying: told once six hours have passed since it was last told, then daily
+  let r = judge(judge(judge(null, { home: 'x' }, NOW).state, { home: null }, NOW + H).state, { home: 'x' }, NOW + 2 * H); assert.deepEqual([r.alarm.length, r.quiet.length], [0, 1]);
+  r = judge(r.state, { home: 'x' }, NOW + 5 * H); assert.equal(r.alarm.length, 0); r = judge(r.state, { home: 'x' }, NOW + 6 * H); assert.match(r.alarm[0], /first seen 4\.0 h ago/);
+  assert.equal(judge(r.state, { home: 'x' }, NOW + 20 * H).alarm.length, 0); assert.equal(judge(r.state, { home: null }, NOW + 20 * H).over.length, 1);
+  // over, then not checked for a while: nothing of it is left after six hours
+  r = judge(judge(null, { home: 'x' }, NOW).state, { home: null }, NOW + H); assert.ok(judge(r.state, {}, NOW + 2 * H).state.open.home); assert.deepEqual(judge(r.state, {}, NOW + 7 * H).state.open, {});
+});
+
+test('from the snapshot machine (--push): what ntfy did not take is sent again by the next run; --skip leaves checks out', async () => {
+  const args = ['--push'], none = { GH_TOKEN: '', GITHUB_REPOSITORY: '' }, old = { '/data/predict-status.json': json({ builtAt: NOW - 5 * H }) };
+  const no = await run(goodSite({ ...old, ntfy: answer(429, 'application/json', '{}') }), { args, env: none }); assert.equal(no.code, 1); assert.equal(no.pushed.length, 1); assert.equal(no.state, null, 'not counted as told');
+  const yes = await run(goodSite(old), { args, env: none, state: no.state || {} }); assert.equal(yes.pushed.length, 1); assert.match(yes.pushed[0].text, /snapshot on the site is 5\.0 h old/);
+  const next = await run(goodSite(old), { args, env: none, state: yes.state, now: NOW + 30 * M }); assert.deepEqual([next.code, next.pushed.length], [0, 0]);
+  assert.equal(next.asked.timer, undefined, 'without a GitHub token the timer is not asked about'); assert.equal(next.asked['/'], undefined, 'nor is a deploy it knows nothing of');
+  const skip = await run(goodSite(old), { args: ['--push', '--skip', 'age'], env: none }); assert.deepEqual([skip.code, skip.pushed.length], [0, 0]);
+  const fine = await run(goodSite({ ntfy: answer(500, 'x', '') }), { args, env: none, state: yes.state, now: NOW + H }); assert.equal(fine.code, 1); assert.ok(fine.state.open.age, 'its end is told again too'); assert.equal((await run(goodSite(), { args, env: none, state: fine.state, now: NOW + 90 * M })).pushed[0].title, 'MeridianDataHub: fine again');
 });
 
 test('a second problem is told at once beside one already told; one that could not be checked stays as it was', () => {

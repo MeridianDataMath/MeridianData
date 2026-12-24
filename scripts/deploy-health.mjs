@@ -18,9 +18,12 @@
  * A problem is told when it is first seen, again after 6 hours, then once a day while it lasts; the runs between only log
  * it and stay green (GitHub mails every red run, and 48 mails a day are read by nobody). What was told when is kept between
  * the runs in --state (the deploy's cache); without it every problem counts as new. With NTFY_TOPIC set (a repository
- * secret) the same text is pushed there too, and once more when a problem is over.
+ * secret) the same text is pushed there too, and once more when a problem is over. One that comes and goes is told at most
+ * every 6 hours.
  *   node scripts/deploy-health.mjs [--site https://…] [--deploy success] [--build <id>] [--state health.json]
- *   (GH_TOKEN, GITHUB_REPOSITORY, NTFY_TOPIC, SNAPSHOT_REFUSED, DEPLOY_REF)
+ *   (GH_TOKEN, GITHUB_REPOSITORY, NTFY_TOPIC, NTFY_SERVER, SNAPSHOT_REFUSED, DEPLOY_REF)
+ * The snapshot machine runs it as well, from outside GitHub, with --push: there the push is the only way it is told, so one
+ * that ntfy did not take is sent again by the next run. --skip age,home leaves checks out.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,17 +63,24 @@ const NAMES = { status: 'predict-status.json on the live site', age: 'the age of
  * null when it is in order; a check that could not be made is left out, and a problem open there stays open, unsaid either
  * way. `prev`: the last run's state ({ v: 1, open: { check: { since, said, n } } }: seen since, last told at, how often);
  * without a readable one every problem is new. A problem is told when it is first seen (a part of the Predict build once it
- * has failed for PART_MAX), again after AGAIN, then every DAILY. → { alarm, quiet, over, state }, the first three in words
+ * has failed for PART_MAX), again after AGAIN, then every DAILY. One that is over stays in the state (over: when) until AGAIN
+ * after it was last told: back before then it is not told as new (one bad run in four was fifty messages in two days), nor is
+ * its next end. → { alarm, quiet, over, state }, the first three in words
  */
 export function judge(prev, found, now) {
   const was = openOf(prev), open = {}, alarm = [], quiet = [], over = [];
-  for (const name of Object.keys(was)) if (!(name in found)) open[name] = was[name];
+  const kept = (e) => !(e && e.over) || now - e.said < AGAIN - SLACK;
+  for (const name of Object.keys(was)) if (!(name in found) && kept(was[name])) open[name] = was[name];
   for (const [name, what] of Object.entries(found)) {
-    const e = was[name] && was[name].since <= now ? was[name] : null, n = e && e.n > 0 && e.said <= now ? e.n : 0;
-    if (!what) { if (n) over.push(`${NAMES[name] || 'the Predict build\'s ' + name} (after ${ago(now - e.since)})`); continue; }
-    const since = e ? e.since : now;
+    const e = was[name] && was[name].since <= now && kept(was[name]) ? was[name] : null, n = e && e.n > 0 && e.said <= now ? e.n : 0;
+    if (!what) {
+      if (n && !e.over && !e.back) over.push(`${NAMES[name] || 'the Predict build\'s ' + name} (after ${ago(now - e.since)})`);
+      if (n) { const o = Object.assign({ over: now }, e); if (kept(o)) open[name] = o; }
+      continue;
+    }
+    const since = e && !e.over ? e.since : now;
     const due = n ? now - e.said >= (n === 1 ? AGAIN : DAILY) - SLACK : now - since >= (/^part /.test(name) ? PART_MAX - SLACK : 0);
-    open[name] = due ? { since, said: now, n: n + 1 } : { since, said: n ? e.said : 0, n };
+    open[name] = due ? { since, said: now, n: n + 1 } : Object.assign({ since, said: n ? e.said : 0, n }, n && (e.over || e.back) ? { back: true } : {});
     (due ? alarm : quiet).push(what + (now - since >= MIN ? ` (first seen ${ago(now - since)} ago)` : ''));
   }
   return { alarm, quiet, over, state: { v: 1, open } };
@@ -165,20 +175,23 @@ export async function main(argv, { env = process.env, fetchImpl = globalThis.fet
     runsUrl: env.GITHUB_REPOSITORY && `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/pages.yml/runs?event=workflow_dispatch&per_page=1`, token: env.GH_TOKEN,
     was: openOf(prev), now, fetchImpl, pause, edge, log,
   });
+  for (const name of String(at('--skip', '')).split(',')) delete found[name.trim()];
   const { alarm, quiet, over, state } = judge(prev, found, now);
-  if (stateFile) try { fs.writeFileSync(stateFile, JSON.stringify(state)); } catch (e) { log(`::warning::the state was not kept (${e.message}): the next run tells every problem again`); }
   for (const b of quiet) log(`::warning::no alarm this time: ${b}`);
   for (const b of over) log(`fine again: ${b}`);
   for (const b of alarm) log(`::error::${b}`);
   const push = async (title, tag, lines) => {
-    if (!env.NTFY_TOPIC || !lines.length) return;
+    if (!env.NTFY_TOPIC || !lines.length) return true;
     try {
       const r = await fetchImpl(`${String(env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '')}/${encodeURIComponent(env.NTFY_TOPIC)}`, { method: 'POST', body: lines.join('\n'), headers: { Title: title, Tags: tag }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    } catch (e) { log(`::warning::ntfy did not take the message: ${oneLine(e.message)}`); }
+      return true;
+    } catch (e) { log(`::warning::ntfy did not take the message: ${oneLine(e.message)}`); return false; }
   };
-  await push('MeridianDataHub: the site needs a look', 'warning', alarm);
-  await push('MeridianDataHub: fine again', 'white_check_mark', over);
+  const told = await push('MeridianDataHub: the site needs a look', 'warning', alarm), closed = await push('MeridianDataHub: fine again', 'white_check_mark', over);
+  // (on GitHub the red run is mailed whatever ntfy does)
+  if (argv.includes('--push') && !(told && closed)) return 1;
+  if (stateFile) try { fs.writeFileSync(stateFile, JSON.stringify(state)); } catch (e) { log(`::warning::the state was not kept (${e.message}): the next run tells every problem again`); }
   return alarm.length ? 1 : 0;
 }
 
