@@ -187,7 +187,7 @@
     search.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!shown.length) return; active = (active + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length; U.$$('.pick-opt', list).forEach((el, j) => el.classList.toggle('on', j === active)); scrollTo(); mark(); }
       else if (e.key === 'Enter') { e.preventDefault(); if (shown[active]) choose(shown[active].o); }
-      else if (e.key === 'Escape') { e.preventDefault(); close(); btn.focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); btn.focus(); }   // (the list only, not the dialog it is in)
       else if (e.key === 'Tab') close();
     });
     return wrap;

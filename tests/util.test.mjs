@@ -1,7 +1,7 @@
 // Formatting and routing helpers every page relies on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './_load.mjs';
+import { load, cpu } from './_load.mjs';
 
 const MD = load(['js/util.js', 'js/router.js']);
 const U = MD.util, R = MD.router;
@@ -21,6 +21,15 @@ test('money: two decimals everywhere, dust without a sign, compact columns witho
   assert.equal(U.fmtUsd(0, { compact: true }), '$0');
   assert.equal(U.fmtUsd(2.5e6, { compact: true }), '$2.50M');
   assert.equal(U.fmtUsd(-1532.1, { dp: 0 }), '-$1,532');
+});
+
+test('a figure that is not known is a dash in every formatter, a true zero stays a zero, and sums and sorts go on', () => {
+  const f = { fmtUsd: (v) => U.fmtUsd(v), signed: (v) => U.fmtUsd(v, { sign: true }), compact: (v) => U.fmtUsd(v, { compact: true }), fmtPrice: (v) => U.fmtPrice(v), tick: (v) => U.fmtPrice(v, '0.01'), fmtNum: (v) => U.fmtNum(v), fmtQty: (v) => U.fmtQty(v), lot: (v) => U.fmtQty(v, '0.001'), fmtCompact: (v) => U.fmtCompact(v), fmtPct: (v) => U.fmtPct(v) };
+  for (const [name, fmt] of Object.entries(f)) for (const v of [null, undefined, NaN, Infinity, '', 'n/a', {}, false]) assert.equal(fmt(v), '—', name + ' of ' + String(v));
+  const zero = { fmtUsd: '$0.00', signed: '$0.00', compact: '$0', fmtPrice: '0.000000', tick: '0.00', fmtNum: '0.00', fmtQty: '0', lot: '0.000', fmtCompact: '0.0', fmtPct: '0.00%' };
+  for (const [name, fmt] of Object.entries(f)) for (const v of [0, '0', '0.0', '0.000000000']) assert.equal(fmt(v), zero[name], name);
+  assert.equal(U.known('12.5'), 12.5); assert.equal(U.known(0), 0); assert.equal(U.known(undefined), null);
+  assert.equal(U.sum([{ v: '2' }, { v: null }, {}], (r) => U.num(r.v)), 2); assert.deepEqual(U.sortBy([3, null, 1], (v) => U.num(v)), [null, 1, 3]);
 });
 
 test('percent, drawdown and durations', () => {
@@ -59,6 +68,14 @@ test('addresses and ids', () => {
   assert.equal(U.isUuid('01a06b74-185a-765c-8593-c1e044cf79e0'), true);
   assert.equal(U.shortAddr('0x2f46c3fce6bda596c2771bca618c4f69ae3e56b2'), '0x2f46…56b2');
   assert.equal(U.decodeBytes32('0x7072696d61727900000000000000000000000000000000000000000000000000'), 'primary');
+});
+
+test('a subaccount\'s name shows only where it reads as text: nothing that turns the text around it, nothing invisible', () => {
+  const hex = (s) => '0x' + Buffer.from(s, 'utf8').toString('hex').padEnd(64, '0'), of = (n) => U.subName({ name: n });
+  for (const n of ['primary', 'Müller 2', '主账户', 'حساب', 'می‌خواهم', '👨‍👩‍👧', '❤️', 'a\u200bb']) { assert.equal(of(n), n); assert.equal(of(hex(n)), n, n + ', as the exchange stores it'); }
+  for (const n of ['', '   ', '\u202egnidart', 'main\u2066', 'a\u0007b', '\u200b\u200d', '\u2060', '\u3164', '\ufeff', '\u{e0041}', 'x\ufffd']) { assert.equal(of(n), null, escape(n)); assert.equal(of(hex(n)), null, escape(n)); }
+  assert.equal(of('0xff'), null, 'not UTF-8'); assert.equal(U.subName(null), null);
+  assert.match(U.subLabel({ id: '01a1654c-0000', name: '\u200b', createdAt: Date.UTC(2026, 9, 22, 12) }), /^#1 · 01a1654c… · since /);
 });
 
 test('router: paths, params, and a stray "%" in a pasted link does not throw', () => {
@@ -164,7 +181,7 @@ test('ntfy: generated topics are long and random, guessable ones are flagged, se
   assert.match(AL.topicWarning('meridian'), /short/);
   assert.match(AL.topicWarning('meridian-alerts-2026'), /words/); assert.match(AL.topicWarning('MeridianAlertsForMe'), /words/);
   assert.equal(AL.topicWarning('x7Kq-9vPz_2mWn4Rb8Ls'), null); assert.equal(AL.topicWarning(''), null);
-  const t0 = Date.now(); AL.topicWarning('a'.repeat(5000) + '!'); assert.ok(Date.now() - t0 < 200, 'no catastrophic backtracking');
+  assert.ok(cpu(() => AL.topicWarning('a'.repeat(5000) + '!')) < 200, 'no catastrophic backtracking');
   for (const s of ['https://ntfy.sh', 'https://push.example.org/', 'http://localhost:8080', 'http://127.0.0.1']) assert.equal(AL.serverOk(s), true, s);
   for (const s of ['http://ntfy.sh', 'http://192.168.1.5', 'ntfy.sh', 'javascript:alert(1)', '']) assert.equal(AL.serverOk(s), false, s);
   // what the page itself may push to: ntfy.sh or this machine (the CSP names no other host); any https server suits the agent

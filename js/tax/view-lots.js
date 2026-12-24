@@ -99,7 +99,7 @@
       prog.set(sa ? 'Reading the account\'s whole history for its lots…' : 'Waiting for the Predict record…');
       // the span ends 30 days after the period (the UK rule looks that far ahead); one that has not ended yet ends at a
       // day's end, so the tab's cache (MD.tax.cache) keeps one span for the day and only extends it
-      const lifeEnd = end + AHEAD > Date.now() ? Math.ceil((end + AHEAD) / DAY) * DAY : end + AHEAD;
+      const lifeEnd = end + AHEAD > U.now() ? Math.ceil((end + AHEAD) / DAY) * DAY : end + AHEAD;
       // a subaccount without its creation time starts with the rate files' floor (before Meridian Predict launched); one
       // created after the span has nothing in it to read
       const first = sa ? U.num(sa.createdAt) || Date.UTC(2026, 5, 1) : null;
@@ -147,7 +147,7 @@
       };
     };
     const build = (data, prices) => {
-      const now = Date.now(), cutoff = Math.min(end + AHEAD, now);
+      const now = U.now(), cutoff = Math.min(end + AHEAD, now);
       const priced = prices && !prices.failed ? prices : null;
       const cash = data.pred ? T.predict.cash(data.pred.prep) : null;
       const P0 = data.perps;

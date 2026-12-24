@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { load, near, root } from './_load.mjs';
+import { load, near, root, cpu } from './_load.mjs';
 import { perps, events as fixtureEvents } from './_tax-fixture.mjs';
 
 const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/ledger.js', 'js/tax/load.js', 'js/tax/fills.js', 'js/tax/funding.js', 'js/tax/predict.js', 'js/tax/lots.js', 'js/tax/summary.js', 'js/tax/exports.js']);
@@ -399,27 +399,30 @@ test('FX.usde: the published file when the deploy wrote one; DefiLlama from the 
 
 // ---------- scale ----------
 test('50,000 events without a quadratic step for every method (per pool: moves, conversions and top-ups; and one pool)', () => {
-  const evs = []; let t = Date.UTC(2026, 6, 1);
   const locs = ['pool:a', 'pool:b', LO.PREDICT];
-  evs.push(E(t, 'in', 1e6, 0.9e6, { loc: LO.OUT, kind: 'opening' }));
-  evs.push(MV(t + 1, LO.OUT, 'pool:a', 3e5, 2.7e5, 'deposit'), MV(t + 2, LO.OUT, LO.PREDICT, 1e5, 0.9e5, 'topup'));
-  for (let i = 0; i < 50000; i++) {
-    t += 7 * 60000;
-    const loc = locs[i % 3], r = i % 10, u = 1 + (i % 17) * 0.37, c = u * (0.9 + (i % 101) / 1000);
-    if (r < 4) evs.push(E(t, 'in', u, c, { loc, kind: 'gain' }));
-    else if (r < 9) evs.push(E(t, 'out', u, c, { loc, kind: 'fee' }));
-    else evs.push(MV(t, 'pool:a', 'pool:b', u, c, i % 20 === 9 ? 'convert' : 'withdraw'));
-  }
-  evs.sort(LO.order);
+  const book = (n) => {
+    const evs = []; let t = Date.UTC(2026, 6, 1);
+    evs.push(E(t, 'in', 1e6, 0.9e6, { loc: LO.OUT, kind: 'opening' }));
+    evs.push(MV(t + 1, LO.OUT, 'pool:a', 3e5, 2.7e5, 'deposit'), MV(t + 2, LO.OUT, LO.PREDICT, 1e5, 0.9e5, 'topup'));
+    for (let i = 0; i < n; i++) {
+      t += 7 * 60000;
+      const loc = locs[i % 3], r = i % 10, u = 1 + (i % 17) * 0.37, c = u * (0.9 + (i % 101) / 1000);
+      if (r < 4) evs.push(E(t, 'in', u, c, { loc, kind: 'gain' }));
+      else if (r < 9) evs.push(E(t, 'out', u, c, { loc, kind: 'fee' }));
+      else evs.push(MV(t, 'pool:a', 'pool:b', u, c, i % 20 === 9 ? 'convert' : 'withdraw'));
+    }
+    return { evs: evs.sort(LO.order), cutoff: t };
+  };
+  const all = book(50000), tenth = book(5000);
   // the per-pool scope does the most (moves and conversions between pools, top-ups); one pool the largest pools (UK
   // pooling runs with one pool only)
   for (const [method, scope] of ['fifo', 'lifo', 'average'].map((m) => [m, 'pool']).concat([['uk', 'global'], ['fifo', 'global'], ['average', 'wallet']])) {
-    const t0 = performance.now();
-    const r = LO.run(evs, { method, scope, reading: 'disposal', tz: 'Europe/London', cutoff: t });
-    const ms = performance.now() - t0;
-    // 0.2-0.4 s each on a desktop; the limit leaves room for a slow shared CI runner (a 1 s limit failed about one run
-    // in twenty there), while a quadratic step over 50,000 events takes several seconds at the least
-    assert.ok(ms < 2500, `${method} ${scope}: ${ms.toFixed(0)} ms`);
+    const run = (b) => LO.run(b.evs, { method, scope, reading: 'disposal', tz: 'Europe/London', cutoff: b.cutoff }); let r = null;
+    // against ten runs over a tenth of them, in processor time: about as much where an event costs the same however many
+    // came before it, up to ten times as much with a quadratic step (a limit in seconds failed on a busy machine); the
+    // least of four tries, since the memory's housekeeping falls into some
+    let times = Infinity; for (let i = 0; i < 4 && times > 3; i++) times = Math.min(times, cpu(() => { r = run(all); }) / cpu(() => { for (let k = 0; k < 10; k++) run(tenth); }));
+    assert.ok(times < 3, `${method} ${scope}: ${times.toFixed(1)} times ten runs over 5,000`);
     assert.ok(r.disposals.length > 25000);
     assert.ok(!r.disposals.some((d) => d.kind === 'convert'), `${method} ${scope}: a conversion is a move`);
     assert.equal(r.short.n, 0, `${method} ${scope}: no shortfall`);

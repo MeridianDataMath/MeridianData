@@ -7,7 +7,7 @@
   const CLOSED = 5 * 60000;   // a range that ended this long ago no longer changes: kept for the tab
   /** How long a cached read may stand in for one covering a period's end: only one made after that end, which holds all of
    *  it (a running period ends at the last whole hour; an earlier read lacked its last minutes and today's checks failed) */
-  LD.freshTtl = (period, now = Date.now()) => Math.max(1, Math.min(CLOSED, now - period.end));
+  LD.freshTtl = (period, now = U.now()) => Math.max(1, Math.min(CLOSED, now - period.end));
 
   /**
    * The archive for a period: daily balance and volume rows from the day before it starts (the running totals need the
@@ -19,7 +19,7 @@
    */
   LD.archive = async function (sid, period, o = {}) {
     const signal = o.signal, progress = o.progress || (() => {});
-    const now = Date.now();
+    const now = U.now();
     const splits = T.periods.splitDays(period).filter((S) => S < now);
     const key = ['archive', sid, period.start, period.end, splits.join(',')].join('|');
     const hit = T.cache.get(key);
@@ -63,7 +63,7 @@
    * (the card says so) rather than failing the others; an abort throws.
    */
   LD.upnl = async function (sid, specs, o = {}) {
-    const now = Date.now();
+    const now = U.now();
     const read = async (s) => {
       const key = ['upnl', sid, s.res, s.now ? 'now' : s.rowT].join('|');
       const hit = T.cache.get(key);
@@ -103,7 +103,7 @@
    * [a, b), each once, with .truncated when any part was.
    */
   LD.span = async function (path, sid, a, b, o = {}) {
-    const list = reads(path, sid), now = Date.now(), signal = o.signal;
+    const list = reads(path, sid), now = U.now(), signal = o.signal;
     let pages = 0, rows = 0;
     const tell = () => { if (o.onPage) o.onPage(pages, rows); };
     const own = (x, y) => {
@@ -158,7 +158,7 @@
   LD.detailSize = (positions, start, end, now) => {
     const touched = LD.touched(positions || [], start, end);
     const from = touched.length ? Math.min(...touched.map((p) => U.num(p.createdAt))) : start;
-    const days = Math.max(0, Math.ceil((Math.min(end, now != null ? now : Date.now()) - from) / U.DAY));
+    const days = Math.max(0, Math.ceil((Math.min(end, now != null ? now : U.now()) - from) / U.DAY));
     const truncated = !!(positions && positions.truncated);
     return { auto: !truncated && touched.length <= LD.AUTO.positions && days <= LD.AUTO.days, touched: touched.length, days, truncated };
   };
@@ -182,7 +182,7 @@
    * posFills: [ids]}, failed: [what could not be read]}.
    */
   LD.events = async function (sid, o) {
-    const now = Date.now(), signal = o.signal, F = T.fills, FU = T.funding;
+    const now = U.now(), signal = o.signal, F = T.fills, FU = T.funding;
     const state = { fillPages: 0, fillRows: 0, posDone: 0, posTotal: 0, fundDone: 0, fundTotal: 0 };
     const tell = (x) => { Object.assign(state, x); if (o.progress) o.progress(Object.assign({}, state)); };
     // the ledger counts an hour a boundary cuts in its middle (India, Adelaide, Newfoundland) in the period it starts in:
@@ -272,7 +272,7 @@
    * Returns {ev, dayRows, start, end, D} where D is T.fills.disposals over the span (no period ledger: no day checks).
    */
   LD.lifetime = async function (sid, o) {
-    const now = Date.now(), start = Math.floor(U.num(o.first) / DAY) * DAY;
+    const now = U.now(), start = Math.floor(U.num(o.first) / DAY) * DAY;
     const tell = (x) => { if (o.progress) o.progress(x); };
     tell({ stage: 'ledger' });
     const dayRows = await A.history('balance', sid, { start: start - DAY, end: Math.min(o.end, now), resolution: 'day1', signal: o.signal, ttl: CLOSED });

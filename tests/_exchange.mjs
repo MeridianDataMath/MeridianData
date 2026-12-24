@@ -106,7 +106,7 @@ export const folder = async (dir, agent, change = () => {}) => {
   fs.mkdirSync(path.join(dir, 'node_modules', 'ethers'), { recursive: true }); fs.copyFileSync(agent, path.join(dir, 'copy-agent.mjs')); fs.writeFileSync(path.join(dir, 'signer.key'), '0x1');
   fs.writeFileSync(path.join(dir, 'node_modules', 'ethers', 'package.json'), '{"name":"ethers","type":"module","exports":"./index.js"}');
   fs.writeFileSync(path.join(dir, 'node_modules', 'ethers', 'index.js'), "export class Wallet { constructor() { this.address = '0x' + '5'.repeat(40); } async signTypedData() { return '0xsigned'; } }\nexport const ethers = { isAddress: () => true, getAddress: (x) => x };\n");
-  // below the ports a system hands out by itself, and a range of its own for each case: two of them never draw the same one
+  // below the ports a system hands out by itself, and ten of its own for each case: two of them never draw the same one
   const free = (p) => new Promise((ok) => { const s = net.createServer().once('error', () => ok(free(p + 1))).listen(p, '127.0.0.1', () => s.close(() => ok(p))); });
   const port = await free(Number(process.env.AGENT_PORT));
   const cfg = { owner: '0x' + 'a'.repeat(40), subaccountId: OWN, leaders: [{ sid: LEADER, address: '0x' + 'b'.repeat(40), name: '' }], sizing: { mode: 'fixed', size: 200 }, risk: { maxOrderUsd: 1000, maxPositionUsd: 5000, maxNotionalPerMarket: 1000, maxLeverage: 3, dailyLossStop: 100, drawdownStopPct: 15, minOrderUsd: 10, onTrip: 'reduceOnly' }, status: { port, token: TOKEN }, ntfy: { server: 'https://ntfy.test', topic: 't' } };

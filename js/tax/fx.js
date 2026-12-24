@@ -178,6 +178,7 @@
     const nf = (dp) => nfs[dp] || (nfs[dp] = new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, minimumFractionDigits: dp, maximumFractionDigits: dp }));
     const on = (t) => rates.on(t, tz);
     const fmt = (v, opts = {}) => {
+      if (U.known(v) == null) return '—';   // (an amount dated before the first rate has none)
       v = U.num(v);
       const dp = opts.dp != null ? opts.dp : DP;
       if (!opts.compact && Math.abs(v) < Math.pow(10, -dp) / 2) v = 0;   // no "-$0.00"
@@ -199,7 +200,7 @@
       rate: (t) => (rates ? on(t).r : 1),
       rateOf: (t) => (rates ? on(t) : null),
       fmt,
-      now: (v, o) => fmt(rates ? U.num(v) * rates.latest.r : v, o),
+      now: (v, o) => fmt(rates && U.known(v) != null ? U.num(v) * rates.latest.r : v, o),
       nowTag: () => {
         if (!rates) return '';
         const L = rates.latest;
@@ -217,7 +218,7 @@
       },
       line: (P) => {
         if (!rates) return null;
-        const past = !!P && P.end < (P.now != null ? P.now : Date.now());
+        const past = !!P && P.end < (P.now != null ? P.now : U.now());
         const x = past ? on(P.end - 1) : rates.latest;
         return `Reported in ${cur} at ${cur === 'EUR' && S.id === 'ecb' ? 'the ECB\'s euro reference rates (USD per EUR, inverted; nothing crossed)' : S.line}${via()}: ${S.rule}, in ${tz} · ${past ? 'last rate in period' : 'latest'}`
           + (x.none ? `: none, the period ends before the first published rate (${rates.first.label})` : ` 1 USD = ${FX.rateText(x.r)} ${cur} (${x.label})`)

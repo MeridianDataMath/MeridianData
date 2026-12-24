@@ -1109,3 +1109,13 @@ textarea.input:focus { border-color: var(--accent); }
   .tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
   .tabs.fits { -webkit-mask-image: none; mask-image: none; }
 }
+/* iOS zooms the page into a field whose text is under 16px when it is tapped, and leaves it zoomed. Only its browser knows
+   -webkit-touch-callout, so nothing changes elsewhere; a placeholder keeps its size, so that none is cut */
+@supports (-webkit-touch-callout: none) {
+  @media screen and (max-width: 720px) {
+    .input, .input.sm, .topbar .search-mini input, .acct-head .subsel select { font-size: 16px; }
+    .input::placeholder, .topbar .search-mini input::placeholder { font-size: 14px; }
+    .input.sm::placeholder { font-size: 12.5px; }
+    button.input.sm { font-size: 12.5px; }   /* (UI.pick's button is no field) */
+  }
+}

@@ -1,0 +1,112 @@
+// Every page the router knows, opened through the router on a stand-in page (tests/_dom.mjs), with an exchange and files
+// that fail in every way a read can fail, or that answer with nothing: no page throws, then or in the two minutes after,
+// each says that something could not be read, and no figure and no "none" stands where nothing was read.
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { page } from './_dom.mjs';
+import { load } from './_load.mjs';
+
+const tab = page(); mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.UTC(2026, 11, 24, 12) });
+// what these pages use of a browser besides (localhost: anywhere else there is no page of the copy agent)
+Object.assign(location, { hostname: 'localhost', href: 'http://localhost/' });
+Object.assign(globalThis, { scrollTo() {}, requestAnimationFrame: (f) => setTimeout(f, 16), WebSocket: class { constructor() { this.readyState = 0; } send() {} close() {} } });
+const MD = load([...readFileSync(new URL('../index.html', import.meta.url), 'utf8').matchAll(/<script(?: defer)? src="(js\/[^"?]+)"/g)].map((m) => m[1]));   // (all of them, the lazy groups too)
+
+const WALLET = '0x' + 'ab'.repeat(20), SID = '01a0b66f-1111-4222-8333-444455556666', ACCOUNT = `address=${WALLET}&sub=${SID}`;
+const TABS = ['overview', 'live', 'performance', 'rewards', 'predict'].map((t) => `#/account?${ACCOUNT}&tab=${t}`), OF_ACCOUNT = [...TABS, '#/copytrade/sim?' + ACCOUNT, '#/tax?' + ACCOUNT, '#/favorites'];
+const ALL = ['#/', '#/dashboard', '#/leaderboard', '#/copytrade', '#/copytrade/agent', '#/status', '#/account', '#/tax', ...OF_ACCOUNT, '#/predict', '#/predict/bettors', '#/predict/questions', '#/predict/makers', '#/predict/vig', '#/predict/bettor?address=' + WALLET, '#/predict/p/0x' + 'cd'.repeat(32), '#/notfound'];
+const READS_NOTHING = ['#/copytrade/agent', '#/account', '#/tax', '#/notfound'];   // (without an account; the agent's page asks a program on this computer)
+
+/** answer(path, url) → [status, text], or null: no connection */
+let answer = null; const text = (b) => (typeof b === 'string' ? b : JSON.stringify(b)), pathOf = (url) => (/^https?:/.test(url) ? new URL(url).pathname.replace(/\/$/, '') : String(url).replace(/^\.\//, ''));
+globalThis.fetch = async (url) => {
+  const a = answer(pathOf(String(url)), String(url)); if (!a) throw new TypeError('Failed to fetch');
+  return { ok: a[0] < 400, status: a[0], statusText: '', headers: { get: (k) => (/retry-after/i.test(k) && a[0] === 429 ? '1' : null) }, text: async () => a[1], json: async () => JSON.parse(a[1]), arrayBuffer: async () => new ArrayBuffer(0) };
+};
+const root = tab.document.createElement('div'); tab.document.body.appendChild(root); MD.router.root = root; const errors = []; console.warn = () => {};
+const settle = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+/** The page as it stands two minutes after it was opened (every read tried again, every timer of its run) */
+async function visit(hash, stored = {}) {
+  tab.store.clear(); for (const [k, v] of Object.entries(stored)) tab.store.set(k, JSON.stringify(v)); tab.store.set('md.favorites.v1', JSON.stringify([{ subaccountId: SID, address: WALLET, label: 'mine', addedAt: Date.now() }])); MD.api.clearCache(''); errors.length = 0;
+  const e0 = console.error; console.error = (e) => { if (!(e instanceof MD.api.ApiError)) errors.push(String((e && e.stack) || e).split('\n').slice(0, 3).join(' ')); };   // (a read that failed, and is said on the page)
+  try { location.hash = hash; MD.router.current = null; MD.router.dispatch(); await settle(10); for (let s = 0; s < 130; s += 0.5) { mock.timers.tick(500); await settle(3); } } finally { console.error = e0; }
+  return root.textContent;
+}
+const figures = () => root.querySelectorAll('.v, .num').filter((x) => x.tagName !== 'TH' && x.tagName !== 'INPUT').map((x) => x.textContent.trim());
+const NONSENSE = /NaN|undefined|Infinity|\[object|\bnull\b/, says = (t) => !!root.querySelector('.error') || /could not|did not (load|answer)|failed|unreachable|not published|snapshot yet/i.test(t);
+// (what is read from Meridian Predict still says a 200 it cannot read in the script's words: js/predict/api.js)
+const known = (t) => /Cannot read properties of (null|undefined) \(reading '(data|totalCount)'\)/.test(t);
+const NONE = /\bNo (open |working )?(positions?|orders?|trades?|fills?|data|accounts?|transfers?|liquidations?|points|predictions?|bets?|questions?|bettors?|markets?|Meridian perps)\b|\bNone of\b|\bNothing (yet|here|found)/;
+
+test('the pages below are all the router knows', () => assert.deepEqual(Object.keys(MD.router.pages).filter((n) => !ALL.some((h) => MD.router.parse(h).name === n)), []));
+
+/** What is wrong with a page as it stands: something thrown, a word no visitor should read, a figure where `may` allows none */
+function wrong(hash, t, may) {
+  const out = []; if (errors.length) out.push('threw ' + errors[0]); if (hash !== '#/notfound' && /There is no page at this address/.test(t)) out.push('not opened: there is no such page'); if (NONSENSE.test(t) && !known(t)) out.push('"' + /.{0,30}(NaN|undefined|Infinity|\[object|\bnull\b).{0,20}/.exec(t)[0] + '"');
+  const f = figures().filter((x) => /\d/.test(x) && !may(x)); if (f.length) out.push('figures: ' + f.slice(0, 5).join(' | ')); return out.map((x) => hash.replace(ACCOUNT, '…') + ': ' + x);
+}
+
+for (const [how, a] of Object.entries({ 'every read is a 503': [503, '{"message":"down"}'], 'there is no connection': null, 'every answer is empty': [200, ''], 'a maintenance page answers': [200, '<!doctype html><title>Back soon</title>'], 'every row has other fields': [200, '{"data":[{"x":1},{"x":2}],"hasNext":false}'], 'nothing is there (404)': [404, '{"message":"Not found"}'], 'the exchange refuses for now (429)': [429, '{"message":"Too many requests"}'] })) {
+  test(how + ': every page says so, without a figure', async () => {
+    answer = () => a; const bad = [];
+    for (const hash of ALL) {
+      const t = await visit(hash); bad.push(...wrong(hash, t, () => false)); if (READS_NOTHING.includes(hash)) continue;
+      if (NONE.test(t)) bad.push(hash + ': "' + /.{0,20}(\bNo |None of|Nothing ).{0,50}/.exec(t)[0] + '"'); if (!says(t)) bad.push(hash + ' does not say so: ' + t.slice(0, 200));
+    }
+    assert.deepEqual(bad, []);
+  });
+}
+
+// the exchange knows the wallet and its markets, and that is all it says
+const row = (x) => ({ data: [x], hasNext: false }), sub = { id: SID, account: WALLET, name: 'primary', createdAt: 1790000000000 };
+const CORE = { '/v1/product': row({ id: 'p1', ticker: 'BTCUSD', displayTicker: 'BTC-USD', status: 'ACTIVE', quoteTokenAddress: '0x1', tickSize: '0.1', lotSize: '0.001', maxLeverage: 10, volume24h: '1', openInterest: '1', takerFee: '0.0003', makerFee: '0', fundingRate1h: '0.00001' }), '/v1/token': row({ id: 'usd', address: '0x1', name: 'USD' }), '/v1/product/market-price': row({ productId: 'p1', oraclePrice: '100', bestBidPrice: '99', bestAskPrice: '101' }), '/v1/subaccount': row(sub), ['/v1/subaccount/' + SID]: sub, '/v1/time': { time: Date.now() } };
+
+test('an account of which only the name can be read: no tab shows a figure of it, or says that it has none', async () => {
+  answer = (path) => (CORE[path] ? [200, text(CORE[path])] : [503, '{"message":"down"}']); const bad = [];
+  for (const hash of OF_ACCOUNT) { const t = await visit(hash); bad.push(...wrong(hash, t, () => false)); if (NONE.test(t)) bad.push(hash + ': "' + /.{0,20}(\bNo |None of|Nothing ).{0,50}/.exec(t)[0] + '"'); if (!says(t)) bad.push(hash + ' does not say so: ' + t.slice(0, 200)); }
+  assert.deepEqual(bad, []);
+});
+
+test('a market\'s volume, open interest, fees or funding rate has another name: the pages that show it say so, an account\'s goes on', async () => {
+  const bad = [], market = CORE['/v1/product'].data[0], list = '{"data":[],"hasNext":false}';
+  for (const [k, pages] of Object.entries({ volume24h: ['#/', '#/dashboard'], openInterest: ['#/', '#/dashboard'], takerFee: ['#/dashboard'], makerFee: ['#/dashboard'], fundingRate1h: ['#/dashboard'] })) {
+    answer = (path) => (path === '/v1/product' ? [200, text(row({ ...market, [k]: undefined, [k + 'Usd']: '1' }))] : CORE[path] ? [200, text(CORE[path])] : [503, '']);
+    for (const hash of pages) { const t = await visit(hash); bad.push(...wrong(hash + ' ' + k, t, () => false)); if (!says(t)) bad.push(hash + ' ' + k + ' does not say so: ' + t.slice(0, 200)); }
+    answer = (path, url) => [200, path === '/v1/product' ? text(row({ ...market, [k]: undefined })) : CORE[path] ? text(CORE[path]) : /total-volume/.test(path) ? '{"volumeUsd":"0"}' : list];
+    const t = await visit(TABS[0]); if (errors.length || !/Equity\$0\.00/.test(t) || /cannot read/.test(t)) bad.push('the account without ' + k + ': ' + t.slice(0, 200));
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('an account whose funding charges cannot be read: its drawdown and Sharpe say that they count funding as settled', async () => {
+  // the archive's buckets of an account that gains a little every day, up to now
+  const HOURS = { hour: 1, day: 24 }, bucket = { balance: (t, i) => ({ time: t, tokenId: 'usd', balance: 1000 + i, realizedPnl: 2 * i, realizedFunding: -i, tradingFee: 0, deposit: 1000, withdrawal: 0 }), 'unrealized-pnl': (t, i) => ({ time: t, tokenId: 'usd', unrealizedPnl: i % 7 }), volume: (t) => ({ time: t, volumeUsd: 10 }) };
+  const archive = (path, url) => { const q = new URL(url).searchParams, [, unit, n] = /(hour|day)(\d+)/.exec(q.get('resolution')), ms = HOURS[unit] * n * 3600000, rows = []; for (let t = Math.ceil(Math.max(sub.createdAt, q.get('startTime')) / ms) * ms; t <= (Number(q.get('endTime')) || Date.now()); t += ms) rows.push(bucket[path.split('/').pop()](t, (t - sub.createdAt) / 86400000)); return { data: rows, hasNext: false }; };
+  const charge = { time: sub.createdAt + 3600000, positionId: 'x', productId: 'p1', fundingCharge: '1' }, tip = (k) => { const s = root.querySelectorAll('.stat').find((x) => x.textContent.startsWith(k)); return s ? s.title : 'no tile ' + k; };
+  for (const [readable, basis] of [[true, 'funding and position fees as charged'], [false, 'funding as settled, position fees as charged']]) {
+    answer = (path, url) => (/archive/.test(url) && bucket[path.split('/').pop()] ? [200, text(archive(path, url))] : CORE[path] ? [200, text(CORE[path])] : /subaccount\/funding$/.test(path) ? (readable ? [200, text(row(charge))] : [503, '']) : /total-volume/.test(path) ? [200, '{"volumeUsd":"900"}'] : [200, '{"data":[],"hasNext":false}']);
+    const t = await visit(TABS[0]); assert.deepEqual(errors, []); assert.match(t, readable ? /Funding \(/ : /Funding settled \(/); for (const k of ['Max drawdown', 'Sharpe']) assert.ok(tip(k).includes('on its net PnL (' + basis + ')'), k + ': ' + tip(k));
+  }
+});
+
+test('the copy agent stopped a minute ago: its page says so by the exchange\'s clock, with the device\'s own right or two hours off', async () => {
+  try {
+    for (const hours of [0, 2, -2]) {
+      let up = true; MD.util.clockSkew = -hours * 3600000;
+      answer = (path, url) => (/^http:\/\/127\.0\.0\.1/.test(url) ? (up ? [200, '{}'] : null) : [200, CORE[path] ? text(CORE[path]) : '{"data":[],"hasNext":false}']);
+      assert.match(await visit('#/copytrade/agent', { 'md.agent.seen': true }), /polls the agent every 3 s · updated \d/); assert.deepEqual(errors, []);
+      up = false; for (let s = 0; s < 60; s += 0.5) { mock.timers.tick(500); await settle(3); }
+      assert.match(root.textContent, /· last answer [3-6]\ds ago/, `the device's clock ${hours} hours off`);
+    }
+  } finally { MD.util.clockSkew = 0; }
+});
+
+test('answers that are in order and hold nothing: no page throws, and nothing adds up to more than zero', async () => {
+  answer = (path, url) => [200, /graphql/.test(url) ? '{"data":{}}' : /^data\//.test(path) ? '{}' : '{"data":[],"hasNext":false}']; const bad = [];
+  for (const hash of ALL) bad.push(...wrong(hash, await visit(hash), (x) => !/[1-9]/.test(x)));
+  // and the same for an account that is there and has nothing
+  answer = (path, url) => [200, CORE[path] ? text(CORE[path]) : /graphql/.test(url) ? '{"data":{}}' : /^data\//.test(path) ? '{}' : /total-volume/.test(path) ? '{"volumeUsd":"0"}' : '{"data":[],"hasNext":false}'];
+  for (const hash of OF_ACCOUNT) bad.push(...wrong(hash, await visit(hash), (x) => !/[1-9]/.test(x)));
+  assert.deepEqual(bad, []);
+});

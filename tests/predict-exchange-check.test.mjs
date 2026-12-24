@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHECK, checkPlan, checkWindows, checkCuts, datedResults, pnlOff, exchangeCheck, RAW_V, usableRaw } from '../scripts/build-snapshot.mjs';
-import { load, near } from './_load.mjs';
+import { load, near, withClock } from './_load.mjs';
 
 const P = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js']).predict;
 const DAY = 86400000, HOUR = 3600000, DAY0 = Date.UTC(2026, 11, 20), NOW = DAY0 + 4 * DAY + 15 * HOUR;
@@ -76,10 +76,10 @@ test('the check is bounded: four requests at a time, one of a wallet, and it end
   let tries = 0; const once = async (a, gte, lte) => { if (++tries === 2) throw new Error('aborted'); return read(a, gte, lte); };
   assert.equal((await exchangeCheck(many.slice(0, 1), once, { cuts, now: NOW })).checked, 1);
   tries = 0; let named = null; assert.equal((await exchangeCheck(many.slice(0, 1), async () => { tries++; throw new Error('Query timeout'); }, { cuts, now: NOW, missed: (l) => { named = l; } })).checked, 0); assert.equal(tries, 2); assert.deepEqual(named, ['m0'], 'the build\'s log names it');
-  // a request that never answers: the rest is compared, the build goes on
-  const t0 = Date.now(), stuck = (a, gte) => (a === 'stuck' ? new Promise(() => {}) : read(a, gte));
-  const s = await exchangeCheck([wallet('stuck', 100), Object.assign(wallet('ok', 0), { results: [] })], stuck, { cuts, now: NOW, allMs: 60 });
-  assert.equal(s.checked, 1); assert.ok(Date.now() - t0 < 2000);
+  // a request that never answers: the rest is compared, the build goes on when the check's time is up
+  const stuck = (a, gte) => (a === 'stuck' ? new Promise(() => {}) : read(a, gte)); let s = null;
+  await withClock(async (pass) => { exchangeCheck([wallet('stuck', 100), Object.assign(wallet('ok', 0), { results: [] })], stuck, { cuts, now: NOW }).then((x) => { s = x; }); await pass(CHECK.allMs - 1); assert.equal(s, null); await pass(1); });
+  assert.equal(s && s.checked, 1);
 });
 
 test('a raw cache from before the sponsorship was asked for is read again, once', () => {

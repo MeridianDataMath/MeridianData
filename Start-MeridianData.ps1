@@ -34,7 +34,7 @@ $mime = @{
 
 # What deploys (mirrors dist/ in .github/workflows/pages.yml). The copy agent writes signer.key, config.json and
 # state.json next to itself, and this origin renders third-party text, so nothing outside this list may be reachable.
-$allowDirs = @('css', 'js', 'vendor', 'assets', 'data', 'cards', 'a', 'p')
+$allowDirs = @('css', 'js', 'vendor', 'assets', 'data', 'cards', 'a', 'p', 's')
 $allowFiles = @('index.html', 'agent/copy-agent.mjs', 'agent/package.json', 'agent/package-lock.json', 'agent/config.example.json')
 $denyPrefix = @('data/cache/')   # the snapshot builder's own price cache, not part of the site
 

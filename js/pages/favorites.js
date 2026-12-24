@@ -3,52 +3,69 @@
   const MD = window.MD; const U = MD.util; const A = MD.api; const AN = MD.analytics; const UI = MD.ui; const h = U.h;
   MD.router.pages.favorites = {
     async mount(root, route, ctx) {
-      const body = h('div');
-      const page = h('div.page', h('div.stack', h('div.row', h('h2', 'Favorites'), h('span.grow'), h('button.btn.sm', { onclick: () => render(true) }, U.icon('refresh'), 'Refresh')), body));
+      const body = h('div'), age = h('span.dim.small');
+      const page = h('div.page', h('div.stack', h('div.row', h('h2', 'Favorites'), age, h('span.grow'), h('button.btn.sm', { onclick: () => render('all') }, U.icon('refresh'), 'Refresh')), body));
       root.appendChild(page);
-      const off = U.on('favorites', () => render(false));
+      const off = U.on('favorites', () => render('new'));
       ctx.onCleanup(off);
 
-      // each account's figures as last read: a rename, a removal or a reorder redraws from them at once, and only an account
-      // not read yet (or Refresh) is read; gen: a later render wins, so a slow earlier one cannot bring back a removed row
+      // each account's figures as last read ({ st, vol, at: when, error: why the last read failed, tried: when that was }): a
+      // rename, a removal or a reorder redraws from them at once, and a read that fails leaves them in place, marked with
+      // their age. The table is always drawn from the list as it is now, so a slow read cannot bring back a removed row
       // (the leaderboard page's helpers, for render() and draw() both: draw() used a name declared in render() only, and a
       // carried row threw, leaving the page on its loading line)
       const LB = MD.router.pages.leaderboard;
-      const last = new Map(); let gen = 0, lbBy = {};
-      async function render(force) {
-        const my = ++gen;
-        const favs = U.favorites.list();
+      const PER_MINUTE = 40;   // accounts read again each minute, two requests each: a longer list takes turns
+      const last = new Map(); let lbBy = {}, reading = 0, failed = null;   // failed: why the last round could not start
+      const tried = (f) => { const r = last.get(f.subaccountId); return r ? r.tried : 0; };
+      /** which: 'new' (accounts not read yet: the list changed), 'all' (Refresh), 'minute' (the ones read longest ago) */
+      async function render(which) {
+        const favs = U.favorites.list(), force = which === 'all';
         if (!favs.length) {
-          U.replace(body, h('div.card', h('div.empty', h('div', { style: { marginBottom: '10px' } }, 'No favorites yet. Open an account and press the star to keep it here.'),
+          U.replace(age);
+          U.replaceNow(body, h('div.card', h('div.empty', h('div', { style: { marginBottom: '10px' } }, 'No favorites yet. Open an account and press the star to keep it here.'),
             h('div.row.wrap', { style: { justifyContent: 'center', gap: '6px' } }, h('a.btn.sm', { href: '#/leaderboard' }, U.icon('trophy'), 'Browse the leaderboard'), h('a.btn.sm', { href: '#/copytrade' }, U.icon('users'), 'Copyable leaders'), h('a.btn.sm', { href: '#/account' }, U.icon('search'), 'Open an account')),
             h('div.xs.dim', { style: { marginTop: '12px' } }, 'Favorites are stored in this browser only.'))));
           return;
         }
-        const need = force ? favs : favs.filter((f) => !last.has(f.subaccountId));
-        if (!need.length) { draw(favs); return; }
-        if (!body.querySelector('table')) U.replace(body, h('div.card.tight', UI.loading('Loading favorite accounts…')));
-        if (LB) await LB.loadRemote();
-        if (my !== gen || ctx.signal.aborted) return;
-        const lb = LB && LB.cache();
-        lbBy = {}; if (lb && lb.rows) for (const r of lb.rows) lbBy[r.sid] = r;
-        let ref, prices = {};
+        const need = force ? favs : which === 'minute' ? U.sortBy(favs, tried).slice(0, PER_MINUTE) : favs.filter((f) => !last.has(f.subaccountId));
+        if (which === 'new') draw(U.replaceNow);
+        if (!need.length || (which === 'minute' && reading)) return;   // (a slow round is not overtaken by the next one)
+        if (!body.querySelector('table')) U.replaceNow(body, h('div.card.tight', UI.loading('Loading favorite accounts…')));
+        reading++;
         try {
-          ref = await A.ref({ signal: ctx.signal });
-          prices = await A.marketPrices(ref.active.map((p) => p.id), { signal: ctx.signal, ttl: 10000 });
-        } catch (e) { if (e.name === 'AbortError' || my !== gen) return; U.replace(body, UI.error(e, () => render(true))); return; }
-        const results = await U.pLimit(need.map((f) => async () => {
-          if (force) { A.clearCache(A.BASE + '/v1/subaccount/balance?subaccountId=' + f.subaccountId); }
-          const [balances, positions, vol] = await Promise.all([
-            A.balances(f.subaccountId, { signal: ctx.signal, ttl: force ? 0 : 30000 }),
-            A.openPositions(f.subaccountId, { signal: ctx.signal, ttl: force ? 0 : 30000 }),
-            A.totalVolume(f.subaccountId, { signal: ctx.signal, ttl: force ? 0 : 60000 }).catch(() => null),
-          ]);
-          const st = AN.accountState({ balances, positions, ref, prices });
-          return { f, st, vol, lb: lbBy[f.subaccountId] };
-        }), 4);
-        if (ctx.signal.aborted || my !== gen) return;
-        results.forEach((r, i) => last.set(need[i].subaccountId, r.ok ? r.value : { f: need[i], error: r.error }));
-        draw(U.favorites.list());
+          if (LB && (which !== 'minute' || Date.now() - LB._remoteAt > 5 * 60000)) {   // (a new snapshot every half an hour)
+            await LB.loadRemote(); const lb = LB.cache();
+            lbBy = {}; if (lb && lb.rows) for (const r of lb.rows) lbBy[r.sid] = r;
+          }
+          const ref = await A.ref({ signal: ctx.signal });
+          const prices = await A.marketPrices(ref.active.map((p) => p.id), { signal: ctx.signal, ttl: 10000 });
+          failed = null;
+          // the round ends early when the exchange refuses more for now (429) or four accounts in a row had no answer: the
+          // rest are marked as not read, and are the first ones of the next minute (each read is tried three times: with 60
+          // stars the page said "Loading" for minutes, and asked an exchange that was down three times as much as usual)
+          let stop = null, silent = 0;
+          await U.pLimit(need.map((f) => async () => {
+            const sid = f.subaccountId, at = U.now(), had = last.get(sid);
+            if (stop) { last.set(sid, Object.assign({ at: 0, tried: 0 }, had, { error: stop })); return; }
+            // Refresh: nothing kept is used, and what it reads is kept (its volume gave way to the older one a minute later)
+            if (force) for (const u of [A.BASE + '/v1/subaccount/balance', A.BASE + '/v1/position', A.ARCHIVE + '/v1/subaccount/total-volume']) A.clearCache(u + '?subaccountId=' + sid);
+            let r;
+            try {
+              const [balances, positions, vol] = await Promise.all([
+                A.balances(sid, { signal: ctx.signal, ttl: 30000 }),
+                A.openPositions(sid, { signal: ctx.signal, ttl: 30000 }),
+                A.totalVolume(sid, { signal: ctx.signal, ttl: 10 * 60000 }).catch(() => (had && had.vol != null ? had.vol : null)),
+              ]);
+              r = { st: AN.accountState({ balances, positions, ref, prices }), vol, at, tried: at }; silent = 0;
+            } catch (e) { r = Object.assign({ at: 0 }, had, { error: e, tried: at }); if (e.status === 429 || (!(e.status >= 400 && e.status < 500) && ++silent >= 4)) stop = e; }
+            if (!(last.has(sid) && last.get(sid).tried > at)) last.set(sid, r);   // (a read started later may have answered first)
+          }), 4);
+        } catch (e) {
+          if (ctx.signal.aborted) return;
+          failed = e; if (!last.size) { U.replaceNow(body, UI.error(e, () => render('all'))); return; }
+        } finally { reading--; }
+        if (!ctx.signal.aborted) draw(which === 'minute' ? U.replaceLive : U.replaceNow);
       }
       // (a removal from the keyboard: the focus goes on to the next row's trash button, else the one before)
       function removeFav(sid, btn) {
@@ -59,19 +76,24 @@
         const to = body.querySelector('[data-focus-key="' + CSS.escape('fav:rm:' + next) + '"]');
         if (to) to.focus({ preventScroll: true });
       }
-      function draw(favs) {
+      // put: U.replaceNow, or U.replaceLive for the minute's (not under a selection being made)
+      function draw(put) {
         // the favorite as it is now (its name), with the figures last read for it
-        const rows = favs.filter((f) => last.has(f.subaccountId)).map((f) => Object.assign({}, last.get(f.subaccountId), { f, lb: lbBy[f.subaccountId] }));
+        const rows = U.favorites.list().filter((f) => last.has(f.subaccountId)).map((f) => Object.assign({}, last.get(f.subaccountId), { f, lb: lbBy[f.subaccountId] }));
         if (!rows.length) return;
+        // the age of the oldest figures not marked themselves
+        const good = rows.filter((r) => !r.error), bad = failed || (good.length ? null : rows[0].error), why = (e) => String((e && e.message) || e);
+        U.replace(age, good.length ? h('span', { title: 'Read again every minute while this page is visible' + (rows.length > PER_MINUTE ? ', ' + PER_MINUTE + ' accounts at a time' : '') }, 'updated ', U.agoEl(Math.min(...good.map((r) => r.at)))) : null,
+          bad ? h('span', { style: { color: 'var(--amber)' }, title: why(bad) }, (good.length ? ' · ' : '') + 'the last refresh failed') : null);
         const tbl = UI.table({
           cols: [
             // the name the user gave the wallet (the home page's favorites, or the pencil here), then its address
             { key: 'acct', label: 'Account', render: (r) => h('div.row', r.f.label ? h('b.fav-label', { title: 'Your name for this wallet' }, r.f.label) : null, U.addrLink(r.f.address, r.f.subaccountId), U.copyBtn(r.f.address)) },
-            { key: 'equity', label: 'Equity', num: true, render: (r) => (r.error ? h('span.neg', 'error') : UI.usd(r.st.equity)) },
+            { key: 'equity', label: 'Equity', num: true, render: (r) => (!r.st ? h('span.neg', { title: why(r.error) }, 'error') : r.error ? h('span', h('span.xs.aged', { style: { color: 'var(--amber)' }, title: 'The last read of this account failed (' + why(r.error) + '): its figures are from ' + U.fmtWhen(r.at) }, U.agoEl(r.at)), ' ', UI.usd(r.st.equity)) : UI.usd(r.st.equity)) },
             // Meridian's Unrealized P&L (gross); the site's net figure, what equity counts, in the cell's tooltip
-            { key: 'upnl', label: 'Unrealized PnL', num: true, title: 'As Meridian\'s app (Unrealized P&L): the open positions\' (oracle price − entry) × size, before funding and fees. Hover a cell for the site\'s net figure, the unsettled funding and mPerp position fees counted too (the amount that counts in equity)', render: (r) => (r.error ? '—' : h('span', { title: 'Site\'s net figure incl. unsettled funding and position fees: ' + U.fmtUsd(r.st.upnl, { sign: true }) }, U.pnlEl(r.st.grossUpnl))) },
-            { key: 'pos', label: 'Open positions', num: true, render: (r) => (r.error ? '—' : String(r.st.positions.length)) },
-            { key: 'notional', label: 'Notional', num: true, render: (r) => (r.error ? '—' : UI.usd(r.st.notional, { compact: true })) },
+            { key: 'upnl', label: 'Unrealized PnL', num: true, title: 'As Meridian\'s app (Unrealized P&L): the open positions\' (oracle price − entry) × size, before funding and fees. Hover a cell for the site\'s net figure, the unsettled funding and mPerp position fees counted too (the amount that counts in equity)', render: (r) => (!r.st ? '—' : h('span', { title: 'Site\'s net figure incl. unsettled funding and position fees: ' + U.fmtUsd(r.st.upnl, { sign: true }) }, U.pnlEl(r.st.grossUpnl))) },
+            { key: 'pos', label: 'Open positions', num: true, render: (r) => (!r.st ? '—' : String(r.st.positions.length)) },
+            { key: 'notional', label: 'Notional', num: true, render: (r) => (!r.st ? '—' : UI.usd(r.st.notional, { compact: true })) },
             { key: 'vol', label: 'Volume (all)', num: true, render: (r) => (r.vol == null ? '—' : UI.usd(r.vol, { compact: true })) },
             // a row the snapshot carried over from an earlier build is marked "older", as on the Leaderboard
             { key: 'pnl30', label: 'PnL 30d', num: true, title: 'From the leaderboard snapshot, as Meridian\'s Trade Stats 30D: from the end of the UTC day 30 days back. Hover a cell for the site\'s net figure', render: (r) => (r.lb && r.lb.stats && r.lb.stats['30d'] ? h('span', { title: AN.sitePnlTitle(r.lb, '30d') }, U.pnlEl(r.lb.stats['30d'].pnl), r.lb.carried && LB ? [' ', LB.carriedChip(r.lb)] : null) : h('span.dim', '—')) },
@@ -83,9 +105,10 @@
           rows, rowKey: (r) => r.f.subaccountId,
           onRow: (r) => { location.hash = U.accountUrl(r.f.address, r.f.subaccountId).slice(1); },
         });
-        U.replace(body, h('div.card.tight', tbl), h('div.footer-note', 'Favorites are stored in this browser only.'));
+        put(body, h('div.card.tight', tbl), h('div.footer-note', 'Favorites are stored in this browser only.'));
       }
-      render(false);
+      render('new');
+      ctx.onCleanup(U.every(60000, () => render('minute')));
     },
   };
 })();

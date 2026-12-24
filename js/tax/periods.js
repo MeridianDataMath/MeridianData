@@ -47,7 +47,7 @@
    */
   PER.resolve = (params, o = {}) => {
     params = params || {};
-    const now = o.now != null ? o.now : Date.now();
+    const now = o.now != null ? o.now : U.now();
     const preset = PER.preset(params.fy);
     const tzGiven = TZ.valid(params.tz);
     const tz = tzGiven ? params.tz : TZ.defaultFor(preset, o.browserZone);
@@ -123,7 +123,7 @@
    *  that has passed (a period still running ends now, where the data ends anyway). Ascending. */
   PER.boundaries = (P) => {
     if (!(P.end > P.start)) return [];
-    const now = P.now != null ? P.now : Date.now();
+    const now = P.now != null ? P.now : U.now();
     const set = new Set([P.start]);
     for (const x of PER.months(P)) set.add(x.t0);
     for (const x of PER.quarters(P)) set.add(x.t0);

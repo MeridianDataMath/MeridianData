@@ -1,0 +1,54 @@
+// js/app.js. The device's clock against the exchange's (U.now): measured at start, again when it failed or the device's
+// clock was set meanwhile, waited for a second at most, and used for the interval windows and the ages. And what the
+// search box makes of what it is given.
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { load, near } from './_load.mjs';
+
+// timers that outlive a test (the ages on a page, the limit of a wait) shall not hold this process open
+for (const k of ['setInterval', 'setTimeout']) { const f = globalThis[k]; globalThis[k] = (...a) => { const t = f(...a); if (t && t.unref) t.unref(); return t; }; }
+globalThis.document = { readyState: 'loading', addEventListener() {}, querySelectorAll: () => [], querySelector: () => null };   // (loading: app.js defines itself and does not start)
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js']); MD.router = { pages: {} }; load(['js/app.js']); const U = MD.util, AN = MD.analytics, H = U.HOUR;
+// what this machine shows (off ms ahead of the true time), and an exchange that knows the true time
+const real = Date.now; let off = 0, asked = 0, down = false; Date.now = () => real() + off;
+const exchange = async () => { asked++; if (down) return { ok: false, status: 404, statusText: '', headers: { get: () => null }, text: async () => '' }; return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({ time: String(real()) }) }; };
+globalThis.fetch = exchange;
+const check = async () => { MD.checkClock(); await U.clockReady; };
+
+test('an error of hours is corrected, one of seconds is left alone, and a clock set right meanwhile is measured again', async () => {
+  off = 2 * H; await check(); near(assert, U.clockSkew, -2 * H, 200); near(assert, U.now(), real(), 200); assert.equal(asked, 1);
+  near(assert, AN.startFor('24h'), real() - U.DAY, 200, 'the 24h window'); assert.equal(AN.appWindow('24h').from, Math.floor(real() / H) * H - U.DAY);
+  assert.equal(U.fmtAgo(real() - 5 * 60000), '5m ago');
+  await check(); assert.equal(asked, 1, 'nothing changed: not asked again');
+  off = 0; await check(); assert.equal(U.clockSkew, 0, 'the old correction would now be wrong by two hours'); assert.equal(asked, 2);
+  off = 5000; await check(); assert.equal(asked, 2); assert.equal(U.clockSkew, 0);
+  off = -3 * H; down = true; await check(); assert.equal(asked, 3); await check(); assert.equal(asked, 4, 'it failed: tried again at the next check');
+  down = false; await check(); near(assert, U.clockSkew, 3 * H, 200); off = 0; await check();
+});
+
+test('an answer that was under way for an hour (the laptop slept) is not believed; the next measurement is', async () => {
+  let arrive; globalThis.fetch = () => { asked++; const time = String(real()); return new Promise((r) => { arrive = () => r({ ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({ time }) }); }); };
+  try {
+    const n = asked; off = H; MD.checkClock(); const first = U.clockReady; await new Promise((r) => setImmediate(r)); MD.checkClock(); assert.equal(asked, n + 1, 'one measurement at a time');
+    off = 2 * H; arrive(); await first; assert.equal(U.clockSkew, 0, 'half of the wait is not an error of the clock');
+    globalThis.fetch = exchange; await check(); near(assert, U.clockSkew, -2 * H, 200);
+  } finally { globalThis.fetch = exchange; off = 0; await check(); }
+});
+
+test('an exchange that does not answer holds the first window back for a second, no longer', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] }); globalThis.fetch = () => new Promise(() => {});
+  try {
+    off = H; MD.checkClock(); let gone = false; U.clockSoon.then(() => { gone = true; }); const turn = () => new Promise((r) => setImmediate(r));
+    mock.timers.tick(900); await turn(); assert.equal(gone, false); mock.timers.tick(150); await turn(); assert.equal(gone, true); assert.equal(U.clockSkew, 0);
+  } finally { mock.timers.reset(); globalThis.fetch = exchange; off = 0; }
+});
+
+test('the search box opens an address, a subaccount or a slip, also from a pasted link or without the 0x', () => {
+  const a = 'Ab'.repeat(20), id = '01A0b66f-1111-4222-8333-444455556666', slip = 'C1'.repeat(32), t = MD.searchTerm;
+  assert.deepEqual(t('  0x' + a + ' '), { v: '0x' + a }); assert.deepEqual(t(a), { v: '0x' + a });
+  assert.deepEqual(t('https://meridian.thedatahub.xyz/a/0x' + a), { v: '0x' + a });
+  assert.deepEqual(t('https://meridian.thedatahub.xyz/#/account?address=0x' + a + '&sub=' + id), { v: '0x' + a, sub: id.toLowerCase() });
+  assert.deepEqual(t('0x' + slip), { slip: '0x' + slip.toLowerCase() }); assert.deepEqual(t('https://meridian.thedatahub.xyz/s/0x' + slip + '?r=abcd'), { slip: '0x' + slip.toLowerCase() });
+  assert.deepEqual(t(id), { v: id }); assert.deepEqual(t('https://x.test/#/account?sub=' + id), { v: id });
+  assert.deepEqual(t('0x1234'), { v: '0x1234' }); assert.deepEqual(t(null), { v: '' });
+});

@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,6 +16,16 @@ export function load(files) {
   for (const f of files) vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
   return globalThis.MD;
 }
+
+// How long something takes is never measured in seconds of the wall clock, nor waited for: a busy machine takes longer
+/** Runs f(pass) on a clock of its own: `pass(ms)` moves it on by that much, every timer due in its turn, with what waits on it */
+export async function withClock(f) {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+  const turn = () => new Promise((r) => setImmediate(r)), pass = async (ms) => { const step = Math.max(1, Math.ceil(ms / 1000)); await turn(); for (let t = 0; t < ms; t += step) { mock.timers.tick(Math.min(step, ms - t)); await turn(); } };
+  try { return await f(pass); } finally { mock.timers.reset(); }
+}
+/** The processor time f takes, in ms */
+export function cpu(f) { const c = process.cpuUsage(); f(); const d = process.cpuUsage(c); return (d.user + d.system) / 1000; }
 
 /** assert two numbers agree to `eps` (money: a hundredth of a cent by default) */
 export function near(assert, actual, expected, eps = 1e-6, msg) {

@@ -230,16 +230,22 @@
     document.title = (tabTitle ? tabTitle + ' · ' : '') + 'MeridianDataHub (unofficial)';
   }
 
-  // the exchange's clock, read once (half the round trip allowed for): a device clock off by more than half a minute is
-  // corrected in the ages and the stale marks (U.clockSkew)
+  // the exchange's clock (half the round trip allowed for): a device clock off by more than half a minute is corrected in
+  // the ages, the stale marks and the windows asked of the exchange (U.now). Read again when it failed, and when the
+  // device's clock has been set meanwhile (a laptop that woke, a late time sync), seen against the page's own running time:
+  // the error measured before would be wrong by as much. An answer that took over ten seconds is not used: the laptop slept
+  // meanwhile, or the clock was set, and half of the wait would count as the clock's error
+  let clockAt = null, reading = false; const deviceRun = () => Date.now() - performance.now();
   function readClock() {
-    const t0 = Date.now();
-    const read = A.get(A.BASE + '/v1/time', { ttl: 0 }).then((r) => { const t = U.num(r && r.time), t1 = Date.now(); if (t > 0) { const skew = t - (t0 + t1) / 2; if (Math.abs(skew) > 30000) U.clockSkew = skew; } }).catch(() => {});
-    U.clockReady = Promise.race([read, new Promise((r) => setTimeout(r, 4000))]);
+    const t0 = Date.now(); reading = true;
+    const read = A.get(A.BASE + '/v1/time', { ttl: 0 }).then((r) => { const t = U.num(r && r.time), t1 = Date.now(); if (t > 0 && t1 >= t0 && t1 - t0 < 10000) { const skew = t - (t0 + t1) / 2; U.clockSkew = Math.abs(skew) > 30000 ? skew : 0; clockAt = deviceRun(); } }).catch(() => {}).then(() => { reading = false; });
+    const within = (ms) => Promise.race([read, new Promise((r) => setTimeout(r, ms))]);
+    U.clockReady = within(4000); U.clockSoon = within(1000);
   }
+  MD.checkClock = () => { if (reading) return; if (clockAt == null || Math.abs(deviceRun() - clockAt) > 15000) readClock(); };
   function boot() {
     renderRail();
-    readClock();
+    readClock(); U.every(60000, MD.checkClock);
     const input = U.$('#mini-search input');
     const mini = U.$('#mini-search');
     input.setAttribute('aria-label', 'Search by wallet address or subaccount ID');

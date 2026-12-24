@@ -173,11 +173,13 @@
 
       // the exchange at a glance: each tile fills in as its source answers ('—' until then, or when it fails)
       const tiles = h('div.stats');
-      let ex = null, ps = null;   // perps figures, the Predict snapshot's status
+      let ex = null, acc = null, ps = null;   // perps figures, the account list's, the Predict snapshot's status
+      // a read that fails leaves the figures in place and says so (x.failed), with the time they are from (x.at)
+      const under = (x, text) => (x && x.failed ? h('span', { style: { color: 'var(--amber)' }, title: 'The last refresh failed: ' + x.failed.message }, x.at ? 'as of ' + U.fmtHM(x.at) : 'could not be read') : text);
       const renderTiles = () => U.replace(tiles,
-        UI.stat(h('span', { title: '24 h traded quantity × current oracle price, summed over markets' }, '24h volume'), ex ? U.fmtUsd(ex.vol, { compact: true }) : '—', ex ? 'all markets' : null),
-        UI.stat(h('span', { title: 'Long and short positions added together, as Meridian reports open interest' }, 'Open interest'), ex ? U.fmtUsd(ex.oi, { compact: true }) : '—', ex ? 'long + short · one side ' + U.fmtUsd(ex.oi / 2, { compact: true }) : null),
-        UI.stat('Perps accounts', ex && ex.accounts != null ? U.fmtNum(ex.accounts, 0) : '—', ex && ex.newest ? 'newest ' + U.fmtAgo(ex.newest) : null),
+        UI.stat(h('span', { title: '24 h traded quantity × current oracle price, summed over markets' }, '24h volume'), ex ? U.fmtUsd(ex.vol, { compact: true }) : '—', under(ex, ex ? 'all markets' : null)),
+        UI.stat(h('span', { title: 'Long and short positions added together, as Meridian reports open interest' }, 'Open interest'), ex ? U.fmtUsd(ex.oi, { compact: true }) : '—', under(ex, ex ? 'long + short · one side ' + U.fmtUsd(ex.oi / 2, { compact: true }) : null)),
+        UI.stat('Perps accounts', acc ? U.fmtNum(acc.n, 0) : '—', under(acc, acc && acc.newest ? 'newest ' + U.fmtAgo(acc.newest) : null)),
         UI.stat('Predict bettors', ps ? U.fmtNum(ps.bettors, 0) : '—', ps ? U.fmtNum(ps.predictions, 0) + ' predictions' : null),
         UI.stat('Live questions', ps ? U.fmtNum(ps.questionsLive, 0) : '—', ps ? 'with money on them' : null));
       renderTiles();
@@ -197,18 +199,23 @@
 
       // ---- perps, live: markets, volume and open interest at the oracle price, accounts; read again every minute (the
       // products and the account list from their caches), the prices each time, so a tab left open stays current ----
-      const live = () => A.ref({ signal: ctx.signal }).then(async (ref) => ({ ref, prices: await A.marketPrices(ref.active.map((p) => p.id), { signal: ctx.signal, ttl: 30000 }) }));
-      const exchange = async () => {
+      const live = () => A.ref({ signal: ctx.signal, needs: 'volume24h openInterest' }).then(async (ref) => ({ ref, prices: await A.marketPrices(ref.active.map((p) => p.id), { signal: ctx.signal, ttl: 30000 }) }));
+      const markets = async () => {
         try {
-          const [{ ref, prices }, subs0] = await Promise.all([live(), A.allSubaccounts({ signal: ctx.signal, ttl: 300000 }).catch(() => null)]);
-          let vol = 0, oi = 0;
+          const { ref, prices } = await live(); let vol = 0, oi = 0;
           for (const p of ref.active) { const px = prices[p.id]; const o = px ? U.num(px.oraclePrice) : 0; vol += U.num(p.volume24h) * o; oi += U.num(p.openInterest) * o; }
-          const subs = subs0 ? subs0.filter((s) => !U.isExcluded(s.account)) : null;   // counted as the Leaderboard counts them (U.EXCLUDED)
-          ex = { vol, oi, accounts: subs ? subs.length : null, newest: subs && subs.length ? Math.max(...subs.map((s) => s.createdAt)) : null };
-          renderTiles(); setFig('dash', ref.active.length + ' markets');
-        } catch (e) { if (!isAbort(e)) console.warn('home: exchange figures', e); }
+          ex = { vol, oi, at: U.now() }; setFig('dash', ref.active.length + ' markets');
+        } catch (e) { if (isAbort(e)) return; console.warn('home: exchange figures', e); ex = Object.assign({}, ex, { failed: e }); }
+        renderTiles();
       };
-      exchange();
+      const accounts = async () => {
+        try {
+          const subs = (await A.allSubaccounts({ signal: ctx.signal, ttl: 300000 })).filter((s) => !U.isExcluded(s.account));   // counted as the Leaderboard counts them (U.EXCLUDED)
+          acc = { n: subs.length, newest: subs.length ? Math.max(...subs.map((s) => s.createdAt)) : null, at: U.now() };
+        } catch (e) { if (isAbort(e)) return; console.warn('home: account list', e); acc = Object.assign({}, acc, { failed: e }); }
+        renderTiles();
+      };
+      markets(); accounts();
 
       let sum;
       try { sum = await loadSummary(ctx); } catch (e) { if (isAbort(e)) return; sum = {}; }
@@ -222,7 +229,9 @@
         if (pr && pr.week && pr.week.wagered) setFig('pred', U.fmtUsd(pr.week.wagered, { compact: true }) + ' wagered in 7 days');
 
         // ---- top wallets: all-time PnL as Meridian's app shows it, traders only (js/home-summary.js) ----
-        if (!lb) U.replace(topBody, UI.empty(h('span', h('a', { href: '#/leaderboard' }, 'Build the leaderboard'), h('span.dim', ' to see the top accounts here'))));
+        // (no snapshot at all is one thing, one that did not load another: only the first is to be built here)
+        const lbErr = !lb && MD.router.pages.leaderboard && MD.router.pages.leaderboard._remoteErr;
+        if (!lb) U.replace(topBody, lbErr ? UI.error(lbErr, () => { U.replace(topBody, UI.loading()); newer(); }) : UI.empty(h('span', h('a', { href: '#/leaderboard' }, 'Build the leaderboard'), h('span.dim', ' to see the top accounts here'))));
         else {
           const AN = MD.analytics, LB = MD.router.pages.leaderboard;
           // the ranking says, as the Leaderboard does, when accounts are missing from it or carried over, and when it is stale
@@ -273,13 +282,14 @@
         if (!books.length) { U.replace(posBody, UI.empty(lb ? 'No open positions in the last snapshot' : 'Appears with the leaderboard snapshot')); return; }
         try {
           const { ref, prices } = await live();   // the prices of now, not of the page's first minute
-          const o = { signal: ctx.signal, ttl: 30000 };
+          const o = { signal: ctx.signal, ttl: 30000 }; let failed = 0, why = null;
           const per = await Promise.all(books.map((b) => Promise.all([A.openPositions(b.sid, o), A.balances(b.sid, o)])
             .then(([pos, bal]) => (pos.length ? MD.analytics.accountState({ balances: bal, positions: pos, ref, prices }).positions.map((r) => ({ b, r })) : []))
-            .catch((e) => { if (isAbort(e)) throw e; return []; })));
+            .catch((e) => { if (isAbort(e)) throw e; failed++; why = e; return []; })));
+          if (failed === books.length) throw why;   // none was read: not "none of them has a position open"
           const rows = U.sortBy(per.flat(), (x) => x.r.notional, true).slice(0, ROWS);
-          posAt = Date.now();
-          U.replace(posNote, `live · the ${books.length} biggest books in the last snapshot`);
+          posAt = U.now();
+          U.replace(posNote, `live · the ${books.length} biggest books in the last snapshot`, failed ? h('span', { style: { color: 'var(--amber)' }, title: why.message }, ` · ${failed} could not be read`) : null);
           U.replace(posBody, UI.table({ cols: [
             { key: 'w', label: 'Wallet', render: (x) => h('a.addr', { href: U.accountUrl(x.b.account, x.b.sid) }, U.shortAddr(x.b.account)) },
             { key: 'm', label: 'Market', render: (x) => x.r.ticker },
@@ -287,7 +297,7 @@
             { key: 'n', label: 'Size', num: true, title: 'Notional at the oracle price', render: (x) => U.fmtUsd(x.r.notional, { compact: true }) },
             { key: 'u', label: 'uPnL', num: true, title: 'Unrealized PnL, as Meridian\'s app shows it: (oracle price − entry price) × size', render: (x) => U.pnlEl(x.r.upnl, { compact: true }) },
             { key: 'liq', label: 'To liq.', num: true, title: 'How far the price can move against the position before its margin pool is liquidated (in a cross pool, the other positions move it too)', render: (x) => (x.r.distPct == null ? '—' : h('span', { class: x.r.distPct < 5 ? 'neg' : '' }, U.fmtPct(x.r.distPct, { dp: 1 }))) },
-          ], rows, empty: 'None of them has a position open right now', phone: { title: 'm', aside: 'u' }, onRow: (x) => { location.hash = U.accountUrl(x.b.account, x.b.sid).slice(1); } }));
+          ], rows, empty: failed ? 'None of the others has a position open right now' : 'None of them has a position open right now', phone: { title: 'm', aside: 'u' }, onRow: (x) => { location.hash = U.accountUrl(x.b.account, x.b.sid).slice(1); } }));
         } catch (e) {
           if (isAbort(e)) return;
           if (posAt) U.replace(posNote, 'live · as of ' + U.fmtHM(posAt) + ' (the last refresh failed)');
@@ -296,13 +306,13 @@
       }
       positions();
       // the minute's reads, the summary's and the ages: none while the tab is hidden (U.every), at once when it shows again
-      ctx.onCleanup(U.every(60000, () => { positions(); exchange(); }));
-      const sumStop = U.every(5 * 60000, async () => {
-        let next; try { next = await loadSummary(ctx); } catch (e) { return; }
+      ctx.onCleanup(U.every(60000, () => { positions(); markets(); accounts(); }));
+      async function newer() {
+        let next; try { next = await loadSummary(ctx); } catch (e) { if (!ctx.signal.aborted) drawSummary(); return; }
         if (!ctx.signal.aborted && next && JSON.stringify(next) !== JSON.stringify(sum)) sum = next;
         if (!ctx.signal.aborted) { drawSummary(); positions(); }
-      });
-      ctx.onCleanup(sumStop); ctx.onCleanup(U.every(60000, drawSummary));
+      }
+      ctx.onCleanup(U.every(5 * 60000, newer)); ctx.onCleanup(U.every(60000, drawSummary));
     },
   };
 })();

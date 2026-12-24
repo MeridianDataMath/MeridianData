@@ -49,14 +49,14 @@
 
       // ---- resolve subaccount ----
       let subs, sa, ref;
-      try { [subs, ref] = await Promise.all([A.subaccountsOf(addr, ctx), A.ref(ctx)]); }
+      try { [subs, ref] = await Promise.all([A.subaccountsOf(addr, ctx), A.ref(ctx), U.clockSoon]); }
       catch (e) { if (isAbort(e)) return; U.replace(body, UI.error(e, () => MD.router.reload())); return; }
       sa = subs.length ? (subs.find((s) => s.id === subParam) || subs[0]) : null;
       if (subs.length > 1) { subSel.style.display = ''; U.replace(subSel, subs.map((s) => h('option', { value: s.id, selected: s.id === sa.id }, U.subLabel(s, subs)))); }
       const sid = sa ? sa.id : null;
 
       // ---- period: fiscal-year preset + year, or a custom range, from local midnight in the chosen zone ----
-      const now = Date.now();
+      const now = U.now();
       // Predict activity can predate the perps subaccount: the year list starts at Meridian Predict's launch at the latest
       const period = PER.resolve(route.params, { firstT: sa ? (U.num(sa.createdAt) || now) : now, now, browserZone: TZ.browser() });
       const { mode, preset: fy, year, years, tz, start, end, label } = period;

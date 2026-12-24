@@ -52,11 +52,31 @@
     }
     finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); }
   }
-  /** GET, tried up to three times: after no answer, a 5xx, or a 429 (waiting what Retry-After asks, 1 s to RETRY_WAIT_MAX_MS:
+  /** GET, tried up to three times: after no answer, a 5xx, a 200 that cannot be read, or a 429 (waiting what Retry-After asks, 1 s to RETRY_WAIT_MAX_MS:
    *  10 s in a browser, a minute in the snapshot build; 3 s when it says nothing). Any other 4xx is final at once, and the
    *  caller's abort stops it between tries too, in the middle of a wait. */
   A.RETRY_WAIT_MAX_MS = 10000;
-  async function rawGet(url, signal) {
+  /** opts.want of A.get for a list route: its answer holds the rows in `data` */
+  const LIST = (b) => Array.isArray(b.data);
+  // the fields of a list's rows that figures are made of. Without one of them (it was given another name) the rows read as
+  // figures all the same: an equity of -$210, no open position, a drawdown of 100 %, 0 points
+  const FIELDS = {
+    [A.BASE + '/v1/product']: 'id ticker status quoteTokenAddress', [A.BASE + '/v1/token']: 'id address name',
+    [A.BASE + '/v1/product/market-price']: 'productId oraclePrice', [A.BASE + '/v1/order/trade']: 'price filled createdAt',
+    [A.BASE + '/v1/subaccount/all']: 'id account createdAt', [A.BASE + '/v1/subaccount']: 'id account',
+    [A.BASE + '/v1/subaccount/balance']: 'tokenAddress amount', [A.BASE + '/v1/position']: 'productId side size cost realizedPnl fundingUsd positionFeeUsd createdAt updatedAt',
+    [A.BASE + '/v1/order/fill']: 'productId side price filled feeUsd createdAt', [A.BASE + '/v1/token/transfer']: 'type amount fee createdAt',
+    [A.BASE + '/v1/points/summary']: 'season totalPoints referralPoints',
+    [A.ARCHIVE + '/v1/subaccount/balance']: 'time tokenId balance realizedPnl realizedFunding tradingFee deposit withdrawal', [A.ARCHIVE + '/v1/subaccount/volume']: 'time volumeUsd',
+    [A.ARCHIVE + '/v1/subaccount/unrealized-pnl']: 'time unrealizedPnl', [A.ARCHIVE + '/v1/subaccount/funding']: 'time positionId fundingCharge', [A.ARCHIVE + '/v1/subaccount/position-fee']: 'time positionId positionFeeCharge',
+  };
+  /** ... and at least one of them has those fields (null is an answer; a row or two without one is the exchange's affair).
+   *  The snapshot build (A.NO_TTL) gets the rows as they are: it judges each of them, and can name what is missing */
+  const holds = (rows, fields) => !rows.length || rows.some((x) => x && fields.split(' ').every((k) => !k || x[k] !== undefined));
+  const rowsOf = (route) => (b) => LIST(b) && (A.NO_TTL || holds(b.data, FIELDS[route] || ''));
+  const SOME = (route) => { const ok = rowsOf(route); return (b) => ok(b) && b.data.length > 0; };   // a list that is never empty: an exchange "without markets" read as a volume of $0
+  const unread = (status, url) => new ApiError(status, 'An answer came that the site cannot read: try again in a moment', url);
+  async function rawGet(url, signal, want) {
     for (let attempt = 1; ; attempt++) {
       let r;
       try { r = await fetchOnce(url, signal); }
@@ -75,6 +95,13 @@
         const msg = body && body.message ? (Array.isArray(body.message) ? body.message.join('; ') : body.message) : res.statusText || ('HTTP ' + res.status);
         throw new ApiError(res.status, msg, url);
       }
+      // a 200 that holds no answer (a maintenance page, an empty body, a list without its rows) is a failure like a 5xx:
+      // read as "no rows", an account looked empty, and the answer was kept, so that Retry did not ask again
+      if (body == null || (want && !want(body))) {
+        if (attempt >= 3) throw unread(res.status, url);
+        await U.sleep(500 * Math.pow(3, attempt - 1), signal); if (signal && signal.aborted) throw abortErr();
+        continue;
+      }
       return body;
     }
   }
@@ -85,23 +112,32 @@
     const now = Date.now(); for (const [k, c] of cache) if (c.exp <= now) cache.delete(k);
     if (cache.size > 1000) { let n = cache.size - 1000; for (const k of cache.keys()) { if (n-- <= 0) break; cache.delete(k); } }
   };
-  /** GET with optional TTL cache (ms). Identical concurrent requests share one fetch. A.NO_TTL (the snapshot build): no
-   *  answer is kept, since an account's reads are each asked once and kept them all for the whole build (8 to 20 MB per
-   *  100 accounts). */
-  A.get = async function (url, opts = {}) {
-    const ttl = opts.ttl || 0;
+  /** GET with optional TTL cache (ms). Identical concurrent requests share one fetch: each reader stops waiting when its
+   *  own signal aborts, and the fetch is cancelled only when the last one has left (it ran on the first reader's signal,
+   *  and a reader that left took the answer from the others). opts.want(body): whether the answer is what the caller
+   *  expects; one that is not is a failure, never kept, and one that another reader took is not passed on. A.NO_TTL (the snapshot build): no answer is kept, since an
+   *  account's reads are each asked once and kept them all for the whole build (8 to 20 MB per 100 accounts). */
+  A.get = function (url, opts = {}) {
+    const ttl = opts.ttl || 0, signal = opts.signal || null, fits = (v) => !opts.want || opts.want(v);
     if (ttl) {
       const c = cache.get(url);
-      if (c && c.exp > Date.now()) return c.value;
+      if (c && c.exp > Date.now() && fits(c.value)) return Promise.resolve(c.value);
     }
-    // a request whose caller has left (its signal aborted) is not shared: a page that replaces it would inherit the abort
-    const cur = inflight.get(url);
-    if (cur && !(cur.signal && cur.signal.aborted)) return cur.p;
-    const entry = { signal: opts.signal || null, p: null };
-    const drop = () => { if (inflight.get(url) === entry) inflight.delete(url); };
-    entry.p = rawGet(url, opts.signal).then((v) => { if (ttl && !A.NO_TTL) { cache.set(url, { exp: Date.now() + ttl, value: v }); if (cache.size > 400) prune(); } drop(); return v; }, (e) => { drop(); throw e; });
-    inflight.set(url, entry);
-    return entry.p;
+    if (signal && signal.aborted) return Promise.reject(abortErr());
+    let entry = inflight.get(url);
+    if (!entry) {
+      const e = entry = { ctl: new AbortController(), readers: 0, drop: () => { if (inflight.get(url) === e) inflight.delete(url); }, p: null };
+      e.p = rawGet(url, e.ctl.signal, opts.want).then((v) => { if (ttl && !A.NO_TTL) { cache.set(url, { exp: Date.now() + ttl, value: v }); if (cache.size > 400) prune(); } e.drop(); return v; }, (err) => { e.drop(); throw err; });
+      inflight.set(url, e);
+    }
+    entry.readers++;
+    return new Promise((resolve, reject) => {
+      // the last one out takes the request off the list before cancelling it: whoever asks next starts a new one
+      const leave = () => { reject(abortErr()); if (--entry.readers === 0) { entry.drop(); entry.ctl.abort(); } };
+      const stay = () => { if (signal) signal.removeEventListener('abort', leave); };
+      if (signal) signal.addEventListener('abort', leave, { once: true });
+      entry.p.then((v) => { stay(); if (fits(v)) resolve(v); else reject(unread(200, url)); }, (e) => { stay(); reject(e); });
+    });
   };
 
   const qs = (params) => {
@@ -116,38 +152,40 @@
   A.qs = qs;
 
   /** Cursor pagination: collects up to maxPages pages of `limit` rows. opts.onPage(pages, rows read so far) after each
-   *  page, for a progress line. */
+   *  page, for a progress line. rows.truncated: there are more than these, also when the answer does not say how to ask for
+   *  them (no cursor, or a full page that says nothing of a next one). */
   A.page = async function (base, path, params, opts = {}) {
     const limit = Math.min(A.MAX_LIMIT, opts.limit || A.MAX_LIMIT);
-    const maxPages = opts.maxPages || 50;
-    const rows = []; let cursor = null; let pages = 0; let hasNext = false;
+    const maxPages = opts.maxPages || 50, want = rowsOf(base + path);
+    const rows = []; let cursor = null; let pages = 0; let hasNext = false, more = false;
     do {
       const url = base + path + qs(Object.assign({}, params, { limit, cursor }));
-      const r = await A.get(url, { ttl: opts.ttl, signal: opts.signal });
-      const data = (r && r.data) || [];
-      rows.push(...data);
-      hasNext = !!(r && r.hasNext && r.nextCursor);
+      const r = await A.get(url, { ttl: opts.ttl, signal: opts.signal, want });
+      rows.push(...r.data);
+      more = r.hasNext == null ? r.data.length >= limit : !!r.hasNext; hasNext = !!(more && r.nextCursor);
       cursor = hasNext ? r.nextCursor : null;
       pages++;
       if (opts.onPage) opts.onPage(pages, rows.length);
     } while (hasNext && pages < maxPages);
-    rows.truncated = hasNext;
+    rows.truncated = more;
     return rows;
   };
   /** Single page with cursor (for server-side paged tables). */
   A.pageOne = async function (base, path, params, opts = {}) {
     const url = base + path + qs(Object.assign({}, params, { limit: Math.min(A.MAX_LIMIT, opts.limit || 25), cursor: opts.cursor || null }));
-    const r = await A.get(url, { ttl: opts.ttl, signal: opts.signal });
-    return { rows: (r && r.data) || [], hasNext: !!(r && r.hasNext), nextCursor: r && r.nextCursor };
+    const r = await A.get(url, { ttl: opts.ttl, signal: opts.signal, want: rowsOf(base + path) });
+    return { rows: r.data, hasNext: !!(r.hasNext && r.nextCursor), nextCursor: r.nextCursor };   // (without its cursor a "next page" would be the first one again)
   };
 
   // ---------- Reference data (products, tokens) ----------
   const REF_TTL = 5 * 60 * 1000;
-  A.products = (o) => A.get(A.BASE + '/v1/product?limit=200', { ttl: REF_TTL, signal: o && o.signal }).then((r) => r.data || []);
-  A.tokens = (o) => A.get(A.BASE + '/v1/token?limit=200', { ttl: REF_TTL, signal: o && o.signal }).then((r) => r.data || []);
-  /** Products + tokens with lookup maps. */
+  A.products = (o) => A.get(A.BASE + '/v1/product?limit=200', { ttl: REF_TTL, signal: o && o.signal, want: SOME(A.BASE + '/v1/product') }).then((r) => r.data);
+  A.tokens = (o) => A.get(A.BASE + '/v1/token?limit=200', { ttl: REF_TTL, signal: o && o.signal, want: SOME(A.BASE + '/v1/token') }).then((r) => r.data);
+  /** Products + tokens with lookup maps. o.needs: the further fields of a market that the asking page makes figures of (its
+   *  volume, on Home and the Dashboard): without one of them that page's read fails, and no other's */
   A.ref = async function (o) {
     const [products, tokens] = await Promise.all([A.products(o), A.tokens(o)]);
+    if (o && o.needs && !holds(products, o.needs)) throw unread(200, A.BASE + '/v1/product');
     const byId = {}, byTicker = {}, tokenById = {}, tokenByAddr = {};
     for (const p of products) { byId[p.id] = p; byTicker[p.ticker] = p; }
     for (const t of tokens) { tokenById[t.id] = t; tokenByAddr[String(t.address).toLowerCase()] = t; }
@@ -156,15 +194,15 @@
   };
   A.marketPrices = async (ids, o) => {
     if (!ids || !ids.length) return {};
-    const r = await A.get(A.BASE + '/v1/product/market-price' + qs({ productIds: ids }), { ttl: (o && o.ttl) || 5000, signal: o && o.signal });
-    const m = {}; for (const x of r.data || []) m[x.productId] = x; return m;
+    const r = await A.get(A.BASE + '/v1/product/market-price' + qs({ productIds: ids }), { ttl: (o && o.ttl) || 5000, signal: o && o.signal, want: rowsOf(A.BASE + '/v1/product/market-price') });
+    const m = {}; for (const x of r.data) m[x.productId] = x; return m;
   };
   A.projectedFunding = async (ids, o) => {
-    const r = await A.get(A.BASE + '/v1/funding/projected-rate' + qs({ productIds: ids }), { ttl: 30000, signal: o && o.signal });
-    const m = {}; for (const x of r.data || []) m[x.productId] = x; return m;
+    const r = await A.get(A.BASE + '/v1/funding/projected-rate' + qs({ productIds: ids }), { ttl: 30000, signal: o && o.signal, want: LIST });
+    const m = {}; for (const x of r.data) m[x.productId] = x; return m;
   };
-  A.liquidity = (pid, o) => A.get(A.BASE + '/v1/product/market-liquidity' + qs({ productId: pid }), { signal: o && o.signal });
-  A.trades = (pid, limit, o) => A.get(A.BASE + '/v1/order/trade' + qs({ productId: pid, limit: limit || 50 }), { ttl: (o && o.ttl) || 0, signal: o && o.signal }).then((r) => r.data || []);
+  A.liquidity = (pid, o) => A.get(A.BASE + '/v1/product/market-liquidity' + qs({ productId: pid }), { signal: o && o.signal, want: (b) => Array.isArray(b.bids) && Array.isArray(b.asks) });
+  A.trades = (pid, limit, o) => A.get(A.BASE + '/v1/order/trade' + qs({ productId: pid, limit: limit || 50 }), { ttl: (o && o.ttl) || 0, signal: o && o.signal, want: rowsOf(A.BASE + '/v1/order/trade') }).then((r) => r.data);
   /** One order by id (public): the way to learn which subaccount stood behind a trade from the REST history. Filled orders never change. */
   A.order = (id, o) => A.get(A.BASE + '/v1/order/' + encodeURIComponent(id), { ttl: o && o.ttl != null ? o.ttl : 6 * 3600000, signal: o && o.signal });
   /** Market caps of crypto assets outside Meridian, by symbol: { SYMBOL: { mcap, price, id } or null }. From CoinGecko's
@@ -175,7 +213,7 @@
     const want = Array.from(new Set(symbols.map((s) => String(s).toUpperCase()))).sort();
     const kept = U.storage.get(A.MCAPS_KEY, null);
     if (kept && kept.by && kept.at > Date.now() - 12 * 3600e3 && want.every((s) => s in kept.by)) return kept.by;
-    const rows = await A.get('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&include_tokens=top&per_page=250&symbols=' + encodeURIComponent(want.join(',').toLowerCase()), { signal: o && o.signal });
+    const rows = await A.get('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&include_tokens=top&per_page=250&symbols=' + encodeURIComponent(want.join(',').toLowerCase()), { signal: o && o.signal, want: Array.isArray });
     const by = A.parseMarketCaps(rows, want);
     U.storage.set(A.MCAPS_KEY, { at: Date.now(), by });
     return by;
@@ -190,25 +228,24 @@
     }
     return by;
   };
-  A.liquidations = (limit, o) => A.get(A.BASE + '/v1/position/liquidation' + qs({ limit: limit || 50 }), { ttl: 15000, signal: o && o.signal }).then((r) => r.data || []);
+  A.liquidations = (limit, o) => A.get(A.BASE + '/v1/position/liquidation' + qs({ limit: limit || 50 }), { ttl: 15000, signal: o && o.signal, want: LIST }).then((r) => r.data);
   A.gaps = (ids, start, end, o) => A.page(A.BASE, '/v1/product/mark-price-gap', { productIds: ids, startTime: start, endTime: end }, { ttl: 60000, maxPages: 5, signal: o && o.signal });
-  A.fundingHistory = (pid, start, end, o) => A.page(A.BASE, '/v1/funding', { productId: pid, startTime: start, endTime: end }, { ttl: 60000, maxPages: 10, signal: o && o.signal });
   /** mPerp position fees (Meridian's docs: Position Fees, mPerp and Position-Fee API). The next projected charge of each
    *  product inside a mark-price gap, by product id: {productId, scheduledAt, cadenceMinutes, positionFeeRate (a decimal
    *  rate per charge, which can change before scheduledAt)}; a product outside a gap has none. */
   A.projectedPositionFee = async (ids, o) => {
     if (!ids || !ids.length) return {};
-    const r = await A.get(A.BASE + '/v1/position-fee/projected-rate' + qs({ productIds: ids }), { ttl: 30000, signal: o && o.signal });
-    const m = {}; for (const x of (r && r.data) || []) m[x.productId] = x; return m;
+    const r = await A.get(A.BASE + '/v1/position-fee/projected-rate' + qs({ productIds: ids }), { ttl: 30000, signal: o && o.signal, want: LIST });
+    const m = {}; for (const x of r.data) m[x.productId] = x; return m;
   };
   /** The position-fee charges applied to a product in a window: [{chargedAt, cadenceMinutes, positionFeeRate,
    *  chargePerUnitUsd}], oldest first (a weekend at 15 minutes is about 190). */
   A.positionFeeApplied = (pid, start, end, o) => A.page(A.BASE, '/v1/position-fee', { productId: pid, startTime: start, endTime: end, order: 'asc' }, { ttl: 10 * 60000, maxPages: 5, signal: o && o.signal });
   A.maintenance = (o) => A.get(A.BASE + '/v1/maintenance', { ttl: 60000, signal: o && o.signal });
-  A.serverTime = (o) => A.get(A.BASE + '/v1/time', { signal: o && o.signal });
+  A.serverTime = (o) => A.get(A.BASE + '/v1/time', { signal: o && o.signal, want: (b) => U.num(b.time) > 0 });
   /** What each route costs in rate-limit points: [{method, path, protocol, type FIXED (fixedPoints) or PAGINATED
    *  (basePoints + pointsPerRow per row returned)}]. */
-  A.rateLimitConfig = (o) => A.get(A.BASE + '/v1/rate-limit/config', { ttl: 10 * 60000, signal: o && o.signal }).then((r) => (r && r.data) || []);
+  A.rateLimitConfig = (o) => A.get(A.BASE + '/v1/rate-limit/config', { ttl: 10 * 60000, signal: o && o.signal, want: LIST }).then((r) => r.data);
   /** The EIP-712 domain the exchange's signed actions use ({ domain: {name, version, chainId, verifyingContract (the
    *  exchange contract deposits go to)}, signatureTypes }). */
   A.rpcConfig = (o) => A.get(A.BASE + '/v1/rpc/config', { ttl: 60 * 60000, signal: o && o.signal });
@@ -216,7 +253,7 @@
   // ---------- Accounts ----------
   A.allSubaccounts = (o) => A.page(A.BASE, '/v1/subaccount/all', {}, { ttl: (o && o.ttl) || 60000, maxPages: 100, signal: o && o.signal });
   A.subaccountsOf = (address, o) => A.page(A.BASE, '/v1/subaccount', { sender: String(address).toLowerCase() }, { ttl: 60000, signal: o && o.signal });
-  A.subaccount = (id, o) => A.get(A.BASE + '/v1/subaccount/' + encodeURIComponent(id), { ttl: 60000, signal: o && o.signal });
+  A.subaccount = (id, o) => A.get(A.BASE + '/v1/subaccount/' + encodeURIComponent(id), { ttl: 60000, signal: o && o.signal, want: (b) => !!b.account });
   A.balances = (sid, o) => A.page(A.BASE, '/v1/subaccount/balance', { subaccountId: sid }, { ttl: (o && o.ttl) || 0, signal: o && o.signal });
   A.openPositions = (sid, o) => A.page(A.BASE, '/v1/position', { subaccountId: sid, open: true }, { ttl: (o && o.ttl) || 0, signal: o && o.signal }).then((rows) => rows.filter((p) => U.num(p.size) !== 0));
   A.positions = (sid, o) => A.page(A.BASE, '/v1/position', { subaccountId: sid }, { maxPages: (o && o.maxPages) || 10, ttl: (o && o.ttl) || 0, signal: o && o.signal });
@@ -233,8 +270,6 @@
   A.fillsPage = (sid, cursor, limit, o) => A.pageOne(A.BASE, '/v1/order/fill', { subaccountId: sid }, { cursor, limit, signal: o && o.signal });
   A.fills = (sid, o) => A.page(A.BASE, '/v1/order/fill', { subaccountId: sid, createdAfter: o && o.after }, { maxPages: (o && o.maxPages) || 10, signal: o && o.signal });
   A.transfersPage = (sid, cursor, limit, o) => A.pageOne(A.BASE, '/v1/token/transfer', { subaccountId: sid }, { cursor, limit, signal: o && o.signal });
-  A.transfers = (sid, o) => A.page(A.BASE, '/v1/token/transfer', { subaccountId: sid }, { maxPages: 10, signal: o && o.signal });
-  A.usdeTransfers = (address, o) => A.page(A.BASE, '/v1/usde/transfer', { address: String(address).toLowerCase() }, { maxPages: 3, ttl: 60000, signal: o && o.signal });
   /** A wallet's USDe moves, one page, newest first: bridged in (DEPOSIT, from another chain), bridged out (WITHDRAW) and
    *  same-chain transfers (TRANSFER), with the chains and addresses on each side. */
   A.usdeTransfersPage = (address, cursor, limit, o) => A.pageOne(A.BASE, '/v1/usde/transfer', { address: String(address).toLowerCase() }, { cursor, limit, signal: o && o.signal });
@@ -249,10 +284,10 @@
    *  {maxLinkedSignersInPeriod, maxLinkedSignersPeriodDays, linkedSignersUsedInPeriod, linkedSignerRefreshHoursBeforeExpiry}. */
   A.signerQuota = (sid, o) => A.get(A.BASE + '/v1/linked-signer/quota' + qs({ subaccountId: sid }), { ttl: 60000, signal: o && o.signal });
   /** A linked signer by its address, or null when the address is none. The record does not say whose signer it is. */
-  A.signerByAddress = (address, o) => A.get(A.BASE + '/v1/linked-signer/address/' + String(address).toLowerCase(), { ttl: 60000, signal: o && o.signal })
+  A.signerByAddress = (address, o) => A.get(A.BASE + '/v1/linked-signer/address/' + String(address).toLowerCase(), { ttl: 60000, signal: o && o.signal, want: (b) => !!b.signer })
     .catch((e) => { if (e && e.status === 404) return null; throw e; });
-  A.pointsSummary = (address, o) => A.get(A.BASE + '/v1/points/summary' + qs({ address: String(address).toLowerCase() }), { ttl: 60000, signal: o && o.signal }).then((r) => r.data || []);
-  A.points = (address, season, epoch, o) => A.get(A.BASE + '/v1/points' + qs({ address: String(address).toLowerCase(), season, epoch }), { ttl: 60000, signal: o && o.signal }).then((r) => r.data || []);
+  A.pointsSummary = (address, o) => A.get(A.BASE + '/v1/points/summary' + qs({ address: String(address).toLowerCase() }), { ttl: 60000, signal: o && o.signal, want: rowsOf(A.BASE + '/v1/points/summary') }).then((r) => r.data);
+  A.points = (address, season, epoch, o) => A.get(A.BASE + '/v1/points' + qs({ address: String(address).toLowerCase(), season, epoch }), { ttl: 60000, signal: o && o.signal, want: LIST }).then((r) => r.data);
   /** Every point distributed in a season (without one: what the exchange answers by itself, season 1 while it is the only one). */
   A.pointsTotal = (o, season) => A.get(A.BASE + '/v1/points/total' + qs({ season }), { ttl: 5 * 60000, signal: o && o.signal });
 
@@ -267,7 +302,7 @@
     week1: { ms: 7 * U.DAY, max: 364 * U.DAY },
     month1: { ms: 30 * U.DAY, max: Infinity },
   };
-  A.totalVolume = (sid, o) => A.get(A.ARCHIVE + '/v1/subaccount/total-volume' + qs({ subaccountId: sid }), { ttl: (o && o.ttl) || 0, signal: o && o.signal }).then((r) => U.num(r && r.volumeUsd));
+  A.totalVolume = (sid, o) => A.get(A.ARCHIVE + '/v1/subaccount/total-volume' + qs({ subaccountId: sid }), { ttl: (o && o.ttl) || 0, signal: o && o.signal, want: (r) => r.volumeUsd != null }).then((r) => U.num(r.volumeUsd));
   /** Hourly funding charges on a subaccount's positions since `start` (archive; fundingCharge: + = paid). The archive serves
    *  1 hour to 3 days per request (it rejects less or more) and floors startTime to the hour, so the windows are 71 hours
    *  each on one grid, back from the grid edge after now, a few at a time; the newest starts 2 hours back at the latest,
@@ -278,7 +313,7 @@
    *  {get(sid), set(sid, entry)}) keeps what was read: charges more than 6 hours old do not change, so only the windows
    *  after the kept ones are read and the kept ones come back as {time, fundingCharge}. */
   A.fundingCharges = async function (sid, start, o) {
-    const now = Date.now(), end = o && o.end != null ? Math.min(U.num(o.end), now) : null;
+    await U.clockSoon; const now = U.now(), end = o && o.end != null ? Math.min(U.num(o.end), now) : null;
     // windows on one grid (whole multiples of W), whatever the range: two reads that overlap (a tax period and the USDe
     // lots' lifetime) ask for the same windows, which the request cache then answers once
     const W = 3 * U.DAY - U.HOUR, top = Math.ceil((end != null ? end : now) / W) * W;
@@ -311,7 +346,7 @@
    *  is kept, one sum per charge time, and only the newer windows are read (every run read a month again: some 4,000
    *  requests a build). */
   A.positionFeeCharges = async function (sid, start, o) {
-    const now = Date.now(), end = o && o.end != null ? Math.min(U.num(o.end), now) : null;
+    await U.clockSoon; const now = U.now(), end = o && o.end != null ? Math.min(U.num(o.end), now) : null;
     const W = 5 * U.HOUR, top = Math.ceil((end != null ? end : now) / U.HOUR) * U.HOUR;
     const cache = end == null && o && o.cache ? o.cache : null;
     const kept0 = cache ? cache.get(sid) : null, kept = kept0 && kept0.from <= start && kept0.until > start && Array.isArray(kept0.rows) ? kept0 : null;
@@ -335,7 +370,7 @@
   /** onChunk(n, total): after each of the requests a long range takes (one per resolution's maximum span) */
   A.history = async function (kind, sid, { start, end, resolution, signal, ttl, onChunk }) {
     const res = A.RES[resolution]; if (!res) throw new Error('bad resolution ' + resolution);
-    end = end || Date.now();
+    await U.clockSoon; end = end || U.now();
     start = Math.floor(start / res.ms) * res.ms;
     const rows = [];
     let s = start;
@@ -349,7 +384,7 @@
       // last chunk was those few hours)
       if (e < end && end - e < 2 * res.ms) e = end - 2 * res.ms;
       // the archive rejects an endTime later than its own clock; when the chunk ends "now", let the server default it
-      const endParam = e >= Date.now() - 2 * 60000 ? null : e;
+      const endParam = e >= U.now() - 2 * 60000 ? null : e;
       const part = await A.page(A.ARCHIVE, '/v1/subaccount/' + kind, { subaccountId: sid, startTime: s, endTime: endParam, resolution, order: 'asc' }, { maxPages: 40, ttl: ttl || 0, signal });
       // chunks (and the server's clamping to bucket boundaries) can repeat the boundary bucket → dedupe
       for (const r of part) { const k = r.time + '|' + (r.tokenId || ''); if (seen.has(k)) continue; seen.add(k); rows.push(r); }
@@ -363,8 +398,9 @@
   // ---------- Candles (TradingView UDF) ----------
   A.candles = async function (ticker, resolution, fromMs, toMs, countback, o) {
     const url = A.TV + '/v1/oracle-price/history' + qs({ symbol: ticker + '-Perp', resolution, from: Math.floor(fromMs / 1000), to: Math.floor(toMs / 1000), countback });
-    const r = await A.get(url, { ttl: 60000, signal: o && o.signal });
-    if (!r || r.s !== 'ok') return [];
+    // "no_data", or a market it does not know: no candles. Any other "error" (it comes with a 200) is a failure
+    const r = await A.get(url, { ttl: 60000, signal: o && o.signal, want: (x) => (x.s === 'ok' ? ['t', 'o', 'h', 'l', 'c', 'v'].every((k) => Array.isArray(x[k])) : x.s === 'no_data' || (x.s === 'error' && /not found/i.test(x.errmsg))) });
+    if (r.s !== 'ok') return [];
     return r.t.map((t, i) => ({ t: t * 1000, o: r.o[i], h: r.h[i], l: r.l[i], c: r.c[i], v: r.v[i] }));
   };
 
@@ -376,25 +412,29 @@
     setStatus(s) { this.status = s; this.statusFns.forEach((f) => { try { f(s); } catch (_) {} }); },
     ensure() {
       if (this.sock && (this.sock.readyState === 0 || this.sock.readyState === 1)) return;
-      clearTimeout(this.idleT);
+      clearTimeout(this.idleT); clearTimeout(this.retryT);
       this.setStatus('connecting');
       let sock;
       try { sock = new WebSocket(A.WS_URL); } catch (e) { this.setStatus('closed'); return; }
-      this.sock = sock; this.pingAt = 0;
+      this.sock = sock; this.pingAt = 0; let openAt = 0, data = false;
       // every handler first checks that its socket is still the current one: a socket closed and replaced (the idle close,
       // then a page subscribing) reported "closed" over the live one when its close finally came in
       sock.onopen = () => {
         if (this.sock !== sock) return;
-        this.retry = 0; this.setStatus('open');
+        openAt = Date.now(); this.setStatus('open');
         for (const [, sub] of this.subs) this.send(sub.payload);
       };
-      sock.onmessage = (ev) => { if (this.sock !== sock) return; this.lastMsg = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } this.route(m); };
+      sock.onmessage = (ev) => { if (this.sock !== sock) return; this.lastMsg = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } if (m && m.e && m.e !== 'pong') data = true; this.route(m); };
       this.lastMsg = Date.now();
       this.watch();
       sock.onclose = () => {
         if (this.sock !== sock) return;
-        this.setStatus('closed');
-        if (this.subs.size) { const d = Math.min(15000, 500 * Math.pow(2, this.retry++)); setTimeout(() => this.ensure(), d); }
+        this.sock = null; this.setStatus('closed');
+        // the wait (500 ms, doubling to 15 s) goes back to its start only after a socket that did its work: data came, or it
+        // stayed open for 30 s. Reset on opening, a server that accepted and then closed was asked again twice a second, all
+        // subscriptions each time. Up to half as long again at random, so that the open pages do not all return at once
+        if (data || (openAt && Date.now() - openAt >= 30000)) this.retry = 0;
+        if (this.subs.size) { const d = Math.min(15000, 500 * Math.pow(2, this.retry++)) * (1 + Math.random() / 2); clearTimeout(this.retryT); this.retryT = setTimeout(() => { if (this.subs.size) this.ensure(); }, d); }   // (one wait at a time: a page that subscribed in between connected by itself, and each such attempt began another round of its own)
       };
       sock.onerror = () => {};
     },
@@ -411,20 +451,23 @@
       const open = () => !!(this.sock && this.sock.readyState === 1 && this.subs.size);
       const quiet = () => Date.now() - (this.lastMsg || 0);
       const unanswered = (ms) => this.pingAt > (this.lastMsg || 0) && Date.now() - this.pingAt > ms;
-      const kick = () => { try { this.sock.close(); } catch (_) {} };
+      // closed for the page at once: when the other end is gone the browser waits for its answer before it reports the close
+      // (a minute in Chrome), and until then the status said "open" and nobody connected again
+      const kick = () => { const s = this.sock; try { s.close(); } catch (_) {} s.onclose(); };
       const ping = () => { this.pingAt = Date.now(); this.send({ event: 'ping' }); };
       this.watchT = setInterval(() => {
         if (!open()) return;
         if (unanswered(10000)) { kick(); return; }
         if (quiet() > 20000 && !(this.pingAt > (this.lastMsg || 0))) ping();
       }, 5000);
-      window.addEventListener('online', () => { if (open() && quiet() > 5000) kick(); });
+      window.addEventListener('online', () => { if (open()) { if (quiet() > 5000) kick(); } else if (this.subs.size) { this.retry = 0; this.ensure(); } });   // (the wait after an outage can be 22 s: not once the network is back)
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible' || !open() || quiet() < 10000) return;
         ping(); setTimeout(() => { if (open() && unanswered(4000)) kick(); }, 5000);
       });
     },
     route(m) {
+      if (m && m.ok === false) console.warn('The exchange refused a stream: ' + (m.code || m.message || 'no reason given'));   // (it does not say which one)
       if (!m || !m.e) return;
       const d = m.data || {};
       const keys = [];

@@ -366,7 +366,7 @@
         try {
           const r = await fetch(agentUrl('status'), { signal: timed(4000), headers: agentHdr() });
           // it answered but will not show itself: the token (or this page's origin) is not one it accepts
-          if (r.status === 401 || r.status === 403) { last = null; lastErr = null; refused = r.status; } else { last = await r.json(); lastErr = null; refused = null; okAt = Date.now(); U.storage.set('md.agent.seen', true); }   // (next visits connect by themselves)
+          if (r.status === 401 || r.status === 403) { last = null; lastErr = null; refused = r.status; } else { last = await r.json(); lastErr = null; refused = null; okAt = U.now(); U.storage.set('md.agent.seen', true); }   // (next visits connect by themselves)
         } catch (e) { if (ctx.signal.aborted) return; last = null; lastErr = e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'no answer within 4 s' : e.message; refused = null; }
         ageTxt.textContent = 'polls the agent every 3 s' + (last ? ' · updated ' + U.fmtTime(okAt) : okAt ? ' · last answer ' + U.fmtAgo(okAt) : '');
         agentNow.S = last; renderDiff();

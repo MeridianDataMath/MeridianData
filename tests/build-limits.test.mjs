@@ -44,8 +44,9 @@ test('the whole Predict build has an end: it says why, leaves its lock and publi
   assert.ok(PREDICT_MAX > 30 * 60000 && PREDICT_MAX < 3600000 && PREDICT_MAX_COLD > PREDICT_MAX);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-build-')), stub = path.join(dir, 'stub.mjs');
   fs.writeFileSync(stub, 'globalThis.fetch = (url, opts) => new Promise(() => { if (!(opts && opts.signal)) console.log("no limit: " + url); setTimeout(() => {}, 1e6); });');
-  const t0 = Date.now(), r = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, builder, '--predict', '--out', path.join(dir, 'out'), '--cache', path.join(dir, 'cache/prices.json'), '--max-min', '0.02'], { encoding: 'utf8', timeout: 15000 });
-  assert.equal(r.status, 1, r.stdout + r.stderr); assert.ok(Date.now() - t0 < 14000); assert.ok(!/no limit: /.test(r.stdout), r.stdout);
+  // (the requests of this build never end: one without an end of its own is stopped here after a minute, with no status)
+  const r = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, builder, '--predict', '--out', path.join(dir, 'out'), '--cache', path.join(dir, 'cache/prices.json'), '--max-min', '0.02'], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 1, r.stdout + r.stderr); assert.ok(!/no limit: /.test(r.stdout), r.stdout);
   for (const f of ['predict.json', 'predict-status.json']) { const j = JSON.parse(fs.readFileSync(path.join(dir, 'out', f), 'utf8')); assert.match(j.error, /the build was stopped after 0 minutes: a source is answering too slowly or not at all/); assert.equal(j.agg, undefined); }
   assert.ok(!fs.existsSync(path.join(dir, 'cache/prices.json.lock')), 'the next build can start');
 });

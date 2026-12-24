@@ -151,7 +151,7 @@
       const hiddenSids = new Set();
       const shownSubs = (list) => { if (!list) return list; for (const sa of list) if (U.isExcluded(sa.account)) hiddenSids.add(sa.id); return list.filter((sa) => !U.isExcluded(sa.account)); };
       try {
-        ref = await A.ref(ctx);
+        [ref] = await Promise.all([A.ref({ signal: ctx.signal, needs: 'volume24h openInterest takerFee makerFee fundingRate1h' }), U.clockSoon]);
         ids = ref.active.map((p) => p.id);
         [prices, projected, subs, points] = await Promise.all([A.marketPrices(ids, ctx), A.projectedFunding(ids, ctx).catch(() => ({})), A.allSubaccounts(ctx).then(shownSubs).catch(() => null), A.pointsTotal(ctx).catch(() => null)]);
       } catch (e) {
@@ -168,7 +168,7 @@
         document.addEventListener('visibilitychange', back); ctx.onCleanup(() => document.removeEventListener('visibilitychange', back));
         return () => { if (document.hidden) missed = true; else fn(); };
       };
-      const now = Date.now();
+      const now = U.now();
       // closures for the next 7 days; refreshRest reloads them, so a page left open keeps its Paused / closed states and
       // sees closures scheduled after it loaded
       let gaps = [], gapsBy = {}, gapsErr = null;   // gapsErr: never read yet (the minute refresh tries again)
@@ -176,7 +176,7 @@
       try { setGaps(await A.gaps(ids, now, now + 7 * U.DAY, ctx)); } catch (e) { gapsErr = e; }
       if (ctx.signal.aborted) return;   // left while loading (the catches above take its abort for a failed read): no live feed or timers for a page that is gone
       const closureNote = (p) => {
-        const t = Date.now();   // the table re-renders on every ticker, so the countdown must read the clock, not the mount time
+        const t = U.now();   // the table re-renders on every ticker, so the countdown must read the clock, not the mount time
         const list = (gapsBy[p.id] || []).filter((g) => g.endTime > t).sort((a, b) => a.startTime - b.startTime);
         if (!list.length) return null;
         const g = list[0];
@@ -194,7 +194,7 @@
       const nextFee = (p) => { const x = pfProj[p.id]; return x ? `${pfRate(x.positionFeeRate)} / ${x.cadenceMinutes}m at ${U.fmtHM(x.scheduledAt)}` : null; };
       function renderPf() {
         if (!iso.length) { U.clear(pfBody); return; }
-        const t = Date.now();
+        const t = U.now();
         const rows = iso.map((p) => ({ p, gap: (gapsBy[p.id] || []).filter((g) => g.endTime > t).sort((a, b) => a.startTime - b.startTime)[0] || null, last: pfLast[p.id] || null }));
         const nowCell = (r) => { const g = r.gap; if (!g) return h('span.dim', 'open');
           return g.startTime <= t ? h('span.closure', 'closed · reopens ' + U.fmtWhen(g.endTime)) : h('span.dim', 'open · next closure ' + U.fmtWhen(g.startTime) + ' → ' + U.fmtWhen(g.endTime)); };
@@ -229,7 +229,7 @@
         if (!iso.length) return;
         try { pfProj = await A.projectedPositionFee(isoIds, ctx); } catch (e) { if (isAbort(e)) return; }
         try {
-          const t = Math.ceil(Date.now() / 3600000) * 3600000; const past = await A.gaps(isoIds, t - 9 * U.DAY, t, ctx);   // (by the hour: one address an hour)
+          const t = Math.ceil(U.now() / 3600000) * 3600000; const past = await A.gaps(isoIds, t - 9 * U.DAY, t, ctx);   // (by the hour: one address an hour)
           // a weekend's charges are read once: the next weekend replaces them
           await Promise.all(iso.map(async (p) => {
             const g = lastLongGap(past, p.id, t); if (!g || (pfLast[p.id] && pfLast[p.id].g.endTime === g.endTime)) return;
@@ -267,7 +267,7 @@
           // while the WebSocket oi lagged for minutes; volume takes the live figure when there is one
           const oiN = U.num(p.openInterest); const volN = U.num(l.vol24h || p.volume24h);
           // the clock, not the mount time: a closure that starts while the page is open pauses funding on the next render
-          const f = fundingOf(p, { projected, live: l, gaps, t: Date.now() });
+          const f = fundingOf(p, { projected, live: l, gaps, t: U.now() });
           return { p, cat: AN.marketCategory(p), size: AN.marketSize(p, caps, m), m, chg: p24 ? ((m - p24) / p24) * 100 : null, bid, ask, bidAmt, askAmt, spread: bid && ask ? ((ask - bid) / ((ask + bid) / 2)) * 100 : null, oiUsd: oiN * m, volUsd: volN * m, f };
         });
       }
@@ -392,12 +392,12 @@
       const refreshRest = async () => {
         pricesWithoutTicks().catch(() => {});
         try {
-          const r = await A.get(A.BASE + '/v1/product?limit=200', { signal: ctx.signal });   // no ttl: A.ref's 5-minute cache would hand back the same objects
-          for (const p of (r && r.data) || []) if (ref.byId[p.id]) Object.assign(ref.byId[p.id], p);   // ref.active and ref.byId hold the same objects
+          const r = await A.get(A.BASE + '/v1/product?limit=200', { signal: ctx.signal, want: (b) => Array.isArray(b.data) });   // no ttl: A.ref's 5-minute cache would hand back the same objects
+          for (const p of r.data) if (ref.byId[p.id]) Object.assign(ref.byId[p.id], p);   // ref.active and ref.byId hold the same objects
           Object.assign(projected, await A.projectedFunding(ids, ctx));
           renderMarketsThrottled(); renderSpecs();
         } catch (_) {}
-        try { const t = Math.floor(Date.now() / 3600000) * 3600000; setGaps(await A.gaps(ids, t, t + 7 * U.DAY, ctx)); renderGaps(); renderMarketsThrottled(); } catch (_) {}   // (by the hour, as above)
+        try { const t = Math.floor(U.now() / 3600000) * 3600000; setGaps(await A.gaps(ids, t, t + 7 * U.DAY, ctx)); renderGaps(); renderMarketsThrottled(); } catch (_) {}   // (by the hour, as above)
         loadPf();   // the next position fee changes every charge; the last weekend's figure only after a new weekend
       };
       ctx.onCleanup(U.every(60000, refreshRest));   // (not while the tab is hidden: U.every)
@@ -944,7 +944,7 @@
       // a function so the minute refresh can redraw it: "closed now" is read against the clock at each render
       const GAPS_SHOWN = 12; let gapsAll = false;
       function renderGaps() {
-        const t = Date.now();
+        const t = U.now();
         const every = gaps.filter((g) => g.endTime > t).sort((a, b) => a.startTime - b.startTime);
         const upcoming = gapsAll ? every : every.slice(0, GAPS_SHOWN);
         const more = every.length - Math.min(every.length, GAPS_SHOWN);

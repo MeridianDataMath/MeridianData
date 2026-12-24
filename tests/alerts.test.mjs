@@ -1,12 +1,12 @@
 // Leader alerts (js/copy/alerts.js): following, unfollowing and following again while a subscription is still being set
 // up leaves exactly one live subscription; a set-up that failed is tried again; a reconnect reads the positions again.
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './_load.mjs';
 
-// the module keeps timers (its owner heartbeat, the resyncs): let them not hold this test process open
-const si = globalThis.setInterval, st0 = globalThis.setTimeout;
-globalThis.setInterval = (...a) => { const t = si(...a); if (t && t.unref) t.unref(); return t; };
+// a clock of the test's own: nothing here waits for the real one, so a busy machine changes nothing (and the module's
+// timers, its owner heartbeat and the resyncs, do not hold this process open)
+mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.UTC(2026, 11, 24, 12) });
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 globalThis.location = { origin: 'https://x', pathname: '/', hash: '' };
@@ -31,16 +31,18 @@ MD.api = {
 load(['js/copy/alerts.js']);
 const AL = MD.alerts;
 const live = (k) => (handlers.get(k) || new Set()).size;
-/** Waits until `f` holds, at most 5 s: a busy machine takes longer than any fixed wait (the check after it then says what is off) */
-const until = async (f) => { for (const end = Date.now() + 5000; !f() && Date.now() < end;) await sleep(10); };
+/** Lets `ms` pass on that clock */
+const pass = async (ms) => { for (let t = 0; t < ms; t += 5) { mock.timers.tick(5); await new Promise((r) => setImmediate(r)); } };
+/** ... until `f` holds, at most 5 s (the check after it then says what is off) */
+const until = async (f) => { for (let t = 0; !f() && t < 5000; t += 5) await pass(5); };
 
 test('follow, unfollow, follow again during the set-up: followed, with one live subscription', async () => {
   globalThis.document = globalThis.document || { addEventListener() {}, createElement: () => ({}) };
   AL.start();
   const L = { sid: 'S1', address: '0xabc' };
-  AL.follow(L); await sleep(5);
-  AL.unfollow('S1'); await sleep(5);
-  AL.follow(L); await until(() => live('OrderFill|S1') && live('SubaccountLiquidation|S1')); await sleep(100);   // (a second one would come right after)
+  AL.follow(L); await pass(5);
+  AL.unfollow('S1'); await pass(5);
+  AL.follow(L); await until(() => live('OrderFill|S1') && live('SubaccountLiquidation|S1')); await pass(1000);   // (a second one would come right after)
   assert.equal(AL.isFollowed('S1'), true);
   assert.equal(live('OrderFill|S1'), 1, 'one fill subscription');
   assert.equal(live('SubaccountLiquidation|S1'), 1, 'one liquidation subscription');
@@ -57,16 +59,16 @@ test('a leader whose set-up failed is tried again: the card says so until it lis
   AL.sync(); await until(() => live('OrderFill|S2') && AL.waiting() === 0);   // what the retry timer (or the browser coming back online) does
   assert.equal(live('OrderFill|S2'), 1);
   assert.equal(AL.waiting(), 0);
-  AL.unfollow('S2'); await sleep(5);
+  AL.unfollow('S2'); await pass(5);
 });
 
 test("after a reconnect the followed leaders' positions are read again", async () => {
   const L = { sid: 'S3', address: '0x123' }, first = posReads;
-  AL.follow(L); await until(() => live('OrderFill|S3') && posReads > first); await sleep(100);
+  AL.follow(L); await until(() => live('OrderFill|S3') && posReads > first); await pass(100);
   for (const f of statusFns) f('open');   // the socket was open before the drop
   const before = posReads;
   for (const f of statusFns) { f('closed'); f('connecting'); f('open'); }
-  await until(() => posReads > before); await sleep(50);   // (a second read would come right after)
+  await until(() => posReads > before); await pass(1000);   // (a second read would come right after)
   assert.equal(posReads, before + 1, 'one re-read for the one leader listened to');
-  AL.unfollow('S3'); await sleep(5);
+  AL.unfollow('S3'); await pass(5);
 });

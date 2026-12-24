@@ -283,6 +283,8 @@ test('load: a past period reads the latest rate on its own; when that fails, "no
 
 test('money.fmt compact: B, M and K steps, whole units from 1,000, a bare zero, an explicit dp honoured (USD, EUR, JPY, ISK)', () => {
   const R = (ccy) => FX.rates({ ccy, id: 'ecb', via: 'file', table: { d: ['2026-10-02'], r: [1], ref: null } });
+  // an amount without a figure (one dated before the first rate) is a dash, never a zero
+  for (const m of [FX.money(null, 'UTC'), FX.money(R('EUR'), 'UTC')]) { assert.equal(m.fmt(null), '—'); assert.equal(m.fmt(undefined, { compact: true }), '—'); assert.equal(m.now(null), '—'); assert.match(m.fmt(0), /^.0\.00$/); }
   const usd = FX.money(null, 'UTC'), eur = FX.money(R('EUR'), 'UTC'), jpy = FX.money(R('JPY'), 'UTC'), isk = FX.money(R('ISK'), 'UTC');
   const c = { compact: true };
   const sp = (s) => s.replace(/\u00a0/g, ' ');   // Intl puts a no-break space after a code like ISK

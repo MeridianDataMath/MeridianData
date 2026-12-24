@@ -3,7 +3,7 @@
 // abort stops it at once. Against a fake fetch; the pauses between tries are skipped.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './_load.mjs';
+import { load, withClock } from './_load.mjs';
 
 const MD = load(['js/util.js', 'js/api.js']);
 const A = MD.api, U = MD.util;
@@ -24,25 +24,90 @@ test('a 5xx or no answer is tried again; the third failure is the answer', async
   });
 });
 
+const page = (text) => ({ ok: true, status: 200, statusText: 'OK', headers: { get: () => null }, text: async () => text });
+test('a 200 that holds no answer is tried three times, then fails, and is not kept: the next read asks again', async () => {
+  const row = { id: 'x', ticker: 'X', status: 'ACTIVE', quoteTokenAddress: '0x1', tokenAddress: '0x1', amount: '1' }, good = answer(200, { data: [row] });
+  for (const bad of [page('<!doctype html><title>Back soon</title>'), page(''), page('null'), page('{"data":[{"id"'), answer(200, { items: [] })]) {
+    A.clearCache();
+    await withFetch([bad, bad, bad, good], async (calls) => {
+      await assert.rejects(A.products(), (e) => e instanceof A.ApiError && /cannot read/.test(e.message));
+      assert.equal(calls.length, 3);
+      assert.deepEqual(await A.products(), [row], 'asked again, not answered from the cache'); assert.equal(calls.length, 4);
+    });
+  }
+  A.clearCache();
+  await withFetch([page('<html>'), good], async (calls) => { assert.equal((await A.balances('s')).length, 1); assert.equal(calls.length, 2); });
+});
+
+test('a list without its rows, or a total without its figure, is never "none": every reader fails', async () => {
+  const reads = { balances: () => A.balances('s'), openPositions: () => A.openPositions('s'), positionsPage: () => A.positionsPage('s'), activeOrders: () => A.activeOrders('s'), tokens: () => A.tokens(), trades: () => A.trades('p'), liquidations: () => A.liquidations(), marketPrices: () => A.marketPrices(['p']), projectedFunding: () => A.projectedFunding(['p']),
+    projectedPositionFee: () => A.projectedPositionFee(['p']), rateLimitConfig: () => A.rateLimitConfig(), pointsSummary: () => A.pointsSummary('0x1'), points: () => A.points('0x1', 1), totalVolume: () => A.totalVolume('s'), candles: () => A.candles('BTCUSD', '60', 0, 1), marketCaps: () => A.marketCaps(['BTC']) };
+  for (const [name, read] of Object.entries(reads)) { A.clearCache(); await withFetch([answer(200, { message: 'renamed' })], async () => { await assert.rejects(read(), (e) => e instanceof A.ApiError, name); }); }
+  // an empty list and a zero are answers
+  A.clearCache();
+  await withFetch([answer(200, { data: [] })], async (calls) => { assert.equal((await A.openPositions('s')).length, 0); assert.equal(calls.length, 1); });
+  await withFetch([answer(200, { volumeUsd: '0' })], async () => { assert.equal(await A.totalVolume('s'), 0); });
+  await withFetch([answer(200, { s: 'no_data' })], async () => { assert.deepEqual(await A.candles('BTCUSD', '60', 0, 1), []); });
+});
+
+test('an answer one reader takes is not passed on to another that cannot read it, neither shared nor kept', async () => {
+  const list = (b) => Array.isArray(b.data), url = 'https://api.test/two';
+  await withFetch([answer(200, { message: 'renamed' }), answer(200, { data: [1] })], async (calls) => {
+    const any = A.get(url, { ttl: 60000 }), rows = A.get(url, { ttl: 60000, want: list });   // one request for both
+    assert.deepEqual(await any, { message: 'renamed' }); await assert.rejects(rows, (e) => e instanceof A.ApiError && /cannot read/.test(e.message)); assert.equal(calls.length, 1);
+    assert.deepEqual(await A.get(url, { ttl: 60000, want: list }), { data: [1] }, 'asked again, not answered from what was kept'); assert.equal(calls.length, 2);
+  });
+});
+
+test('a list that does not say how to go on is marked as cut short, never taken for the whole', async () => {
+  const rows = [{ id: 1 }, { id: 2 }], read = (...pages) => withFetch(pages.map((b) => answer(200, b)), async (calls) => { const r = await A.page('https://api.test', '/list', {}, { limit: 2 }); assert.equal(calls.length, pages.length); return [r.length, r.truncated]; });
+  assert.deepEqual(await read({ data: rows, hasNext: true, next: 'renamed' }), [2, true]); assert.deepEqual(await read({ data: rows, more: true }), [2, true]);
+  assert.deepEqual(await read({ data: rows, more: true, nextCursor: 'x' }, { data: rows.slice(1) }), [3, false]);
+  assert.deepEqual(await read({ data: rows, hasNext: false }), [2, false]); assert.deepEqual(await read({ data: rows.slice(1) }), [1, false]);
+  await withFetch([answer(200, { data: rows, hasNext: true, next: 'renamed' })], async () => { assert.equal((await A.pageOne('https://api.test', '/list', {}, { limit: 2 })).hasNext, false, 'no "next page" that would be the first one again'); });
+});
+
+test('an answer without what was asked for is a failure: no markets, no account, no signer, no time, no book, no candles', async () => {
+  for (const [read, bad] of [[() => A.products(), { data: [], hasNext: false }], [() => A.tokens(), { data: [], hasNext: false }], [() => A.subaccount('s'), { data: [] }], [() => A.signerByAddress('0x1'), { data: [] }], [() => A.serverTime(), { now: 1 }], [() => A.liquidity('p'), { productId: 'p', levels: [] }], [() => A.candles('BTCUSD', '60', 0, 1), { s: 'ok', time: [1] }], [() => A.candles('BTCUSD', '60', 0, 1), { s: 'error', errmsg: 'Internal error' }]]) {
+    A.clearCache(); await withFetch([answer(200, bad)], async (calls) => { await assert.rejects(read(), (e) => e instanceof A.ApiError && /cannot read/.test(e.message), JSON.stringify(bad)); assert.equal(calls.length, 3); });
+  }
+  A.clearCache(); await withFetch([answer(200, { s: 'error', errmsg: 'Symbol not found: NEW-Perp' })], async () => { assert.deepEqual(await A.candles('NEW', '60', 0, 1), [], 'a market it has no history of yet'); });
+});
+
+test('a shared request: a reader that leaves takes nothing from the others, and the last one out cancels the fetch', async () => {
+  const f0 = globalThis.fetch; let fetches = 0, cancelled = 0, reply = null; const gone = (e) => e.name === 'AbortError', url = 'https://api.test/shared';
+  globalThis.fetch = (u, { signal }) => { fetches++; return new Promise((res, rej) => { reply = () => res(answer(200, { n: fetches })); signal.addEventListener('abort', () => { cancelled++; rej(new DOMException('Aborted', 'AbortError')); }); }); };
+  try {
+    const a = new AbortController(), b = new AbortController(), p1 = A.get(url, { signal: a.signal }), p2 = A.get(url, { signal: b.signal }), p3 = A.get(url);
+    a.abort(); await assert.rejects(p1, gone);
+    assert.equal(cancelled, 0, 'the first reader started the fetch, and still two wait for it');
+    reply(); assert.deepEqual([await p2, await p3], [{ n: 1 }, { n: 1 }]); assert.equal(fetches, 1);
+    const c = new AbortController(), d = new AbortController(), p4 = A.get(url, { signal: c.signal }), p5 = A.get(url, { signal: d.signal });
+    c.abort(); assert.equal(cancelled, 0); d.abort(); assert.equal(cancelled, 1, 'nobody waits any more');
+    const p6 = A.get(url); assert.equal(fetches, 3, 'whoever asks next starts a new one');
+    await assert.rejects(p4, gone); await assert.rejects(p5, gone); reply(); assert.deepEqual(await p6, { n: 3 });
+    await assert.rejects(A.get(url, { signal: c.signal }), gone); assert.equal(fetches, 3, 'a reader that has left already asks for nothing');
+  } finally { globalThis.fetch = f0; }
+});
+
 test('a 429 waits what Retry-After asks (1 to 10 s, 3 s when it says nothing); a 404 is final at once', async () => {
   await withFetch([answer(429, null, { 'retry-after': '4' }), answer(200, { ok: 1 })], async (calls, waits) => { await A.get('https://api.test/d'); assert.deepEqual(waits, [4000]); });
   await withFetch([answer(429), answer(429, null, { 'retry-after': '120' }), answer(200, { ok: 1 })], async (calls, waits) => { await A.get('https://api.test/e'); assert.deepEqual(waits, [3000, 10000]); });
   await withFetch([answer(404, { message: 'Not found' })], async (calls) => { await assert.rejects(A.get('https://api.test/f'), (e) => e.status === 404); assert.equal(calls.length, 1); });
 });
 
-test("the caller's abort ends a 429's wait at once (the snapshot build's deadline does not wait out a minute)", async () => {
-  const f0 = globalThis.fetch, w0 = A.RETRY_WAIT_MAX_MS;
-  globalThis.fetch = async () => answer(429, null, { 'retry-after': '30' });
+test("the caller's abort ends a 429's wait at once (the snapshot build's deadline does not wait out a minute)", () => withClock(async (pass) => {
+  const f0 = globalThis.fetch, w0 = A.RETRY_WAIT_MAX_MS; let asked = 0, ended = null;
+  globalThis.fetch = async () => { asked++; return answer(429, null, { 'retry-after': '30' }); };
   A.RETRY_WAIT_MAX_MS = 60000;
   try {
-    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 30);
-    const t0 = Date.now();
-    await assert.rejects(A.get('https://api.test/wait', { signal: ctl.signal, ttl: 0 }), (e) => e.name === 'AbortError');
-    assert.ok(Date.now() - t0 < 2000, 'ended at the abort, not after the 30 s wait');
+    const ctl = new AbortController(); A.get('https://api.test/wait', { signal: ctl.signal, ttl: 0 }).catch((e) => { ended = e; });
+    await pass(29000); assert.equal(asked, 1); assert.equal(ended, null, 'in the 30 s wait');
+    ctl.abort(); await pass(0); assert.equal(ended && ended.name, 'AbortError', 'ended at the abort, not after the 30 s wait');
   } finally { globalThis.fetch = f0; A.RETRY_WAIT_MAX_MS = w0; }
   // and a pause given no signal still just waits
-  const t1 = Date.now(); await U.sleep(20); assert.ok(Date.now() - t1 >= 15);
-});
+  let over = false; U.sleep(20).then(() => { over = true; }); await pass(19); assert.equal(over, false); await pass(1); assert.equal(over, true);
+}));
 
 test('a request that hangs is given up at the time limit (and tried again); the caller\'s abort is never retried', async () => {
   const hang = (opt) => new Promise((resolve, reject) => opt.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
@@ -89,15 +154,16 @@ test('funding charges: with the snapshot build\'s cache, only the windows after 
 });
 
 // A fake archive with its limits: a request spanning less than one bucket (funding: an hour) or more than the resolution's
-// maximum (funding: 3 days), measured to its own clock when no endTime is sent, or an endTime past that clock, gets a 400.
+// maximum (funding: 3 days; position fees: 5 hours), measured to its own clock when no endTime is sent, or an endTime past that clock, gets a 400.
 // Its clock runs `lag` ms behind the site's; rowsFor(from, to, bucket ms) gives the rows of a window.
 const archive = (lag, rowsFor) => async (url) => {
   const u = new URL(url), clock = Date.now() - lag;
-  const res = u.pathname.endsWith('/funding') ? A.RES.hour1 : A.RES[u.searchParams.get('resolution')];
+  const res = u.pathname.endsWith('/funding') ? A.RES.hour1 : u.pathname.endsWith('/position-fee') ? { ms: 5 * 60000, max: 5 * U.HOUR } : A.RES[u.searchParams.get('resolution')];
   const from = Number(u.searchParams.get('startTime')), to = u.searchParams.has('endTime') ? Number(u.searchParams.get('endTime')) : clock;
   if (to > clock || to - from < res.ms || to - from > res.max) return answer(400, { message: ['date range (' + (to - from) + ') out of bounds'] });
   return answer(200, { data: rowsFor(from, to, res.ms) });
 };
+const bal = (t) => ({ time: t, tokenId: 'x', balance: '1', realizedPnl: '0', realizedFunding: '0', tradingFee: '0', deposit: '0', withdrawal: '0' });   // a row of the archive's balances
 const buckets = (from, to, ms) => { const out = []; for (let t = Math.ceil(from / ms) * ms; t <= to; t += ms) out.push(t); return out; };
 
 test('funding charges: no window under an hour, minutes after a grid edge too (the archive rejects one: no funding was read in that hour)', async () => {
@@ -116,6 +182,20 @@ test('funding charges: no window under an hour, minutes after a grid edge too (t
   } finally { Date.now = now0; globalThis.fetch = f0; }
 });
 
+test('a device clock hours off: the windows follow the measured clock, and the first one waits for the measurement', async () => {
+  const f0 = globalThis.fetch, soon = U.clockSoon, H = U.HOUR, row = (t) => ({ ...bal(t), positionId: 'p', fundingCharge: '1', positionFeeCharge: '1' });
+  try {
+    for (const lag of [3 * H, 40 * U.DAY, -3 * H]) {   // the device's clock ahead of the exchange's, far ahead, behind it
+      let asked = 0; const serve = archive(lag, (from, to, ms) => buckets(from, to, ms).map(row)); globalThis.fetch = (url) => { asked++; return serve(url); };
+      let measured; U.clockSkew = 0; U.clockSoon = new Promise((r) => { measured = () => { U.clockSkew = -lag; r(); }; });
+      const now = Date.now() - lag, start = now - 4 * U.DAY, sid = 'clock' + lag, reads = [A.fundingCharges(sid, start), A.history('balance', sid, { start, resolution: 'hour1' }), A.positionFeeCharges(sid, start)];
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); assert.equal(asked, 0, 'no window is asked for before the clock is known'); measured();
+      const [funding, history, fees] = await Promise.all(reads);
+      for (const [name, rows, ms] of [['funding', funding, H], ['history', history, H], ['position fees', fees, 5 * 60000]]) { const got = new Set(rows.map((r) => r.time)); assert.ok(buckets(start, now, ms).every((t) => got.has(t)), name + ': every bucket up to the exchange\'s now, with a clock ' + lag / H + ' h off'); }
+    }
+  } finally { globalThis.fetch = f0; U.clockSkew = 0; U.clockSoon = soon; }
+});
+
 test('history: no chunk under a bucket, however the range divides into chunks (the archive rejects one)', async () => {
   const now0 = Date.now, f0 = globalThis.fetch;
   try {
@@ -123,7 +203,7 @@ test('history: no chunk under a bucket, however the range divides into chunks (t
       const res = A.RES[resolution], chunk = res.max - 1000;
       // a range a whole chunk and `tail` long, ending now (no endTime sent) or 10 days ago
       const start = Math.floor(now0() / res.ms) * res.ms - 3 * res.max, end = start + chunk + tail;
-      globalThis.fetch = archive(lag, (from, to, ms) => buckets(from, to, ms).map((t) => ({ time: t, tokenId: 'x', balance: '1' })));
+      globalThis.fetch = archive(lag, (from, to, ms) => buckets(from, to, ms).map(bal));
       for (const closed of [false, true]) {
         Date.now = () => (closed ? end + 10 * U.DAY : end);
         const rows = await A.history('balance', 's', closed ? { start, end, resolution } : { start, resolution });
@@ -156,4 +236,36 @@ test('position fees: with the snapshot build\'s cache, only the windows after th
     const c = await A.positionFeeCharges('s', start, {});
     assert.equal(sum(c), sum(a), 'and the same as without a cache');
   } finally { globalThis.fetch = globalThis.fetch0; delete globalThis.fetch0; }
+});
+
+test('a market field that only some pages make figures of: without it their read fails and no other page\'s, on one and the same request', async () => {
+  const p = { id: 'p', ticker: 'X', status: 'ACTIVE', quoteTokenAddress: '0x1', volume24h: '5', openInterest: '2' }, f0 = globalThis.fetch; let row = p, calls = 0;
+  globalThis.fetch = async (url) => { calls++; return answer(200, { data: [/token/.test(url) ? { id: 't', address: '0x1', name: 'USD' } : row], hasNext: false }); };
+  try {
+    A.clearCache(); assert.equal((await A.ref({ needs: 'volume24h openInterest' })).active.length, 1);
+    for (const k of ['volume24h', 'openInterest']) {
+      A.clearCache(); calls = 0; row = { ...p, [k + 'Usd']: p[k] }; delete row[k];
+      const [sums, account] = await Promise.allSettled([A.ref({ needs: 'volume24h openInterest' }), A.ref()]);
+      assert.ok(sums.reason instanceof A.ApiError && /cannot read/.test(sums.reason.message), k); assert.equal(account.value && account.value.active.length, 1, k); assert.equal(calls, 2, 'the markets and the tokens, once each');
+    }
+  } finally { globalThis.fetch = f0; A.clearCache(); }
+});
+
+test('rows without a field that figures are made of (it has another name now) are a failure, not an account without money, positions, results or points', async () => {
+  const start = Date.now() - U.DAY, lists = [
+    [() => A.balances('s'), { tokenAddress: '0x1', amount: '5' }],
+    [() => A.openPositions('s'), { productId: 'p', side: 0, size: '1', cost: '2', realizedPnl: '0', fundingUsd: '0', positionFeeUsd: '0', createdAt: 1, updatedAt: 1 }],
+    [() => A.fillsPage('s'), { productId: 'p', side: 0, price: '1', filled: '1', feeUsd: '0', createdAt: 1 }],
+    [() => A.marketPrices(['p']), { productId: 'p', oraclePrice: '5' }],
+    [() => A.pointsSummary('0x1'), { season: 1, totalPoints: '5', referralPoints: '0' }],
+    [() => A.history('balance', 's', { start, resolution: 'day1' }), bal(start)],
+    [() => A.fundingCharges('s', start), { time: start, positionId: 'p', fundingCharge: '1' }],
+  ];
+  const answers = (rows, f) => { A.clearCache(); return withFetch([answer(200, { data: rows, hasNext: false })], f); };
+  for (const [read, row] of lists) for (const [field, value] of Object.entries(row)) {
+    const renamed = { ...row, [field + 'Usd']: value }; delete renamed[field];
+    await answers([renamed, renamed], () => assert.rejects(read(), (e) => e instanceof A.ApiError && /cannot read/.test(e.message), field));
+    for (const rows of [[], [row], [{ ...row, [field]: null }], [renamed, row]]) await answers(rows, () => read());   // (no rows, no value, or one odd row among others: an answer)
+  }
+  A.NO_TTL = true; try { await answers([{ tokenAddress: '0x1', cash: '5' }], async () => assert.equal((await A.balances('s')).length, 1, 'the snapshot build judges the rows itself')); } finally { A.NO_TTL = false; }
 });

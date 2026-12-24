@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -12,13 +13,16 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), AGENT = process.env.AGENT_FILE || path.join(HERE, '..', 'agent', 'copy-agent.mjs');
 const RUN = process.env.AGENT_SCENARIO ? process.env.AGENT_SCENARIO.split('|') : null, scenarios = {};
 const work = RUN ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-'));
+// a range of ports for this run alone, ten to a case: a listener on its first port holds it for as long as the run lasts, so
+// a second run on the same machine takes another one (two that had drawn the same found their ports taken now and then)
+const range = RUN ? 0 : await (async () => { for (let i = 0; i < 25; i++) { const p = 20000 + ((process.pid + i) % 25) * 400, s = net.createServer(); if (await new Promise((ok) => s.once('error', () => ok(false)).listen(p, '127.0.0.1', () => ok(true)))) { s.unref(); return p; } } throw new Error('no range of ports is free'); })();
 let cases = 0;
 if (work) process.on('exit', () => { try { fs.rmSync(work, { recursive: true, force: true }); } catch (_) {} });
 /** One case. Each step is a process of its own in the same folder (a restart): it gets the stand-in exchange and the
  *  folder, and its assertions run there */
 const agent = (title, ...steps) => {
   if (RUN) { scenarios[title] = steps; return; }
-  const port = 20000 + (process.pid % 50) * 200 + 10 * cases++;
+  const port = range + 10 * ++cases;
   test(title, { concurrency: true }, async () => {
     const dir = fs.mkdtempSync(path.join(work, 'a-'));
     for (let i = 0; i < steps.length; i++) {

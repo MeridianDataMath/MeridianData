@@ -25,7 +25,7 @@
       // the 'now' tiles read the newest stats row: a window of the last two days, rounded to the minute so the cache
       // can hit (a window as long as the period would show the period's last day as 'now', and a year of it is refused:
       // 'Too many buckets (366)')
-      const nowSec = Math.floor(Date.now() / 60000) * 60;
+      const nowSec = Math.floor(U.now() / 60000) * 60;
       const [acct, raw, tf] = await Promise.all([
         P.account(w, { interval: 'DAY', fromSec: nowSec - 2 * 86400, toSec: nowSec, ttl: 60000, signal: o.signal }).catch((e) => { if (T.isAbort(e)) throw e; return null; }),
         P.predictionsOf(w, { maxPages: 40, signal: o.signal }),
@@ -84,7 +84,7 @@
     // the card shows when the period has anything: a placement, a result booked under any basis, a sale or purchase, a
     // result decided and not claimed; collateral of right now only when the period reaches today (a past period with
     // nothing in it is empty, whatever the wallet holds now)
-    const reachesToday = end >= Date.now() - U.DAY;
+    const reachesToday = end >= U.now() - U.DAY;
     const nowColl = live && lastAll && reachesToday && (lastAll.claimable > 1e-9 || lastAll.deployed > 1e-9);
     if (!PR.hasActivity(prep, period) && !nowColl) {
       return none('No Meridian Predict activity for this wallet in the period.');

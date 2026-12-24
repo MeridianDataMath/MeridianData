@@ -187,7 +187,7 @@
     const pnl = realized + (upnlEnd - upnlStart);
     // Drawdown on a flow-adjusted curve (deposits/withdrawals removed → trading losses only).
     // ddUsd = loss since the high-water mark, in dollars.
-    const bm = bucketMs || U.DAY; const nowT = Date.now();
+    const bm = bucketMs || U.DAY; const nowT = U.now();
     // archive rows carry end-of-bucket values under the bucket's start: each point sits at the bucket's end (the one in progress at now)
     const curve = [{ t: prev ? Math.max(start, prev.t + bm) : start, v: eqStart, eq: eqStart }];
     let acc = eqStart, pu = upnlStart;
@@ -296,7 +296,7 @@
   AN.POS_PAGES = 25;
   /** The standard error of an annualized Sharpe over interval iv for an account created at createdAt: about √(365 ÷ days
    *  covered), whatever the bucket size (19 for one day, 7 for seven, 1 for a year). */
-  AN.sharpeError = (iv, createdAt, now = Date.now()) => {
+  AN.sharpeError = (iv, createdAt, now = U.now()) => {
     const age = U.num(createdAt) > 0 ? (now - U.num(createdAt)) / U.DAY : Infinity, win = AN.INTERVALS[iv] ? AN.INTERVALS[iv] / U.DAY : Infinity;
     const days = Math.min(age, win); return Number.isFinite(days) && days > 0 ? Math.sqrt(365 / days) : null;
   };
@@ -319,7 +319,7 @@
    *  the hour 24 hours ago; 7D and 30D the daily series from the start of the hour 7 or 30 days ago, which the archive
    *  answers with the whole UTC day holding that moment; All the daily series since the subaccount was created.
    *  {from: its first bucket's start, unit: the app's bucket, all} */
-  AN.appWindow = (interval, createdAt, now = Date.now()) => {
+  AN.appWindow = (interval, createdAt, now = U.now()) => {
     const sOH = Math.floor(now / U.HOUR) * U.HOUR;
     if (interval === '24h') return { from: sOH - U.DAY, unit: U.HOUR, all: false };
     const n = { '7d': 7, '30d': 30 }[interval];
@@ -344,7 +344,7 @@
    * app's bar view, adding up to pnl. Null without a bucket in or before the window.
    */
   AN.appStats = function (series, interval, o = {}) {
-    const now = o.now || Date.now(), bm = o.bucketMs || U.DAY;
+    const now = o.now || U.now(), bm = o.bucketMs || U.DAY;
     const w = AN.appWindow(interval, o.createdAt, now);
     const s = (series || []).filter((b) => b.appPnl != null);
     const rows = s.filter((b) => b.t >= w.from);
@@ -555,7 +555,7 @@
     }
     const copyCtx = ctx && ctx.copy;   // {depth, candles} from AN.copyContext: the snapshot build adds a copy profile per account
     // each interval on the account page's buckets (AN.resFor), so both pages show the same figures
-    const sAll = AN.startFor('all', sa.createdAt), s7 = AN.startFor('7d', sa.createdAt), s30 = AN.startFor('30d', sa.createdAt), s24 = Date.now() - U.DAY;
+    const sAll = AN.startFor('all', sa.createdAt), s7 = AN.startFor('7d', sa.createdAt), s30 = AN.startFor('30d', sa.createdAt), s24 = U.now() - U.DAY;
     const so = { signal: o.signal, ttl: 60000 };
     const [positions, daily, hourly, h2, h8, charges] = await Promise.all([
       A.positions(sid, { maxPages: AN.POS_PAGES, signal: o.signal }),
@@ -801,7 +801,7 @@
    */
   AN.COPY_SIZE = 2000;   // the copier this score is written for: a $2,000 position, or the leader's median size when that is smaller
   AN.buildCopyProfile = function ({ positions = [], daily = [], equity = 0, createdAt = null, ref, depth, decays }) {
-    const now = Date.now();
+    const now = U.now();
     const ps = AN.positionStats(positions, ref);
     const closed = ps.closed;
     const r1 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 10) / 10);
@@ -926,7 +926,7 @@
       const prod = ref.byId[f.productId]; if (!prod) return;
       const t = U.num(f.createdAt), px = U.num(f.price), sign = U.sideName(f.side) === 'BUY' ? 1 : -1, notional = U.num(f.filled) * px;
       // the price exactly ms after the fill, interpolated between one-minute closes as the copy simulator does (null until that minute has closed)
-      const after = async (ms) => { const target = t + ms; const m0 = Math.floor(t / 60000) * 60000, mT = Math.floor(target / 60000) * 60000; if (mT + 60000 > Date.now()) return null; const cT = await candles.at(prod.ticker, target); if (cT == null) return null; if (mT === m0) return px + (cT - px) * Math.min(1, ms / (m0 + 60000 - t)); const cP = await candles.at(prod.ticker, mT - 1); const from = cP == null ? px : cP; return from + (cT - from) * ((target - mT) / 60000); };
+      const after = async (ms) => { const target = t + ms; const m0 = Math.floor(t / 60000) * 60000, mT = Math.floor(target / 60000) * 60000; if (mT + 60000 > U.now()) return null; const cT = await candles.at(prod.ticker, target); if (cT == null) return null; if (mT === m0) return px + (cT - px) * Math.min(1, ms / (m0 + 60000 - t)); const cP = await candles.at(prod.ticker, mT - 1); const from = cP == null ? px : cP; return from + (cT - from) * ((target - mT) / 60000); };
       const [p0, p1, p5] = await Promise.all([candles.at(prod.ticker, t), after(60000), after(5 * 60000)]);
       if (p1 == null || p5 == null) return;
       const ref0 = p0 != null ? p0 : p1;   // the oracle at the fill (a minute later when that bar is missing)
@@ -965,7 +965,7 @@
     if (!c || !(c.closed >= K.minClosed)) return null;
     const cl = (x, a, b) => Math.min(b, Math.max(a, x));
     const parts = [];
-    const daysSince = c.lastAt ? (Date.now() - c.lastAt) / U.DAY : null;
+    const daysSince = c.lastAt ? (U.now() - c.lastAt) / U.DAY : null;
     const add = (pillar, key, label, v, w, note) => { parts.push({ pillar, key, label, v: v == null ? null : cl(v, 0, 1), w, note }); };
     // results, on the all-time PnL the pages show beside the score: Meridian's (row.basis 'app'), or the site's net figure
     // on a row built before; drawdown and consistency stay on the site's net PnL
@@ -1261,6 +1261,6 @@
   AN.startFor = (interval, accountCreatedAt) => {
     const len = AN.INTERVALS[interval];
     if (len === Infinity) return Math.max(0, Math.floor((accountCreatedAt || 1787900000000) / U.DAY) * U.DAY);
-    return Date.now() - len;
+    return U.now() - len;
   };
 })();

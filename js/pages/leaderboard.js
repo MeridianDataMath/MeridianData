@@ -218,7 +218,7 @@
           // a cancelled build is dropped: the snapshot already shown stays (home, favorites and the dashboard read the same cache)
           if (cancel) { U.replace(progress); return; }
           const ok = rows.filter(Boolean);
-          const snapshot = { builtAt: Date.now(), rows: ok, partial: ok.length < subs.length, accounts: subs.length };   // accounts: how many are missing (P.coverage)
+          const snapshot = { builtAt: U.now(), rows: ok, partial: ok.length < subs.length, accounts: subs.length };   // accounts: how many are missing (P.coverage)
           if (!U.storage.set(KEY, snapshot)) U.toast('Snapshot too large for local storage; shown for this session only');
           P._mem = snapshot;
           U.replace(progress);

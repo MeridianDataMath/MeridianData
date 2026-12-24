@@ -185,7 +185,7 @@
     // else the row of the last whole UTC day before the cutoff, against the events before that day's end
     const check = [];
     if (P && P.dayRows && P.dayRows.length) {
-      const now = o.now != null ? o.now : Date.now(), live = !(cutoff < now - 10 * 60000);
+      const now = o.now != null ? o.now : U.now(), live = !(cutoff < now - 10 * 60000);
       const until = live ? Infinity : Math.floor(cutoff / DAY) * DAY;
       const net = new Map(); const add = (l, v) => net.set(l, (net.get(l) || 0) + v);
       for (const e of events) { if (!(e.t < until)) break; if (e.dir === 'move') { add(e.from, -e.units); add(e.to, e.units); } else if (e.loc !== LO.PREDICT && e.loc !== LO.OUT) add(e.loc, e.dir === 'in' ? e.units : -e.units); }

@@ -216,6 +216,10 @@
     const n = typeof x === 'number' ? x : parseFloat(String(x));
     return Number.isFinite(n) ? n : 0;
   };
+  /** The figure, or null when there is none (null, undefined, NaN, ∞, text that is no number). The formatters below write
+   *  "—" then: read through U.num, a figure that was not known printed as "$0.00", which is a statement. Sums and sorts go
+   *  on with U.num; where zero is meant, 0 is what to pass. */
+  U.known = (x) => { const n = typeof x === 'number' ? x : x == null || x === '' ? NaN : parseFloat(String(x)); return Number.isFinite(n) ? n : null; };
   const nf = (dp, min) => new Intl.NumberFormat('en-US', { minimumFractionDigits: min ?? dp, maximumFractionDigits: dp });
   const nfCache = {};
   const fmtN = (n, dp, min) => { const k = dp + ':' + (min ?? dp); return (nfCache[k] || (nfCache[k] = nf(dp, min))).format(n); };
@@ -239,7 +243,7 @@
   /** USD formatting: fmtUsd(1234.5) → "$1,234.50"; opts: {sign, compact, dp, unitDp (compact: the decimals in a unit,
    *  from its divisor)} */
   U.fmtUsd = (x, opts = {}) => {
-    const n = U.num(x);
+    const n = U.known(x); if (n == null) return '—';
     if (opts.compact) {
       const a = Math.abs(n);
       const u = compactUnit(a, opts.unitDp);
@@ -254,33 +258,31 @@
   };
   /** Price formatting with sensible decimals for the magnitude (or tickSize decimals if given) */
   U.fmtPrice = (x, tick) => {
-    const n = U.num(x);
+    const n = U.known(x); if (n == null) return '—';
     let dp;
     if (tick) { const t = String(tick); dp = t.includes('.') ? t.split('.')[1].length : 0; }
     else { const a = Math.abs(n); dp = a >= 10000 ? 1 : a >= 1000 ? 2 : a >= 1 ? 2 : a >= 0.01 ? 4 : 6; }   // (by size: every negative price had 6 decimals)
     return signOf(n, n, dp) + fmtN(Math.abs(n), dp);
   };
   // the sign follows the rounded figure in every formatter: a tiny negative read "-0" ("-0 bps", and "-0.0 bps" in green)
-  U.fmtNum = (x, dp = 2) => { const n = U.num(x); return signOf(n, n, dp) + fmtN(Math.abs(n), dp); };
+  U.fmtNum = (x, dp = 2) => { const n = U.known(x); if (n == null) return '—'; return signOf(n, n, dp) + fmtN(Math.abs(n), dp); };
   /** A size. With the product's lotSize: at its decimals, padded, as Meridian's app shows sizes (a size off the lot grid
    *  cannot exist, and rounding one to 4 dp showed 1.19645 BTC as 1.1965); without: up to 6 dp, trailing zeros dropped. */
   U.fmtQty = (x, lot) => {
-    const n = U.num(x); const a = Math.abs(n);
+    const n = U.known(x); if (n == null) return '—'; const a = Math.abs(n);
     if (lot != null && lot !== '') { const t = String(lot); const dp = t.includes('.') ? t.split('.')[1].length : 0; return signOf(n, n, dp) + fmtN(a, dp, dp); }
     const dp = a >= 1000 ? 2 : a >= 1 ? 4 : 6;
     return signOf(n, n, dp) + fmtN(a, dp, 0);
   };
   U.fmtPct = (x, opts = {}) => {
-    // not known (null, NaN, ∞): "—" (read through U.num first, it was 0, "0.00%")
-    const n = typeof x === 'number' ? x : x == null || x === '' ? NaN : parseFloat(String(x));
-    if (!Number.isFinite(n)) return '—';
+    const n = U.known(x); if (n == null) return '—';
     // the sign follows the rounded figure: -0.04 at one decimal reads "0.0%", not "-0.0%"
     const dp = opts.dp ?? 2, zero = Number(Math.abs(n).toFixed(dp)) === 0;
     const s = zero ? '' : n < 0 ? '-' : opts.sign && n > 0 ? '+' : '';
     return s + fmtN(Math.abs(n), dp) + '%';
   };
   U.fmtCompact = (x, dp = 1) => {
-    const n = U.num(x); const a = Math.abs(n);
+    const n = U.known(x); if (n == null) return '—'; const a = Math.abs(n);
     let i = UNITS.findIndex(([d]) => a >= d);
     // a figure that rounds to 1,000 of its unit is written in the next one up ("1.0M", not "1,000.0K")
     if (i < 0 && Number(a.toFixed(a >= 100 ? 0 : dp)) >= 1000) i = UNITS.length - 1;
@@ -295,8 +297,7 @@
   U.pnlEl = (x, opts) => U.h('span', { class: 'num ' + U.pnlClass(x) }, U.fmtUsd(x, Object.assign({ sign: true }, opts)));
   U.ratioFmt = (x, dp = 2) => (x == null || !Number.isFinite(x) ? '—' : signOf(x, x, dp) + fmtN(Math.abs(x), dp));
 
-  // ---------- Time ----------
-  U.now = () => Date.now();
+  // ---------- Time ----------  (the time of day the site goes by: U.now, below)
   const pad = (n) => String(n).padStart(2, '0');
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   U.fmtDate = (ms) => { const d = new Date(U.num(ms)); return `${MON[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`; };
@@ -318,14 +319,19 @@
   /** This browser's time zone, short ("CET", "GMT+1"), to name a local clock time by. */
   U.tzName = () => { try { const p = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(new Date()).find((x) => x.type === 'timeZoneName'); return p ? p.value : 'local time'; } catch (_) { return 'local time'; } };
   U.fmtDateTimeS = (ms) => { const d = new Date(U.num(ms)); return `${MON[d.getMonth()]} ${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
-  /** The device clock's error against the exchange's, in ms (app.js reads Meridian's /v1/time once and keeps an error of
-   *  more than half a minute): ages and the stale mark count from U.now(), so a clock running 2 h fast does not mark every
-   *  fresh snapshot stale, nor a slow one read "0s ago" */
+  /** The device clock's error against the exchange's, in ms (app.js reads Meridian's /v1/time and keeps an error of more
+   *  than half a minute). U.now(), not Date.now(), is the time of every age and stale mark, and of every window that the
+   *  exchange or its archive judges by its own clock: a clock running 2 h fast marked every fresh snapshot stale, moved the
+   *  24h and 7d windows and had reads refused. (Date.now() stays for what only this device measures: how long something
+   *  took, how old a kept answer is.) */
   U.clockSkew = 0;
   U.now = () => Date.now() + U.clockSkew;
   /** Settles once the exchange's clock has been read (or failed, or 4 s passed): what decides on an age without a
    *  visitor watching (the leaderboard's own build) waits for it */
   U.clockReady = Promise.resolve();
+  /** The same for a visitor who is waiting: settles within a second of the measurement's start, whatever became of it.
+   *  Awaited before the first window is worked out */
+  U.clockSoon = Promise.resolve();
   U.fmtAgo = (ms) => {
     if (!(U.num(ms) > 0)) return '—';   // no time known (a status file that did not load): not "20750d ago"
     const s = Math.max(0, (U.now() - U.num(ms)) / 1000);
@@ -365,15 +371,21 @@
     const s = String(x == null ? '' : x).trim(); const m = /[?&]ref=([A-Za-z0-9]{4,32})(?=[&#]|$)/.exec(s); const c = m ? m[1] : s;
     return /^[A-Za-z0-9]{4,32}$/.test(c) ? c : null;
   };
-  /** A subaccount's name as its owner set it, where it reads as text (UTF-8, no control characters); null otherwise. */
+  // what reads as a name: no control characters, none that turn the direction of the text around it (an owner's name could
+  // reverse the site's own words beside it), and at least one character that shows (a name of zero-width characters left
+  // an empty line in the picker)
+  const NO_NAME = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ufffd]/;
+  const SHOWS = /[^\s\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e0fff}]/u;
+  const nameOf = (t) => (t && !NO_NAME.test(t) && SHOWS.test(t) ? t : null);
+  /** A subaccount's name as its owner set it, where it reads as text (UTF-8, nameOf above); null otherwise. */
   U.subName = (s) => {
     const raw = String((s && s.name) || '').trim();
-    if (!/^(0x)?[0-9a-f]*$/i.test(raw)) return raw && !/[\u0000-\u001f\u007f-\u009f\ufffd]/.test(raw) ? raw : null;   // (given as text)
+    if (!/^(0x)?[0-9a-f]*$/i.test(raw)) return nameOf(raw);   // (given as text)
     try {
       const hx = raw.replace(/^0x/i, ''), b = [];
       for (let i = 0; i + 1 < hx.length; i += 2) { const c = parseInt(hx.substr(i, 2), 16); if (!c) break; b.push(c); }
       const t = b.length && typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(b)).trim() : '';
-      return t && !/[\u0000-\u001f\u007f-\u009f\ufffd]/.test(t) ? t : null;
+      return nameOf(t);
     } catch (_) { return null; }
   };
   /** A subaccount picker's option: its name (U.subName), else "#2 · 01a1654c… · since Oct 22, 2026" (its place among
@@ -423,7 +435,7 @@
     // (never a wallet the site leaves out, U.EXCLUDED: one saved before it was left out showed on Home with live equity)
     list() { const l = U.storage.get(FAV_KEY, []); return Array.isArray(l) ? l.filter((f) => !(f && U.isExcluded(f.address))) : []; },
     has(sid) { return this.list().some((f) => f.subaccountId === sid); },
-    add(f) { const old = this.list().find((x) => x.subaccountId === f.subaccountId); const l = this.list().filter((x) => x.subaccountId !== f.subaccountId); l.unshift(Object.assign({ addedAt: Date.now() }, old && old.label ? { label: old.label } : null, f)); const ok = U.storage.set(FAV_KEY, l); U.emit('favorites'); return ok; },
+    add(f) { const old = this.list().find((x) => x.subaccountId === f.subaccountId); const l = this.list().filter((x) => x.subaccountId !== f.subaccountId); l.unshift(Object.assign({ addedAt: U.now() }, old && old.label ? { label: old.label } : null, f)); const ok = U.storage.set(FAV_KEY, l); U.emit('favorites'); return ok; },
     remove(sid) { const ok = U.storage.set(FAV_KEY, this.list().filter((f) => f.subaccountId !== sid)); U.emit('favorites'); return ok; },
     /** → whether it is a favorite now, or null when the browser would not save the change (site storage blocked) */
     toggle(f) { const ok = this.has(f.subaccountId) ? this.remove(f.subaccountId) : this.add(f); return ok === false ? null : this.has(f.subaccountId); },
@@ -439,6 +451,8 @@
       U.storage.set(FAV_KEY, out); U.emit('favorites');
     },
   };
+  // a star set, named or removed in another tab of the site (key null: the site's storage was cleared there)
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('storage', (e) => { if (e.key === FAV_KEY || e.key === null) U.emit('favorites'); });
 
   // ---------- Events ----------
   const bus = new EventTarget();

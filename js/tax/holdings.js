@@ -17,7 +17,7 @@
   /** The period's start and its end, or now for a period still running: [{key, t, now, label, lotsT (the instant the
    *  USDe lots snapshot their pools at: the period's own end)}]. */
   HO.instants = (P, now) => {
-    const n = now != null ? now : P.now != null ? P.now : Date.now();
+    const n = now != null ? now : P.now != null ? P.now : U.now();
     const cur = P.end >= n;
     return [
       { key: 'start', t: P.start, now: P.start >= n - LIVE, label: 'Period start', lotsT: P.start },
@@ -35,7 +35,7 @@
    * fallbackDays}.
    */
   HO.archiveRow = (t, o = {}) => {
-    const now = o.now != null ? o.now : Date.now();
+    const now = o.now != null ? o.now : U.now();
     const live = { res: 'hour1', rowT: Math.floor(now / HOUR) * HOUR, at: now, now: true };
     if (t >= now - LIVE) return live;
     if (t % DAY === 0) return { res: 'day1', rowT: t - DAY, at: t, now: false };

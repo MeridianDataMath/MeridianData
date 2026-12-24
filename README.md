@@ -178,8 +178,15 @@ cards and in the tax report `predict-sponsor-views`), the makers' pages as drawn
 share, position records and cost basis (`copy-engines`), the copy agent's decisions (`agent`:
 the lines between `@pure-begin` and `@pure-end` in `agent/copy-agent.mjs`, loaded on their own
 since the agent needs ethers and a key), account analytics, the copy profile and the
-copyability caps (`analytics`), the API client's time limit and retries and the snapshot build's
-kept funding windows (`api`), formatting and routing (`util`), the bar chart's value-axis
+copyability caps (`analytics`), the API client's time limit, retries, shared requests, answers it cannot
+read, windows on the exchange's clock and the snapshot build's kept funding windows (`api`), the
+WebSocket client against a stand-in server (`stream`: subscribing again after a drop, the growing wait
+when a server accepts and closes, a connection whose other end is gone, closing for good), the leader alerts (`alerts`, `alerts-gap`: what
+changed while nothing was listening), the clock's measurement and what the search box makes of its
+input (`app`), Home and Favorites on a stand-in page (`pages`, with `tests/_dom.mjs`: failed reads, the
+minute's refresh, a star changed in another tab), every page of the site opened there with reads that fail in each
+way or answer with nothing (`smoke`: no page throws, each says so, no figure stands where none was read), every member of the global `MD` that a script uses
+against what the scripts define (`names`: a mistyped or half-renamed function stops the deploy), formatting and routing (`util`), the bar chart's value-axis
 formatter (`charts`), the Tax center's time zones, periods and archive ledger (`tax-tz`,
 `tax-periods`, `tax-ledger`: also each pool's level at the period's instants, the part of a split
 day after the end left out), its exchange rates (`tax-fx`: each currency's source and
@@ -321,7 +328,7 @@ stalest first (`stalestFirst`: no row yet, then the oldest row), so when the bud
 the ones built last run that wait, never the same ones (the account list is newest first). A build
 that would publish no rows, or 5% fewer accounts than a snapshot under 6 hours old, writes nothing
 (`publishProblem`), and the deploy sends the published file out again. Every request has a 60 s
-limit and is tried again on no answer, a 5xx or a 429 (after its Retry-After), the setup reads
+limit and is tried again on no answer, one that cannot be read, a 5xx or a 429 (after its Retry-After), the setup reads
 once more after 20 s; an unreadable total volume counts as unknown, never as an inactive account;
 a market whose book cannot be read is named (`booksMissing`); a candle window that fails is read
 again next time instead of kept empty. Up to 5,000 positions are read per account (`posTrunc`
@@ -357,7 +364,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
 ## Pages
 
 * **Home** – search by wallet address (`0x…`) or subaccount UUID; ticker of the top accounts
-  from the latest leaderboard snapshot; exchange stats. Under the search: your first eight
+  from the latest leaderboard snapshot; exchange stats, read again every minute (after a read that failed
+  they say "as of" when, and the biggest positions how many books could not be read). Under the search: your first eight
   favorites in your own order (a mouse drags one along the line; a finger holds it, then drags;
   Shift+←/→ from the keyboard) under the names you give them (right-click or hold one: a small
   dialog, which can also unfavorite it), then up to three recent searches while there is room;
@@ -419,7 +427,11 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     (`/v1/linked-signer/address/{address}`; the record does not say whose).
 * **Favorites** – starred accounts with live equity, in the home page's order, with the names
   given there (a row's pencil names it too; stored in this browser only: `U.favorites`, label,
-  reorder).
+  reorder). The figures are read again every minute while the page is visible (40 accounts a minute,
+  the longest unread first) and their age stands beside the title; an account whose read fails keeps its
+  last figures, marked with their age. When the exchange refuses more for now or does not answer, the
+  round ends there: the rest are marked too, and come first a minute later. A star set or removed in
+  another tab shows at once.
 * **Leaderboard** – every subaccount on the exchange, ranked; sortable columns and filters for
   interval (24h/7d/30d/all; it opens on all time, by PnL: on 30d until 2026-11-10), equity,
   volume, PnL, ROI, win rate, Sharpe, max drawdown, trading
@@ -1999,7 +2011,22 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   positions, resynced every ten minutes), groups the fills of one order for 2.5 s and classifies
   the order against the running position; a fill dated at or before the `updatedAt` of the
   position record last read is already inside that size and is not added again, so a resync
-  landing mid-order cannot turn a close into a "reversed" alert. A liquidation's size is the
+  landing mid-order cannot turn a close into a "reversed" alert. Until the positions have been
+  read an order waits; a read that fails is tried again later like a stream that did not come up
+  (the card says "not connected yet"), so nothing is told on a guess.
+  What changed while nothing was listening is told as well, marked "seen after a gap": the sizes
+  last known are kept in this browser (`md.alerts.book`), and every read after a reconnect, at a
+  resync, by the tab that takes over or at the next visit within a day is compared with them and
+  with the leader's position records of that time (`between`): a position that was closed or
+  liquidated is told as that, whatever was opened after it (a second alert), and one opened and
+  liquidated inside the gap is told too, without a size (its record does not say how much was left).
+  Such an alert is dated at the market's last trade, or at the end of the position that was closed
+  or liquidated, and sized at that position's own average price (no price is shown); a position
+  opened and closed again inside the gap, or a size added and taken off again, is not told, and
+  neither is anything the socket brought (a fill still on its way is waited for).
+  The first read after following only sets the start. In a browser whose storage for the site is
+  full the log is cut short and the sizes are dropped, so that a visit does not tell the same
+  changes again; the card says so, and also when nothing could be stored at all. A liquidation's size is the
   position's (`sz` is signed, negative for a short: its sign gives the side, and the notional
   is never negative, so a minimum size does not drop a short's liquidation), dated at the
   event's time. Events and a minimum notional are configurable.
@@ -2322,9 +2349,20 @@ difference explained (the owner's call, 2026-10-06; the in-app definitions, `MD.
 index.html              shell + script order; the Tax center, the Predict pages, the copy simulator and agent
                         and Chart.js in <template id="lazy-…"> groups, loaded on first need (MD.need in js/router.js)
 css/app.css             theme (Meridian palette, Geist font)
-js/util.js              DOM/format/storage helpers, favorites
+js/util.js              DOM/format/storage helpers (a figure that is not known prints "—", never $0.00), favorites, and
+                        the exchange's clock (U.now): js/app.js measures the device's error at start (and again once the
+                        device's clock has been set), an error over half a minute is corrected in the ages and in every
+                        window the exchange or its archive judges by its own clock; the first such read waits for the
+                        measurement, a second at most
 js/api.js               REST + Archive + candles + WebSocket client; every GET has a 60 s limit and is tried again after
-                        no answer, a 5xx or a 429 (after its Retry-After)
+                        no answer, one that cannot be read, a 5xx or a 429 (after its Retry-After); a list without its
+                        rows is a failure, never "none", as are rows without a field that figures are made of
+                        (`FIELDS`: a renamed one would read as 0; a market's volume, fees and the like only by the
+                        page that shows them, `A.ref`'s `needs`), and one that does not say how to go on counts as
+                        cut short; readers of one address share one request, which is cancelled when the last of them
+                        has left; a dropped WebSocket comes back after 0.5 s, doubling to 15 s (up to half as long
+                        again at random) until data comes or it has stayed open for 30 s, and at once when the browser
+                        is back online; one that no longer answers a ping is given up
 js/analytics.js         series building, interval stats, position stats, margin state
 js/charts.js            Chart.js wrappers
 js/ui.js                tables, pagers, tiles, segmented controls

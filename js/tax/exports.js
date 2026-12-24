@@ -146,7 +146,7 @@
    * rest as one line. ctx: {ev, D, ref, period, tz, closed (the closed positions), now}.
    */
   EX.transactions = (c) => {
-    const { ev, D, ref, period: P, tz } = c, start = P.start, end = P.end, now = c.now != null ? c.now : Date.now(), out = [];
+    const { ev, D, ref, period: P, tz } = c, start = P.start, end = P.end, now = c.now != null ? c.now : U.now(), out = [];
     const loc = (t) => TZ.fmt(t, tz, 'iso');
     const plural = (n, w) => `${U.fmtNum(n, 0)} ${w}${n === 1 ? '' : 's'}`;
     const prodOf = (pid) => (ref && ref.byId ? ref.byId[pid] : null) || null;

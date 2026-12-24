@@ -96,7 +96,7 @@
    *  position fees + funding, as charged, + the change in net uPnL, the bucket in progress ending at liveUpnl (the live
    *  net uPnL). Map bucket start → USD, for the tooltips beside Meridian's bars; the series' first bucket has none. */
   const siteBuckets = (ser, liveUpnl, ms) => {
-    const m = new Map(), nowT = Date.now(); let prev = null;
+    const m = new Map(), nowT = U.now(); let prev = null;
     for (const b of ser) { if (prev) m.set(b.t, b.pnl + (b.upnl - prev.upnl)); prev = b; }
     if (prev && liveUpnl != null) { const t = prev.t + ms > nowT ? prev.t : Math.floor(nowT / ms) * ms; m.set(t, (m.get(t) || 0) + liveUpnl - prev.upnl); }
     return m;
@@ -295,7 +295,7 @@
       if (sa.id !== subParam && !ctx.signal.aborted) MD.router.setParams({ sub: sa.id }, { silent: true });
       const fav = { address: addr, subaccountId: sa.id };
       let ref;
-      try { ref = await A.ref(ctx); } catch (e) { if (isAbort(e)) return; U.replace(page, UI.error(e, () => MD.router.reload())); return; }
+      try { [ref] = await Promise.all([A.ref(ctx), U.clockSoon]); } catch (e) { if (isAbort(e)) return; U.replace(page, UI.error(e, () => MD.router.reload())); return; }
 
       // ---- topbar header ----
       const subSel = h('select', { 'aria-label': 'Subaccount', onchange: (e) => MD.router.navigate('/account', { address: addr, sub: e.target.value, tab: route.params.tab || 'overview' }) }, subs.map((s) => h('option', { value: s.id, selected: s.id === sa.id }, U.subLabel(s, subs))));
@@ -412,9 +412,9 @@
       // and once an hour, five minutes after it (the archive trails): an account that only holds a position moves no balance,
       // but its funding is charged every hour (a page open for 4 hours showed a Sharpe of 6.95 for 4.09, "updated just now")
       const hourOf = (t) => Math.floor((t - 5 * 60000) / U.HOUR);
-      if (series && hourOf(Date.now()) > hourOf(series.loadedAt)) seriesStale = true;
+      if (series && hourOf(U.now()) > hourOf(series.loadedAt)) seriesStale = true;
       base = { balances, positions, orders, working, pending, workingRead: working0, pendingRead: pending0, ordersErr, ordersAt, acct, vol, prices };
-      lastLoad = Date.now(); updLbl.textContent = 'updated just now';
+      lastLoad = U.now(); updLbl.textContent = 'updated just now';
       renderState();
       if (refresh) { ttCounts(); if (tt === 'positions' || tt === 'orders') renderTT(); } else renderTables();
       drawChart();
@@ -479,7 +479,7 @@
       const c = charges[k];
       if (c && typeof c.then === 'function') return c;
       if (c && !c.err && Date.now() - c.at < 60000) return Promise.resolve(c);
-      const start = Date.now() - CHARGE_DAYS[k] * U.DAY;
+      const start = U.now() - CHARGE_DAYS[k] * U.DAY;
       const p = (k === 'funding' ? A.fundingCharges(sid, start, { signal: cx.signal }) : A.positionFeeCharges(sid, start, { signal: cx.signal }))
         .then((rows) => (charges[k] = { at: Date.now(), rows: rows ? rows.slice().reverse() : null }),
           (e) => { if (isAbort(e)) throw e; return (charges[k] = { at: Date.now(), rows: null, err: e }); });
@@ -680,7 +680,7 @@
     };
     async function reloadSeries() {
       if (Date.now() - reloadAt < 60000) return;
-      const at = reloadAt = Date.now();
+      const at = U.now(); reloadAt = Date.now();
       const r = range, gen = ++seriesGen;
       const s = await AN.loadSeries(sid, { start: AN.seriesStart(r, sa.createdAt), resolution: AN.resFor(r), signal: cx.signal, ttl: 0, charges: true, positions: positionsList(true), late: true, caches: chargeCaches(sid, r) });
       await s.chargesLate;   // the figures on show stay until the new ones are whole
@@ -696,7 +696,7 @@
       seriesErr = null;
       if (seriesCache.has(key)) { series = seriesCache.get(key); loadingRange = false; drawChart(); return; }   // (a load still running for another range then ends without drawing)
       loadingRange = true; drawChart();
-      const at = Date.now(); let s;
+      const at = U.now(); let s;
       try {
         s = await AN.loadSeries(sid, { start, resolution: res, signal: cx.signal, ttl: 60000, charges: true, positions: positionsList(), late: true, caches: chargeCaches(sid, key) });
         s.loadedAt = at; seriesCache.set(key, s);
@@ -730,7 +730,7 @@
       if (loadingRange || !series) { C.destroy(chartCanvas); chartBox.appendChild(h('div.overlay', h('span.loading', h('span.spinner'), 'Loading history…'))); return; }
       const res = A.RES[AN.resFor(range)];
       const start = AN.startFor(range, sa.createdAt);
-      const nowT = Date.now();
+      const nowT = U.now();
       const live = base ? { upnl: base.acct.upnl, equity: base.acct.equity } : null;
       // the site's figures: every bucket on the live figures' basis (funding and position fees as charged), its window
       const ser = base ? AN.netLive(series, base.acct, res.ms) : series;
@@ -799,6 +799,7 @@
       // what the site's PnL books, on the basis the charges allowed (unreadable charges leave that part as settled, and all
       // of it still owed falls on the period's end)
       const posBasis = ser.posNetted || !(Math.abs(stats.posFees || 0) > 0.005 || (base && base.acct.unsettledPositionFee > 0.005)) ? 'as charged' : 'as settled (all still owed counted at the end)';
+      const netBasis = ser.netted && posBasis === 'as charged' ? 'funding and position fees as charged' : `funding ${ser.netted ? 'as charged' : 'as settled'}, position fees ${posBasis}`;
       const siteTip = `Site's net figure incl. unsettled funding and position fees: ${fmtS(stats.pnl)}` + (stats.roi != null ? ` (ROI ${U.fmtPct(stats.roi, { sign: true, dp: 1 })})` : '')
         + `. ${sw} Realized PnL less trading fees, plus funding ${ser.netted ? 'as charged' : 'as settled (all still owed counted at the end)'}, less mPerp position fees ${posBasis}, plus the change in unrealized PnL net of the funding and position fees owed.`;
       const pnl = ap ? ap.pnl : stats.pnl, roi = ap ? ap.roi : stats.roi;
@@ -812,9 +813,9 @@
         soon('Funding') || withTitle(UI.stat((stats.fundingCharged != null ? 'Funding (' : 'Funding settled (') + rl + ')', fmtS(fund), null, U.pnlClass(fund)), own(stats.fundingCharged != null ? 'funding as charged every hour, settled into the balance or not (received +, paid −)' : 'funding as settled into the balance (received +, paid −)')),
         withTitle(UI.stat('Fees (' + rl + ')', U.fmtUsd(stats.fees + pfee), Math.abs(pfee) > 0.005 ? U.fmtUsd(stats.fees) + ' trading · ' + U.fmtUsd(pfee) + ' position (mPerps)' : null),
           own(Math.abs(pfee) > 0.005 ? 'trading fees and the mPerp position fees ' + (stats.posFeesCharged != null ? 'charged in the period (settled into the balance or still owed)' : 'settled into the balance in the period') : 'trading fees')),
-        soon('Max drawdown') || withTitle(UI.stat('Max drawdown (' + rl + ')', U.fmtDd(stats.ddPct), stats.ddUsd ? U.fmtUsd(stats.ddUsd) : null), own('on its net PnL (funding and position fees as charged), deposits and withdrawals left out')),
+        soon('Max drawdown') || withTitle(UI.stat('Max drawdown (' + rl + ')', U.fmtDd(stats.ddPct), stats.ddUsd ? U.fmtUsd(stats.ddUsd) : null), own('on its net PnL (' + netBasis + '), deposits and withdrawals left out')),
         soon('Sharpe') || withTitle(UI.stat('Sharpe (' + rl + ')', U.ratioFmt(stats.sharpe), range === '24h' ? 'too short for one' : 'annualized · ' + ({ '7d': '2-hourly', '30d': '8-hourly', all: 'daily' })[range] + ' returns'),
-          own('on its net PnL (funding and position fees as charged)') + (stats.sharpe == null ? `. Worked out from at least 10 returns over ${AN.SHARPE_DAYS} days` : `. Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(stats.sharpe, range, sa.createdAt) ? '' : ': within chance'))));
+          own('on its net PnL (' + netBasis + ')') + (stats.sharpe == null ? `. Worked out from at least 10 returns over ${AN.SHARPE_DAYS} days` : `. Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(stats.sharpe, range, sa.createdAt) ? '' : ': within chance'))));
     }
 
     await Promise.all([loadBase(), loadRange()]);
@@ -1237,7 +1238,7 @@
       h('div.grid.cols-2', h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Cumulative PnL'), h('div.chart-box.sm', c1), h('div.chart-note', 'As Meridian\'s P&L chart: its running total since the subaccount was created, ending at Total PnL.')), h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Daily PnL'), h('div.chart-box.sm', c2), h('div.chart-note', dayNote))),
       h('div.grid.cols-2.wl', UI.card('By market', perMarket), h('div.card.chart-fill', h('h3', { style: { marginBottom: '10px', flex: 'none' } }, 'Net PnL by market (closed)'), h('div.chart-box.sm', c3))),
       positions.truncated ? h('div.notice', `Only the most recent ${positions.length.toLocaleString('en-US')} positions were analysed.`) : null));
-    const nowT = Date.now();
+    const nowT = U.now();
     // each day's value is reached at its end (the line plots it there); the daily bars stand for the whole UTC day and add
     // up to Total PnL
     const cum = ap ? ap.curve.map((c) => ({ x: c.t, y: c.level })) : [];
@@ -1310,7 +1311,7 @@
     daysLeft: (t = Date.now()) => Math.max(0, Math.ceil((REF_PROMO_END - t) / 86400000)),
   };
   /** The referral program, and what this address's public figure, its referral points, comes to over every season. */
-  function referralCard(seasons) {
+  function referralCard(seasons, failed) {
     const t = Date.now(), promo = REF_TERMS.promo(t), days = REF_TERMS.daysLeft(t);
     const all = U.sum(seasons, (s) => U.num(s.referralPoints)), cur = seasons[0];
     return h('div.card',
@@ -1319,7 +1320,7 @@
         ? 'Meridian pays a referrer part of what the people it referred bring in. Until 31 Dec 2026: 20% of the perps fees they pay, in USDe; 20% of the Meridian Points they earn; and USDe based on their weighted volume on Meridian Predict. From 1 Jan 2027 the rate goes back to 10%.'
         : 'Meridian pays a referrer part of what the people it referred bring in: 10% of the perps fees they pay, in USDe, and of the Meridian Points they earn, and USDe based on their weighted volume on Meridian Predict (it was 20% until 31 Dec 2026).'),
       h('div.stats',
-        withTitle(UI.stat('Referral points', U.fmtNum(all, 0), seasons.length > 1 ? 'all ' + seasons.length + ' seasons' : cur ? 'season ' + cur.season : 'none yet'), 'Public: Meridian\'s points data gives every address the points credited to it for the people it referred')),
+        withTitle(UI.stat('Referral points', failed ? '—' : U.fmtNum(all, 0), failed ? 'could not be read' : seasons.length > 1 ? 'all ' + seasons.length + ' seasons' : cur ? 'season ' + cur.season : 'none yet'), 'Public: Meridian\'s points data gives every address the points credited to it for the people it referred')),
       h('div.small.dim', { style: { marginTop: '10px' } }, 'Its USDe referral rewards, the fee share and the Predict rewards, are not public: Meridian\'s app shows them only to the address\'s owner, after a signature from its wallet, on the ', h('a', { href: A.REFERRALS_URL, target: '_blank', rel: 'noopener' }, 'Referrals page'), '.'));
   }
   /** The Rewards tab's "Last distribution" tile: the points the most recent distribution added to the season, trading and
@@ -1377,7 +1378,7 @@
         C.stackedBars(cv, pts.map((p) => 'E' + p.epoch), [{ label: 'Trading', values: pts.map((p) => p.points), color: col.accent }, { label: 'Referral', values: pts.map((p) => p.ref), color: col.amber }], { fmt: (v) => U.fmtNum(v, 0) + ' pts', axisFmt: (v) => U.fmtCompact(v) });
       })();
     }
-    cards.push(referralCard(seasons));
+    cards.push(referralCard(seasons, fails.points));
     if (total) cards.push(h('div.card', h('div.row', h('h2', 'Exchange-wide points'), h('span.grow'), h('span.dim.small', 'updated ' + U.fmtAgo(total.updatedAt))), h('div.stats', { style: { marginTop: '10px' } }, UI.stat('Total distributed', U.fmtNum(total.totalPoints, 0)), UI.stat('Referral points', U.fmtNum(total.referralPoints, 0)))));
     // the signers, with when each was linked and revoked (the Robinhood Chain blocks in the tooltips), and the account's
     // quota: how many it may link in a period, and how long before expiry one can be refreshed
