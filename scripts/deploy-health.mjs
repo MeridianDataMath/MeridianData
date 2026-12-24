@@ -8,6 +8,8 @@
  *   - the Predict snapshot live on the site is over 2 hours old (the snapshot machine, or its push, has stopped; or the
  *     deploys themselves, which the alarm then says when this run's deploy failed)
  *   - a part of the Predict build (predict-status.json, health.failed) has failed in every build for 6 hours
+ *   - the Predict build found a wallet whose PnL on the site is not Meridian's own (health.check). Most wallets are compared
+ *     by turns, every few days, so this is told at once, by name, and is over when a week has shown no difference
  *   - the perps leaderboard live on the site (its summary in home.json) is over 2 hours old (the build fails on every run
  *     and the published file goes out again), or most of its rows have been carried from earlier builds for that long
  *   - the Cloudflare timer (cron/) has not dispatched the deploy for over 75 minutes (its Worker stopped, or its GitHub
@@ -30,7 +32,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MIN = 60000, H = 60 * MIN;
-export const SNAPSHOT_MAX = 2 * H, TIMER_MAX = 75 * MIN, LB_MAX = 2 * H, CARRIED_SHARE = 0.5, AHEAD_MAX = 10 * MIN, PART_MAX = 6 * H;
+export const SNAPSHOT_MAX = 2 * H, TIMER_MAX = 75 * MIN, LB_MAX = 2 * H, CARRIED_SHARE = 0.5, AHEAD_MAX = 10 * MIN, PART_MAX = 6 * H, TURNS_MAX = 7 * 24 * H;
 export const AGAIN = 6 * H, DAILY = 24 * H;
 const SLACK = 10 * MIN;   // the runs come half an hour apart, give or take a few minutes: due now rather than half an hour late
 const ago = (ms) => (ms >= 2 * H ? `${(ms / H).toFixed(1)} h` : `${Math.round(ms / MIN)} min`);
@@ -57,7 +59,7 @@ export const leaderboardProblem = (lb, now) => {
 /** The problems open in a state file as it was read ({} for none, or one that cannot be read) */
 const openOf = (state) => (state && state.v === 1 && state.open && typeof state.open === 'object' ? state.open : {});
 // what a check is called once it is fine again (a part of the Predict build by its own name)
-const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy' };
+const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy' };
 /**
  * What this run says about what it found, and the state the next run goes by. `found`: check → the problem in words, or
  * null when it is in order; a check that could not be made is left out, and a problem open there stays open, unsaid either
@@ -121,10 +123,14 @@ export async function checkSite({ site, deploy, build, refused, runsUrl, token, 
     // (a refused snapshot says why the live one is old: one alarm, not two with different reasons)
     if (age < SNAPSHOT_MAX) found.age = null;
     else if (!refused) found.age = deploy && deploy !== 'success' ? `the Predict snapshot on the site is ${ago(age)} old, and this run's deploy did not succeed (${deploy}): the deploys may be what stopped, not the snapshot machine` : `the Predict snapshot on the site is ${ago(age)} old: the snapshot machine has stopped publishing (Mac mini: its launchd job, its push to MeridianData-snapshots, or the machine itself)`;
-    const failed = s.health && Array.isArray(s.health.failed) ? s.health.failed : null;
+    // the wallets compared change from build to build: one that finds no difference takes back nothing told within TURNS_MAX
+    const check = s.health && s.health.check, off = check && Array.isArray(check.off) ? check.off.filter(Boolean) : null, usd = (n) => (Number.isFinite(n) ? n.toFixed(2) : '?');
+    if (off && off.length) found.exchange = `the PnL the site shows is not Meridian's own for ${off.length} of the ${Number(check.checked)} wallets the last Predict build compared: ${off.slice(0, 3).map((x) => { const a = String(x.address).replace(/\W/g, ''); return `${a.slice(0, 6)}…${a.slice(-4)} ${usd(x.site)} here, ${usd(x.exchange)} there`; }).join('; ')}${off.length > 3 ? '; and more' : ''} (a rule of the exchange may have changed: then other wallets are wrong too)`;
+    else if (off && !(was.exchange && now - was.exchange.said < TURNS_MAX)) found.exchange = null;
+    const failed = s.health && Array.isArray(s.health.failed) ? s.health.failed.filter((p) => p !== 'exchange check') : null;   // (that one is told above)
     if (!failed) return;
     for (const name of Object.keys(was)) if (/^part /.test(name)) found[name] = null;
-    for (const p of failed) { const part = String(p).replace(/[^\w-]/g, '').slice(0, 40); found['part ' + part] = `the Predict build cannot read "${part}": those figures are missing or older than the rest (the Data status page says what that means)`; }
+    for (const p of failed) { const part = String(p).replace(/[^\w -]/g, '').slice(0, 40); found['part ' + part] = `the Predict build names "${part}" as failed or carried over: the Data status page says what that means for the figures`; }
   };
   const home = async () => {
     const { body: j, error } = await ask('data/home.json', 'json'), lb = j && j.lb;

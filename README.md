@@ -49,6 +49,9 @@ deploy fails the run, which GitHub mails, when something is wrong with the live 
   minutes ahead, or `home.json` sums up no leaderboard;
 - the Predict snapshot is over two hours old (when this run's deploy failed, the alarm says the
   deploys may be what stopped), or a part of its build (`health.failed`) has failed for six hours;
+- the Predict build found a wallet whose PnL on the site is not Meridian's own (`health.check`): the
+  alarm names it, as most wallets are compared by turns, every few days, and the problem is over when a
+  week has shown no difference;
 - the perps leaderboard (its summary in `home.json`) is over two hours old, or most of its rows have
   been carried from earlier builds for that long;
 - the Cloudflare timer has not dispatched a deploy for 75 minutes;

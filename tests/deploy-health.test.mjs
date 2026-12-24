@@ -158,7 +158,25 @@ test('parts of the Predict build: in the state from the first run on, told after
   const failing = goodSite({ '/data/predict-status.json': json({ builtAt: NOW - 9 * M, health: { complete: true, failed: ['claims', 'odd\n::name'] } }) });
   const r = await run(failing); assert.equal(r.code, 0, r.log); assert.deepEqual(Object.keys(r.state.open), ['part claims', 'part oddname']);
   const later = await run(goodSite({ '/data/predict-status.json': json({ builtAt: NOW + 6 * H - 9 * M, health: { complete: true, failed: ['claims'] } }), '/data/home.json': json({ lb: { builtAt: NOW + 6 * H, cov: {} } }), timer: json({ workflow_runs: [{ created_at: new Date(NOW + 6 * H).toISOString() }] }) }), { state: r.state, now: NOW + 6 * H });
-  assert.equal(later.code, 1); assert.match(later.log, /::error::the Predict build cannot read "claims"/); assert.deepEqual(Object.keys(later.state.open), ['part claims']);
+  assert.equal(later.code, 1); assert.match(later.log, /::error::the Predict build names "claims" as failed or carried over/); assert.deepEqual(Object.keys(later.state.open), ['part claims']);
+});
+
+test('a wallet whose PnL is not Meridian\'s own: told at once and by name, and not over because the next build compared others', async () => {
+  const X = '0x' + 'ab'.repeat(20), Y = '0x' + 'cd'.repeat(20);
+  const at = (now, health) => goodSite({ '/data/predict-status.json': json({ builtAt: now - 9 * M, health: Object.assign({ complete: true, failed: [] }, health) }), '/data/home.json': json({ lb: { builtAt: now, cov: {} } }), timer: json({ workflow_runs: [{ created_at: new Date(now).toISOString() }] }) });
+  const off = (...list) => ({ failed: ['exchange check'], check: { at: 1, checked: 11, off: list } }), none = { check: { at: 1, checked: 11, off: [] } };
+  let r = await run(at(NOW, off({ address: X, site: 1000.5, exchange: -3 }))); assert.equal(r.code, 1, r.log);
+  assert.match(r.log, /::error::the PnL the site shows is not Meridian's own for 1 of the 11 wallets the last Predict build compared: 0xabab…abab 1000\.50 here, -3\.00 there/); assert.deepEqual(Object.keys(r.state.open), ['exchange'], 'one problem, not a failed part as well');
+  // the builds after it compare other wallets: nothing found there takes nothing back, and one more within hours is the same problem
+  const run2 = async (h, health) => { const now = NOW + h * H; r = await run(at(now, health), { state: r.state, now }); return r; };
+  await run2(0.5, none); assert.equal(r.code, 0, r.log); assert.deepEqual(r.pushed, []); assert.deepEqual(Object.keys(r.state.open), ['exchange']);
+  await run2(3, off({ address: Y, site: 1, exchange: 2 })); assert.equal(r.code, 0, r.log); assert.match(r.log, /::warning::no alarm this time: .*0xcdcd…cdcd/);
+  await run2(100, off({ address: X, site: 1000.5, exchange: -3 })); assert.equal(r.code, 1, 'its turn again, days later'); assert.equal(r.pushed.length, 1);
+  await run2(101, { failed: [] }); assert.deepEqual(Object.keys(r.state.open), ['exchange'], 'a build that made no comparison says nothing either way');
+  await run2(100 + 7 * 24 - 1, none); assert.deepEqual(r.pushed, []);
+  await run2(100 + 7 * 24, none); assert.equal(r.code, 0); assert.equal(r.pushed.length, 1); assert.match(r.pushed[0].text, /^fine again: |PnL.*Meridian's own, no difference found for a week/); assert.deepEqual(r.state.open, {});
+  // what the file says cannot start a line of its own here either, nor stop the check
+  const odd = await run(at(NOW, off({ address: '\n::set-output name=a::b', site: '\n::x', exchange: null }, null))); assert.equal(odd.code, 1); assert.ok(!/^::(set-output|x)/m.test(odd.log), odd.log);
 });
 
 test('a held-back version (DEPLOY_REF) is said on every run, without an alarm; a broken state file does not stop the check', async () => {

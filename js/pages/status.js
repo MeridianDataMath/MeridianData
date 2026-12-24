@@ -49,9 +49,11 @@
     kalshi: ['the state of the questions from Kalshi', 'left out'],
     cash: ['the deposits, withdrawals and cash of the wallets', 'left out of their pages'],
     'tax-rows': ['the tax rows of a wallet with over 600 predictions', 'its tax figures cover the newest ones only'],
+    'sponsored void': ['a void prediction with a sponsored stake', 'its bettor\'s result is left at 0, as it is not known yet who gets the sponsor\'s part back'],
   }));
-  /** The parts that failed in the build, in words (a name without any here as it is); null for a file that does not say */
-  const failedParts = (health) => (health && Array.isArray(health.failed) ? health.failed.map((p) => (PARTS.has(p) ? PARTS.get(p).join(': ') : String(p))) : null);
+  /** The parts that failed in the build, in words (a name without any here as it is); null for a file that does not say. The
+   *  comparison with Meridian that found a difference is no part that failed: its own line says it (checkText) */
+  const failedParts = (health) => (health && Array.isArray(health.failed) ? health.failed.filter((p) => p !== 'exchange check').map((p) => (PARTS.has(p) ? PARTS.get(p).join(': ') : String(p))) : null);
   /** The build's comparison of some wallets' PnL with Meridian's own figure, in words; null when it made none */
   const checkText = (c) => {
     if (!c || !(c.checked > 0)) return null;
@@ -113,14 +115,14 @@
           }
           if (ctx.signal.aborted) return;
           const [state, cls] = s && s.error ? ['failed', 'red'] : ageState(s && s.builtAt);
-          const failed = failedParts(s && s.health), check = checkText(s && s.health && s.health.check);
+          const failed = failedParts(s && s.health), check = checkText(s && s.health && s.health.check), differs = !!check && (s.health.check.off || []).length > 0;
           // (its own count of what it read, or, in a file that lacks it, more than 50 short of what the API counts)
           const short = !!s && ((s.health && s.health.complete === false) || (s.apiTotal && s.predictions < s.apiTotal - (s.preLaunch || 0) - 50));
-          U.replace(predict, h('div.row', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Predict snapshot'), UI.chip(state, cls), failed && failed.length ? UI.chip(failed.length === 1 ? '1 part failed' : failed.length + ' parts failed', 'amber') : null),
+          U.replace(predict, h('div.row.wrap', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Predict snapshot'), UI.chip(state, cls), failed && failed.length ? UI.chip(failed.length === 1 ? '1 part failed' : failed.length + ' parts failed', 'amber') : null, differs ? UI.chip('differs from Meridian', 'amber') : null),
             s ? kvL([
               ['Built', when(s.builtAt)],
               !failed ? null : failed.length ? ['Failed or carried over', failed.map((t, i) => h('div', { style: { marginTop: i ? '6px' : 0 } }, t))] : ['Parts of it', 'all read, none carried over from an earlier build'],
-              check ? ['Compared with Meridian', check, s.health.check.off && s.health.check.off.length ? 'neg' : ''] : null,
+              check ? ['Compared with Meridian', check, differs ? 'neg' : ''] : null,
               ['Builder', s.source === 'pc' ? 'a Mac on a home connection' : s.source === 'github-actions' ? 'GitHub Actions' : s.source || '—'],
               s.error ? ['Error', s.error, 'neg'] : null,
               s.predictions != null ? ['Predictions', `${U.fmtNum(s.predictions, 0)}` + (s.preLaunch ? ` · ${s.preLaunch} dated before launch (29 Jun 2026) left out` : '') + (s.selfMatched ? ` · ${s.selfMatched} self-matched (one wallet on both sides) left out of the Predict figures` : ''), short ? 'neg' : ''] : null,

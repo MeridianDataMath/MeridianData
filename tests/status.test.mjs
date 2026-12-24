@@ -27,8 +27,11 @@ test('the parts of the Predict build that failed are named in words, each one th
   assert.equal(S.failedParts(undefined), null, 'a file from before the build said so: no word'); assert.equal(S.failedParts({ complete: true }), null);
   assert.deepEqual(S.failedParts({ complete: true, failed: [] }), []);
   assert.deepEqual(S.failedParts({ failed: ['standings', 'a-new-part', 'constructor'] }), ['the standings of a competition: the ones read last are carried over', 'a-new-part', 'constructor']);
-  const src = fs.readFileSync(new URL('../scripts/build-snapshot.mjs', import.meta.url), 'utf8'), names = new Set(Array.from(src.matchAll(/(?:lost\(|failed\.push\()'([\w-]+)'/g), (m) => m[1]));
+  const src = fs.readFileSync(new URL('../scripts/build-snapshot.mjs', import.meta.url), 'utf8'), names = new Set(Array.from(src.matchAll(/(?:lost\(|failed\.push\()'([^']+)'/g), (m) => m[1]));
+  names.delete('exchange check');   // no part that failed: the line of the comparison itself says it (below)
   assert.ok(names.size >= 19, 'the builder names its parts'); for (const n of names) assert.ok(S.PARTS.has(n), n + ' has words on the Data status page');
+  assert.deepEqual(S.failedParts({ failed: ['exchange check'], check: { at: 1, checked: 3, off: [{}] } }), []);
+  assert.deepEqual(S.failedParts({ failed: ['sponsored void', 'exchange check'] }).length, 1); assert.match(S.failedParts({ failed: ['sponsored void'] })[0], /^a void prediction with a sponsored stake: its bettor's result is left at 0/);
 });
 
 test('the build\'s comparison with Meridian: said when it was made, with the wallets that differ', () => {
