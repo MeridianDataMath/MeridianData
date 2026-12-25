@@ -111,6 +111,9 @@ export async function readBurns(o) {
   return { calls, refused, read: want.filter((w) => st.t[w.tok].b >= head).length };
 }
 
+/** What a wallet held at each verdict that pays, from its ledger's events (P.ledger): {'<pc>|<P|C>': {tokens, after}} */
+export const heldAt = (events) => Object.fromEntries(events.filter((e) => e.kind === 'verdict' && e.cash > 1e-9).map((e) => [e.pc + '|' + e.side, { tokens: e.side === 'P' ? e.heldP : e.heldC, after: e.t }]));
+
 /**
  * Each wallet's own redemptions from what is read: held {wallet: {'<pc>|<P|C>': {tokens, after}}} (what its ledger
  * held at a verdict that pays), tokOf {'<pc>|<P|C>': token}, byTok {token: '<pc>|<P|C>'}, state (readBurns'), head,

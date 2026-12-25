@@ -701,3 +701,17 @@ test('a return\'s 95 % range is measured between bettors: wide with few, none un
   // a wallet page works out one wallet's figures and shows none of these: it does not wait for them
   assert.equal(P.aggregate(many, { records: false }).vig.realized.overall.roiHi, null);
 });
+
+test('ideas: a bettor who has sold more than half of a slip no longer stands behind it', () => {
+  const n = { id: 'x', predictor: 'a', counterparty: 'm', decided: false, picks: [{ id: 'q', yes: true, endTime: 2e12 }], stake: 10, t: 1, odds: 0.5 }, bettors = [{ address: 'a', pnl: 900, rec: { n: 20, won: 15, expected: 8, luck: 0.001 } }];
+  const offered = (held) => P.ideas([n], { bettors, soldOf: () => ({ h: held }) }, 1.7e12).ideas.length; assert.deepEqual([offered(0.6), offered(0.4)], [1, 0]);
+});
+
+test('a burn two days before the verdict is not its payout, one an hour after it is', () => {
+  const V = 10 * DAY, H = 3600000; assert.deepEqual(P.redemptionTimes([{ token: 't', amount: 5, t: V - 2 * DAY }, { token: 't', amount: 5, t: V + H }], { t: 'pc|P' }, { 'pc|P': { tokens: 5, after: V } }), { 'pc|P': V + H });
+});
+
+test('the vig of a week runs from Monday 00:00 UTC', () => {
+  const mon = Date.UTC(2026, 10, 30), at = (id, t) => Object.assign(pred(id, 10, 10, null, false, t), { vig: 0.04, picks: [{ id: 'q' + id, yes: true, pMarket: 0.52, cat: 'Sports' }] });
+  const weeks = P.aggregate([at('a', mon - 1), at('b', mon), at('c', mon + 7 * DAY - 1), at('d', mon + 7 * DAY)]).vig.weekly; assert.deepEqual(weeks.map((w) => [new Date(w.t).toISOString().slice(0, 10), w.n]), [['2026-11-23', 1], ['2026-11-30', 2], ['2026-12-07', 1]]);
+});

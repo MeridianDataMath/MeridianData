@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './_load.mjs';
-import { kalshiTicker, kalshiRow, KALSHI } from '../scripts/build-snapshot.mjs';
+import { kalshiTicker, kalshiRow, readKalshi, KALSHI } from '../scripts/build-snapshot.mjs';
 
 const MD = globalThis.MD.predict && globalThis.MD.predict.res ? globalThis.MD : load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/predict/resolution.js']);
 const R = MD.predict.res;
@@ -55,4 +55,11 @@ test('R.state reads a Kalshi question\'s market from the snapshot: open, in play
   assert.equal(settled.code, 'settled'); assert.match(settled.sub, /^Kalshi settled /);
   // a row without a Kalshi record is not registered
   assert.equal(R.get('0xNOK').m, undefined);
+});
+
+test('each market Kalshi lists goes to every question that names it; one it does not know leaves its question without', async () => {
+  const was = globalThis.fetch, q = (t) => ({ src: 'https://kalshi.example/x?op_market_ticker=' + t + '&op_order_side=yes' }), rows = [q('kxa-26dec25aa-x'), q('kxa-26dec25aa-x'), q('kxb-26dec25bb-y')], asked = [];
+  globalThis.fetch = async (url) => { asked.push(new URL(url).searchParams.get('tickers')); return new Response(JSON.stringify({ markets: [{ ticker: 'KXA-26DEC25AA-X', status: 'active', yes_bid_dollars: '0.40', yes_ask_dollars: '0.42' }] }), { headers: { 'content-type': 'application/json' } }); };
+  try { assert.deepEqual(await readKalshi(rows), { asked: 2, read: 1 }); } finally { globalThis.fetch = was; }
+  assert.deepEqual(asked, ['KXA-26DEC25AA-X,KXB-26DEC25BB-Y']); assert.ok(rows[0].k); assert.deepEqual(rows[1].k, rows[0].k); assert.equal(rows[2].k, undefined);
 });

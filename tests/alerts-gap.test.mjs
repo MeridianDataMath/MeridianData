@@ -273,3 +273,13 @@ test('whatever happens, the changes told add up to the position held, each of th
     assert.deepEqual(at, Object.fromEntries(Object.keys(at).map((m) => [m, w.size(m + 'USD')])), `run ${seed}\n` + w.lines().join('\n'));
   });
 });
+
+test('"Only orders of at least": a smaller one is not told, a larger one is', () => world(async (w) => {
+  const t = w.tab(); t.do((AL) => { AL.follow(L); AL.state().minNotional = 500; AL.save(); }); await w.pass(5000);
+  w.trade('BTCUSD', 4); await w.pass(4000); assert.deepEqual(w.lines(), []); w.trade('ETHUSD', 6); await w.pass(4000); assert.deepEqual(w.lines(), ['opened a LONG on ETH · $600 @ 100.0']);
+}));
+
+test('a tab that has been silent for a minute still does the listening: its timers may run once a minute; after two another takes over', () => world(async (w) => {
+  const a = w.tab(); a.do((AL) => AL.follow(L)); await w.pass(5000); const b = w.tab(); await w.pass(1000); assert.deepEqual([a, b].map((t) => t.do((AL) => AL.isOwner())), [true, false]);
+  w.freeze(a); await w.pass(MIN); assert.equal(b.do((AL) => AL.isOwner()), false, 'a minute'); await w.pass(MIN); assert.equal(b.do((AL) => AL.isOwner()), true, 'two');
+}));

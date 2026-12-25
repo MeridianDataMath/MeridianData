@@ -490,8 +490,7 @@ async function attachRedemptions(norms, trades) {
   const wallets = new Set(); for (const t of trades) if (t.pc) for (const a of [t.seller, t.buyer]) if (isAddr(a)) wallets.add(a);
   const held = dict();
   for (const w of wallets) {
-    const L = P.ledger(byW[w] || [], trades, w);
-    for (const e of L.events) if (e.kind === 'verdict' && e.cash > 1e-9) (held[w] || (held[w] = dict()))[e.pc + '|' + e.side] = { tokens: e.side === 'P' ? e.heldP : e.heldC, after: e.t };
+    const at = B.heldAt(P.ledger(byW[w] || [], trades, w).events); if (Object.keys(at).length) held[w] = at;
   }
   // each side's token, and the first placement on each pick configuration (its tokens' first block)
   const byTok = dict(), tokOf = dict(), first = dict();
@@ -818,7 +817,7 @@ export function kalshiRow(m) {
   return o;
 }
 /** Each listed Kalshi question's market (row.k), 50 tickers a request. Returns how many were asked and read. */
-async function readKalshi(rows) {
+export async function readKalshi(rows) {
   const by = new Map();
   for (const q of rows) { const t = kalshiTicker(q.src); if (!t) continue; if (!by.has(t)) by.set(t, []); by.get(t).push(q); }
   const tickers = Array.from(by.keys()); let read = 0;

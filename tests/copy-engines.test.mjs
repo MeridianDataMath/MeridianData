@@ -353,3 +353,27 @@ test('the replay takes a market selection as a filter, an empty one too (every c
   assert.equal((await run(new Set([e.pid]))).rows.length, 1);
   assert.equal((await run(new Set())).rows.length, 0, 'every chip off: none, as paper copy reads it');
 });
+
+test('a late copy with slippage, by hand: 2 bought at 101 and sold at 109, each side 10 bps worse', async () => {
+  // the leader: 2 from 100 to 110. Ten seconds later the price is 101, then 109: 4 lost to the delay; 0.1 % of 202 and of 218 to slippage
+  const e = { pid: 'p', side: 1, start: 0, end: 3600000, fills: [{ t: 0, q: 2, px: 100 }, { t: 3600000, q: -2, px: 110 }] };
+  const r = await S.replayEpisode(e, { mode: 'ratio', ratio: 1, delaySec: 10, slipBps: 10, feeRate: 0, priceAt: async (pid, t, p) => (p === 100 ? 101 : 109) });
+  near(assert, r.net, 15.58, 1e-9); near(assert, r.driftCost, 4, 1e-9, 'a cost is positive'); near(assert, r.slipCost, 0.42, 1e-9);
+});
+
+test('a cut leaves the average entry where it was, whatever is left of the position', () => {
+  assert.equal(S.avgEntry({ side: 1, fills: [{ q: 4, px: 100 }, { q: -1, px: 120 }, { q: 1, px: 104 }] }), 101);
+});
+
+test('slippage from today\'s books: the average of both sides, 60 bps for a book that cannot fill the size', () => {
+  const book = (ask, bid, q) => ({ asks: [[ask, q]], bids: [[bid, q]] }), ref = { active: [{ id: 'wide' }, { id: 'thin' }, { id: 'good' }] };
+  const s = S.slippageFor({ wide: book('101', '99', '1000'), thin: book('101', '99', '1'), good: book('100.01', '99.99', '1000') }, ref, 1000);
+  assert.equal(s.wide, 60, 'a book 1 % away counts as the most, 60'); assert.equal(s.thin, 60); near(assert, s.good, 1, 1e-6);
+});
+
+test('a paper copy by hand: slippage on the entry, funding paid by a long, and the leader\'s cut in a gap', () => {
+  const st = PP.start('sid', '0x', { mode: 'ratio', ratio: 1, delay: 0, slipBps: 10, feeRate: { p: 0 }, maxPos: 1e9, size: 1e6 }, {});
+  PP.apply(st, { id: '1', t: 1, pid: 'p', ticker: 'X', side: 'BUY', qty: 2, px: 100 }, { px: 101, live: true, at: 2 }); near(assert, st.open.p.cash, -202.202, 1e-9);
+  PP.accrueFunding(st, { byId: { p: { fundingRate1h: '0.0001' } } }, { p: 100 }, 1); near(assert, st.open.p.funding, -0.02, 1e-12, 'a long pays a positive rate');
+  PP.reconcile(st, { p: 1.5 }, () => 100, 3); near(assert, st.open.p.qty, 1.5, 1e-9, 'a quarter less, as the leader');
+});

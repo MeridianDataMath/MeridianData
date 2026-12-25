@@ -130,6 +130,17 @@ run('Home: a ranking that did not load offers a Retry; only one that does not ex
   } finally { absent = false; MD.need = need; MD.predict = predict; [LB._remote, LB._remoteAt] = was; }
 });
 
+run('Leaderboard: a published file that did not load is a Retry, never a build of its own; ranks begin at 1', async (visit) => {
+  const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt, LB._mem], media = globalThis.matchMedia, row = (i, pnl) => ({ sid: 's' + i, account: '0x' + String(i).repeat(40), equity: 10, stats: { all: { pnl, roi: 1, volume: 5 } } }), file = files['data/leaderboard.json'];
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  try {
+    [LB._remote, LB._remoteAt, LB._mem] = [undefined, 0, undefined]; fail = (path) => path.startsWith('data/'); const p = await visit('leaderboard'); await minutes(2);
+    assert.ok(!asked.includes('/v1/subaccount/all'), 'a build in the browser is some 25,000 requests: never because a file did not come'); assert.match(p.text(), /did not load/);
+    fail = () => false; files['data/leaderboard.json'] = () => ({ builtAt: Date.now(), rows: [row(1, 50), row(2, 900)] }); await p.press('Retry');
+    assert.deepEqual(p.root.querySelectorAll('tbody tr').map((r) => r.textContent.match(/^\D*(\d+).*?0x(\d)/).slice(1)), [['1', '2'], ['2', '1']], 'the best first, as number 1');
+  } finally { files['data/leaderboard.json'] = file; globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }
+});
+
 run('the leaderboard as it opens keeps its plain address, which search engines know; another interval is named in it', async (visit) => {
   const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt], set = MD.router.setParams, media = globalThis.matchMedia, at = {}; globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); MD.router.setParams = (patch) => { for (const [k, v] of Object.entries(patch)) if (v == null) delete at[k]; else at[k] = v; };
   try {

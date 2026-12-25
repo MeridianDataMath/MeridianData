@@ -214,11 +214,15 @@ test('the played check: median odds before vs after the start', () => {
   assert.equal(R.playedCheck(pts.concat({ t: g / 1000 + 30 * 86400, p: 0.2 }), g).n, 6, 'without an end every point counts');
 });
 
+/** Two questions of one match, both resolved YES on Polymarket and never settled on Meridian, read by the tracker */
+const spain = async () => {
+  const id = '0xspain', other = '0xexact', closed = { closed: true, closedTime: '2026-07-02 21:38:00+00', umaEndDate: '2026-07-02T21:38:00Z', outcomePrices: '["1", "0"]' };
+  market(id, { question: 'Spain vs. Austria: Spain O/U 1.5', outcomes: '["Over", "Under"]', ...closed }); market(other, { question: 'Exact Score: Spain 3 - 0 Austria?', ...closed });
+  await R.load([id, other], { deep: false }); return { id, other };
+};
+
 test('an unlisted question resolved on Polymarket but never relayed to Meridian says why it is stuck', async () => {
-  const id = '0xspain', other = '0xexact';
-  market(id, { question: 'Spain vs. Austria: Spain O/U 1.5', closed: true, closedTime: '2026-07-02 21:38:00+00', umaEndDate: '2026-07-02T21:38:00Z', outcomes: '["Over", "Under"]', outcomePrices: '["1", "0"]' });
-  market(other, { question: 'Exact Score: Spain 3 - 0 Austria?', closed: true, closedTime: '2026-07-02 21:38:00+00', umaEndDate: '2026-07-02T21:38:00Z', outcomePrices: '["1", "0"]' });
-  await R.load([id, other], { deep: false });
+  const { id, other } = await spain();
   const now = Date.parse('2026-09-23T00:00:00Z');
   const op = [{ id: '0x75e3', s: 5, k: [[other, 1], [id, 1]] }];
   const s = R.state({ end: Date.parse('2026-07-02T21:59:00Z'), settled: false, pub: false, op }, id, now);
@@ -233,8 +237,7 @@ test('an unlisted question resolved on Polymarket but never relayed to Meridian 
 
 test('a won prediction its bettor sold to the makers before Meridian settled is nobody\'s payout: not stuck, not on the Ended tab', async () => {
   // the same Spain question: its one open prediction was in fact sold to a market maker on 2026-07-02 (x: 1)
-  const id = '0xspain', other = '0xexact';
-  await R.load([id, other], { deep: false });
+  const { id, other } = await spain();
   const now = Date.parse('2026-09-23T00:00:00Z'), end = Date.parse('2026-07-02T21:59:00Z');
   const sold = { id: '0x75e3', s: 5, k: [[other, 1], [id, 1]], x: 1 };
   const q = { end, settled: false, pub: false, op: [sold] };

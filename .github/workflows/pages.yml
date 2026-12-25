@@ -87,7 +87,7 @@ jobs:
           node-version: '24'
 
       # the money math (Predict ledger and figures, copy sizing, the agent's decisions, analytics, formatting): no network,
-      # a few seconds; a failure stops the job here, so nothing is deployed. They run on every refresh of the data, so one that
+      # about half a minute; a failure stops the job here, so nothing is deployed. They run on every refresh of the data, so one that
       # fails is asked once more, with all the others: a machine that stalls for a moment must not hold the data back, and a
       # real fault fails twice. One that hangs is ended after half a minute and named (without both switches the step's
       # own limit cut the first run off, and there was no second)

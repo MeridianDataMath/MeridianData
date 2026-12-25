@@ -571,3 +571,7 @@ test('copy profile: leverage on the equity the account traded with, none past th
   const t = AN.buildCopyProfile({ positions: ten, ref: cref }).tStat;
   assert.ok(Number.isFinite(t) && Math.abs(t) <= 99.9, String(t));
 });
+
+test('a closed position\'s net: its result less trading fees, funding paid and position fees', () => {
+  assert.equal(AN.positionStats([{ size: '0', side: 0, totalDecreaseQuantity: '1', realizedPnl: '10', feesAccruedUsd: '1', fundingAccruedUsd: '2', positionFeeAccruedUsd: '3' }]).totalNet, 4);
+});

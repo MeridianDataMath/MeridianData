@@ -530,3 +530,9 @@ test('an opening lot dated before the first published rate: its cost\'s other cu
   // in USD there is nothing to convert
   assert.deepEqual(LO.usdeEvents({ tz: 'UTC', money: USD, opening: [{ at: 'out', date: '2025-11-03', units: 1, cost: 1, ccy: 'USD' }] }).early, []);
 });
+
+test('an opening lot is dated on its own day, in November as in July', () => {
+  for (const [date, t] of [['2026-11-05', Date.UTC(2026, 10, 5)], ['2026-07-31', Date.UTC(2026, 6, 31)]]) {
+    const r = LO.usdeEvents({ opening: [{ at: 'out', date, units: 1, cost: 1, ccy: 'USD' }], money: USD, tz: 'UTC' }); assert.equal((r.events || r).find((x) => x.kind === 'opening').t, t, date);
+  }
+});

@@ -546,3 +546,18 @@ test('opening fees still open at the period end, in the report currency each at 
   const vp = fs.readFileSync(path.join(root, 'js/tax/view-perps.js'), 'utf8');
   assert.match(vp, /not yet part of any disposal: \$\{fmtC\(rates \? D\.openFeesEndC : D\.openFeesEnd\)\}/);
 });
+
+test('a position still open whose fills add up to what is left of it is in order', () => {
+  const r = F.replay({ id: 'p', side: 0, productId: 'p', size: '1', totalIncreaseQuantity: '2', totalDecreaseQuantity: '1', totalIncreaseNotional: '200', realizedPnl: '10' }, [{ t: 1, side: '0', qty: 2, price: 100, fee: 0 }, { t: 2, side: '1', qty: 1, price: 110, fee: 0 }], null, { complete: true });
+  assert.equal(r.check.ok, true, JSON.stringify(r.check));
+});
+
+test('two positions share a day\'s position fee: the exchange\'s own total of the closed one is its part, the rest is the other\'s', () => {
+  const D = Date.UTC(2026, 10, 3), H = 3600000, ref = { byId: { xau: { id: 'xau', displayTicker: 'XAU-USD', baseTokenName: 'XAU', quoteTokenAddress: '0xt' } }, tokenById: { tx: { id: 'tx', name: 'XAUUSD', address: '0xt' } } }, P = utc('2026-11-01', '2026-11-30');
+  const p = (id, side, a, b, fee) => ({ id, productId: 'xau', side, size: '0', createdAt: a, updatedAt: b, totalIncreaseQuantity: '1', totalDecreaseQuantity: '1', totalIncreaseNotional: '100', realizedPnl: '0', positionFeeAccruedUsd: String(fee) });
+  // A from the day before, closed at 10:00; B opened then and closed at 20:00: the day took 5 in all, 3 of it A's
+  const A = p('A', 0, D - 5 * H, D + 10 * H, 3), B = p('B', 1, D + 10 * H + 1000, D + 20 * H, 2), f = (id, t, side) => fill(id, t, side, 1, 100, 0, { productId: 'xau' });
+  const row = (time, fee) => ({ time, tokenId: 'tx', tokenName: 'XAUUSD', balance: String(-fee) }), led = T.ledger.build({ balance: [], volume: [], ref, period: P });
+  const ev = { positions: [A, B], touched: [A, B], from: D - 6 * H, to: P.end, fills: [f('1', D - 5 * H, '0'), f('2', D + 10 * H, '1'), f('3', D + 10 * H + 1000, '1'), f('4', D + 20 * H, '0')], transfers: [], posFills: new Map(), charges: [], pre: [row(D - 24 * H, 0), row(D, 5)], resFrom: D - 24 * H, pfHours: new Map(), truncated: { positions: false, fills: false, transfers: false, charges: false, posFills: [] }, failed: [] };
+  const { fees } = F.disposals(ev, { ledger: led, period: P, ref, tz: 'UTC' }); assert.deepEqual([...fees.byPos], [['A', 3], ['B', 2]]); assert.deepEqual(fees.mismatch, []);
+});

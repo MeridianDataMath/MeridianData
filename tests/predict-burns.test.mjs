@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './_load.mjs';
-import { readBurns, redemptions, nextSpan, TRANSFER, pad32, SPAN, LAUNCH_BLOCK } from '../scripts/burns.mjs';
+import { readBurns, redemptions, heldAt, nextSpan, TRANSFER, pad32, SPAN, LAUNCH_BLOCK } from '../scripts/burns.mjs';
 
 const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js']);
 const P = MD.predict;
@@ -147,4 +147,9 @@ test('rd: a wallet gets it once every position it held at a paying verdict is re
   // a position whose token is not known never gives the wallet rd
   const blind = redemptions({ held: { [W2]: { 'pc2|C': held[W2]['pc2|C'], 'pc9|P': { tokens: 1, after: 0 } } }, tokOf, byTok, state, head: HEAD, redemptionTimes: P.redemptionTimes });
   assert.deepEqual(blind.rd, {});
+});
+
+test('what a wallet held at a verdict that pays, from its ledger: the tokens of its own side, and nothing of a verdict that paid nothing', () => {
+  const ev = (o) => Object.assign({ kind: 'verdict', cash: 3, heldP: 3, heldC: 0.5, t: 7 }, o);
+  assert.deepEqual(heldAt([ev({ pc: 'a', side: 'P' }), ev({ pc: 'b', side: 'C', t: 8 }), ev({ pc: 'c', side: 'P', cash: 0 }), ev({ pc: 'd', side: 'P', kind: 'trade' })]), { 'a|P': { tokens: 3, after: 7 }, 'b|C': { tokens: 0.5, after: 8 } });
 });
