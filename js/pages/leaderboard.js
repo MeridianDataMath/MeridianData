@@ -27,7 +27,7 @@
      *  snapshot read before stays in use, and the page offers a Retry rather than a browser build, the thousands of
      *  requests only a missing file justifies */
     async loadRemote(force) {
-      if (!force && P._remote !== undefined && Date.now() - P._remoteAt < 60000) return P._remote;
+      if (!force && P._remote !== undefined && U.since(P._remoteAt) < 60000) return P._remote;
       try {
         const r = await fetch('data/leaderboard.json', { cache: 'no-cache' }).catch(() => { throw new Error('The published leaderboard did not load: check the connection and try again'); });
         if (r.status === 404 || (r.ok && /text\/html/i.test(r.headers.get('content-type') || ''))) { if (P._remote === undefined) P._remote = null; P._remoteErr = null; }
@@ -202,7 +202,7 @@
           // snapshot build reads them)
           let prices = await A.marketPrices(ids, { signal: ctx.signal, ttl: 10000 }), pricesAt = Date.now();
           const priced = async () => {
-            if (Date.now() - pricesAt < 60000) return prices;
+            if (U.since(pricesAt) < 60000) return prices;
             pricesAt = Date.now();
             try { prices = await A.marketPrices(ids, { signal: ctx.signal, ttl: 0 }); } catch (e) { if (e.name === 'AbortError') throw e; }   // a failed read keeps the last prices
             return prices;

@@ -20,7 +20,7 @@
   const pageBuild = () => { const m = typeof document !== 'undefined' && document.querySelector ? document.querySelector('meta[name="md-build"]') : null; return m ? m.getAttribute('content') : null; };
   let liveP = null, liveAt = 0;
   const liveBuild = (fresh) => {
-    if (liveP && !fresh && Date.now() - liveAt < 5000) return liveP;
+    if (liveP && !fresh && U.since(liveAt) < 5000) return liveP;
     liveAt = Date.now();
     const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined;
     return (liveP = fetch('./', { cache: 'no-cache', signal }).then((r) => (r.ok ? r.text() : '')).then((t) => { const m = /<meta name="md-build" content="([^"]*)">/.exec(t); return m ? m[1] : null; }, () => null));

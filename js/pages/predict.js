@@ -128,7 +128,7 @@
   }
   let bytesListeners = [];
   P.loadSnapshot = async function ({ signal, onProgress, onBytes, force } = {}) {
-    if (!force && P._snap && Date.now() - P._snapAt < 60000) return P._snap;
+    if (!force && P._snap && U.since(P._snapAt) < 60000) return P._snap;
     if (onBytes) bytesListeners.push(onBytes);
     if (P._loading) return P._loading;   // a page that starts the download while another is in flight shares it
     P._loading = (async () => {
@@ -611,7 +611,7 @@
   const MID_FRESH_MS = 2 * 60000, MID_ASK_MS = 60000;
   const mids = new Map();   // YES token → { p, at }
   const yesToken = (id) => { const m = id ? R.get(id).m : null; return m && !m.closed && m.tokens && m.tokens[0] ? String(m.tokens[0]) : null; };
-  const midNow = (id) => { const t = yesToken(id); const x = t && mids.get(t); return x && x.p != null && Date.now() - x.at <= MID_FRESH_MS ? x.p : null; };
+  const midNow = (id) => { const t = yesToken(id); const x = t && mids.get(t); return x && x.p != null && U.since(x.at) <= MID_FRESH_MS ? x.p : null; };
   /** Ask the midpoints of these questions' YES tokens (their Polymarket markets loaded first, R.load); true when any came. */
   async function loadMids(ids, signal) {
     const now = Date.now();
@@ -951,7 +951,7 @@
     const a = P._snap && P._snap.agg;
     const row = a && [].concat(a.bigWins || [], a.tape || []).find((x) => String(x.id).toLowerCase() === id);
     const mem = row ? { n: P.full(row), builtAt: P._snap.builtAt } : null;
-    if (mem && Date.now() - P._snapAt < 60000) return mem;
+    if (mem && U.since(P._snapAt) < 60000) return mem;
     let f = null;   // a missing file comes back as the SPA's index.html (status 200): not JSON, so unavailable as well
     try { const r = await fetch(P.SNAPSHOT_BASES[0] + 'slips/' + id.slice(2, 4) + '.json', { cache: 'no-cache', signal }); if (r.ok) f = await r.json(); } catch (e) { if (isAbort(e)) throw e; }
     if (!f || !f.slips || typeof f.slips !== 'object') return mem || { n: null, builtAt: null, unavailable: true };

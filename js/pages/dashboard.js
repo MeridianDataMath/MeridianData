@@ -126,7 +126,7 @@
         h('span.chev', U.icon('chevR')), h('h2', 'Liquidation map'), h('span.dim.small', 'where every open position gets liquidated, for every market at once · Meridian\'s liquidator takes them over, not the order book · the jump that would drain its pool, after which winning positions are force-closed · click a dot or a level for the accounts'), h('span.grow'), h('span.dim.small.toggle-hint'));
       U.append(stopCard, [smHead, smBody]);
       U.append(liqCard, [lmHead, lmBody]);
-      const kept = Date.now() - MAPS.left < 120000;
+      const kept = U.since(MAPS.left) < 120000;
       const reopen = (card, body, head) => { card.classList.add('open'); body.style.display = ''; head.setAttribute('aria-expanded', 'true'); };
       if (kept && MAPS.stop) reopen(stopCard, smBody, smHead);
       if (kept && MAPS.liq) reopen(liqCard, lmBody, lmHead);
@@ -399,7 +399,7 @@
       // a market without a tick for a minute (that connection blocked or dropped) is priced over REST; its last tick goes,
       // so that mark() and the table take the newer figures
       const pricesWithoutTicks = async () => {
-        const quiet = (p) => !(Date.now() - liveAt[p.ticker] < 60000), list = ref.active.filter(quiet); if (!list.length) return;
+        const quiet = (p) => !(U.since(liveAt[p.ticker]) < 60000), list = ref.active.filter(quiet); if (!list.length) return;
         Object.assign(prices, await A.marketPrices(list.map((p) => p.id), ctx));
         pricesAt = Date.now(); for (const p of list) if (quiet(p)) delete live[p.ticker];
         renderMarketsThrottled(); showStatus();
@@ -802,7 +802,7 @@
       scanOpen = () => {
         if (smT) smT(); smT = null;
         if (!stopCard.classList.contains('open') && !liqCard.classList.contains('open')) return;
-        if (!sm || Date.now() - sm.at >= 120000) scanStops();
+        if (!sm || U.since(sm.at) >= 120000) scanStops();
         smT = U.every(120000, scanStops);
       };
       ctx.onCleanup(() => { if (smT) smT(); });

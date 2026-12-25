@@ -372,7 +372,7 @@
         agentNow.S = last; renderDiff();
         renderDash();
         // the copy account's position records (funding, liquidations) for the history, refreshed every minute
-        if (last && last.subaccountId && !last.dry && Date.now() - ownPosAt > 60000) { ownPosAt = Date.now(); try { ownPositions = await A.positions(last.subaccountId, { maxPages: 3, signal: ctx.signal }); } catch (e) { if (isAbort(e)) return; } }
+        if (last && last.subaccountId && !last.dry && U.since(ownPosAt) > 60000) { ownPosAt = Date.now(); try { ownPositions = await A.positions(last.subaccountId, { maxPages: 3, signal: ctx.signal }); } catch (e) { if (isAbort(e)) return; } }
         renderHistory();
       };
       // the page polls every 3 s: an unchanged history is not drawn again, and the chart keeps one canvas (a new canvas

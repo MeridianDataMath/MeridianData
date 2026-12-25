@@ -690,6 +690,10 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 /* …and while a row has the keyboard focus (U.replaceLive holds it then too) */
 .card:has(> .pause-hover:not(.book) :focus-visible):not(:has(.pause-hover:hover)) > .card-head::after, .card-head:has(+ .feed-fill .pause-hover :focus-visible):not(:has(+ .feed-fill .pause-hover:hover))::after { content: 'paused while a row has the focus'; margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
 .card:has(> .pause-hover:not(.book) :focus-visible) > .card-head > .grow, .card-head:has(+ .feed-fill .pause-hover :focus-visible) > .grow { display: none; }
+/* over a tape that fills its card the note lies on the title's line and changes no height: the title of the Dashboard's
+   trades wrapped for it on a laptop, and the tape jumped away from under the pointer and back, again and again */
+.card-head:has(+ .feed-fill) { position: relative; }
+.card-head:has(+ .feed-fill .pause-hover:hover)::after, .card-head:has(+ .feed-fill .pause-hover :focus-visible)::after { position: absolute; right: 0; top: 0; bottom: 0; display: grid; place-items: center; margin: 0; padding: 0 14px 0 36px; background: linear-gradient(90deg, transparent, var(--bg-2) 28px); border-radius: var(--radius); }
 .feed .it.click { cursor: pointer; }
 .feed .it.click:hover { background: var(--bg-4); }
 .feed .it.mine { background: var(--accent-dim); }

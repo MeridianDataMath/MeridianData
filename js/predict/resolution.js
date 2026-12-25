@@ -163,7 +163,7 @@
     return { pre: a, post: b, swing, moved, n: post.length, to: end };
   };
   R.history = async function (list, { signal, now = U.now() } = {}) {
-    const todo = list.filter((m) => m.tokens[0] && m.gameAt && !(hist.get(m.id) && Date.now() - hist.get(m.id).at < R.TTL_MARKET));
+    const todo = list.filter((m) => m.tokens[0] && m.gameAt && !(hist.get(m.id) && U.since(hist.get(m.id).at) < R.TTL_MARKET));
     await Promise.all(todo.map(async (m) => {
       const from = Math.floor((m.gameAt - 12 * 3600000) / 1000), to = Math.floor(Math.min(now, m.gameAt + 3 * DAY) / 1000);
       try {

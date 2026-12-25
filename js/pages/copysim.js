@@ -256,13 +256,13 @@
       const detach = () => { for (const u of unsubs) { try { u(); } catch (_) {} } unsubs = []; if (fundingTimer) clearInterval(fundingTimer); fundingTimer = null; };
       const stopAll = () => { detach(); clearTimeout(syncTimer); syncTimer = null; syncAt = 0; };
       ctx.onCleanup(stopAll);
-      const markOf = (pid) => (live[pid] != null && Date.now() - (liveT[pid] || 0) < 15000 ? live[pid] : null);   // the stream's mark while it is fresh
+      const markOf = (pid) => (live[pid] != null && U.since(liveT[pid] || 0) < 15000 ? live[pid] : null);   // the stream's mark while it is fresh
       // the paper card's marks: the stream's while fresh, else the exchange's market price read on the card's 10 s tick
       // (restMarks), and only then the prices loaded with the page (marksOld: those markets, said on the card)
       const restMarks = {}; let marksOld = [];
       const marksNow = () => {
         const m = {}; const old = [];
-        for (const p of ref.active) { const r = restMarks[p.id]; const v = markOf(p.id) || (r && Date.now() - r.t < 120000 ? r.v : null); if (v) m[p.id] = v; else if (marks[p.id]) { m[p.id] = marks[p.id]; old.push(p.id); } }
+        for (const p of ref.active) { const r = restMarks[p.id]; const v = markOf(p.id) || (r && U.since(r.t) < 120000 ? r.v : null); if (v) m[p.id] = v; else if (marks[p.id]) { m[p.id] = marks[p.id]; old.push(p.id); } }
         marksOld = old; return m;
       };
       const refreshMarks = async (pids) => { const ask = pids.filter((pid) => !markOf(pid)); if (!ask.length) return; const got = await freshMarks(ask).catch(() => ({})); for (const pid of Object.keys(got)) restMarks[pid] = { v: got[pid], t: Date.now() }; };

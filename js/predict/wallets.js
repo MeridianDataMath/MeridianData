@@ -77,7 +77,7 @@
   /** keep(v): whether an answer may be stored (a null that will change is not) */
   function lookup(key, to, data, parse, keep) {
     const hit = readStore()[key];
-    if (hit && (hit.v || Date.now() - hit.t < W.NONE_TTL)) return Promise.resolve(hit.v);
+    if (hit && (hit.v || U.since(hit.t) < W.NONE_TTL)) return Promise.resolve(hit.v);
     if (pending.has(key)) return pending.get(key);
     const p = call(to, data).then((res) => {
       const v = parse(res); if (!keep || keep(v)) { const s = readStore(); s[key] = { v, t: Date.now() }; U.storage.set(STORE, s); } return v;

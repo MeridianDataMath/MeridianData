@@ -58,7 +58,6 @@
     const { el, box, said } = open; open = null; box.remove();
     if (said) el.setAttribute('aria-describedby', said); else el.removeAttribute('aria-describedby');
   };
-  TP.isOpen = () => !!open;
 
   // ---- a finger ----
   // A tap is answered as the finger lifts. The click a browser makes of it may come late, land on a link beside the finger, or

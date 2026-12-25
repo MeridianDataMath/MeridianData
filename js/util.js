@@ -347,6 +347,9 @@
    *  took, how old a kept answer is.) */
   U.clockSkew = 0;
   U.now = () => Date.now() + U.clockSkew;
+  /** How long ago a moment of this device's own clock (Date.now()) was, in ms. One in the future, after the clock was set
+   *  back, is long ago: what was read then counted as fresh until the old time came round again. */
+  U.since = (t) => { const d = Date.now() - t; return d < 0 ? Infinity : d; };
   /** Settles once the exchange's clock has been read (or failed, or 4 s passed): what decides on an age without a
    *  visitor watching (the leaderboard's own build) waits for it */
   U.clockReady = Promise.resolve();

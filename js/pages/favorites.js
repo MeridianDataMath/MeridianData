@@ -36,7 +36,7 @@
         if (!body.querySelector('table')) U.replaceNow(body, h('div.card.tight', UI.loading('Loading favorite accounts…')));
         reading++;
         try {
-          if (LB && (which !== 'minute' || Date.now() - LB._remoteAt > 5 * 60000)) {   // (a new snapshot every half an hour)
+          if (LB && (which !== 'minute' || U.since(LB._remoteAt) > 5 * 60000)) {   // (a new snapshot every half an hour)
             await LB.loadRemote(); const lb = LB.cache();
             lbBy = {}; if (lb && lb.rows) for (const r of lb.rows) lbBy[r.sid] = r;
           }

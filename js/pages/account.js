@@ -486,7 +486,7 @@
     const loadCharges = (k) => {
       const c = charges[k];
       if (c && typeof c.then === 'function') return c;
-      if (c && !c.err && Date.now() - c.at < 60000) return Promise.resolve(c);
+      if (c && !c.err && U.since(c.at) < 60000) return Promise.resolve(c);
       const start = U.now() - CHARGE_DAYS[k] * U.DAY;
       const p = (k === 'funding' ? A.fundingCharges(sid, start, { signal: cx.signal }) : A.positionFeeCharges(sid, start, { signal: cx.signal }))
         .then((rows) => (charges[k] = { at: Date.now(), rows: rows ? rows.slice().reverse() : null }),
@@ -688,7 +688,7 @@
       return p;
     };
     async function reloadSeries() {
-      if (Date.now() - reloadAt < 60000) return;
+      if (U.since(reloadAt) < 60000) return;
       const at = U.now(); reloadAt = Date.now();
       const r = range, gen = ++seriesGen;
       const s = await AN.loadSeries(sid, { start: AN.seriesStart(r, sa.createdAt), resolution: AN.resFor(r), signal: cx.signal, ttl: 0, charges: true, positions: positionsList(true), late: true, caches: chargeCaches(sid, r) });
@@ -1043,7 +1043,7 @@
       bookMode = v; U.storage.set('md.book.mode', v); bookSeg.set(v);
       if (!bookHook) return;   // still loading: the book starts in this mode
       centerNext = true;
-      if (v === 'orders' && (!l3 || Date.now() - l3.fullAt > L3_FULL_MS)) readOrders(true);
+      if (v === 'orders' && (!l3 || U.since(l3.fullAt) > L3_FULL_MS)) readOrders(true);
       renderBook();
     }
     const sideWord = (s) => (s === 'a' ? 'sell' : 'buy');
@@ -1083,9 +1083,8 @@
       // the book moved on: ask the subaccounts with orders again (every 5 s at most), and every subaccount every ten
       // minutes at most (a new account's orders; the button does it at once); never while the tab is hidden. A failed read counts as a read
       if (ck.differ.length && !l3Busy && !document.hidden) {
-        const now = Date.now();
-        if (now - Math.max(l3.fullAt, l3FullTried) > L3_FULL_MS) readOrders(true);
-        else if (now - Math.max(l3.at, l3Tried) > L3_QUICK_MS) readOrders(false);
+        if (U.since(Math.max(l3.fullAt, l3FullTried)) > L3_FULL_MS) readOrders(true);
+        else if (U.since(Math.max(l3.at, l3Tried)) > L3_QUICK_MS) readOrders(false);
       }
     }
     function renderBook() {

@@ -146,7 +146,7 @@
   const fileMemo = new Map();
   P.snapshotFile = async function (rel, { signal } = {}) {
     let hit = fileMemo.get(rel);
-    if (!hit || Date.now() - hit.at > 60000) {
+    if (!hit || U.since(hit.at) > 60000) {
       const p = readSnapshotFile(rel);
       hit = { at: Date.now(), p }; fileMemo.set(rel, hit);
       p.catch(() => { if (fileMemo.get(rel) === hit) fileMemo.delete(rel); });
@@ -177,7 +177,7 @@
   /** The published snapshot's build time, from predict-status.json (a few hundred bytes, read at most once a minute) */
   let statusAt = null;
   P.snapshotAt = function () {
-    if (!statusAt || Date.now() - statusAt.at > 60000) statusAt = { at: Date.now(), p: P.snapshotFile('predict-status.json').then((s) => (s && s.builtAt) || null, () => null) };
+    if (!statusAt || U.since(statusAt.at) > 60000) statusAt = { at: Date.now(), p: P.snapshotFile('predict-status.json').then((s) => (s && s.builtAt) || null, () => null) };
     return statusAt.p;
   };
 
