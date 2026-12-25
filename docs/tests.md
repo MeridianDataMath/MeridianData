@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-`node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs"` (Node 22+, no dependencies, no network, a few
+`node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs"` (Node 22+, no dependencies, no network, a few
 seconds) runs before anything else in the workflow; a failure stops the job, so nothing is
 deployed. (All of them run once more first: a test that a stalling machine failed passes then, with a warning in the run; a
 real fault fails twice.) They load the site's own scripts the way the snapshot builder does and cover the money

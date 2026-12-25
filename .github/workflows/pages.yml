@@ -89,14 +89,14 @@ jobs:
       # the money math (Predict ledger and figures, copy sizing, the agent's decisions, analytics, formatting): no network,
       # a few seconds; a failure stops the job here, so nothing is deployed. They run on every refresh of the data, so one that
       # fails is asked once more, with all the others: a machine that stalls for a moment must not hold the data back, and a
-      # real fault fails twice. One that hangs is ended after a minute and named (without both switches the step's own limit
-      # cut the first run off, and there was no second)
+      # real fault fails twice. One that hangs is ended after half a minute and named (without both switches the step's
+      # own limit cut the first run off, and there was no second)
       - name: Tests
         run: |
-          node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs" && exit 0
+          node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs" && exit 0
           echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
-          node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs"
-        timeout-minutes: 3
+          node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs"
+        timeout-minutes: 5
 
       # the perps build's funding charges from earlier runs (data/cache/perps-funding.json): what is over 6 hours old does
       # not change, so the build reads only the newer windows (A.fundingCharges). Kept by GitHub's cache, never deployed
@@ -250,10 +250,10 @@ jobs:
         run: |
           if [ ! -f scripts/minify.mjs ]; then echo "this version goes out with its files as written"; exit 0; fi
           node scripts/minify.mjs --dist dist
-          MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs" && exit 0
+          MD_SCRIPTS=dist node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs" && exit 0
           echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
-          MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs"
-        timeout-minutes: 3
+          MD_SCRIPTS=dist node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs"
+        timeout-minutes: 5
 
       # link previews: a card image per perps account, Predict wallet and shared Predict slip plus the small pages behind
       # /a/<address>, /p/<address> and /s/<prediction id> that carry them (Discord, X and co. run none of the site's
