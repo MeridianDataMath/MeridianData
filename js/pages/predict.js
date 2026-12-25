@@ -2201,9 +2201,13 @@
     const pnlCol = { key: 'p', label: sideLabel + 'PnL', num: true, render: (r) => (r.booked ? pnlEl(r.pnl) : h('span.dim', '—')) };
     const catTbl = UI.table({ cols: [{ key: 'c', label: 'Category', title: 'Mixed: a combo with legs in more than one category', render: (r) => r.k }, { key: 'n', label: 'Predictions', num: true, render: (r) => String(r.n) }, { key: 'w', label: isMaker ? 'Collateral committed' : 'Wagered', num: true, render: (r) => usd(r.wagered, { compact: true }) }, winCol, pnlCol], rows: catRows, empty: '—' });
     const comboTbl = UI.table({ cols: [{ key: 'l', label: 'Legs', render: (r) => (r.k === 1 ? 'Single' : r.k + '-leg') }, { key: 'n', label: 'Predictions', num: true, render: (r) => String(r.n) }, { key: 'o', label: isMaker ? 'Avg bettor odds' : 'Avg odds', num: true, render: (r) => pct(r.avgOdds, 0) }, winCol, pnlCol], rows: legRows, empty: '—' });
-    // whose Predict wallet this is: the owner signs in to Meridian with it and holds the perps account (if any)
-    const ownerEl = h('span.small');
-    if (!opts.embedded) P.wallets.ownerOf(addr).then((o) => { if (o && !ctx.signal.aborted) U.replace(ownerEl, h('span.dim', 'Predict wallet of '), h('a.addr', { href: U.accountUrl(o, null, 'predict'), title: 'Owner ' + o + ' · its account page (its perps account, if it has one)' }, U.shortAddr(o, 4)), U.copyBtn(o)); }).catch(() => {});
+    // whose Predict wallet this is: the owner signs in to Meridian with it and holds the perps account (if any). Its place
+    // is kept until the lookup answers: coming later, it wrapped the line it stands in, and the page below jumped
+    const ownerEl = h('span.small'), ownerLine = (o) => [h('span.dim', 'Predict wallet of '), h('a.addr', { href: U.accountUrl(o, null, 'predict'), title: 'Owner ' + o + ' · its account page (its perps account, if it has one)' }, U.shortAddr(o, 4)), U.copyBtn(o)];
+    if (!opts.embedded) {
+      U.replace(ownerEl, h('span.soon', ownerLine(addr)));
+      P.wallets.ownerOf(addr).catch(() => null).then((o) => { if (!ctx.signal.aborted) U.replace(ownerEl, o ? ownerLine(o) : null); });
+    }
     const nPred = (k) => `${U.fmtNum(k, 0)} prediction${k === 1 ? '' : 's'}`;
     // the wallet's cash on Meridian's chain as the snapshot last read it (m.cash): its USDe balance day by day, then what it
     // holds now, and its deposits and withdrawals as Meridian's app lists them (transfers that are not the protocol's own:

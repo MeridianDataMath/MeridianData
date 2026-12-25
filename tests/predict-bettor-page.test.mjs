@@ -28,6 +28,20 @@ const live = ({ list = OF, truncated = false, claimable, history } = {}) => {
   P.claimableOf = async () => { if (claimable === null) throw new Error('claims'); return claimable || [{ side: 'PREDICTOR', balance: '60000000000000000000', pickConfig: { pickConfigId: 'pc-c', result: WON } }]; };
 };
 
+test('the line that names the owner keeps its place until the lookup answers, and nothing stays where there is none', async () => {
+  const was = P.wallets.ownerOf, line = (a) => 'Predict wallet of ' + U.shortAddr(a, 4);
+  try {
+    for (const owner of [OTHER, null, 'fails']) {
+      const asked = []; P.wallets.ownerOf = () => new Promise((yes, no) => asked.push(() => (owner === 'fails' ? no(new Error('RPC')) : yes(owner))));
+      await page(file(), async (p) => {
+        assert.equal(p.root.querySelector('.soon').textContent, line(ME), 'as long as the line to come'); assert.ok(p.root.querySelector('.stats .stat'), 'the page stands meanwhile');
+        for (const answer of asked) answer(); await settle(); assert.equal(p.root.querySelector('.soon'), null);
+        assert.deepEqual(p.root.querySelectorAll('.row.wrap a.addr').filter((a) => /^Owner /.test(a.title || a.getAttribute('title') || '')).map((a) => a.parentNode.textContent), owner === OTHER ? [line(OTHER)] : []);
+      });
+    }
+  } finally { P.wallets.ownerOf = was; }
+});
+
 test('the figures at the top, from the wallet\'s snapshot file: every verdict in the PnL, the record as Meridian\'s app counts it', async () => {
   const app = P.appRecord(of());
   await page(file(), (p) => {
