@@ -8,7 +8,11 @@ import { page } from './_dom.mjs';
 import { load } from './_load.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const tab = page(), doc = tab.document, MD = load(['js/util.js', 'js/ui.js']), h = MD.util.h, UI = MD.ui;
+const tab = page(), doc = tab.document;
+// what a cell's words and icons take as drawn (el.drawn), and who watches which element for its size
+doc.createRange = () => ({ selectNodeContents(el) { this.el = el; }, getBoundingClientRect() { return { width: this.el.drawn || 0 }; } });
+const sized = new Map(); globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; } observe(el) { sized.set(el, this.fn); } unobserve() {} disconnect() {} };
+const MD = load(['js/util.js', 'js/ui.js']), h = MD.util.h, UI = MD.ui;
 
 test('the leaderboard\'s filters are folded by the stylesheet and moved by the script at the same width', () => {
   const css = /@media \(max-width: (\d+)px\) \{\s*\.lb \{ grid-template-columns: minmax\(0, 1fr\); \}/.exec(read('css/app.css')), js = /const narrow = window\.matchMedia\('\(max-width: (\d+)px\)'\)/.exec(read('js/pages/leaderboard.js'));
@@ -28,14 +32,18 @@ test('the open tab of a bar that scrolls is brought into sight, and the reader\'
   bar.scrollLeft = 200; UI.fitTabs(); assert.equal(bar.classList.contains('fits'), true, 'at its end: no fade');
 });
 
-test('cards on a phone whose reader has enlarged the text: once a title or its figure is wider than its place, both take a line of their own', () => {
+test('cards on a phone whose reader has enlarged the text: once a title or its figure is wider than its place, both take a line of their own', async () => {
   const w0 = globalThis.innerWidth, wrap = h('div.tbl-wrap.ph', h('table.tbl', h('tr', h('td.ph-title', '0x1234…5678'), h('td.ph-aside', '+$51,187.54'), h('td', 'more')))); doc.body.appendChild(wrap);
-  const [title, figure, other] = wrap.querySelectorAll('td'), big = () => { UI.fitTabs(); return wrap.classList.contains('big'); }; for (const c of [title, figure, other]) Object.assign(c, { clientWidth: 100, scrollWidth: 100 });
+  const [title, figure, other] = wrap.querySelectorAll('td'), big = () => { UI.fitTabs(); return wrap.classList.contains('big'); }; for (const c of [title, figure, other]) Object.assign(c, { clientWidth: 100, scrollWidth: 100, drawn: 100, getBoundingClientRect: () => ({ width: 100 }) });
   try {
-    globalThis.innerWidth = 390; other.scrollWidth = 300; assert.equal(big(), false, 'the other cells wrap');
-    figure.scrollWidth = 141; globalThis.innerWidth = 1366; assert.equal(big(), false, 'a wide window has no cards'); globalThis.innerWidth = 390; assert.equal(big(), true);
+    globalThis.innerWidth = 390; other.scrollWidth = other.drawn = 300; assert.equal(big(), false, 'the other cells wrap');
+    title.scrollWidth = 108; assert.equal(big(), false, 'the area for a thumb around the copy button is no word: every row of the Leaderboard has it at 360 px');
+    figure.scrollWidth = figure.drawn = 141; globalThis.innerWidth = 1366; assert.equal(big(), false, 'a wide window has no cards'); globalThis.innerWidth = 390;
+    // enlarged while the page is open: nothing is added and the window keeps its size, only the table grows
+    assert.ok(sized.has(wrap)); sized.get(wrap)(); await new Promise((r) => setTimeout(r, 80)); assert.equal(wrap.classList.contains('big'), true);
   } finally { globalThis.innerWidth = w0; wrap.remove(); }
-  const css = read('css/app.css'); assert.match(css, /\.tbl-wrap\.ph\.big table\.tbl td\.ph-title, \.tbl-wrap\.ph\.big table\.tbl td\.ph-aside \{ grid-column: 1 \/ -1;/);
+  const css = read('css/app.css'); assert.match(css, /\.tbl-wrap\.ph table\.tbl td\.ph-title \.chip \{ white-space: normal; \}/, 'a tag wider than its place ("Meridian liquidator account") breaks instead of switching the whole table');
+  assert.match(css, /\.tbl-wrap\.ph\.big table\.tbl td\.ph-title, \.tbl-wrap\.ph\.big table\.tbl td\.ph-aside \{ grid-column: 1 \/ -1;/);
 });
 
 test('css/app.css: a bar of tabs fades at every width, paper gets whole figures and full pages, high contrast marks what is chosen', () => {

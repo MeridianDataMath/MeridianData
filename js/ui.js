@@ -288,10 +288,15 @@
     }
   };
   /** Phone cards whose reader has enlarged the text: where a title or its figure is wider than its place, both take a line
-   *  of their own (css .big); a table's first rows tell. Measured with fitTabs, on phones only. */
+   *  of their own (css .big); a table's first rows tell. Measured with fitTabs, on phones only, by what is drawn (tooWide):
+   *  a scroll width counts the area for a thumb around the copy button too, and at 360 px every row of the Leaderboard had it. */
+  const cardRO = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { clearTimeout(fitTabs._t); fitTabs._t = setTimeout(UI.fitTabs, 50); }) : null, carded = new WeakSet();
   const fitCards = () => {
     if (window.innerWidth > 720) return;
-    for (const w of document.querySelectorAll('.tbl-wrap.ph:not(.big)')) if (Array.from(w.querySelectorAll('td.ph-title, td.ph-aside')).slice(0, 24).some((c) => c.clientWidth && c.scrollWidth > c.clientWidth + 1)) w.classList.add('big');
+    for (const w of document.querySelectorAll('.tbl-wrap.ph:not(.big)')) {
+      if (cardRO && !carded.has(w)) { carded.add(w); cardRO.observe(w); }   // (text enlarged on the open page: only the table's own size tells)
+      if (Array.from(w.querySelectorAll('td.ph-title, td.ph-aside')).slice(0, 24).some((c) => c.clientWidth && tooWide(c))) w.classList.add('big');
+    }
   };
   UI.fitTabs = () => { fitTabs(); fitCards(); };
   window.addEventListener('resize', UI.fitTabs);
