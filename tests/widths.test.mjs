@@ -1,6 +1,7 @@
 // What has to agree about a window's width: the leaderboard's filters, which the stylesheet folds and the script moves, and
 // the bar of tabs, which shows the open one wherever it stands. How wide the tables are was measured in a browser: from
-// 1366 px on none is wider than its card (the Tax center's list of all transactions from 1440 px on).
+// 1280 px on none is wider than its card (the Tax center's list of all transactions from 1440 px on; the Dashboard's
+// thirteen columns of market specs scroll), and none is shown as phone rows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -44,6 +45,18 @@ test('cards on a phone whose reader has enlarged the text: once a title or its f
   } finally { globalThis.innerWidth = w0; wrap.remove(); }
   const css = read('css/app.css'); assert.match(css, /\.tbl-wrap\.ph table\.tbl td\.ph-title \.chip \{ white-space: normal; \}/, 'a tag wider than its place ("Meridian liquidator account") breaks instead of switching the whole table');
   assert.match(css, /\.tbl-wrap\.ph\.big table\.tbl td\.ph-title, \.tbl-wrap\.ph\.big table\.tbl td\.ph-aside \{ grid-column: 1 \/ -1;/);
+});
+
+test('two cards side by side on a laptop: the tables that fit half a window are tables there, not phone rows', () => {
+  const css = read('css/app.css'), cols = [1, 2, 3, 4, 5].map((i) => ({ key: 'k' + i, label: 'K' + i, render: () => String(i) })), cls = (phone) => UI.table({ cols, rows: [{}], phone }).className.trim();
+  assert.equal(cls(undefined), 'tbl-wrap ph'); assert.equal(cls({ half: true }), 'tbl-wrap ph half'); assert.equal(cls(false), 'tbl-wrap');
+  const from = /@media screen and \(min-width: (\d+)px\) \{ \.tbl-wrap\.ph\.half \{ container-name: none; \} \}/.exec(css); assert.ok(from, 'the phone rows ask for a container of the name tblph'); assert.ok(Number(from[1]) >= 1260 && Number(from[1]) <= 1280, 'from 1260 px on each half has the 479 px they need');
+  // the Dashboard's liquidations need 640 px: beside the live trades where the window has them, under both cards below that, with no width between the two rules
+  const beside = /@media \(min-width: (\d+)px\) \{ \.grid\.cols-2\.feeds \{ grid-template-columns: minmax\(0, 1fr\) minmax\(642px, 1fr\); \} \}/.exec(css), under = /@media screen and \(min-width: (\d+)px\) and \(max-width: (\d+)px\) \{\s*\.grid\.cols-2\.feeds > \.stack \{ display: contents; \}\s*\.grid\.cols-2\.feeds > \.stack > \.card:first-child \{ grid-column: 1 \/ -1; order: 1; \}\s*\}/.exec(css);
+  assert.ok(beside && under); assert.equal(Number(under[2]) + 1, Number(beside[1])); assert.match(css, new RegExp('@media \\(max-width: ' + (Number(under[1]) - 1) + 'px\\) \\{[^@]*\\.grid\\.cols-2, \\.grid\\.cols-2\\.wl \\{ grid-template-columns: minmax\\(0, 1fr\\); \\}'), 'narrower: one column');
+  // the pages say it of their pairs, and which cells may take a second line where a table of the whole width was cut at 1280 px
+  const src = (f) => read('js/pages/' + f + '.js'); for (const [f, n] of [['home', 1], ['dashboard', 1], ['predict', 6]]) assert.ok(src(f).split('half: true').length > n, f);
+  for (const [f, label] of [['dashboard', 'Bid / Ask'], ['dashboard', 'Status'], ['copytrade', 'Copier keeps'], ['predict', 'Active'], ['account', 'Closed PnL'], ['status', 'Deposits'], ['status', 'Withdrawals']]) assert.match(src(f), new RegExp(`label: '${label}',( num: true,)? cls: 'cell-wrap'`), f + ': ' + label);
 });
 
 test('css/app.css: a bar of tabs fades at every width, paper gets whole figures and full pages, high contrast marks what is chosen', () => {

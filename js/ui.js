@@ -46,7 +46,8 @@
     // two-line items, as the Predict feeds do: its lead (a rank) and title column with an aside on the first line, the
     // other columns as label and value under them. o.phone: false keeps the table as it is; { lead, title, aside, hide, wide }
     // names those columns by key (hide: left out on a phone; wide: a value two thirds of the line wide, for a cell that does
-    // not fit a third); without names, a leading '#' column is the lead and the next one the title.
+    // not fit a third); without names, a leading '#' column is the lead and the next one the title. half: true for a table that
+    // fits beside another card on a laptop (479 px), where it stays a table (css .half).
     let ph = null;
     if (o.phone !== false && (o.phone || cols.length >= 5)) {
       const rankFirst = cols.length > 1 && (cols[0].label === '#' || cols[0].key === 'rank');
@@ -75,7 +76,7 @@
       const dir = cur ? h('button.btn.sm', { type: 'button', title: 'Reverse the order', 'aria-label': (o.sort.desc ? 'Descending' : 'Ascending') + ': reverse the order', dataset: { focusKey: 'phdir:' + sig }, onclick: (e) => refocus(e.currentTarget, () => o.onSort(cur)) }, o.sort.desc ? '↓' : '↑') : null;
       sorter = h('div.ph-sort', h('span.dim.xs', 'Sort by'), sel, dir);
     }
-    return h('div.tbl-wrap', { class: ph ? 'ph' : null }, sorter, h('table.tbl', thead, tbody));
+    return h('div.tbl-wrap', { class: ph ? (ph.half ? 'ph half' : 'ph') : null }, sorter, h('table.tbl', thead, tbody));
     function rowEl(r) {
       const opens = !!o.onRow && (!o.canRow || o.canRow(r));
       const tr = h('tr', { class: [(opens ? 'clickable' : ''), o.rowClass ? o.rowClass(r) : ''].join(' ').trim() });

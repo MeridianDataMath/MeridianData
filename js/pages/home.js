@@ -289,7 +289,7 @@
           if (failed === books.length) throw why;   // none was read: not "none of them has a position open"
           const rows = U.sortBy(per.flat(), (x) => x.r.notional, true).slice(0, ROWS);
           posAt = U.now();
-          U.replace(posNote, `live · the ${books.length} biggest books in the last snapshot`, failed ? h('span', { style: { color: 'var(--amber)' }, title: why.message }, ` · ${failed} could not be read`) : null);
+          U.replace(posNote, h('span', { title: 'The accounts with the most in open positions in the last snapshot; what they hold is read live' }, `live · the ${books.length} biggest books`), failed ? h('span', { style: { color: 'var(--amber)' }, title: why.message }, ` · ${failed} could not be read`) : null);
           U.replace(posBody, UI.table({ cols: [
             { key: 'w', label: 'Wallet', render: (x) => h('a.addr', { href: U.accountUrl(x.b.account, x.b.sid) }, U.shortAddr(x.b.account)) },
             { key: 'm', label: 'Market', render: (x) => x.r.ticker },
@@ -297,7 +297,7 @@
             { key: 'n', label: 'Size', num: true, title: 'Notional at the oracle price', render: (x) => U.fmtUsd(x.r.notional, { compact: true }) },
             { key: 'u', label: 'uPnL', num: true, title: 'Unrealized PnL, as Meridian\'s app shows it: (oracle price − entry price) × size', render: (x) => U.pnlEl(x.r.upnl, { compact: true }) },
             { key: 'liq', label: 'To liq.', num: true, title: 'How far the price can move against the position before its margin pool is liquidated (in a cross pool, the other positions move it too)', render: (x) => (x.r.distPct == null ? '—' : h('span', { class: x.r.distPct < 5 ? 'neg' : '' }, U.fmtPct(x.r.distPct, { dp: 1 }))) },
-          ], rows, empty: failed ? 'None of the others has a position open right now' : 'None of them has a position open right now', phone: { title: 'm', aside: 'u' }, onRow: (x) => { MD.router.go(U.accountUrl(x.b.account, x.b.sid)); } }));
+          ], rows, empty: failed ? 'None of the others has a position open right now' : 'None of them has a position open right now', phone: { title: 'm', aside: 'u', half: true }, onRow: (x) => { MD.router.go(U.accountUrl(x.b.account, x.b.sid)); } }));
         } catch (e) {
           if (isAbort(e)) return;
           if (posAt) U.replace(posNote, 'live · as of ' + U.fmtHM(posAt) + ' (the last refresh failed)');

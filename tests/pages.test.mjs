@@ -113,7 +113,7 @@ run('Home: positions that could not be read are not "None of them has a position
   fail = (path) => path === '/v1/position'; const p = await visit('home'); const NONE = /None of them has a position/;
   assert.doesNotMatch(p.text(), NONE); assert.ok(p.root.querySelector('.error button'), 'said, with a Retry');
   fail = (path, u) => path === '/v1/position' && sidOf(u) === 'b2'; await minutes(1);
-  assert.equal(p.root.querySelectorAll('tbody tr').filter((r) => /BTC/.test(r.textContent)).length, 2); assert.match(p.text(), /the 3 biggest books in the last snapshot · 1 could not be read/);
+  assert.equal(p.root.querySelectorAll('tbody tr').filter((r) => /BTC/.test(r.textContent)).length, 2); assert.match(p.text(), /the 3 biggest books · 1 could not be read/);
   flat.add('b1'); flat.add('b3'); await minutes(1); assert.doesNotMatch(p.text(), NONE); assert.match(p.text(), /None of the others has a position open/);
   fail = () => false; await minutes(1); assert.match(p.text(), /BTC/); assert.doesNotMatch(p.text(), /could not be read/);
   fail = (path) => path === '/v1/position'; await minutes(1); assert.match(p.text(), /BTC/, 'the table stays'); assert.match(p.text(), /as of \d\d:\d\d \(the last refresh failed\)/);
