@@ -94,7 +94,7 @@
       const headRow = h('div.row.wrap', { style: { rowGap: '8px' } }, summary, h('span.grow'), toolbar, updateBtn);
       U.replace(root, h('div.page', U.append(lbEl, [h('div.stack', headRow, progress, h('div.card.tight', tableWrap)), filtersCard])));
       // narrow screens: the filters sit right under the header row that toggles them; wide screens: the side column
-      const narrow = window.matchMedia('(max-width: 1500px)');
+      const narrow = window.matchMedia('(max-width: 1680px)');
       let under = null;   // (moved only when their place changes: a phone's keyboard resizes the window, and a field moved loses the focus while it is typed in)
       const placeFilters = () => { if (under === narrow.matches) return; under = narrow.matches; if (under) headRow.after(filtersCard); else lbEl.appendChild(filtersCard); };
       placeFilters(); narrow.addEventListener('change', placeFilters); window.addEventListener('resize', placeFilters); ctx.onCleanup(() => { narrow.removeEventListener('change', placeFilters); window.removeEventListener('resize', placeFilters); });

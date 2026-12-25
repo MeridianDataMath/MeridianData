@@ -1052,9 +1052,10 @@ textarea.input:focus { border-color: var(--accent); }
 }
 /* the Live tab's twelve-column positions table needs ~1050px beside the 360px book (about 1700px with the sidebar); below that the book moves underneath */
 @media (max-width: 1700px) { .live { grid-template-columns: minmax(0, 1fr); } }
-/* laptop widths (1440 px and the like): the columns closer together, the card's edges keep their 12 px; with the
-   headers wrapping, the Predict, Copy trading and Leaderboard tables fit their cards instead of hiding their last columns */
-@media screen and (max-width: 1500px) {
+/* laptop widths (1366, 1440, and 1536: Full HD at 125 %; a wide screen has room from 1680 px on): the columns closer
+   together, the card's edges keep their 12 px; with the headers wrapping, the Predict, Copy trading and Leaderboard tables
+   fit their cards instead of hiding their last columns */
+@media screen and (max-width: 1680px) {
   table.tbl th, table.tbl td { padding-left: 8px; padding-right: 8px; }
   table.tbl th:first-child, table.tbl td:first-child { padding-left: 12px; }
   table.tbl th:last-child, table.tbl td:last-child { padding-right: 12px; }
@@ -1062,8 +1063,20 @@ textarea.input:focus { border-color: var(--accent); }
   .prob { width: 84px; }
   table.tbl th.wide-col, table.tbl td.wide-col { display: none; }   /* a column only wide screens have room for */
 }
-/* the leaderboard's eleven columns need ~1100px; below 1500px the filter column gives way and lives behind the toolbar's Filters button */
-@media (max-width: 1500px) {
+/* the same with a header row (a phone shows cards): the Dashboard's ten columns of markets, and every table at 1366 px */
+@media screen and (min-width: 721px) and (max-width: 1680px) {
+  .mkt-body table.tbl th:not(:first-child), .mkt-body table.tbl td:not(:first-child) { padding-left: 6px; }
+  .mkt-body table.tbl th:not(:last-child), .mkt-body table.tbl td:not(:last-child) { padding-right: 6px; }
+}
+@media screen and (min-width: 721px) and (max-width: 1420px) {
+  table.tbl th:not(:first-child), table.tbl td:not(:first-child) { padding-left: 6px; }
+  table.tbl th:not(:last-child), table.tbl td:not(:last-child) { padding-right: 6px; }
+  .mkt-body .spark { max-width: 76px; }
+}
+/* the Dashboard's liquidations need ~640px; the live trades beside them wrap their longer lines */
+@media (min-width: 1360px) { .grid.cols-2.feeds { grid-template-columns: minmax(0, 1fr) minmax(642px, 1fr); } }
+/* the leaderboard's eleven columns need ~1100px; below 1680px the filter column gives way and lives behind the toolbar's Filters button */
+@media (max-width: 1680px) {
   .lb { grid-template-columns: minmax(0, 1fr); }
   .lb .filters { position: static; display: none; }   /* collapsed under the toolbar's Filters button */
   .lb.open .filters { display: block; }

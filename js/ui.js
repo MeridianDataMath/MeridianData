@@ -275,8 +275,18 @@
     };
   })();
   /** Tab bars that overflow (phones) get a fade on the right edge via CSS; `.fits` removes it when everything is visible
-   *  or the bar is scrolled to its end. Checked after renders, on resize and on scroll. */
-  const fitTabs = () => { for (const t of document.querySelectorAll('.tabs')) t.classList.toggle('fits', t.scrollWidth <= t.clientWidth + 1 || t.scrollLeft + t.clientWidth >= t.scrollWidth - 1); };
+   *  or the bar is scrolled to its end. The open tab is brought into sight when it is first drawn and when another one
+   *  opens, never against the reader's own scrolling. Checked after renders, on resize and on scroll. */
+  const fitTabs = () => {
+    for (const t of document.querySelectorAll('.tabs')) {
+      const on = t.querySelector('.on');
+      if (on && t.__open !== on && t.clientWidth) {
+        t.__open = on; const o = on.getBoundingClientRect(), bar = t.getBoundingClientRect();
+        if (o.left < bar.left || o.right > bar.right - 28) t.scrollLeft += o.left - bar.left - (bar.width - o.width) / 2;   // (28: the fade)
+      }
+      t.classList.toggle('fits', t.scrollWidth <= t.clientWidth + 1 || t.scrollLeft + t.clientWidth >= t.scrollWidth - 1);
+    }
+  };
   UI.fitTabs = fitTabs;
   window.addEventListener('resize', fitTabs);
   document.addEventListener('scroll', (e) => { if (e.target && e.target.classList && e.target.classList.contains('tabs')) fitTabs(); }, true);

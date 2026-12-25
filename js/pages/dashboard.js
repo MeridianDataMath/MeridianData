@@ -69,7 +69,7 @@
       const soon = (k, sub) => UI.stat(k, h('span.dim', '…'), sub ? h('span.soon', sub) : null);
       const tiles = h('div.stats', soon('Active markets'), soon('24h volume'), soon('Trading fees 24h', 'takers 0.0175% · makers 0.0025%'), soon('Open interest', 'long + short · one side $1.00M'), soon('Accounts', 'newest 10m ago'), soon('Points distributed', 'updated 10d ago'));
       // the live tables hold still while the pointer is over them (U.replaceLive), so a tooltip can be read
-      const mktBody = h('div.pause-hover.tall-list', UI.loading('Loading markets…'));
+      const mktBody = h('div.mkt-body.pause-hover.tall-list', UI.loading('Loading markets…'));
       const tradesBody = h('div.feed.pause-hover', UI.loading('Loading trades…'));
       const liqBody = h('div', UI.loading('Loading…'));
       const gapBody = h('div', UI.loading('Loading…'));
@@ -143,7 +143,7 @@
       if (U.storage.get(SPECS_KEY, false) === true) setSpecs(true);
       U.replace(root, h('div.page', h('div.stack', tiles,
         h('div.card.tight', h('div.card-head', h('h2', 'Markets'), status, statusTxt, mktOld, catSel, h('span.grow'), h('span.dim.small', via, h('span.wide-only', ' · sparkline = 7d oracle price · click a column to sort'))), mktBody),
-        h('div.grid.cols-2',
+        h('div.grid.cols-2.feeds',
           h('div.card.tight.feed-card', h('div.card-head', h('h2', 'Live trades'), h('span.dim.small', 'all markets · click a trade to open the account that took it')), h('div.feed-fill', tradesBody)),
           h('div.stack', h('div.card.tight', h('div.card-head', h('h2', 'Liquidations'), h('span.dim.small', 'latest 20')), liqBody), h('div.card.tight', h('div.card-head', h('h2', 'Market closures (mPerps)'), h('span.dim.small', 'next 7 days')), gapBody))),
         h('div.card.tight', h('div.card-head', h('h2', 'Funding'), h('span.dim.small', 'projected next charge, as Meridian\'s app shows it · last hourly charge · annualized from the projected rate · the largest asset first, as in Markets', h('span.wide-only', '; click a column to sort')), fundOld), fundBody, pfBody),
