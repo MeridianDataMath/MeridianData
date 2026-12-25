@@ -243,13 +243,13 @@
             { key: 'p', label: 'PnL', num: true, render: (r) => U.pnlEl(r.stats.all.pnl) },
             // a big account's small percentage reads "+0.3%", not "+0%"
             { key: 'roi', label: 'ROI', num: true, render: (r) => (r.stats.all.roi == null ? '—' : h('span', { class: U.pnlClass(r.stats.all.roi) }, U.fmtPct(r.stats.all.roi, { sign: true, dp: Math.abs(r.stats.all.roi) < 10 ? 1 : 0 }))) },
-          ], rows: lb.top, empty: 'No traders in the snapshot yet', onRow: (r) => { location.hash = U.accountUrl(r.account, r.sid).slice(1); } }));
+          ], rows: lb.top, empty: 'No traders in the snapshot yet', onRow: (r) => { MD.router.go(U.accountUrl(r.account, r.sid)); } }));
         }
 
         // ---- big Predict wins and the latest big bets (as of the Predict snapshot); a row opens the slip ----
         const P = MD.predict;
         // the bettor's address opens its page (.opt: a narrow card leaves it out, the slip has it)
-        const predRow = (n, at, ...cells) => h('div.it.click', { title: 'Open the slip', tabindex: 0, onclick: () => { location.hash = slipUrl(n.id); }, onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) location.hash = slipUrl(n.id); } },
+        const predRow = (n, at, ...cells) => h('div.it.click', { title: 'Open the slip', tabindex: 0, onclick: () => { MD.router.go(slipUrl(n.id)); }, onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) MD.router.go(slipUrl(n.id)); } },
           h('span.t', { title: U.fmtDateTime(at) }, U.fmtAgo(at)),
           h('a.addr.opt', { href: bettorUrl(n.predictor), title: n.predictor, onclick: (e) => e.stopPropagation() }, U.shortAddr(n.predictor, 4)),
           // (the question shortens, its "+N legs" stays: css .ellipsis.picks)
@@ -297,7 +297,7 @@
             { key: 'n', label: 'Size', num: true, title: 'Notional at the oracle price', render: (x) => U.fmtUsd(x.r.notional, { compact: true }) },
             { key: 'u', label: 'uPnL', num: true, title: 'Unrealized PnL, as Meridian\'s app shows it: (oracle price − entry price) × size', render: (x) => U.pnlEl(x.r.upnl, { compact: true }) },
             { key: 'liq', label: 'To liq.', num: true, title: 'How far the price can move against the position before its margin pool is liquidated (in a cross pool, the other positions move it too)', render: (x) => (x.r.distPct == null ? '—' : h('span', { class: x.r.distPct < 5 ? 'neg' : '' }, U.fmtPct(x.r.distPct, { dp: 1 }))) },
-          ], rows, empty: failed ? 'None of the others has a position open right now' : 'None of them has a position open right now', phone: { title: 'm', aside: 'u' }, onRow: (x) => { location.hash = U.accountUrl(x.b.account, x.b.sid).slice(1); } }));
+          ], rows, empty: failed ? 'None of the others has a position open right now' : 'None of them has a position open right now', phone: { title: 'm', aside: 'u' }, onRow: (x) => { MD.router.go(U.accountUrl(x.b.account, x.b.sid)); } }));
         } catch (e) {
           if (isAbort(e)) return;
           if (posAt) U.replace(posNote, 'live · as of ' + U.fmtHM(posAt) + ' (the last refresh failed)');

@@ -1,4 +1,4 @@
-/* MeridianDataHub — hash router: #/path?query */
+/* MeridianDataHub — router: '#/path?query', on the published site '/path?query' (U.href in js/util.js) */
 (function () {
   const MD = window.MD; const U = MD.util;
   const R = (MD.router = { current: null, pages: {}, ctx: null });
@@ -86,7 +86,7 @@
   };
 
   R.parse = function (hash) {
-    const h = (hash || location.hash || '#/').replace(/^#/, '');
+    const h = (hash || U.here()).replace(/^#/, '');
     const [pathPart, query] = h.split('?');
     const path = (pathPart || '/').replace(/\/+$/, '') || '/';
     const params = {};
@@ -95,19 +95,29 @@
     return { path, params, name: path === '/' ? 'home' : path.slice(1).split('/')[0] };
   };
   R.url = (path, params) => '#' + path + (params && Object.keys(params).length ? '?' + Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&') : '');
-  R.navigate = (path, params, opts = {}) => { const u = R.url(path, params); if (opts.replace) history.replaceState(null, '', u); else location.hash = u.slice(1); if (opts.replace) R.dispatch(); };
+  /** Go to a page, or put it in the place of the one shown (opts.replace), by its address as the code writes it. A new hash is
+   *  told to the page by the browser, once the code that set it is through; a real address is not, so it is done here. */
+  R.go = (u, opts = {}) => {
+    if (!U.paged) { if (opts.replace) location.replace(u); else location.hash = u.slice(1); return; }
+    const to = new URL(U.href(u), location.origin);
+    if (to.pathname + to.search === location.pathname + location.search) return;   // (as the same hash again: nothing)
+    history[opts.replace ? 'replaceState' : 'pushState'](null, '', to.pathname + to.search);
+    setTimeout(() => R.dispatch());
+  };
+  R.navigate = (path, params, opts = {}) => { const u = R.url(path, params); if (opts.replace) { history.replaceState(null, '', U.href(u)); R.dispatch(); } else R.go(u); };
   /** update query params of the current route without a remount when `silent` */
   R.setParams = (patch, opts = {}) => {
     const r = R.parse();
     const params = Object.assign({}, r.params, patch);
     for (const k of Object.keys(params)) if (params[k] == null || params[k] === '') delete params[k];
     const u = R.url(r.path, params);
-    if (opts.silent) { R.silent = true; history.replaceState(history.state, '', u); R.silent = false; if (R.current) R.current.params = params; curHash = u; }
-    else location.hash = u.slice(1);
+    if (opts.silent) { R.silent = true; history.replaceState(history.state, '', U.href(u)); R.silent = false; if (R.current) R.current.params = params; curHash = U.here(); headOf(R.parse()); }
+    else R.go(u);
   };
 
   // Scroll positions per hash, so Back returns to where the reader was instead of the top of the page.
-  // Pages fill in asynchronously, so the restore is retried for a moment until the page is tall enough.
+  // Pages fill in asynchronously, so the restore is retried for a moment until the page is tall enough (a position at the
+  // very end can be up to two pixels past what the heights say, whole numbers both: 675.2 of 674 on a screen at 125 %).
   const scrollPos = new Map(), focusPos = new Map();
   let byKeyboard = false;   // the last input was a key (Tab, Enter), not a pointer
   if (typeof document !== 'undefined') {
@@ -124,7 +134,7 @@
   const restoreScroll = (hash, ctx) => {
     const y = scrollPos.get(hash); if (!y) return;
     const t0 = Date.now();
-    const tick = () => { if (ctx.signal.aborted || R.ctx !== ctx) return; if (R.root.scrollHeight - R.root.clientHeight >= y) { R.root.scrollTop = y; return; } if (Date.now() - t0 < 2500) setTimeout(tick, 100); };
+    const tick = () => { if (ctx.signal.aborted || R.ctx !== ctx) return; if (R.root.scrollHeight - R.root.clientHeight >= y - 2) { R.root.scrollTop = y; return; } if (Date.now() - t0 < 2500) setTimeout(tick, 100); };
     tick();
   };
   // the element that had the focus when the page was left, by its key: retried for a moment, as the page draws late
@@ -134,24 +144,68 @@
     const tick = () => { if (ctx.signal.aborted || R.ctx !== ctx) return; const el = R.root.querySelector('[data-focus-key="' + CSS.escape(key) + '"]'); if (el) { el.focus({ preventScroll: true }); return; } if (Date.now() - t0 < 2500) setTimeout(tick, 100); };
     tick();
   };
+  const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);   // (#/constructor is no page)
+
+  // ---- the published site, whose pages have real addresses (U.paged) ----
+  // an old link's '#/…', also typed into an open page, becomes the page's address in the same entry of the history
+  const settle = () => { if (U.paged && /^#\//.test(location.hash)) history.replaceState(history.state, '', U.href(location.hash)); };
+  /** The page of the site a link leads to, as the code writes its address; null: a file, a share page, another site */
+  const pageOf = (a) => {
+    if (a.origin !== location.origin || (a.hash && !/^#\//.test(a.hash))) return null;
+    const u = a.hash || '#' + a.pathname + a.search, name = R.parse(u).name;
+    return own(R.pages, name) || own(R.LAZY, name) ? u : null;
+  };
+  // A plain click on such a link goes there without loading the site again; with a key held, into a new tab or as a
+  // download it is the browser's. Heard on its way down, as links in a row stop their click (the row has an action of its
+  // own); decided after the link's own handlers, which may have prevented it; done once the click is through, and the
+  // dialogs close then, also when the page is the one already open.
+  const onClick = (e) => {
+    const a = e.target.closest && e.target.closest('a[href], button, input, select, textarea, label, summary');
+    if (!a || !a.href || a.target || a.hasAttribute('download') || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    a.addEventListener('click', (ev) => {
+      const u = ev === e && !e.defaultPrevented && pageOf(a); if (!u) return;
+      e.preventDefault();
+      setTimeout(() => { const UI = window.MD.ui; if (UI && UI.closeModals) UI.closeModals(); R.go(u); });
+    }, { once: true });
+  };
+  // Each page's file names its own address, without parameters, for search engines (link rel="canonical"). A phone's Share
+  // takes that one instead of the address bar's (Chrome on Android, Safari), and would lose the account or the filter: the
+  // link leaves the page while another address is shown. Parameters that only count a link's readers (?utm_source=…, fbclid)
+  // make no other address: there it stays. One wallet's or slip's page is no page for a search index.
+  const canon = U.paged ? document.querySelector('link[rel="canonical"]') : null, noindex = canon && U.h('meta', { name: 'robots', content: 'noindex' });
+  const headOf = (r) => {
+    if (!canon) return;
+    if (new URL(canon.href).pathname === location.pathname && Object.keys(r.params).every((k) => /^(utm_\w+|\w*clk?id)$/i.test(k))) document.head.appendChild(canon); else canon.remove();
+    if (r.params.address || r.params.sub || /\/0x/i.test(r.path)) document.head.appendChild(noindex); else noindex.remove();
+  };
+  // the address the host has no page for (404.html says so in its head), also one like /leaderboard/x; the two pages that
+  // take an id in their address say themselves what is wrong with it (a slip's link cut short in a chat: with a form for it)
+  let nowhere = null;
+
   R.start = function (rootEl, onRoute) {
     R.root = rootEl; R.onRoute = onRoute;
-    window.addEventListener('hashchange', () => R.dispatch());
+    window.addEventListener('hashchange', () => { settle(); R.dispatch(); });
+    if (U.paged) {
+      settle(); const at = R.parse().path;
+      if (document.querySelector('meta[name="md-page"][content="none"]') && !/^\/(account|predict\/p)\//.test(at)) nowhere = at;
+      window.addEventListener('popstate', () => { settle(); R.dispatch(); }); document.addEventListener('click', onClick, true);
+    }
     R.dispatch().catch(() => {}).then(() => pause(2000)).then(R.loadAhead);
   };
   R.dispatch = async function () {
-    const route = R.parse();
+    const route = R.parse(); if (route.path === nowhere) route.name = 'notfound';
     const prev = R.current;
     const hs = typeof history !== 'undefined' ? history : null;   // (none where the tests run the router)
     const was = hs && hs.state && typeof hs.state.i === 'number' ? hs.state.i : null;
     const fromHistory = was != null && was !== curEntry;
     if (was == null) { try { if (hs) hs.replaceState(Object.assign({}, hs.state, { i: ++entrySeq }), ''); } catch (_) {} curEntry = entrySeq; } else curEntry = was;
+    headOf(route);
     // same page + same params → nothing
     if (prev && prev.path === route.path && JSON.stringify(prev.params) === JSON.stringify(route.params)) return;
     // a dialog belongs to the page it was opened on (Back, Forward, a link or a notification leave it behind otherwise)
     if (window.MD.ui && window.MD.ui.closeModals) window.MD.ui.closeModals();
     if (prev && curHash) { scrollPos.set(curHash, R.root.scrollTop); const a = document.activeElement; focusPos.set(curHash, a && a !== document.body && R.root.contains(a) && a.dataset && a.dataset.focusKey ? a.dataset.focusKey : null); }
-    curHash = location.hash || '#/';
+    curHash = U.here();
     if (R.ctx) { const old = R.ctx; old.done = true; try { old.abort.abort(); } catch (_) {} for (const f of old.cleanup.splice(0)) { try { f(); } catch (_) {} } }   // one failing cleanup must not leave the others (timers, socket subscriptions) running
     const abort = new AbortController();
     // a cleanup registered once the page has been left (a timer or a subscription started after a slow read came back)
@@ -172,7 +226,6 @@
     if (fromHistory) { restoreScroll(curHash, ctx); restoreFocus(curHash, ctx); }
     else if (byKeyboard && prev && prev.path !== route.path) R.focusPage();
     // a page in a group not loaded yet: its scripts first (a failed load says so, with a Retry)
-    const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);   // (#/constructor is no page)
     const lazy = own(R.LAZY, route.name);
     if (lazy && !own(R.pages, route.name)) {
       const UI = window.MD.ui;

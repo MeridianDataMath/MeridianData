@@ -130,6 +130,14 @@ run('Home: a ranking that did not load offers a Retry; only one that does not ex
   } finally { absent = false; MD.need = need; MD.predict = predict; [LB._remote, LB._remoteAt] = was; }
 });
 
+run('the leaderboard as it opens keeps its plain address, which search engines know; another interval is named in it', async (visit) => {
+  const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt], set = MD.router.setParams, media = globalThis.matchMedia, at = {}; globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); MD.router.setParams = (patch) => { for (const [k, v] of Object.entries(patch)) if (v == null) delete at[k]; else at[k] = v; };
+  try {
+    [LB._remote, LB._remoteAt] = [undefined, 0]; const p = await visit('leaderboard'); assert.match(p.text(), /0 accounts · snapshot/); assert.deepEqual(at, {});
+    await p.press('30d'); assert.deepEqual(at, { interval: '30d' }); await p.press('All'); assert.deepEqual(at, {}); p.close();
+  } finally { MD.router.setParams = set; globalThis.matchMedia = media; [LB._remote, LB._remoteAt] = was; }
+});
+
 run('Home: the figures of a refresh that failed say since when, and one never read says so', async (visit) => {
   const tile = (p, k) => p.root.querySelectorAll('.stat').map((s) => s.textContent).find((t) => t.startsWith(k));
   fail = (path) => path === '/v1/subaccount/all'; const p = await visit('home');

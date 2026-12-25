@@ -392,7 +392,7 @@
         { key: 'n', label: 'Taken', num: true, render: (r) => U.fmtNum(r.n, 0) },
         M.share, M.committed, M.open, M.pnl, M.winRate, M.vig,
         { key: 'f', label: 'Last taken', title: 'When this maker last took the other side of a prediction', render: (r) => h('span.dim', U.agoEl(r.last)) },
-      ], rows: MK.makers.slice(0, 5), onRow: (r) => { location.hash = bettorUrl(r.address).slice(1); } });
+      ], rows: MK.makers.slice(0, 5), onRow: (r) => { MD.router.go(bettorUrl(r.address)); } });
       // secondary market: closed by default (few people need it); opening it loads the trades, and the choice is remembered
       const secBody = h('div', UI.loading('Loading secondary market…'));
       const SEC_KEY = 'md.predict.secOpen'; let secLoaded = false;
@@ -578,7 +578,7 @@
           { key: 'biggestWin', label: 'Best win', num: true, sortVal: 1, title: 'Largest net result on one decided prediction, claimed or not: payout − its own stake, or for a position traded on the secondary market, the bettor\'s own result with the sale', render: (r) => (r.biggestWin > 0 ? usd(r.biggestWin) : h('span.dim', '—')) },
           { key: 'cat', label: 'Top category', title: 'The category with the most predictions (a tie goes to the larger stake). Mixed: a combo with legs in more than one category.', render: (r) => r.topCat || '—' },
           { key: 'last', label: 'Last bet', sortVal: 1, title: 'When this wallet last placed a prediction', render: (r) => h('span.dim', U.agoEl(r.last)) },
-        ], rows: slice, phone: { lead: 'rank', title: 'address', aside: 'pnl' }, empty: 'No bettors match', onRow: (r) => { location.hash = bettorUrl(r.address).slice(1); } }),
+        ], rows: slice, phone: { lead: 'rank', title: 'address', aside: 'pnl' }, empty: 'No bettors match', onRow: (r) => { MD.router.go(bettorUrl(r.address)); } }),
           UI.pager({ page: st.page, pageSize: PAGE, total, onPage: (p) => { st.page = p; render(); wrap.scrollIntoView({ block: 'start' }); } }));
         // "364 of 733 bettors · 3+ predictions": the count is of the filtered board, and the filters say so (a full address ignores them)
         const filt = full ? [] : [st.minN > 1 ? `${st.minN}+ predictions` : '', st.cat ? 'top category ' + st.cat : '', st.q ? 'address search' : ''].filter(Boolean);
@@ -1142,7 +1142,7 @@
   /** No id: paste a Meridian link or an id (a link's id first; a bare id only as the whole input). */
   function slipForm() {
     const input = h('input.input', { placeholder: 'https://app.meridian.xyz/predict/p/0x… or 0x…', 'aria-label': 'A slip link or id', style: { flex: '1', minWidth: '0' } });
-    const go = () => { const v = input.value; const m = /\/predict\/p\/(0x[0-9a-f]{64})(?![0-9a-f])/i.exec(v) || /^\s*(0x[0-9a-f]{64})\s*$/i.exec(v); if (!m) { U.toast('No Meridian prediction link or id in that'); return; } location.hash = '#/predict/p/' + m[1].toLowerCase(); };
+    const go = () => { const v = input.value; const m = /\/predict\/p\/(0x[0-9a-f]{64})(?![0-9a-f])/i.exec(v) || /^\s*(0x[0-9a-f]{64})\s*$/i.exec(v); if (!m) { U.toast('No Meridian prediction link or id in that'); return; } MD.router.go('#/predict/p/' + m[1].toLowerCase()); };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     return h('div.slip-wrap', h('div.slip',
       h('h2', { style: { margin: 0 } }, 'Copy a slip into Meridian Predict'),
@@ -1216,7 +1216,7 @@
           { key: 'w', label: 'Wagered', num: true, render: (b) => usd(b.wagered, { compact: true }) },
           { key: 'o', label: 'Open slips', num: true, title: 'Its open predictions this page still offers to copy, on games that have not finished', render: (b) => { const k = openCount.get(b.address) || 0; return k ? h('b', String(k)) : h('span.dim', '0'); } },
           { key: 'l', label: 'Last bet', render: (b) => h('span.dim', U.agoEl(b.last)) },
-        ], rows: Array.from(bettors.values()), empty: 'No bettor meets the bar yet', onRow: (b) => { location.hash = bettorUrl(b.address).slice(1); } }));
+        ], rows: Array.from(bettors.values()), empty: 'No bettor meets the bar yet', onRow: (b) => { MD.router.go(bettorUrl(b.address)); } }));
         return;
       }
       if (st.show === 'good') rows = rows.filter((n) => !!bettors.get(n.predictor).tier);
@@ -1556,7 +1556,7 @@
         { key: 'n', label: 'Predictions taken', num: true, render: (r) => U.fmtNum(r.n, 0) },
         M.share, M.committed, M.open, M.pnl, M.winRate, M.vig, M.odds, M.topCat,
         { key: 'f', label: 'Active', render: (r) => h('span.dim', U.fmtDate(r.first) + ' → ' + U.fmtAgo(r.last)) },
-      ], rows: MK.makers, onRow: (r) => { location.hash = bettorUrl(r.address).slice(1); } });
+      ], rows: MK.makers, onRow: (r) => { MD.router.go(bettorUrl(r.address)); } });
       // the Overview's bettor net result against the Maker PnL, from the aggregate: what makes them part
       const reconcile = (() => {
         if (!a.secondary) return null;
@@ -1771,7 +1771,7 @@
     // a Predict wallet is a smart account; the perps account belongs to its owner (js/predict/wallets.js)
     // (most wallets' owners have no perps account: the account page says so and links back)
     const perpsBtn = h('a.btn.sm.ghost', { href: U.accountUrl(addr), title: 'Account page of this address (its perps account, if it has one)' }, U.icon('account'), 'Perps');
-    if (U.isAddress(addr)) P.wallets.ownerOf(addr).then((o) => { if (o) { perpsBtn.href = U.accountUrl(o); perpsBtn.title = 'Account page of the owner ' + o + ' (its perps account, if it has one)'; } }).catch(() => {});
+    if (U.isAddress(addr)) P.wallets.ownerOf(addr).then((o) => { if (o) { perpsBtn.href = U.href(U.accountUrl(o)); perpsBtn.title = 'Account page of the owner ' + o + ' (its perps account, if it has one)'; } }).catch(() => {});
     const head = h('div.acct-head', h('span.addr-box', h('span', { title: addr }, U.shortAddr(addr, 6)), U.copyBtn(addr)), perpsBtn, h('button.btn.sm.ghost', { title: 'Copy a share link: Discord, X, Telegram and the like show this wallet\'s card with its result (every wallet that placed or took a prediction by the last snapshot; any other address gets the site\'s card)', onclick: () => { U.copyText(MD.api.shareUrl('p', addr), 'Share link copied · it shows a preview card'); } }, U.icon('copy'), 'Share'), h('a.btn.sm.ghost', { href: U.explorerAddr(addr), target: '_blank', rel: 'noopener' }, U.icon('external'), 'Explorer'));
     // phones: the header goes into the page (the topbar cannot fit it); same arrangement as the perps account page
     const headSlot = h('div.acct-head-slot'); if (body.parentElement) body.parentElement.prepend(headSlot); else body.prepend(headSlot);
@@ -1921,7 +1921,7 @@
       // only where there is something to see: an address with no activity anywhere may itself be a Predict wallet nobody
       // has deployed yet, and naming a "wallet" derived from it would be false
       if (ctx.signal.aborted || !r || !r.via || !r.active || r.address === addr) return;
-      U.toast(U.shortAddr(addr, 4) + ' places its predictions from its Predict wallet ' + U.shortAddr(r.via, 4)); location.replace('#/predict/bettor?address=' + r.via);
+      U.toast(U.shortAddr(addr, 4) + ' places its predictions from its Predict wallet ' + U.shortAddr(r.via, 4)); MD.router.go('#/predict/bettor?address=' + r.via, { replace: true });
     };
     // a wallet whose only predictions are launch-day tests has no file: say so rather than "no activity" (the app counts them)
     const preOnly = P.preLaunchOf(addr);

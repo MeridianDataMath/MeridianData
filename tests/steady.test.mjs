@@ -71,9 +71,10 @@ test('an account asks for its own figures before the scripts and data of its Pre
 
 test('css/app.css has the places the pages keep', () => {
   for (const rule of [/\.soon \{ visibility: hidden; \}/, /\.card \.tall-list:has\(> \.empty > \.loading\) \{ min-height: 100vh; \}/, /\.card-head \.seg-box:empty \{ width: \d+px; height: \d+px; \}/, /\.state-card > \.empty:has\(> \.loading\) \{ min-height: \d+px; \}/, /\.app:has\(> \.rail:empty\) \{ --rail: var\(--rail-min\); \}/]) assert.match(css, rule);
-  // Home's buttons: each that gets its figure later (js/pages/home.js) has the width of one from the start
+  // Home's buttons: each that gets its figure later (js/pages/home.js) has the width of one from the start, whether its link
+  // is '#/dashboard' or '/dashboard' (the published site)
   const home = fs.readFileSync(path.join(repo, 'js/pages/home.js'), 'utf8'), chips = Object.fromEntries([...home.matchAll(/\bgo\('(\w+)', '(#\/\w+)'/g)].map((m) => [m[1], m[2]])); assert.match(css, /\.n:empty::after \{ visibility: hidden; \}/);
-  for (const key of ['dash', 'lb', 'pred', 'copy']) { assert.ok(home.includes(`setFig('${key}'`), key); assert.ok(css.includes(`.hero .quick [href="${chips[key]}"] .n:empty::after { content: ' · `), key); }
+  for (const key of ['dash', 'lb', 'pred', 'copy']) { assert.ok(home.includes(`setFig('${key}'`), key); assert.ok(css.includes(`.hero .quick [href$="${chips[key].slice(1)}"] .n:empty::after { content: ' · `), key); }
   // the letters drawn until the site's font is there are as wide and as high as its own
   assert.equal((css.match(/font-family: "Geist stand-in";/g) || []).length, 2); assert.match(css, /--font: "Geist", "Geist stand-in",/);
 });

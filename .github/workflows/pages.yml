@@ -253,14 +253,23 @@ jobs:
         timeout-minutes: 3
 
       # link previews: a card image per perps account, Predict wallet and shared Predict slip plus the small pages behind
-      # /a/<address>, /p/<address> and /s/<prediction id> that carry them (Discord, X and co. never see the site's #/
-      # routes). On every core of the runner, and no card is started after minute 11 of the job (the slips go last, the
-      # oldest first). A failure deploys the site without them: until a later run builds them again, those links fall back
-      # to index.html and the home page's card.
+      # /a/<address>, /p/<address> and /s/<prediction id> that carry them (Discord, X and co. run none of the site's
+      # scripts: its own pages are the same to them for every account). On every core of the runner, and no card is started
+      # after minute 11 of the job (the slips go last, the oldest first). A failure deploys the site without them: until a
+      # later run builds them again, those links lead to the page itself (worker/site.js), with the site's card.
       - name: Link preview cards (dist/cards, dist/a, dist/p, dist/s)
         run: node scripts/build-cards.mjs --dist dist --jobs "$(nproc)" --deadline "$((JOB_START + 660))"
         timeout-minutes: 12
         continue-on-error: true
+
+      # a file for each page, so that it has an address of its own (dist/leaderboard.html is /leaderboard) with its own title
+      # and description, one for an address that is none, and the sitemap (scripts/build-pages.mjs). They are made of
+      # index.html: after the cards, which write the site card's version into it, and before the names by content
+      - name: A file for every page (dist/leaderboard.html, 404.html, sitemap.xml)
+        run: |
+          if [ ! -f scripts/build-pages.mjs ]; then echo "this version has one page, with its addresses behind the #"; exit 0; fi
+          node scripts/build-pages.mjs --dist dist
+        timeout-minutes: 3
 
       # every script and stylesheet under a name made of its content (js/app.<hash>.js), so _headers can let browsers keep
       # them a year; a page that asks for one otherwise fails the run. What the releases of the last two weeks served is

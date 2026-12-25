@@ -57,7 +57,7 @@
   };
   // the page it opens is opened only if the reader is still where the search started (a lookup can take seconds)
   // (the recent search keeps what was found, the address or the id, not the link it was pasted as: its chip read "https:…79e0")
-  MD.search = async (raw) => { const at = location.hash; const r = await find(raw, () => location.hash === at); if (r && r.ok && r.recent !== false) { const t = MD.searchTerm(raw); MD.recent.add(t.slip || t.v || raw); } return r; };
+  MD.search = async (raw) => { const at = U.here(); const r = await find(raw, () => U.here() === at); if (r && r.ok && r.recent !== false) { const t = MD.searchTerm(raw); MD.recent.add(t.slip || t.v || raw); } return r; };
   async function find(raw, still = () => true) {
     const t = MD.searchTerm(raw);
     if (t.slip) { if (still()) MD.router.navigate('/predict/p/' + t.slip); return { ok: true }; }
@@ -142,8 +142,8 @@
   MD.rememberAccount = (address, sub) => {
     if (!U.isAddress(address) || U.isExcluded(address)) return;
     U.storage.set('md.lastAccount', { address: String(address).toLowerCase(), sub: sub || undefined });
-    const a = U.$('#rail a.nav[data-name="account"]'); if (a) a.href = lastAccountHref();
-    const t = U.$('#rail a.nav[data-name="tax"]'); if (t) t.href = lastAccountHref().replace('#/account', '#/tax');
+    const a = U.$('#rail a.nav[data-name="account"]'); if (a) a.href = U.href(lastAccountHref());
+    const t = U.$('#rail a.nav[data-name="tax"]'); if (t) t.href = U.href(lastAccountHref().replace('#/account', '#/tax'));
   };
   function lastAccountHref() { const last = U.storage.get('md.lastAccount', null); return last && !U.isExcluded(last.address) ? U.accountUrl(last.address, last.sub) : '#/account'; }
 

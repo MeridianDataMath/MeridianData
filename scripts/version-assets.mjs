@@ -7,8 +7,9 @@
  * can never be mistaken for one of this release. (Before, only a ?v=<hash> was added, which the host ignores: for half a
  * minute after a deploy a new page could get an old script under its new address, and its browser kept that for a year.)
  * Then every reference is checked to name a file that is there with that content; one that does not fails the run.
- * index.html also gets the deploy's build id (<meta name="md-build">, from the names of everything it loads): a page left
- * open for a while compares it with the live one before it loads a lazy group (MD.need), and reloads when they differ.
+ * index.html also gets the deploy's build id (<meta name="md-build">, from the names of everything it loads), and so do the
+ * other pages made of it (scripts/build-pages.mjs): a page left open for a while compares it with the live one before it
+ * loads a lazy group (MD.need), and reloads when they differ.
  * The workflow gets it as this step's output `build`: the health job looks for it on the live site after the deploy.
  *
  * What the releases of the last two weeks served stays served, so a page opened before a deploy finds its own files: the
@@ -42,11 +43,11 @@ export function buildId(html) {
   const refs = Array.from(new Set(Array.from(html.matchAll(REF), (m) => m[3] + (m[4] || '')))).sort();
   return crypto.createHash('sha256').update(refs.join('\n')).digest('hex').slice(0, 12);
 }
+const BUILD = /<meta name="md-build" content="[^"]*">/;
 /** index.html with its build id in <meta name="md-build"> (throws when the tag is not there) */
 export function stampBuild(html, id) {
-  const re = /<meta name="md-build" content="[^"]*">/;
-  if (!re.test(html)) throw new Error('index.html has no <meta name="md-build">');
-  return html.replace(re, () => `<meta name="md-build" content="${id}">`);
+  if (!BUILD.test(html)) throw new Error('index.html has no <meta name="md-build">');
+  return html.replace(BUILD, () => `<meta name="md-build" content="${id}">`);
 }
 /** The references of a page that do not name a file by its content, in words (empty: all do). `hashOf(path)`: the hash of
  *  the file of exactly that name, null when there is none */
@@ -123,6 +124,7 @@ export async function main(argv, { fetchImpl = globalThis.fetch, now = Date.now(
   if (bad.length) { for (const b of bad.slice(0, 20)) console.error('::error::not named by its content: ' + b); return 1; }
   const idx = path.join(dist, 'index.html'), html = fs.readFileSync(idx, 'utf8'), id = buildId(html);
   fs.writeFileSync(idx, stampBuild(html, id));
+  for (const p of pages) { const h = p === idx ? '' : fs.readFileSync(p, 'utf8'); if (BUILD.test(h)) fs.writeFileSync(p, stampBuild(h, id)); }
   log(`named by their content: ${current.size} scripts and stylesheets, in ${changed} of ${pages.length} pages; build ${id}`);
   const kept = site ? await keepPrevious({ dist, site, current, now, fetchImpl, pause }) : { files: {}, said: 'no --site: files of earlier releases are left out' };
   log(kept.said);

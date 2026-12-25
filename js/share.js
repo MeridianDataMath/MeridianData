@@ -7,6 +7,6 @@
   if (!to) return;
   // a slip's link can carry its sharer's referral code (?r=): the slip page puts it on that slip's Meridian buttons
   var r = /[?&]r=([A-Za-z0-9]{4,32})(?:&|$)/.exec(location.search);
-  if (r && /^\/#\/predict\/p\/0x[0-9a-f]{64}$/i.test(to)) to += '?r=' + r[1];
+  if (r && /^\/(?:#\/)?predict\/p\/0x[0-9a-f]{64}$/i.test(to)) to += '?r=' + r[1];
   location.replace(to);
 })();

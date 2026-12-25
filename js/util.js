@@ -24,6 +24,15 @@
     const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(s);
     return !scheme || /^(https?|blob)$/i.test(scheme[1]);
   };
+  /** The address of a page of the site. The code writes '#/path?query' everywhere. The published site has real addresses,
+   *  '/path?query': the deploy gives its pages a <base href="/"> (scripts/build-pages.mjs), which is all that tells them
+   *  apart. A copy opened from a folder or run locally has none and keeps the '#/', which asks nothing of a server.
+   *  U.href: such an address as a link of the site at hand has it; U.here: the one the reader is at, as the code writes it;
+   *  U.link: a whole one, for a message outside the site. Going there: MD.router.go. */
+  U.paged = typeof document !== 'undefined' && !!document.querySelector && !!document.querySelector('base');
+  U.href = (u) => (U.paged && /^#\//.test(u) ? '/' + u.slice(2).replace(/^[\/\\]+/, '') : u);   // (never '//…', another host)
+  U.here = () => (U.paged && !/^#\//.test(location.hash) ? '#' + location.pathname + location.search : location.hash || '#/');
+  U.link = (u) => location.origin + (U.paged ? U.href(u) : location.pathname + u);
   // keys U.h never writes: markup sinks. Untyped upstream JSON can hand an object where a string belongs, and a plain
   // object in the second argument is taken for attributes, so these must not be reachable from it at all
   const NO_KEYS = new Set(['html', 'innerhtml', 'outerhtml', 'srcdoc']);
@@ -39,10 +48,11 @@
       });
     }
     if (attrs && typeof attrs === 'object' && !(attrs instanceof Node) && !Array.isArray(attrs)) {
-      for (const [k, v] of Object.entries(attrs)) {
+      for (let [k, v] of Object.entries(attrs)) {
         if (v == null || v === false) continue;
         const lk = k.toLowerCase();
         if (NO_KEYS.has(lk) || (URL_KEYS.has(lk) && !U.isSafeUrl(v))) continue;
+        if (lk === 'href') v = U.href(v);
         if (k === 'class' || k === 'className') el.className += (el.className ? ' ' : '') + v;
         else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
         else if (k === 'dataset') Object.assign(el.dataset, v);

@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { pick, problems, usage, excludedWallets, MAX_FILES, MAX_AGE, NEAR, NAME } from '../scripts/check-snapshot.mjs';
 import { keepLeaderboard, keepFx } from '../scripts/keep-live.mjs';
-import { versionPage, unversioned, buildId, stampBuild, nameFor, toKeep, main as nameAssets } from '../scripts/version-assets.mjs';
+import { versionPage, unversioned, buildId, stampBuild, nameFor, toKeep, KEEP_MAX, main as nameAssets } from '../scripts/version-assets.mjs';
+import { PAGES } from '../scripts/build-pages.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'md-deploy-'));
 const put = (dir, rel, text) => { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
@@ -301,16 +302,19 @@ test('the workflow: what one step hands to another, and the way back', () => {
   assert.match(step('Scripts and stylesheets named by their content'), /id: assets\n\s+run: node scripts\/version-assets\.mjs --dist dist --site https:\/\/meridian\.thedatahub\.xyz\n/);
   const gateStep = step('Add the Predict snapshot (data/predict.json, bettors/, questions/, slips/)'); assert.match(gateStep, /id: snapshot\n/);
   for (const n of ['build', 'refused']) assert.ok(health.includes(`\${{ needs.deploy.outputs.${n} }}`), n);
-  // the site made smaller once its files are together and before they get their names, the tests once more on that, and
-  // every page opened when nothing changes any more. A version without the two scripts goes out all the same (DEPLOY_REF)
-  const order = ['Assemble the site (dist/)', 'Install the build tools', 'Scripts and stylesheets made smaller', 'Link preview cards', 'Scripts and stylesheets named by their content', 'Every page opens', 'Deploy to Cloudflare'].map(at); assert.deepEqual(order, order.slice().sort((a, b) => a - b));
-  for (const [n, f, then] of [['Scripts and stylesheets made smaller', 'minify', '\n +MD_SCRIPTS=dist node --test "tests/\\*\\.test\\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test "tests/\\*\\.test\\.mjs"'], ['Every page opens', 'check-pages', '']]) { assert.match(step(n), new RegExp(`if \\[ ! -f scripts/${f}\\.mjs \\]; then echo "[^"]+"; exit 0; fi\n +node scripts/${f}\\.mjs --dist dist${then}\n +timeout-minutes: 3\n`)); assert.doesNotMatch(step(n), /continue-on-error/, n); }
+  // the site made smaller once its files are together and before they get their names, the tests once more on that, the
+  // pages' files made of the finished index.html (the site card's version is in it) before the names, and every page opened
+  // when nothing changes any more. A version without one of these scripts goes out all the same (DEPLOY_REF)
+  const order = ['Assemble the site (dist/)', 'Install the build tools', 'Scripts and stylesheets made smaller', 'Link preview cards', 'A file for every page', 'Scripts and stylesheets named by their content', 'Within Cloudflare\'s file limit', 'Every page opens', 'Deploy to Cloudflare'].map(at); assert.deepEqual(order, order.slice().sort((a, b) => a - b));
+  for (const [n, f, then] of [['Scripts and stylesheets made smaller', 'minify', '\n +MD_SCRIPTS=dist node --test "tests/\\*\\.test\\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test "tests/\\*\\.test\\.mjs"'], ['A file for every page', 'build-pages', ''], ['Every page opens', 'check-pages', '']]) { assert.match(step(n), new RegExp(`if \\[ ! -f scripts/${f}\\.mjs \\]; then echo "[^"]+"; exit 0; fi\n +node scripts/${f}\\.mjs --dist dist${then}\n +timeout-minutes: 3\n`)); assert.doesNotMatch(step(n), /continue-on-error/, n); }
   // tests that fail run once more, and only those that fail again stop the run: as GitHub runs the step (bash -e), with a node
   // that fails so many times
   if (spawnSync('bash', ['-c', 'true']).status === 0) for (const n of ['Tests', 'Scripts and stylesheets made smaller']) for (const [fails, status, runs] of [[0, 0, 1], [1, 0, 2], [2, 1, 2]]) {
     const cmd = step(n).slice(step(n).indexOf('run: |\n') + 7).split('\n        timeout-minutes')[0], r = spawnSync('bash', ['-e', '-c', `k=0; node() { case "$*" in --test*) k=$((k+1)); echo "tests run"; [ $k -gt ${fails} ];; esac; }\n` + cmd], { encoding: 'utf8', cwd: root });
     assert.equal(r.status, status, `${n}, ${fails} failed: ${r.stdout}${r.stderr}`); assert.equal(r.stdout.split('tests run').length - 1, runs, n); assert.equal(/::warning::/.test(r.stdout), fails > 0, n);
   }
+  // the link preview cards leave room under the file limit for what the steps after them add: the pages, and scripts of earlier releases
+  const cap = Number(/\nconst FILES_MAX = (\d+);/.exec(fs.readFileSync(path.join(root, 'scripts/build-cards.mjs'), 'utf8'))[1]), stop = Number(/"\$n" -gt (\d+) \]/.exec(step('Within Cloudflare\'s file limit'))[1]); assert.ok(cap + PAGES.length + 2 + KEEP_MAX <= stop, `${cap} and what comes after it, ${stop}`);
   // the accepted snapshot: one folder in all three places, restored before the gate and kept after the deploy, never published
   const kept = /--accepted (\S+)/.exec(gateStep)[1]; assert.match(kept, /^data\/cache\//); assert.ok(step('Assemble the site (dist/)').includes('rm -rf dist/data/cache'));
   for (const n of ['Restore the last accepted Predict snapshot', 'Keep the accepted Predict snapshot']) { assert.ok(step(n).includes(`path: ${kept}\n`), n); assert.match(step(n), /continue-on-error: true/); }

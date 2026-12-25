@@ -5,12 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="md-build" content="dev">
   <title>MeridianDataHub · unofficial Meridian analytics</title>
-  <!-- share links: /a/<address> (perps account), /p/<address> (Predict wallet) and /s/<prediction id> (Predict slip) are
-       static preview pages written at deploy time (scripts/build-cards.mjs); one without a page, or an address in mixed
-       case, lands here instead, as does /predict/p/<id> (Meridian's own slip path, with the domain swapped); any other
-       path is the page of that name (/predict/questions → #/predict/questions; one that does not exist says so), except
-       where this file is opened from a folder -->
-  <script>(function () { var p = location.pathname, m = /^\/(a|p)\/(0x[0-9a-fA-F]{40})\/?$/.exec(p), s = /^\/(?:predict\/p|s)\/(0x[0-9a-fA-F]{64})\/?$/.exec(p); if (m) location.replace('/#/' + (m[1] === 'a' ? 'account' : 'predict/bettor') + '?address=' + m[2].toLowerCase()); else if (s) { var r = /[?&]r=([A-Za-z0-9]{4,32})(?:&|$)/.exec(location.search); location.replace('/#/predict/p/' + s[1].toLowerCase() + (r ? '?r=' + r[1] : '')); } else if (location.protocol !== 'file:' && p !== '/' && p !== '/index.html') location.replace('/#' + (p.replace(/\/+$/, '') || '/') + location.search); })();</script>
+  <!-- the address, before anything is asked for. The pages of the published site have real ones (/leaderboard): the deploy
+       writes a file for each, with a <base> in it (scripts/build-pages.mjs). An old link's /#/leaderboard becomes that, with
+       no request more, and so does a share link without a preview page of its own (scripts/build-cards.mjs), or with its
+       address in mixed case: /a/<address> (perps account), /p/<address> (Predict wallet) and /s/<prediction id> (Predict
+       slip), as well as /predict/p/<id>, Meridian's own slip path with the domain swapped. Without the <base> they all lead
+       behind the '#', as does any other path, the page of that name (/predict/questions), except where this file is opened
+       from a folder -->
+  <script>(function () {
+    var p = location.pathname, real = document.querySelector('base'), to = '', m;
+    if (real && /^#\//.test(location.hash)) to = location.hash.slice(1);
+    else if ((m = /^\/(a|p)\/(0x[0-9a-fA-F]{40})\/?$/.exec(p))) to = (m[1] === 'a' ? '/account' : '/predict/bettor') + '?address=' + m[2].toLowerCase();
+    else if ((m = /^\/(?:predict\/p|s)\/(0x[0-9a-fA-F]{64})\/?$/.exec(p))) { to = '/predict/p/' + m[1].toLowerCase(); if ((m = /[?&]r=([A-Za-z0-9]{4,32})(?:&|$)/.exec(location.search))) to += '?r=' + m[1]; }
+    else if (!real && location.protocol !== 'file:' && p !== '/' && p !== '/index.html') to = (p.replace(/\/+$/, '') || '/') + location.search;
+    if (to && real) history.replaceState(history.state, '', to.replace(/^[\/\\]+/, '/')); else if (to) location.replace('/#' + to);
+  })();</script>
   <!-- a script or stylesheet of the page that does not come (for some seconds after a deploy a part of the network can be
        without it, or the connection dropped): the page loads itself again after 2, 5, 10 and 20 seconds, then says so -->
   <script>(function () {
@@ -30,7 +39,7 @@
        soon as the groups are read, right behind the page's other files: the first page of a visit waits no round trip
        longer. js/router.js (MD.need) takes them from here and runs them -->
   <script>document.addEventListener('readystatechange', function () {
-    var m = /^#\/([a-z]+)([\/?]|$)/.exec(location.hash), t = m && document.getElementById('lazy-' + m[1]);
+    var m = /^#?\/([a-z]+)([\/?]|$)/.exec(location.hash || location.pathname), t = m && document.getElementById('lazy-' + m[1]);
     if (document.readyState !== 'interactive' || !t || !t.content || location.protocol === 'file:') return;
     window.MD = { asked: {} };
     t.content.querySelectorAll('script').forEach(function (s) { var u = s.getAttribute('src'); MD.asked[u] = fetch(u, { priority: 'low' }); });

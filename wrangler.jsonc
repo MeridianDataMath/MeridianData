@@ -1,7 +1,10 @@
 // Cloudflare Worker with static assets — deployed by the GitHub Action (`wrangler deploy`).
-// Everything in dist/ is served as-is and _headers applies; only a request without a file reaches the Worker's code
-// (worker/site.js), which answers a missing file with a real 404 and the address of a page with index.html. A browser opening
-// such an address gets index.html without it (not_found_handling, for navigations, from compatibility date 2025-04-01 on).
+// Everything in dist/ is served as-is and _headers applies: /leaderboard is leaderboard.html, and /leaderboard/ or
+// /leaderboard.html leads there (html_handling). Only a request without a file reaches the Worker's code (worker/site.js),
+// which answers a missing file with a plain 404 and the address of an account, a wallet or a slip with that page; what is
+// no page at all gets 404.html, with status 404 (not_found_handling). The compatibility flag is what lets the Worker see
+// an address a browser opens: without it, Cloudflare answers a navigation without a file with 404.html by itself
+// (from compatibility date 2025-04-01 on), the page of a slip included.
 // The site is served only on its custom domain (meridian.thedatahub.xyz, attached in the dashboard). wrangler treats a
 // missing workers_dev / preview_urls as "turn them on" at every deploy, so both are switched off here explicitly: each
 // deploy now keeps the *.workers.dev address and the per-version preview URLs disabled.
@@ -9,12 +12,13 @@
   "name": "meridiandatahub",
   "main": "worker/site.js",
   "compatibility_date": "2025-06-01",
+  "compatibility_flags": ["assets_navigation_has_no_effect"],
   "workers_dev": false,
   "preview_urls": false,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "404-page"
   }
 }

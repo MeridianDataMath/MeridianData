@@ -281,10 +281,10 @@
     a.msg = AL.describe(a);
     s.history.unshift(a); if (s.history.length > 200) s.history.length = 200;
     AL.save();
-    const url = location.origin + location.pathname + U.accountUrl(l.address, l.sid);
+    const url = U.link(U.accountUrl(l.address, l.sid));
     U.toast(a.msg);
     if (s.browser && AL.pageNotifications() && Notification.permission === 'granted') {
-      try { const n = new Notification(a.kind === 'liq' ? 'Leader liquidated' : 'Leader ' + VERB[a.kind].split(' ')[0], { body: a.msg, tag: a.id }); n.onclick = () => { window.focus(); location.hash = U.accountUrl(l.address, l.sid).slice(1); n.close(); }; }
+      try { const n = new Notification(a.kind === 'liq' ? 'Leader liquidated' : 'Leader ' + VERB[a.kind].split(' ')[0], { body: a.msg, tag: a.id }); n.onclick = () => { window.focus(); MD.router.go(U.accountUrl(l.address, l.sid)); n.close(); }; }
       catch (_) { s.notifyBroken = true; AL.save(); U.emit('alerts'); }   // a browser that refuses a page's notification: the card then says so
     }
     if (s.ntfy && s.ntfy.topic) AL.push(a, url).then(() => { if (AL.state().ntfy.lastError) { AL.state().ntfy.lastError = null; AL.save(); } }).catch((e) => { AL.state().ntfy.lastError = { t: Date.now(), msg: e.message }; AL.save(); });   // (another tab may have written meanwhile)
@@ -333,7 +333,7 @@
   AL.test = async () => {
     const s = AL.state(); if (!s.ntfy.topic) throw new Error('No topic set');
     const weak = AL.topicWarning(s.ntfy.topic);   // the one message sure to be read on the phone, so the warning rides along
-    return AL.push({ kind: 'open', msg: 'MeridianDataHub leader alerts are set up on this device.' + (weak ? ' Careful: ' + weak + '. Anyone who knows the topic can read these alerts and post fake ones; switch to a long random one.' : ''), name: '' }, location.origin + location.pathname + '#/copytrade');
+    return AL.push({ kind: 'open', msg: 'MeridianDataHub leader alerts are set up on this device.' + (weak ? ' Careful: ' + weak + '. Anyone who knows the topic can read these alerts and post fake ones; switch to a long random one.' : ''), name: '' }, U.link('#/copytrade'));
   };
   AL.askPermission = async () => { if (!('Notification' in window)) return 'unsupported'; if (Notification.permission === 'granted') return 'granted'; try { return await Notification.requestPermission(); } catch (_) { return Notification.permission; } };
   AL.clearHistory = () => { AL.state().history = []; AL.save(); };

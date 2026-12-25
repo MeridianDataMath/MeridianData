@@ -526,10 +526,10 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .hero .quick .chipbtn .n { color: var(--text-3); white-space: pre; }   /* a section's live figure beside its name */
 /* one still to come has its place already: the buttons went on to a second row as the figures came, and the page under them jumped */
 .hero .quick .chipbtn .n:empty::after { visibility: hidden; }
-.hero .quick [href="#/dashboard"] .n:empty::after { content: ' · 16 markets'; }
-.hero .quick [href="#/leaderboard"] .n:empty::after { content: ' · 540 accounts'; }
-.hero .quick [href="#/predict"] .n:empty::after { content: ' · $20.0K wagered in 7 days'; }
-.hero .quick [href="#/copytrade"] .n:empty::after { content: ' · 7 copyable'; }
+.hero .quick [href$="/dashboard"] .n:empty::after { content: ' · 16 markets'; }
+.hero .quick [href$="/leaderboard"] .n:empty::after { content: ' · 540 accounts'; }
+.hero .quick [href$="/predict"] .n:empty::after { content: ' · $20.0K wagered in 7 days'; }
+.hero .quick [href$="/copytrade"] .n:empty::after { content: ' · 7 copyable'; }
 .hero .quick button.chipbtn { font-family: inherit; line-height: inherit; }
 .hero .quick .chipbtn.icon { padding: 5px 8px; }
 /* the shortcuts (favorites, recent searches) sit right under the search; nothing shows on a first visit */

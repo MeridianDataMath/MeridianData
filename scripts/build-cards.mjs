@@ -22,12 +22,12 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { makeCards, SITE, siteCardVersion } from './cards.mjs';
+import { makeCards, SITE, siteCardVersion, shareTarget } from './cards.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const opt = (n, d) => (args.includes('--' + n) ? args[args.indexOf('--' + n) + 1] : d);
-const dist = path.resolve(opt('dist', root));
+const dist = path.resolve(opt('dist', root)), local = dist === root;   // (no --dist: the cards of the site run locally)
 const site = opt('site', SITE);
 const only = opt('only', null);   // testing: render just this address or prediction id (and the site card)
 const jobs = Math.max(1, Math.min(16, Math.floor(Number(opt('jobs', 1))) || 1));
@@ -36,11 +36,12 @@ const deadline = opt('deadline', null) ? Number(opt('deadline')) * 1000 : Infini
 // rows in the same order (and judge slips at the same --now), so between them every card is made once
 const [shardI, shardN] = (opt('shard', '0/1').split('/').map(Number));
 const now = Number(opt('now', Date.now()));
-// Cloudflare takes 20,000 files a version: the cards (two files each, the site card one) get what the rest of dist leaves
-// under 19,500, counted once before any card (the parent passes it to its shards). A busier exchange then leaves out the
-// last cards (slips, the oldest first) instead of failing every deploy at the file count. Not counted for the repo itself
-// (no --dist): its own files are no deploy
-const FILES_MAX = 19500;
+// Cloudflare takes 20,000 files a version, and the deploy stops at 19,500: the cards (two files each, the site card one) get
+// what the rest of dist leaves under 18,900, counted once before any card (the parent passes it to its shards). The steps
+// after this one add up to 517: a file for each page (build-pages.mjs) and the scripts of earlier releases (version-
+// assets.mjs). A busier exchange then leaves out the last cards (slips, the oldest first) instead of failing every deploy at
+// the file count. Not counted for the repo itself (no --dist): its own files are no deploy
+const FILES_MAX = 18900;
 const countFiles = (d) => { let k = 0; const walk = (p) => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(p, e.name)); else k++; } }; try { walk(d); } catch (_) {} return k; };
 const maxCards = opt('max-cards', null) != null ? Number(opt('max-cards')) : dist === root ? Infinity : Math.max(0, Math.floor((FILES_MAX - countFiles(dist) - 1) / 2));
 
@@ -106,7 +107,7 @@ if (lb && Array.isArray(lb.rows)) {
     const ok = each('account', a, () => {
       const image = card(`cards/a/${a}.png`, K.accountSvg(r)); if (!image) return false;
       const text = K.accountText(r);
-      write(`a/${a}.html`, K.sharePage({ kind: 'a', address: a, title: text.title, description: text.description, image, target: `/#/account?address=${a}&sub=${encodeURIComponent(r.sid)}` }));
+      write(`a/${a}.html`, K.sharePage({ kind: 'a', address: a, title: text.title, description: text.description, image, target: shareTarget('a', a, { sub: r.sid, local }) }));
       return true;
     });
     if (ok) accounts++;
@@ -131,7 +132,7 @@ if (pr && pr.agg) {
       const file = both.has(a) ? null : readJson(path.join(dist, 'data', 'bettors', a + '.json'));
       const image = card(`cards/p/${a}.png`, K.walletSvg(Object.assign({}, r, { address: a }), file, isMaker)); if (!image) return false;
       const text = K.walletText(r, isMaker);
-      write(`p/${a}.html`, K.sharePage({ kind: 'p', address: a, title: text.title, description: text.description, image, target: `/#/predict/bettor?address=${a}` }));
+      write(`p/${a}.html`, K.sharePage({ kind: 'p', address: a, title: text.title, description: text.description, image, target: shareTarget('p', a, { local }) }));
       return true;
     });
     if (ok) wallets++;
@@ -162,7 +163,7 @@ if (fs.existsSync(slipDir)) {
     const ok = each('slip', id, () => {
       const image = card(`cards/s/${id}.png`, K.slipSvg(s, { now })); if (!image) return false;
       const text = K.slipText(s, now);
-      write(`s/${id}.html`, K.sharePage({ kind: 's', id, title: text.title, description: text.description, image, target: `/#/predict/p/${id}` }));
+      write(`s/${id}.html`, K.sharePage({ kind: 's', id, title: text.title, description: text.description, image, target: shareTarget('s', id, { local }) }));
       return true;
     });
     if (ok) slips++;

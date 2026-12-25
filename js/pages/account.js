@@ -246,7 +246,7 @@
       // fell back to the last account seen in this browser without a word)
       let seg = (route.path.split('/')[2] || '').trim(); try { seg = decodeURIComponent(seg); } catch (_) {}
       if (seg && !route.params.address) {
-        if (U.isAddress(seg)) { location.replace(U.accountUrl(seg.toLowerCase(), route.params.sub)); return; }
+        if (U.isAddress(seg)) { MD.router.go(U.accountUrl(seg.toLowerCase(), route.params.sub), { replace: true }); return; }
         U.replace(page, h('div.card', h('div.error', 'Invalid address. Enter a 0x wallet address (40 hex characters) or a subaccount ID.'))); return;
       }
       let addr = (route.params.address || '').trim().toLowerCase();
@@ -254,7 +254,7 @@
       if (!addr && !subParam) {
         // nothing asked for: reopen the last account seen in this browser, else offer a way to pick one
         const last = U.storage.get('md.lastAccount', null);
-        if (last && U.isAddress(last.address) && !U.isExcluded(last.address)) { location.replace(U.accountUrl(last.address, last.sub)); return; }
+        if (last && U.isAddress(last.address) && !U.isExcluded(last.address)) { MD.router.go(U.accountUrl(last.address, last.sub), { replace: true }); return; }
         U.replace(page, pickAccountCard());
         return;
       }
@@ -1296,7 +1296,7 @@
     const r = Object.assign({}, r0);
     if (r.via && U.isExcluded(r.via)) { r.via = null; r.address = st.addr; }
     if (r.also && U.isExcluded(r.also)) r.also = null;
-    openBtn.href = '#/predict/bettor?address=' + encodeURIComponent(r.address);
+    openBtn.href = U.href('#/predict/bettor?address=' + encodeURIComponent(r.address));
     if (r.error) U.replace(who, h('span.small', { style: { color: 'var(--amber)' } }, 'Could not look up this account\'s Predict wallet (the Robinhood Chain RPC did not answer): showing predictions placed from the address itself.'));
     else if (r.via) U.replace(who, 'Predict wallet ', h('a.addr', { href: '#/predict/bettor?address=' + r.via, title: r.via }, U.shortAddr(r.via, 6)), U.copyBtn(r.via), ' · the smart account this address controls; the Meridian app places its predictions from it',
       r.also ? h('span', { style: { color: 'var(--amber)' } }, ' · the address itself has predictions of its own too: ', h('a.addr', { href: '#/predict/bettor?address=' + r.also, title: r.also }, U.shortAddr(r.also, 4))) : null);

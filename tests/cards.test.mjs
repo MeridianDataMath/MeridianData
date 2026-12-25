@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { load, root } from './_load.mjs';
-import { makeCards, esc, siteCardVersion } from '../scripts/cards.mjs';
+import { makeCards, esc, siteCardVersion, shareTarget } from '../scripts/cards.mjs';
 
 const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js']);
 const K = makeCards({ U: MD.util, P: MD.predict, site: 'https://example.test' });
@@ -145,6 +145,13 @@ test('the share page carries the card for unfurlers and sends people on to the p
   assert.throws(() => K.sharePage({ kind: 'a', address: 'x"><script>', title: 't', description: 'd', image: 'i', target: '/' }));
 });
 
+test('a share page sends people to the real address of the page; made for the site run locally, behind the #', () => {
+  for (const [kind, id, sub, to] of [['a', A1, 's 1', '/account?address=' + A1 + '&sub=s%201'], ['a', A1, undefined, '/account?address=' + A1], ['p', A1, undefined, '/predict/bettor?address=' + A1], ['s', '0x' + 'c'.repeat(64), undefined, '/predict/p/0x' + 'c'.repeat(64)]]) {
+    assert.equal(shareTarget(kind, id, { sub }), to); assert.equal(shareTarget(kind, id, { sub, local: true }), '/#' + to);
+  }
+  const src = fs.readFileSync(path.join(root, 'scripts/build-cards.mjs'), 'utf8'); assert.equal((src.match(/target: shareTarget\(/g) || []).length, 3); assert.equal((src.match(/target: /g) || []).length, 3, 'each of the three kinds of share page');
+});
+
 test('the CSP in _headers allows index.html\'s inline scripts by their hashes, and nothing else inline', () => {
   const lines = fs.readFileSync(path.join(root, '_headers'), 'utf8').split(/\r?\n/);
   const block = lines.slice(lines.indexOf('/*') + 1); const end = block.findIndex((l) => /^\S/.test(l) && !l.startsWith('#'));
@@ -153,12 +160,12 @@ test('the CSP in _headers allows index.html\'s inline scripts by their hashes, a
   const dir = Object.fromEntries(csp[0].split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
   const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g, '\n');   // (a browser reads every line end as \n, also in a Windows checkout)
   const inline = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${crypto.createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
-  assert.equal(inline.length, 3, 'the share links\' redirect, the reload when a file of the page did not come, and the early request for the opened page\'s own scripts');
+  assert.equal(inline.length, 3, 'the page\'s address, the reload when a file of the page did not come, and the early request for the opened page\'s own scripts');
   assert.deepEqual(dir['script-src'], ["'self'", ...inline], 'script-src carries the hashes of the inline scripts as they are now');
   assert.deepEqual(dir['style-src'], ["'self'"]);
   assert.doesNotMatch(csp[0], /unsafe-inline|unsafe-eval/);
   assert.doesNotMatch(index, /\sstyle=|\son[a-z]+=/i, 'no inline style or handler in index.html');
-  assert.deepEqual(dir['object-src'], ["'none'"]); assert.deepEqual(dir['base-uri'], ["'none'"]);
+  assert.deepEqual(dir['object-src'], ["'none'"]); assert.deepEqual(dir['base-uri'], ["'self'"]);   // (the published pages' <base href="/">, scripts/build-pages.mjs)
   // every host the Tax center's rates and USDe price read from the page is named, not only allowed by 'https:'
   // (Start-MeridianData.ps1 reads this same /* block from _headers when it starts, so the local copy sends it too)
   const hosts = [...new Set([...fs.readFileSync(path.join(root, 'js/tax/fx.js'), 'utf8').matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => 'https://' + m[1]))];
@@ -299,10 +306,18 @@ test('a slip\'s share page lives at /s/<prediction id> and opens the slip page',
   assert.throws(() => K.sharePage({ kind: 's', id: ID.toUpperCase().replace('0X', '0x') + '"', title: 't', description: 'd', image: 'i', target: '/' }));
 });
 
+// index.html's first script. base: with real addresses, as the deploy publishes the page; what it does then is no request more
+const firstScript = (base) => {
+  const code = /<script>([\s\S]*?)<\/script>/.exec(fs.readFileSync(path.join(root, 'index.html'), 'utf8'))[1];
+  return (pathname, search = '', protocol = 'https:', hash = '') => {
+    let to = null; const no = () => { throw new Error(base ? 'a request more' : 'an address the server does not know'); };
+    new Function('location', 'document', 'history', code)({ pathname, search, protocol, hash, replace: base ? no : (u) => { to = u; } }, { querySelector: (q) => (q === 'base' && base ? {} : null) }, { state: { i: 7 }, replaceState: base ? (s, _, u) => { assert.deepEqual(s, { i: 7 }); to = u; } : no });
+    return to;
+  };
+};
+
 test('index.html sends /a/, /p/, /s/ and /predict/p/ paths on to their hash routes, and any other path to its page', () => {
-  const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  const code = /<script>([\s\S]*?)<\/script>/.exec(index)[1];
-  const go = (pathname, search = '', protocol = 'https:') => { let to = null; new Function('location', code)({ pathname, search, protocol, replace: (u) => { to = u; } }); return to; };
+  const go = firstScript(false);
   assert.equal(go('/a/' + A1.toUpperCase().replace('0X', '0x')), '/#/account?address=' + A1);
   assert.equal(go('/p/' + A1), '/#/predict/bettor?address=' + A1);
   assert.equal(go('/s/' + ID), '/#/predict/p/' + ID);
@@ -320,6 +335,17 @@ test('index.html sends /a/, /p/, /s/ and /predict/p/ paths on to their hash rout
   assert.equal(go('/s/' + ID, '?r=%22%3E%3Cscript'), '/#/predict/p/' + ID); assert.equal(go('/s/' + ID, '?r=ab'), '/#/predict/p/' + ID);
 });
 
+test('on the published site index.html makes the real address of an old #/ link and of a share link without a page, with no request more', () => {
+  const go = firstScript(true), old = (hash, pathname = '/') => go(pathname, '', 'https:', hash);
+  assert.equal(old('#/leaderboard?interval=7d&page=2'), '/leaderboard?interval=7d&page=2'); assert.equal(old('#/'), '/'); assert.equal(old('#/account?address=' + A1 + '&sub=s1', '/index.html'), '/account?address=' + A1 + '&sub=s1');
+  assert.equal(old('#/predict/p/' + ID), '/predict/p/' + ID); assert.equal(old('#/tax', '/leaderboard'), '/tax', 'also behind another page\'s address');
+  for (const x of ['#//evil.test/a', '#/\\evil.test/a', '#///evil.test/a']) assert.equal(old(x), '/evil.test/a', 'never another host: ' + x);
+  assert.equal(go('/a/' + A1.toUpperCase().replace('0X', '0x')), '/account?address=' + A1); assert.equal(go('/p/' + A1 + '/'), '/predict/bettor?address=' + A1);
+  assert.equal(go('/s/' + ID, '?r=K7Q2LMNP9RTA'), '/predict/p/' + ID + '?r=K7Q2LMNP9RTA'); assert.equal(go('/s/' + ID, '?r=%22%3E%3Cscript'), '/predict/p/' + ID); assert.equal(go('/predict/p/' + ID.toUpperCase().replace('0X', '0x') + '/', '?x=1&r=AB12'), '/predict/p/' + ID + '?r=AB12');
+  // a page at its own address stays there, with what is behind it; so does an anchor in the page
+  for (const p of ['/', '/leaderboard', '/predict/questions', '/nothing/here', '/s/0x12']) { assert.equal(go(p), null, p); assert.equal(go(p, '?interval=7d'), null, p); assert.equal(old('#main', p), null, p); }
+});
+
 test('the share page (js/share.js) sends people on, a slip with its sharer\'s referral code', () => {
   const code = fs.readFileSync(path.join(root, 'js/share.js'), 'utf8');
   const go = (href, search = '') => { let to = null; new Function('document', 'location', code)({ getElementById: () => ({ getAttribute: () => href }) }, { search, replace: (u) => { to = u; } }); return to; };
@@ -327,6 +353,7 @@ test('the share page (js/share.js) sends people on, a slip with its sharer\'s re
   assert.equal(go('/#/predict/p/' + ID, '?r=K7Q2LMNP9RTA'), '/#/predict/p/' + ID + '?r=K7Q2LMNP9RTA');
   assert.equal(go('/#/predict/p/' + ID, '?r=bad!code'), '/#/predict/p/' + ID, 'only letters and digits');
   assert.equal(go('/#/account?address=' + A1 + '&sub=s1', '?r=K7Q2LMNP9RTA'), '/#/account?address=' + A1 + '&sub=s1', 'an account link keeps no code');
+  assert.equal(go('/predict/p/' + ID, '?r=K7Q2LMNP9RTA'), '/predict/p/' + ID + '?r=K7Q2LMNP9RTA'); assert.equal(go('/account?address=' + A1, '?r=K7Q2LMNP9RTA'), '/account?address=' + A1);
   assert.equal(go(null), null);
 });
 

@@ -12,3 +12,6 @@ const cards = globalThis.MD.cards;   // kept here, so a later loader replacing M
 export const { W, H, SITE, esc, siteCardVersion } = cards;
 /** makeCards({ U, P, site }) → the builders (see js/cards.js). */
 export const makeCards = (o) => cards.make(o);
+/** Where a share page sends people on to: an account (kind a, its subaccount `sub`), a Predict wallet (p) or a slip (s). The
+ *  deploy's pages have real addresses (scripts/build-pages.mjs); `local`: the site run locally keeps them behind the '#'. */
+export const shareTarget = (kind, id, { sub, local } = {}) => (local ? '/#' : '') + (kind === 's' ? '/predict/p/' + id : (kind === 'a' ? '/account' : '/predict/bettor') + '?address=' + id + (sub ? '&sub=' + encodeURIComponent(sub) : ''));

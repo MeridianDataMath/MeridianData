@@ -33,7 +33,8 @@ directly to Meridian's public APIs, which allow cross-origin requests:
   Content-Security-Policy included, so a violation shows up locally first.
 * Or just open `index.html` directly in a browser — it works from `file://` too.
 * Or copy the folder to any static host (GitHub Pages, Cloudflare Pages, S3, nginx…).
-  There is nothing to configure; routing is hash-based (`#/leaderboard`).
+  There is nothing to configure: such a copy keeps the addresses of its pages behind a `#` (`#/leaderboard`), so the
+  host needs to know only `index.html`. The published site has real ones (*An address for every page*, below).
 
 ## Publish it
 
@@ -57,8 +58,9 @@ deploy fails the run, which GitHub mails, when something is wrong with the live 
   been carried from earlier builds for that long;
 - the Cloudflare timer has not dispatched a deploy for 75 minutes;
 - after a deploy: the site is not the one just deployed (`index.html` with this run's build id,
-  `js/app.js` as JavaScript, the data files as JSON, with a minute for Cloudflare's edge), or the
-  deploy refused the newest Predict snapshot (below).
+  `js/app.js` as JavaScript, `/leaderboard` with a page of its own, a wrong address as a 404, the
+  data files as JSON, with a minute for Cloudflare's edge), or the deploy refused the newest Predict
+  snapshot (below).
 
 Each problem is told when it is first seen, again after six hours, then once a day while it lasts;
 the runs between log a warning and stay green, as GitHub mails every red run and 48 mails a day would
@@ -82,14 +84,34 @@ other scripts (the third inline script in `index.html`), the rest two seconds af
 the other, so the next page opens at once. A browser set to save data, or on a 2g line, loads a group only when it is needed.
 
 **Every page is opened before it goes out.** `scripts/check-pages.mjs` serves the finished `dist/` the way the host does and
-opens each page of the site in the Chrome of GitHub's runner, about half a minute in all. An error nobody caught, a script,
-stylesheet or font that does not load, something the Content-Security-Policy stops or a page that stays empty fails the run,
+opens each page of the site at its address, with a few old links and a wrong address, in the Chrome of GitHub's runner,
+about half a minute in all. An error nobody caught, a script, stylesheet or font that does not load, something the
+Content-Security-Policy stops, a page that stays empty or one that comes with the wrong status fails the run,
 with the page and the cause in its message, and the live site stays as it is. No other server is asked: Meridian's may be
 slow or down without holding up a deploy. A runner without Chrome only gets a warning. Locally:
 `node scripts/check-pages.mjs --dist <folder>` (`--only predict` for the pages with that word in their address).
 
+**An address for every page.** The published site has `/leaderboard`, `/predict/bettors` or `/account?address=0x…`, which
+search engines and link previews can read. `scripts/build-pages.mjs` makes a file of `index.html` for each page, after the
+cards: `dist/leaderboard.html` is what Cloudflare serves at `/leaderboard`, with that page's title, description and address
+and a sentence for readers without JavaScript. Its list (`PAGES`) is where a new page is entered; the page check goes by it
+too. The same step writes `404.html` (what is no page is answered with status 404 and *There is no page at this address*;
+for a mistyped id the account's or the slip's page says what is wrong with it) and `sitemap.xml`, which `robots.txt` names.
+* **One form in the code.** Links are written `#/path?query` everywhere. The published pages have a `<base href="/">`,
+  and that is all the scripts go by: with it `U.href`, `U.here` and `U.link` (`js/util.js`) and the router
+  (`MD.router.go`) use real addresses, and a plain click on a link changes the page without loading the site again.
+  Without it, in a copy run locally, the `#/` stays.
+* **Old links keep working.** `/#/leaderboard?interval=7d` becomes `/leaderboard?interval=7d` before anything is asked for
+  (the first inline script in `index.html`), without a further request, also when it is typed into an open page.
+* **An account, a wallet or a slip** is not for search engines: its page's file gives the address without it, and the router
+  adds `noindex`. It also takes the canonical link out of the page while another address is shown, since a phone's *Share*
+  sends that link instead of the address bar's and would lose the account.
+* **Around a deploy.** For under a minute a part of Cloudflare's network still has the version before. One without these
+  addresses answers them with its only page, which goes on to the same page behind the `#`; an older version put back with
+  `DEPLOY_REF` does the same. A page left open keeps the addresses it came with until it is loaded again.
+
 **Names made of the content.** The deploy names every script and stylesheet by what is in it
-(`js/app.js` → `js/app.<hash>.js`, `scripts/version-assets.mjs`, after the cards) and points every page to
+(`js/app.js` → `js/app.<hash>.js`, `scripts/version-assets.mjs`, after the pages' files) and points every page to
 those names; a page that asks for one otherwise fails the run. One name is one content for good, so `_headers`
 lets browsers keep `js/`, `css/` and `vendor/` a year without asking again. For some seconds after a deploy
 one part of Cloudflare's network already has the new page while another still lacks its new files:
@@ -101,14 +123,16 @@ one part of Cloudflare's network already has the new page while another still la
   with the last time a release used them, and each deploy takes them over from there, checking that the content is
   what the name says. So a page opened before a deploy finds its own files.
 
-`index.html` also carries the deploy's build id (`<meta name="md-build">`): a page open for more than ten
+Every page also carries the deploy's build id (`<meta name="md-build">`): one open for more than ten
 minutes compares it with the live one before it loads a part on demand, any page after such a load failed, and
 reloads when they differ.
 
 * **Cloudflare** (recommended; works from a **private** repo, free): a Worker with static assets
   named `meridiandatahub` (`wrangler.jsonc`). Its few lines of code (`worker/site.js`) run only for a
-  request without a file: a missing script or data file is a 404 that nobody keeps, the address of a
-  page gets `index.html`. Create it once in the dashboard (Workers & Pages →
+  request without a file: a missing script or data file is a 404 that nobody keeps, the address of one
+  account, wallet or slip (`/predict/p/0x…`, a share link without a preview page) gets the file of its
+  page, any other the 404 page. (The free plan has 100,000 such requests a day. Past them these few
+  fail until the next day; pages, scripts and data have no limit.) Create it once in the dashboard (Workers & Pages →
   Create → *Upload assets*, upload the site folder without `.git` and `data/bettors`), create an
   API token, and add two repository secrets: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
   The token needs no more than a custom token with *Account → Workers Scripts → Edit*, for this
@@ -156,9 +180,9 @@ How the workflow keeps the Cloudflare token safe:
 The Predict snapshot is produced on a home connection, the Mac mini's kit (see the Predict
 section below), whichever host is used.
 `_headers` sets cache and security headers on Cloudflare, including a Content-Security-Policy:
-- Scripts may come only from the site itself, plus `index.html`'s three inline scripts, each allowed by
-  its sha256. Recompute a hash when its script changes; `tests/cards.test.mjs` fails when they
-  disagree.
+- Scripts may come only from the site itself, plus `index.html`'s three inline scripts (the other
+  pages' files have the same), each allowed by its sha256. Recompute a hash when its script changes;
+  `tests/cards.test.mjs` fails when they disagree.
 - `connect-src` lists the APIs the site calls (the Tax center's rate and USDe price fallbacks, frankfurter.dev and
   DefiLlama's coins.llama.fi, included; `tests/cards.test.mjs` checks every host `js/tax/fx.js` calls is named), and no
   other: no bare `https:`, which would let an injected script send anything anywhere. So the page's own phone pushes go
@@ -207,7 +231,7 @@ read, windows on the exchange's clock and the snapshot build's kept funding wind
 WebSocket client against a stand-in server (`stream`: subscribing again after a drop, the growing wait
 when a server accepts and closes, a connection whose other end is gone, closing for good), the leader alerts (`alerts`, `alerts-gap`: what
 changed while nothing was listening), the clock's measurement and what the search box makes of its
-input (`app`), Home and Favorites on a stand-in page (`pages`, with `tests/_dom.mjs`: failed reads, the
+input (`app`), the pages' addresses in both forms, with old links, clicks, Back and Forward (`addresses`), Home and Favorites on a stand-in page (`pages`, with `tests/_dom.mjs`: failed reads, the
 minute's refresh, a star changed in another tab), every page of the site opened there with reads that fail in each
 way or answer with nothing (`smoke`: no page throws, each says so, no figure stands where none was read), every member of the global `MD` that a script uses
 against what the scripts define (`names`: a mistyped or half-renamed function stops the deploy, and so does the use of
@@ -221,7 +245,8 @@ and the deploy-time rate builder (`fx-build`: parsers and checks on answers capt
 the ECB, NBP, the Bank of Canada and DefiLlama's USDe price, in `tests/fixtures/fx/`), the
 deploy's own scripts (`deploy`: the Predict snapshot gate and the accepted copy it falls back to,
 the files kept from the live site when a build fails, what the workflow's steps hand each other;
-`deploy-health`: what the health job counts as a problem and when it tells it; `timer`: the
+`deploy-health`: what the health job counts as a problem and when it tells it; `page-files`: the
+pages' files, the 404 page and the sitemap; `site-worker`: what an address without a file gets; `timer`: the
 Cloudflare timer against a stand-in GitHub; `build-limits`: the time limits of the Predict build; `build-predict` and
 `build-perps`: whole builds against a stand-in exchange that lists too few predictions, refuses parts or leaves out a
 field; `bet-prices`: the source's price at a bet against stand-ins of Polymarket and Kalshi, and a lost price cache against a published snapshot), and its per-fill core
@@ -301,9 +326,9 @@ settled in the same second have no order between them), a market maker's one per
 history, and is thinned to 90 points that always
 keep its high and low, so the card's *peak* tag is the real one.
 
-**Share links with preview cards.** Link unfurlers (Discord, X, Telegram, Slack…) never see the
-part of a URL after `#`, where the site's routes live, so a pasted `#/account?…` link showed only
-the site's generic preview. The deploy workflow therefore runs `scripts/build-cards.mjs` after
+**Share links with preview cards.** Link unfurlers (Discord, X, Telegram, Slack…) run no scripts, so a
+pasted `/account?address=0x…` link shows them the same page for every account (and an old
+`#/account?…` one the home page: they never see what is after a `#`). The deploy workflow therefore runs `scripts/build-cards.mjs` after
 assembling `dist/`: for every perps account on the leaderboard and every Predict bettor and
 market maker in the snapshot it renders a 1200×630 PNG card (headline PnL and ROI, the all-time
 PnL line, record / win rate / volume and the like; artwork in `js/cards.js`, the same card as
@@ -324,10 +349,8 @@ the dialog's word for the profit). Cards are made for every open slip, every sli
 last 7 days, the wins of the last 30 days and every big win (net PnL over $500, the bettor's own
 where it sold its tokens). The Share button on a slip opens a dialog
 that draws the same card in the browser (download, copy or share the image, post on X, copy the
-link). A wallet or slip without a page yet, or an address in mixed case, falls through to
-`index.html`, whose first script sends `/a/…`, `/p/…` and `/s/…` paths on to the hash route, and any other
-path to the page of that name (`/predict/questions` → `#/predict/questions`; one that does not exist shows the
-not-found page).
+link). A wallet or slip without a preview page yet, or an address in mixed case, gets the site's own page
+(`worker/site.js`), whose first script puts the address in order: `/a/0x…` becomes `/account?address=0x…`.
 `cards/site.png` is the card of the
 home page and of every other link. Rendering is deterministic and each image URL carries
 `?v=<hash of the card>`, so an unchanged card is not uploaded again and an unfurler that cached
@@ -337,8 +360,9 @@ fails, the site deploys without cards and share links fall back to the site card
 about 0.1 s of one core and there are a couple of thousand, so the step runs one process per core
 (`--jobs`) and starts no card after minute 11 of the job (`--deadline`), leaving the page check and the deploy room in
 the 15-minute limit; slips come last, the oldest first. The cards also get only what the rest of
-`dist/` leaves under 19,500 files (two files a card; Cloudflare takes 20,000 a version), so a busier
-exchange leaves out the last cards instead of failing every deploy at the file count. Locally: `npm ci`, then
+`dist/` leaves under 18,900 files (two files a card; Cloudflare takes 20,000 a version, and the steps
+after them add up to 517), so a busier exchange leaves out the last cards instead of failing every
+deploy at the file count. Locally: `npm ci`, then
 `node scripts/build-cards.mjs --dist <folder with data/>` (`--only <address or prediction id>`
 for one card, `--jobs 4` to use four cores).
 
@@ -371,7 +395,7 @@ again next time instead of kept empty. Up to 5,000 positions are read per accoun
 and a "+" on the count beyond that). The copy profile's leverage is the typical size ÷ the equity
 the account traded with (its active days), none past the exchange's highest leverage, and its t
 is left out when the results show no spread. The Leaderboard, Copy
-trading and Home say how many rows are carried or missing, and a carried row reads "older". `#/status` (**Data status**, linked from the home page's footer and from every
+trading and Home say how many rows are carried or missing, and a carried row reads "older". `/status` (**Data status**, linked from the home page's footer and from every
 "stale" note) shows both snapshots' age, builder, counts and build time, plus the exchange's
 round trip, maintenance flag and clock offset; the Predict builder writes a few hundred bytes to
 `data/predict-status.json` for it so the page does not need the 1 MB snapshot. From its `health` the
@@ -394,11 +418,19 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
 * Fonts are self-hosted (`css/fonts.css`, `assets/fonts/`); no request goes to Google.
 * The site sets no cookies and runs no analytics; favorites, paper accounts, alerts and preferences live in `localStorage`. Leader alerts post to an ntfy topic only if one is entered.
 * Visitors' browsers call Meridian's public APIs directly, so Meridian sees their IP addresses.
+* An account's address in a page's address (`/account?address=0x…`) is part of the request to the site's host, Cloudflare,
+  when the page is loaded; behind the `#` of the old links it stayed in the browser. No other site is told where a visitor
+  comes from (`Referrer-Policy: no-referrer`).
 * Snapshot commits are dated in UTC; the snapshot builder sends no identifying User-Agent.
 * `js/api.js` contains the operator's Meridian referral code; remove it if the site should not be
   linkable to a Meridian account.
 
 ## Pages
+
+Their addresses: `/`, `/dashboard`, `/account?address=0x…`, `/favorites`, `/leaderboard`, `/copytrade`, `/copytrade/sim`,
+`/tax`, `/predict`, `/predict/bettors`, `/predict/bettor?address=0x…`, `/predict/questions`, `/predict/makers`,
+`/predict/vig`, `/predict/p/<prediction id>` and `/status`. A copy run locally has the same ones behind a `#`
+(`#/leaderboard`), and one more, the copy agent's (`#/copytrade/agent`).
 
 * **Home** – search by wallet address (`0x…`) or subaccount UUID; ticker of the top accounts
   from the latest leaderboard snapshot; exchange stats, read again every minute (after a read that failed
@@ -568,7 +600,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   higher, that one while the market is closed (QQQ 100× open, 25× closed). The account page's
   return on initial margin uses the same initial margin; the maintenance margin comes from the
   product's `maintenanceMargin`, which equals the old 1 ÷ (2 × `maxLeverage`) on every market.
-* **Tax center** (`#/tax?address=0x…`; the page is `js/pages/tax.js`, its parts `js/tax/*.js` under `MD.tax`) – tax
+* **Tax center** (`/tax?address=0x…`; the page is `js/pages/tax.js`, its parts `js/tax/*.js` under `MD.tax`) – tax
   records for one wallet: its Meridian perps subaccount and its Meridian Predict activity, for a fiscal year or any
   range of local dates, in the time zone and the reporting currency the reader picks. Everything is computed in the
   visitor's browser from the exchange's public data (GET requests only) and the published Predict snapshot. Records,
@@ -651,7 +683,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       older than the period needs → the ECB's rates; the ECB file missing or without the currency → frankfurter.dev
       (EUR base, the same cross); the ECB file older than the period or today needs → its newest days from
       frankfurter.dev; nothing readable → USD with a red note. The page counts a file only when it answers as JSON
-      (Cloudflare answers a missing path with `index.html`). frankfurter answers are kept in `sessionStorage` as
+      (a host may answer a missing path with a page). frankfurter answers are kept in `sessionStorage` as
       `{at, raw}`, and one that reaches today without today's rate is read again after 15 minutes with `cache:
       'no-cache'`. Locally (no `data/fx/`) the page uses frankfurter.dev, and the USDe price DefiLlama directly
       (kept for an hour). A date whose rate is not out yet (the ECB around 16:00 CET, NBP around noon in Warsaw, the
@@ -1278,9 +1310,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     - The top dialog takes the keyboard focus, and the page behind it is inert. Focus returns
       where it was when the dialog closes.
     - Live tapes hold still while a row has the keyboard focus.
-  * *Slips* (`#/predict/p/<predictionId>`, Meridian's own path). `index.html` redirects
-    `/predict/p/<id>` there, so a link from the app works with the domain swapped. One prediction
-    as a card like Meridian's shared-prediction page:
+  * *Slips* (`/predict/p/<predictionId>`, Meridian's own path, so a link from the app works with the
+    domain swapped). One prediction as a card like Meridian's shared-prediction page:
     - size, payout, max gain (or the result, with who collects when the bettor sold its tokens),
       and each leg with its live Polymarket chance and where it stands;
     - **Copy slip to Meridian Predict** opens Meridian's page for that prediction
@@ -1299,7 +1330,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       Meridian's estimates from the snapshot, and the labels say so (*Estimate (snapshot)*).
     - Locked odds below 1 never read 100% (99.9%, floored as the resolution tracker's prices),
       and a multiplier below 1.01× keeps four decimals (1.0001×).
-    - **Share slip** copies the page's link. `#/predict/p` without an id takes a pasted Meridian
+    - **Share slip** copies the page's link. `/predict/p` without an id takes a pasted Meridian
       link.
     - The snapshot carries every prediction by id in `slips/<first two hex digits>.json`, about
       25 KB each today and growing with the count, so a slip link loads one small file. Where the
@@ -1964,7 +1995,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   so they are read through that id. Before the oracle has been read (or where it is never read,
   as on a slip page) a market Gamma marks *proposed* reads *Outcome proposed on UMA* with no time:
   Gamma's `updatedAt` is a batch-refresh stamp, not the proposal time.
-* **Copy trading** (`#/copytrade`, leaders) – every trading wallet scored for **copyability**, the
+* **Copy trading** (`/copytrade`, leaders) – every trading wallet scored for **copyability**, the
   question a copier actually has: not "who made money" but "how much of a leader's result would
   a follower keep, entering a minute later, at taker fees, against today's order books, with a
   position the size of the leader's median one but no more than $2,000?". The snapshot build
@@ -2112,7 +2143,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     the card shows how many winning bettors there are when none has an open slip. A new slip
     appears with the first Predict snapshot built after it is placed (published every 30
     minutes), not within a set time.
-* **Copy simulator** (`#/copytrade/sim?address=…&sub=…`, the Simulate button on every leader)
+* **Copy simulator** (`/copytrade/sim?address=…&sub=…`, the Simulate button on every leader)
   – replays a leader's positions as a follower with a chosen size (fixed dollars per position,
   or a percentage of the leader's quantity), delay (instant … 120 s), slippage (from today's
   books at your size, or a set number of bps) and market selection, since a chosen date.
@@ -2569,6 +2600,7 @@ js/analytics.js         series building, interval stats, position stats, margin 
 js/charts.js            Chart.js wrappers
 js/ui.js                tables, pagers, tiles, segmented controls
 js/router.js            hash router; loads the groups of index.html (MD.need) and tells which page needs which (R.LAZY)
+                        on the published site it goes by the real addresses, /leaderboard for what the code writes #/leaderboard
 js/pages/*.js           home, account, favorites, leaderboard, dashboard, tax, copytrade, copysim, copyagent, predict, status
 js/tax/*.js             tax center modules (MD.tax): core (presets, currencies, CSV, the disclaimer), tz (local time),
                         periods, fx (exchange rates: sources, conventions, fallbacks, money formatting), ledger (the
@@ -2591,13 +2623,14 @@ scripts/keep-live.mjs   the deploy: what a build failed to write (the leaderboar
 scripts/deploy-health.mjs  after the deploy: fails the run when the live site does not answer as it should, or its data or the timer
                         has stopped: when first seen, after six hours, then daily
 scripts/minify.mjs      the deploy: the scripts and stylesheets of dist/ made smaller, a source map beside each script
+scripts/build-pages.mjs the deploy: a file for every page at its own address (the list of them), 404.html, sitemap.xml
 scripts/check-pages.mjs the deploy: opens every page of the finished dist/ in Chrome; a broken one stops the run
 scripts/version-assets.mjs  the deploy: every script and stylesheet named by its content (kept a year by browsers), the last two weeks' files kept
 js/copy/sim.js          copy simulator engine: fills → position episodes → a copier's replay
 js/copy/paper.js        paper copy: a virtual account mirroring a leader live, kept in localStorage
 js/copy/alerts.js       leader alerts: followed accounts, WebSocket classification, toast / notification / ntfy
-robots.txt              every page may be read (without it Cloudflare serves a text of its own there)
-worker/site.js          the site's Worker, asked only for what has no file: 404 for a file, index.html for a page's address
+robots.txt              every page may be read (without it Cloudflare serves a text of its own there); the deploy adds the sitemap
+worker/site.js          the site's Worker, asked only for what has no file: 404 for a file, its page for one account, wallet or slip
 agent/copy-agent.mjs    the copy agent (runs on the user's machine): keygen, link, run [--dry], status
 agent/package.json      its one dependency (ethers 6.18.0, pinned with package-lock.json); config.example.json documents every setting
 js/dev/*                development only, not loaded by the site: sim-tax.js (a fake busy account for the tax center),

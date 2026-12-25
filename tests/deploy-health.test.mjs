@@ -9,10 +9,11 @@ import { judge, main, leaderboardProblem, SNAPSHOT_MAX, TIMER_MAX, LB_MAX } from
 
 const H = 3600000, M = 60000, NOW = Date.UTC(2026, 11, 24, 12, 14);
 const answer = (status, type, body) => ({ ok: status < 400, status, headers: { get: (k) => (k === 'content-type' ? type : null) }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
-const json = (o) => answer(200, 'application/json', o), PAGE = '<!doctype html><meta name="md-build" content="abc123def456"><script defer src="js/app.0123456789.js"></script>';
+const json = (o) => answer(200, 'application/json', o), PAGE = '<!doctype html><base href="/"><meta name="md-build" content="abc123def456"><title>The site</title><script defer src="js/app.0123456789.js"></script>';
+const LB = PAGE.replace('The site', 'Leaderboard · The site');
 /** A site in good order, `over` replacing an address: a function of the request's options, or an answer */
 const goodSite = (over = {}) => Object.assign({
-  '/': answer(200, 'text/html; charset=utf-8', PAGE), '/js/app.0123456789.js': answer(200, 'text/javascript', 'MD'),
+  '/': answer(200, 'text/html; charset=utf-8', PAGE), '/js/app.0123456789.js': answer(200, 'text/javascript', 'MD'), '/leaderboard': answer(200, 'text/html; charset=utf-8', LB), '/no-such-page': answer(404, 'text/html; charset=utf-8', PAGE),
   '/data/predict-status.json': json({ builtAt: NOW - 9 * M, health: { complete: true, failed: [] } }),
   '/data/home.json': json({ builtAt: NOW - 4 * M, lb: { builtAt: NOW - 5 * M, cov: { rows: 500, carried: 0 } } }),
   '/data/leaderboard.json': json({ rows: [] }), '/data/predict.json': json({ agg: {} }),
@@ -141,7 +142,18 @@ test('after a deploy that succeeded the live site is the one deployed, with a mi
   const failed = await run(goodSite({ '/': old, '/data/predict-status.json': json({ builtAt: NOW - 3 * H }) }), { args: ['--deploy', 'failure', '--build', ''] });
   assert.equal(failed.asked['/'], undefined); assert.match(failed.log, /::error::the Predict snapshot on the site is 3\.0 h old, and this run's deploy did not succeed \(failure\)/);
   // an older version's scripts (DEPLOY_REF) pass no build id: the files are still checked
-  const noId = await run(goodSite({ '/': old }), { args: ['--deploy', 'success', '--build', ''] }); assert.equal(noId.code, 0, noId.log); assert.equal(noId.asked['/js/app.0123456789.js'], 1);
+  const noId = await run(goodSite({ '/': answer(200, 'text/html', PAGE.replace('abc123def456', '000000000000').replace('<base href="/">', '')) }), { args: ['--deploy', 'success', '--build', ''] }); assert.equal(noId.code, 0, noId.log); assert.equal(noId.asked['/js/app.0123456789.js'], 1);
+});
+
+test('after a deploy a page answers at its own address and a wrong address is a 404; a version from before such pages is not asked', async () => {
+  const wrong = async (over, want) => { const r = await run(goodSite(over)); assert.equal(r.code, 1, r.log); assert.match(r.log, want); }, html = (s, t) => answer(s, 'text/html', t);
+  await wrong({ '/leaderboard': html(200, PAGE) }, /not as this run deployed it: \/leaderboard is not the page this version has there/);   // the home page there, as before
+  await wrong({ '/leaderboard': html(200, LB.replace('abc123def456', '000000000000')) }, /\/leaderboard is not the page this version has there/);
+  await wrong({ '/leaderboard': html(404, PAGE) }, /not as this run deployed it: \/leaderboard: HTTP 404/);
+  await wrong({ '/no-such-page': html(200, PAGE) }, /an address without a page is answered with a page, not with status 404/); await wrong({ '/no-such-page': html(500, '') }, /answered with HTTP 500, not with status 404/);
+  // the edge has a page of the last version for some seconds more
+  const late = await run(goodSite({ '/leaderboard': (n) => html(200, n < 3 ? PAGE : LB) }), { edge: 60000 }); assert.equal(late.code, 0, late.log); assert.equal(late.asked['/leaderboard'], 3);
+  const before = await run(goodSite({ '/': html(200, PAGE.replace('<base href="/">', '')), '/no-such-page': html(200, PAGE) })); assert.equal(before.code, 0, before.log); assert.equal(before.asked['/leaderboard'], undefined); assert.equal(before.asked['/no-such-page'], undefined);
 });
 
 test('a refused snapshot is one alarm with its reason, not a second one about its age', async () => {

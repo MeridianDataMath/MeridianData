@@ -56,21 +56,28 @@ test('the check opens every page the site has', () => {
   const js = list(path.join(root, 'js')).map((f) => read(root, 'js/' + f)).join('\n'), dir = put(tmp(), {
     'data/leaderboard.json': { rows: [{ account: '0xaaaaaaaa01', sid: 's0', inactive: true }, { account: '0xaaaaaaaa02', sid: 's1' }] }, 'data/predict.json': { agg: { bettors: [{ address: '0xbbbbbbbb01' }] } }, 'data/slips/0a.json': { slips: { '0xcccccccc01': {} } }, 'a/0xaaaaaaaa03/index.html': 'x', 's/0xcccccccc02.html': 'x' });
   const pages = pagesOf(dir), has = (p) => assert.ok(pages.includes(p), p);
-  for (const [, name] of js.matchAll(/\brouter\.pages\.(\w+) =/g)) if (name !== 'notfound') has({ home: '/#/', status: '/status' }[name] || '/#/' + name);
-  for (const [, t] of /const TABS = \[(.*)\];/.exec(read(root, 'js/pages/account.js'))[1].matchAll(/\['(\w+)'/g)) has('/#/account?address=0xaaaaaaaa02' + (t === 'overview' ? '' : '&tab=' + t));
-  for (const [, p] of /const SUB = \[(.*)\];/.exec(read(root, 'js/pages/predict.js'))[1].matchAll(/\['([^']+)'/g)) has('/#' + p);
-  for (const p of ['/#/predict/bettor?address=0xbbbbbbbb01', '/#/predict/p/0xcccccccc01', '/#/copytrade/sim', '/a/0xaaaaaaaa03', '/s/0xcccccccc02.html', '/#/no-such-page']) has(p);
-  assert.ok(pagesOf(tmp()).length > 20, 'without any data too'); assert.deepEqual(['/#/account?address=0xaaaaaaaa02&tab=live', '/a/0xaaaaaaaa03', '/#/copytrade/sim?address=0xaaaaaaaa02&sub=1'].map(shown), ['#/account?address=0xaaaaaa…&tab=live', '/a/0xaaaaaa…', '#/copytrade/sim?address=0xaaaaaa…']);
+  for (const [, name] of js.matchAll(/\brouter\.pages\.(\w+) =/g)) if (name !== 'notfound') has(name === 'home' ? '/' : '/' + name);
+  for (const [, t] of /const TABS = \[(.*)\];/.exec(read(root, 'js/pages/account.js'))[1].matchAll(/\['(\w+)'/g)) has('/account?address=0xaaaaaaaa02' + (t === 'overview' ? '' : '&tab=' + t));
+  for (const [, p] of /const SUB = \[(.*)\];/.exec(read(root, 'js/pages/predict.js'))[1].matchAll(/\['([^']+)'/g)) has(p);
+  for (const p of ['/predict/bettor?address=0xbbbbbbbb01', '/predict/p/0xcccccccc01', '/copytrade/sim', '/a/0xaaaaaaaa03', '/s/0xcccccccc02.html', '/no-such-page', '/leaderboard/no-such-page']) has(p);
+  // and a few old links: a page, one about somebody, a slip, and one to nothing
+  for (const p of ['/#/leaderboard?interval=7d', '/#/account?address=0xaaaaaaaa02', '/#/predict/p/0xcccccccc01', '/#/no-such-page']) has(p);
+  assert.ok(pagesOf(tmp()).length > 20, 'without any data too'); assert.deepEqual(['/#/account?address=0xaaaaaaaa02&tab=live', '/a/0xaaaaaaaa03', '/copytrade/sim?address=0xaaaaaaaa02&sub=1'].map(shown), ['#/account?address=0xaaaaaa…&tab=live', '/a/0xaaaaaa…', '/copytrade/sim?address=0xaaaaaa…']);
 });
 
-test('dist/ is served as the host serves it: the rules of _headers, a real 404, the page for a page\'s address', async () => {
-  const dir = put(tmp(), { 'index.html': 'the page', 'js/app.js': 'app()', 'a/0x1/index.html': 'a share page', '_headers': read(root, '_headers'), 'data/x.json': '{}' }), server = await serve(dir);
-  const get = async (p) => { const r = await fetch(`http://127.0.0.1:${server.address().port}${p}`); return { s: r.status, h: r.headers, t: await r.text() }; };
+test('dist/ is served as the host serves it: the rules of _headers, a page\'s file at its address, a real 404', async () => {
+  const dir = put(tmp(), { 'index.html': 'the page', 'predict.html': 'predict', 'predict/questions.html': 'questions', 'predict/p.html': 'a slip', '404.html': 'no page', 'js/app.js': 'app()', 'a/0x1/index.html': 'a share page', '_headers': read(root, '_headers'), 'data/x.json': '{}' }), server = await serve(dir);
+  const get = async (p, redirect) => { const r = await fetch(`http://127.0.0.1:${server.address().port}${p}`, { redirect }); return { s: r.status, h: r.headers, t: await r.text() }; };
   try {
     const page = await get('/'), policy = /^ +Content-Security-Policy: (.*)/m.exec(read(root, '_headers'))[1].trim(); assert.equal(page.t, 'the page'); assert.equal(page.h.get('content-security-policy'), policy); assert.match(page.h.get('content-type'), /^text\/html/);
     const js = await get('/js/app.js'); assert.equal(js.h.get('cache-control'), 'public, max-age=31536000, immutable'); assert.equal(js.h.get('x-content-type-options'), 'nosniff'); assert.match(js.h.get('content-type'), /javascript/);
     const gone = await get('/js/gone.js'); assert.equal(gone.s, 404); assert.match(gone.h.get('content-type'), /^text\/plain/); assert.equal((await get('/data/gone.json')).s, 404);
-    assert.equal((await get('/a/0x1')).t, 'a share page'); const route = await get('/predict/questions'); assert.equal(route.t, 'the page'); assert.equal(route.s, 200); assert.equal(route.h.get('content-security-policy'), policy);
+    assert.equal((await get('/a/0x1')).t, 'a share page'); const route = await get('/predict/questions?q=1'); assert.equal(route.t, 'questions'); assert.equal(route.s, 200); assert.equal(route.h.get('content-security-policy'), policy); assert.equal((await get('/predict')).t, 'predict');
+    // one address for each page, as Cloudflare's own server answers (wrangler dev 4.173.1, 25 Dec 2026)
+    for (const [p, to] of [['/index.html', '/'], ['/index', '/'], ['/predict/', '/predict'], ['/predict.html?x=1', '/predict?x=1'], ['/predict/questions/?x=1', '/predict/questions?x=1'], ['/a/0x1', '/a/0x1/']]) { const r = await get(p, 'manual'); assert.equal(r.s, 307, p); assert.equal(r.h.get('location'), to, p); }
+    // no page has this address; one about somebody is the page's file without a file of its own (worker/site.js)
+    for (const p of ['/nothing', '/predict/nothing', '/predict/p/0x12']) { const r = await get(p); assert.equal(r.s, 404, p); assert.equal(r.t, 'no page', p); assert.equal(r.h.get('content-security-policy'), policy); assert.match(r.h.get('content-type'), /^text\/html/); }
+    const slip = await get('/predict/p/0x' + 'A'.repeat(64) + '?r=AB12'); assert.equal(slip.s, 200); assert.equal(slip.t, 'a slip'); assert.equal(slip.h.get('content-security-policy'), policy);
     assert.equal((await get('/../package.json')).s, 404); assert.equal((await get('/%2e%2e/%2e%2e/package.json')).s, 404, 'nothing outside dist/');
   } finally { server.close(); }
   assert.deepEqual(rulesOf('# note\n/*\n  A: b: c\n\n/js/*\n  X-Y: z\n  Q: 1\n'), [['/*', [['a', 'b: c']]], ['/js/*', [['x-y', 'z'], ['q', '1']]]]);
@@ -96,28 +103,31 @@ test('what stops the deploy: an uncaught error, an error in a page\'s code, the 
   assert.equal(f('Page.loadEventFired', {}), null);
 });
 
-/** A browser that only plays. does(page, n) → what the page does when it is opened for the n-th time: { text: how much there is to read, missing: a file, hangs, ends: the browser does, dies: the same while the page is read } */
+/** A browser that only plays. does(page, n) → what the page does when it is opened for the n-th time: { text: how much there is to read, missing: a file, status: the page's own, old: the '#/' stays in its address, hangs, ends: the browser does, dies: the same while the page is read } */
 const player = (does) => async () => {
   const hear = new Map(), now = new Map(), times = new Map(); let n = 0;
   return { on: (s, fn) => hear.set(s, fn), close: async () => {}, send: async (method, p, s) => {
     if (method === 'Target.createBrowserContext') return { browserContextId: String(++n) }; if (method === 'Target.createTarget') return { targetId: p.browserContextId }; if (method === 'Target.attachToTarget') return { sessionId: p.targetId };
-    if (method === 'Page.navigate') { const own = new URL(p.url).origin, page = shown(p.url.slice(own.length)), k = (times.get(page) || 0) + 1, d = does(page, k) || {}; times.set(page, k); now.set(s, d); if (d.ends) throw new Error('Chrome closed'); if (d.missing) hear.get(s)('Network.responseReceived', { response: { status: 404, url: own + d.missing } }); }
+    if (method === 'Page.navigate') { const own = new URL(p.url).origin, page = shown(p.url.slice(own.length)), k = (times.get(page) || 0) + 1, d = does(page, k) || {}; times.set(page, k); now.set(s, d); if (d.ends) throw new Error('Chrome closed'); if (d.missing) hear.get(s)('Network.responseReceived', { response: { status: 404, url: own + d.missing } }); if (d.status) hear.get(s)('Network.responseReceived', { type: 'Document', response: { status: page.includes('#') ? 200 : d.status, url: p.url } }); }
     if (method === 'Runtime.evaluate' && now.get(s).dies) throw new Error('Chrome closed');
-    if (method === 'Runtime.evaluate') return now.get(s).hangs ? new Promise(() => {}) : { result: { value: [now.get(s).text ?? 500, false] } };
+    if (method === 'Runtime.evaluate') return now.get(s).hangs ? new Promise(() => {}) : { result: { value: [now.get(s).text ?? 500, false, !!now.get(s).old] } };
     return {};
   } };
 };
 test('a page that fails twice stops the deploy, and a cause many pages share is said once; a hiccup does not, nor a browser that ends on the way', async (t) => {
   const was = Object.assign({}, TIMES); t.after(() => Object.assign(TIMES, was)); Object.assign(TIMES, { empty: 150, quiet: 1, settle: 50 });
-  const dir = put(tmp(), { _headers: '', 'index.html': '' }), run = async (does) => { const said = []; return [await check(['--dist', dir, '--chrome', path.join(root, 'package.json'), '--only', '#/predict', '--jobs', '9'], { log: (s) => said.push(s), launch: player(does) }), said]; };
-  let [code, said] = await run(() => null); assert.equal(code, 0); assert.match(said.join('\n'), /^pages: 8 opened in \S+ s, all in order$/);
-  [code, said] = await run((page, n) => (page === '#/predict/vig' && n === 1 ? { missing: '/js/a.js' } : null)); assert.equal(code, 0, said.join());
-  [code, said] = await run((page) => (page === '#/predict/vig' ? { missing: '/js/a.js' } : page === '#/predict/makers' ? { text: 0 } : page === '#/predict' ? { hangs: true } : null));
-  assert.equal(code, 1); assert.deepEqual(said.slice(0, 3), ['::error title=A page is broken::#/predict: it is busy without an end (no answer in 0.15 s)', '::error title=A page is broken::#/predict/makers: nothing on it after 0.15 s', '::error title=A page is broken::#/predict/vig: js/a.js is not there']); assert.match(said[3], /broken: 3$/);
-  [code, said] = await run(() => ({ missing: '/js/a.js' })); assert.equal(code, 1); assert.match(said.join('\n'), /^::error title=A page is broken::#\/predict, #\/predict\/bettors, #\/predict\/bettor\?address=0x111111… and 5 more: js\/a\.js is not there\npages: 8 opened in \S+ s, broken: 8$/);
+  const dir = put(tmp(), { _headers: '', 'index.html': '' }), run = async (does, only = '/predict') => { const said = []; return [await check(['--dist', dir, '--chrome', path.join(root, 'package.json'), '--only', only, '--jobs', '12'], { log: (s) => said.push(s), launch: player(does) }), said]; };
+  let [code, said] = await run(() => null); assert.equal(code, 0); assert.match(said.join('\n'), /^pages: 11 opened in \S+ s, all in order$/);
+  [code, said] = await run((page, n) => (page === '/predict/vig' && n === 1 ? { missing: '/js/a.js' } : null)); assert.equal(code, 0, said.join());
+  [code, said] = await run((page) => (page === '/predict/vig' ? { missing: '/js/a.js' } : page === '/predict/makers' ? { text: 0 } : page === '/predict' ? { hangs: true } : null));
+  assert.equal(code, 1); assert.deepEqual(said.slice(0, 3), ['::error title=A page is broken::/predict: it is busy without an end (no answer in 0.15 s)', '::error title=A page is broken::/predict/makers: nothing on it after 0.15 s', '::error title=A page is broken::/predict/vig: js/a.js is not there']); assert.match(said[3], /broken: 3$/);
+  [code, said] = await run(() => ({ missing: '/js/a.js' })); assert.equal(code, 1); assert.match(said.join('\n'), /^::error title=A page is broken::\/predict, \/predict\/bettors, \/predict\/bettor and 8 more: js\/a\.js is not there\npages: 11 opened in \S+ s, broken: 11$/);
   // a browser that ends says nothing about the site; what it saw before still counts
-  for (const how of [{ ends: true }, { dies: true }]) { [code, said] = await run(() => how); assert.equal(code, 0, said.join()); assert.match(said.join('\n'), /^::warning title=Pages not checked::8 of 8 pages were not opened: Chrome ended on the way\n/); }
-  [code, said] = await run((page, n) => (page === '#/predict/vig' ? { missing: '/js/a.js', ends: n === 2 } : null)); assert.equal(code, 1); assert.match(said.join('\n'), /#\/predict\/vig: js\/a\.js is not there/);
+  for (const how of [{ ends: true }, { dies: true }]) { [code, said] = await run(() => how); assert.equal(code, 0, said.join()); assert.match(said.join('\n'), /^::warning title=Pages not checked::11 of 11 pages were not opened: Chrome ended on the way\n/); }
+  [code, said] = await run((page, n) => (page === '/predict/vig' ? { missing: '/js/a.js', ends: n === 2 } : null)); assert.equal(code, 1); assert.match(said.join('\n'), /\/predict\/vig: js\/a\.js is not there/);
+  // the page comes from a file, not as the answer for an address without one; an old link becomes the page's address
+  [code, said] = await run((page) => (page === '/predict/vig' ? { status: 404 } : page.startsWith('#/predict/p/') ? { old: true } : null)); assert.equal(code, 1); assert.deepEqual(said.slice(0, 2), ['::error title=A page is broken::/predict/vig: it comes with status 404, not 200', '::error title=A page is broken::#/predict/p/0x111111…: an old link stays at its #/ address']);
+  [code, said] = await run(() => ({ status: 200 }), '/no-such-page'); assert.equal(code, 1); assert.deepEqual(said, ['::error title=A page is broken::/no-such-page, /leaderboard/no-such-page: it comes with status 200, not 404', said[1]]);
 });
 
 test('without a browser the check says so, leaves nothing behind, and the site goes out', async () => {

@@ -78,7 +78,7 @@
       };
       const RANGES = ['equity', 'volume', 'pnl', 'roi', 'winRate', 'sharpe', 'ddPct'];   // (min.<key> and max.<key> in the link)
       for (const k of RANGES) for (const which of ['min', 'max']) { const v = pr[which + '.' + k]; const n = Number(v); if (v != null && String(v).trim() !== '' && Number.isFinite(n)) state[which][k] = n; }
-      const saveState = () => MD.router.setParams({ interval: state.interval, page: state.page > 1 ? state.page : null, sort: state.sort.key === 'pnl' && state.sort.desc ? null : state.sort.key + (state.sort.desc ? '' : ':asc'), q: state.q || null, fav: state.favOnly ? '1' : null, style: state.style || null, ...Object.fromEntries(RANGES.flatMap((k) => [['min.' + k, state.min[k] ?? null], ['max.' + k, state.max[k] ?? null]])) }, { silent: true });
+      const saveState = () => MD.router.setParams({ interval: state.interval === 'all' ? null : state.interval, page: state.page > 1 ? state.page : null, sort: state.sort.key === 'pnl' && state.sort.desc ? null : state.sort.key + (state.sort.desc ? '' : ':asc'), q: state.q || null, fav: state.favOnly ? '1' : null, style: state.style || null, ...Object.fromEntries(RANGES.flatMap((k) => [['min.' + k, state.min[k] ?? null], ['max.' + k, state.max[k] ?? null]])) }, { silent: true });
       const tableWrap = h('div');
       const progress = h('div');
       const filters = h('div');
@@ -163,7 +163,7 @@
             { key: 'style', label: 'Trading style', sortVal: 1, render: (r) => (r.style === '—' ? h('span.dim', '—') : r.style) },
           ],
           rows: slice, empty: 'No accounts match the filters',
-          onRow: (r) => { location.hash = U.accountUrl(r.account, r.sid).slice(1); },
+          onRow: (r) => { MD.router.go(U.accountUrl(r.account, r.sid)); },
         });
         U.keepFocus(tableWrap, () => U.replace(tableWrap, tbl, UI.pager({ page: state.page, pageSize: PAGE, total, onPage: (p) => { state.page = p; renderTable(); tableWrap.scrollIntoView({ block: 'start' }); } })));
         saveState();

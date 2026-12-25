@@ -15,8 +15,9 @@
  *   - the Cloudflare timer (cron/) has not dispatched the deploy for over 75 minutes (its Worker stopped, or its GitHub
  *     token expired)
  * After a deploy that succeeded also, with a minute for Cloudflare's edge: index.html carries this run's build, the js/app
- * it names answers as JavaScript, leaderboard.json and predict.json as JSON; and whether the deploy refused the newest Predict
- * snapshot (scripts/check-snapshot.mjs) and published the last accepted one instead.
+ * it names answers as JavaScript, /leaderboard is a page of its own and an address that is none a 404, leaderboard.json and
+ * predict.json answer as JSON; and whether the deploy refused the newest Predict snapshot (scripts/check-snapshot.mjs) and
+ * published the last accepted one instead.
  * A problem is told when it is first seen, again after 6 hours, then once a day while it lasts; the runs between only log
  * it and stay green (GitHub mails every red run, and 48 mails a day are read by nobody). What was told when is kept between
  * the runs in --state (the deploy's cache); without it every problem counts as new. With NTFY_TOPIC set (a repository
@@ -151,7 +152,12 @@ export async function checkSite({ site, deploy, build, refused, runsUrl, token, 
         const id = (/<meta name="md-build" content="([^"]*)">/.exec(body) || [])[1];
         if (build && id !== build) return `index.html carries build ${oneLine(id || 'none')}, not this run's ${build}`;
         const app = (/ src="\/?(js\/app(?:\.[0-9a-f]{10})?\.js)(?:\?[^"]*)?"/.exec(body) || [])[1]; if (!app) return 'index.html names no js/app';
-        const script = await ask(app, 'javascript', 1); return script.error && `${app}: ${script.error}`;
+        const script = await ask(app, 'javascript', 1); if (script.error) return `${app}: ${script.error}`;
+        // the pages at addresses of their own (scripts/build-pages.mjs). A version from before them (DEPLOY_REF) has no <base>
+        if (!body.includes('<base href="/">')) return null;
+        const title = (html) => (/<title>([^<]*)</.exec(html) || [])[1], page = await ask('leaderboard', 'html', 1), none = await ask('no-such-page', 'html', 1);
+        return page.error ? `/leaderboard: ${page.error}` : title(page.body) === title(body) || !page.body.includes(`<meta name="md-build" content="${id}">`) ? '/leaderboard is not the page this version has there'
+          : none.error !== 'HTTP 404' && `an address without a page is answered with ${none.error || 'a page'}, not with status 404`;
       }),
       ...[['data/leaderboard.json', 'json'], ['data/predict.json', 'json']].map(([rel, kind]) => settle(async () => { const { error } = await ask(rel, kind, 1); return error && `${rel}: ${error}`; })),
     ])).filter(Boolean);

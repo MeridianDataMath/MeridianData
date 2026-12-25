@@ -5,9 +5,10 @@
  * draws a page, something the Content-Security-Policy stops, a script, stylesheet or font of the site that does not load,
  * or a page that stays empty. The tests before the build run the scripts one by one; this is the site as it goes out.
  *
- * dist/ is served the way the host does it: the rules of _headers, a file under its name, and for anything without a file
- * the site's own Worker (worker/site.js: a 404, or index.html for the address of a page). It is called site.localhost: a
- * browser takes that for safe, as https, and the pages do not take it for the site run locally. Every other host does not
+ * Each page is opened at its own address (PAGES in scripts/build-pages.mjs), and a few as the old links have them, behind a
+ * '#'. dist/ is served the way the host does it: the rules of _headers, leaderboard.html as /leaderboard, and for anything
+ * without a file the site's own Worker (worker/site.js) and 404.html. It is called site.localhost: a browser takes that for
+ * safe, as https, and the pages do not take it for the site run locally. Every other host does not
  * exist for this browser, so nothing here waits for Meridian's servers or fails with them: a page that says it could not
  * reach them is a page that works.
  *
@@ -24,6 +25,7 @@ import { SourceMap } from 'node:module';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import worker from '../worker/site.js';
+import { PAGES } from './build-pages.mjs';
 
 const HOST = 'site.localhost';
 /** how long is waited, in ms: for a page to say something, for no request to come any more, for the rest of a page that has something on it, for all pages together */
@@ -31,20 +33,21 @@ export const TIMES = { empty: 20000, quiet: 500, settle: 5000, all: 90000 };
 const GONE = 'Chrome closed', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** what a promise gives, or null when it takes longer than `ms` */
 const within = (ms, pr) => { let t; return Promise.race([pr, new Promise((r) => { t = setTimeout(r, ms, null); })]).finally(() => clearTimeout(t)); };
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', map: 'application/json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', txt: 'text/plain' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', map: 'application/json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', txt: 'text/plain', xml: 'application/xml' };
 
 // ---------------------------------------------------------------- the pages
-/** Every page of the site, as addresses. The ones about somebody take the first account, bettor and slip dist/ has. */
+/** Every page of the site, as addresses; the ones about somebody also with the first account, bettor and slip dist/ has.
+ *  Then an address that is no page, the share pages, and old links. */
+const WRONG = '/no-such-page';
 export function pagesOf(dist) {
   const json = (f) => { try { return JSON.parse(fs.readFileSync(path.join(dist, 'data', f), 'utf8')); } catch (_) { return null; } };
   const names = (d) => { try { return fs.readdirSync(path.join(dist, d)).sort(); } catch (_) { return []; } };
   const row = ((json('leaderboard.json') || {}).rows || []).find((r) => r.account && !r.inactive) || { account: '0x' + '1'.repeat(40), sid: '' };
   const bettor = (((json('predict.json') || {}).agg || {}).bettors || []).map((b) => b.address)[0] || row.account;
   const slip = Object.keys((json('slips/' + names('data/slips')[0]) || {}).slips || {})[0] || '0x' + '1'.repeat(64);
-  const account = '#/account?address=' + row.account, share = ['a', 'p', 's'].map((d) => names(d)[0] && `/${d}/${names(d)[0]}`).filter(Boolean);
-  return ['#/', '#/dashboard', '#/leaderboard', '#/favorites', '/status', '#/no-such-page', '#/account', account, ...['live', 'performance', 'rewards', 'predict'].map((t) => account + '&tab=' + t),
-    '#/copytrade', '#/copytrade/sim', `#/copytrade/sim?address=${row.account}&sub=${row.sid}`, '#/tax', '#/tax?address=' + row.account,
-    '#/predict', '#/predict/bettors', '#/predict/bettor?address=' + bettor, '#/predict/questions', '#/predict/questions?all=1', '#/predict/makers', '#/predict/vig', '#/predict/p/' + slip, ...share].map((p) => (p[0] === '#' ? '/' + p : p));
+  const account = '/account?address=' + row.account, share = ['a', 'p', 's'].map((d) => names(d)[0] && `/${d}/${names(d)[0]}`).filter(Boolean);
+  return [...PAGES.map((p) => p.path), account, ...['live', 'performance', 'rewards', 'predict'].map((t) => account + '&tab=' + t), `/copytrade/sim?address=${row.account}&sub=${row.sid}`, '/tax?address=' + row.account,
+    '/predict/bettor?address=' + bettor, '/predict/questions?all=1', '/predict/p/' + slip, WRONG, '/leaderboard' + WRONG, ...share, '/#/leaderboard?interval=7d', '/#' + account, '/#/predict/p/' + slip, '/#' + WRONG];
 }
 /** An address as it is printed: wallets and slips by their first digits */
 export const shown = (page) => page.replace(/^\/(?=#)/, '').replace(/(0x[0-9a-f]{6})[0-9a-f]+/gi, '$1…').replace(/&sub=[^&]*/, '');
@@ -54,18 +57,21 @@ export const shown = (page) => page.replace(/^\/(?=#)/, '').replace(/(0x[0-9a-f]
 export const rulesOf = (text) => text.split(/\r?\n/).filter((l) => /^\s*[^#\s]/.test(l)).reduce((out, l) => { const m = /^\s+([\w-]+):\s*(.*)$/.exec(l); if (m) out[out.length - 1][1].push([m[1].toLowerCase(), m[2]]); else out.push([l.trim(), []]); return out; }, []);
 /** dist/ on a free port of this computer, answered as the host answers it → the server, once it listens */
 export async function serve(dist) {
-  const rules = rulesOf(fs.readFileSync(path.join(dist, '_headers'), 'utf8')), isFile = (f) => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } };
-  const send = (res, address, file) => {
-    for (const [at, set] of rules) if (at === address || (at.endsWith('*') && address.startsWith(at.slice(0, -1)))) for (const [k, v] of set) res.setHeader(k, v);
-    res.setHeader('content-type', TYPES[path.extname(file).slice(1)] || 'application/octet-stream'); res.end(fs.readFileSync(file));
+  const rules = rulesOf(fs.readFileSync(path.join(dist, '_headers'), 'utf8')), fileAt = (p) => { const f = path.join(dist, path.normalize(decodeURIComponent(p))); try { return fs.statSync(f).isFile() ? f : null; } catch (_) { return null; } };
+  /** What the host has for an address: a file, or the way to the file's own one (html_handling in wrangler.jsonc: /x is x.html, /x/ and /x.html lead to it); null: nothing */
+  const look = (p) => {
+    const bare = p.replace(/\/$|\.html$/, '').replace(/\/index$/, ''), page = [[(bare || '/index') + '.html', bare || '/'], [bare + '/index.html', bare + '/']].find(([f]) => fileAt(f));
+    return page ? (page[1] === p ? { file: fileAt(page[0]) } : { to: page[1] }) : fileAt(p) && { file: fileAt(p) };
+  };
+  const assets = (url) => {
+    const at = look(url.pathname), headers = new Headers(), file = at ? at.file : fileAt('/404.html');
+    for (const [rule, set] of rules) if (rule === url.pathname || (rule.endsWith('*') && url.pathname.startsWith(rule.slice(0, -1)))) for (const [k, v] of set) headers.set(k, v);
+    headers.set(...(at && at.to ? ['location', at.to + url.search] : ['content-type', TYPES[path.extname(file || '').slice(1)] || 'application/octet-stream']));
+    return new Response(file ? fs.readFileSync(file) : null, { status: !at ? 404 : at.to ? 307 : 200, headers });
   };
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host}`), at = path.join(dist, path.normalize(decodeURIComponent(url.pathname)));
-    const file = [at, path.join(at, 'index.html'), at.replace(/[\\/]$/, '') + '.html'].find(isFile);
-    if (file) return send(res, url.pathname, file);
-    let page = false; const r = await worker.fetch(new Request(url), { ASSETS: { fetch: async () => { page = true; return new Response(''); } } });
-    if (page) return send(res, '/', path.join(dist, 'index.html'));
-    res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(await r.text());
+    const url = new URL(req.url, `http://${req.headers.host}`), r = look(url.pathname) ? assets(url) : await worker.fetch(new Request(url), { ASSETS: { fetch: async (q) => assets(new URL(q.url)) } });
+    res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
   });
   await new Promise((ok, no) => server.on('error', no).listen(0, '127.0.0.1', ok));
   return server;
@@ -130,11 +136,12 @@ export function faultOf(method, p, { dist, own, asked }) {
 // not there "aborted", like a request the page gave up)
 const TELL = `addEventListener('securitypolicyviolation', (e) => __told(JSON.stringify([e.effectiveDirective, e.blockedURI, e.sourceFile || '', e.lineNumber, e.columnNumber])), true);
 addEventListener('error', (e) => { const u = e.target !== window && (e.target.src || e.target.href); if (u) __told(JSON.stringify(['error', u])); }, true);`;
-// what a visitor can read, without the page's "Loading…", and whether some of it is still to come
-const READ = `(() => { const m = document.querySelector('#main .route') || document.querySelector('#main'); if (!m) return [0, true]; const c = m.cloneNode(true); for (const e of c.querySelectorAll('.loading')) e.remove(); return [c.textContent.trim().length, !!m.querySelector('.loading')]; })()`;
+// what a visitor can read, without the page's "Loading…" (nor the sentence for readers without JavaScript, which is in #main
+// too), whether some of it is still to come, and whether an old link's '#/' still stands in the address
+const READ = `(() => { const m = document.querySelector('#main .route'); if (!m) return [0, true]; const c = m.cloneNode(true); for (const e of c.querySelectorAll('.loading')) e.remove(); return [c.textContent.trim().length, !!m.querySelector('.loading'), location.hash.startsWith('#/')]; })()`;
 /** Opens one page until it says something and has come to rest → what is wrong with it, in words (empty: nothing) */
 async function open(chrome, page, { dist, own }) {
-  const { browserContextId } = await chrome.send('Target.createBrowserContext'), faults = new Set(), asked = new Map(), open = new Set(); let last = Date.now();
+  const { browserContextId } = await chrome.send('Target.createBrowserContext'), faults = new Set(), asked = new Map(), open = new Set(), wants = page.endsWith(WRONG) && !page.includes('#') ? 404 : 200; let last = Date.now();
   try {
     const { targetId } = await chrome.send('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: true, width: 1280, height: 900 }), { sessionId } = await chrome.send('Target.attachToTarget', { targetId, flatten: true });
     const send = (method, params) => chrome.send(method, params, sessionId);
@@ -142,6 +149,7 @@ async function open(chrome, page, { dist, own }) {
       if (method === 'Network.requestWillBeSent' && p.request.url.startsWith(own)) { asked.set(p.requestId, p.request.url); open.add(p.requestId); last = Date.now(); }
       if ((method === 'Network.loadingFinished' || method === 'Network.loadingFailed') && open.delete(p.requestId)) last = Date.now();
       const f = faultOf(method, p, { dist, own, asked }); if (f) faults.add(f);
+      if (method === 'Network.responseReceived' && p.type === 'Document' && p.response.status !== wants) faults.add(`it comes with status ${p.response.status}, not ${wants}`);
     });
     await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Network.enable'), send('Inspector.enable'), send('Runtime.addBinding', { name: '__told' }), send('Page.addScriptToEvaluateOnNewDocument', { source: TELL })]);
     await send('Page.navigate', { url: own + page });
@@ -150,8 +158,9 @@ async function open(chrome, page, { dist, own }) {
       await sleep(100);
       const said = await within(TIMES.empty, send('Runtime.evaluate', { expression: READ, returnByValue: true }).then((r) => r.result.value || [0, true], (e) => { if (e.message === GONE) throw e; return [0, true]; }));   // (between two documents there is nothing to ask)
       if (!said) { faults.add(`it is busy without an end (no answer in ${TIMES.empty / 1000} s)`); break; }
-      const [text, coming] = said;
+      const [text, coming, old] = said;
       if (text >= 20 && !there) there = Date.now();
+      if (there && old) faults.add('an old link stays at its #/ address');
       if (there ? (!coming && !open.size && Date.now() - last > TIMES.quiet && Date.now() - there > TIMES.quiet) || Date.now() - there > TIMES.settle : Date.now() - from > TIMES.empty) break;
     }
     if (faults.size) await sleep(TIMES.quiet);   // (what else is wrong, said in one go)

@@ -103,7 +103,7 @@
               h('button.btn.sm.icon.ghost', { title: 'Remove', 'aria-label': 'Remove ' + (r.f.label || U.shortAddr(r.f.address, 4)) + ' from favorites', dataset: { focusKey: 'fav:rm:' + r.f.subaccountId }, onclick: (e) => { e.stopPropagation(); removeFav(r.f.subaccountId, e.currentTarget); } }, U.icon('trash'))) },
           ],
           rows, rowKey: (r) => r.f.subaccountId,
-          onRow: (r) => { location.hash = U.accountUrl(r.f.address, r.f.subaccountId).slice(1); },
+          onRow: (r) => { MD.router.go(U.accountUrl(r.f.address, r.f.subaccountId)); },
         });
         put(body, h('div.card.tight', tbl), h('div.footer-note', 'Favorites are stored in this browser only.'));
       }

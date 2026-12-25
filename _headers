@@ -1,10 +1,11 @@
 # Cloudflare Pages headers (ignored by GitHub Pages)
-# Content-Security-Policy: scripts only from the site itself, plus index.html's three inline scripts (the /a/, /p/ and /s/
-# redirect; the reload when a file of the page did not come; the early request for the opened page's own scripts) by their
-# hashes: recompute the sha256 whenever one of them changes (tests/cards.test.mjs checks that they agree). The share
-# pages under /a/, /p/ and /s/ need no inline code (js/share.js and css/app.css). connect-src lists every host the site
-# calls and no other (no bare 'https:': an injected script could send anything anywhere), so the page's phone pushes go to
-# ntfy.sh or a local ntfy only (js/copy/alerts.js, AL.pageServerOk; a self-hosted server works with the copy agent).
+# Content-Security-Policy: scripts only from the site itself, plus index.html's three inline scripts (the page's address,
+# from an old '#/' link or a share link; the reload when a file of the page did not come; the early request for the opened
+# page's own scripts) by their hashes: recompute the sha256 whenever one of them changes (tests/cards.test.mjs checks that
+# they agree). The other pages' files carry the same three (scripts/build-pages.mjs), and a <base href="/">: base-uri. The
+# share pages under /a/, /p/ and /s/ need no inline code (js/share.js and css/app.css). connect-src lists every host the
+# site calls and no other (no bare 'https:': an injected script could send anything anywhere), so the page's phone pushes
+# go to ntfy.sh or a local ntfy only (js/copy/alerts.js, AL.pageServerOk; a self-hosted server works with the copy agent).
 # http://127.0.0.1 and http://localhost are the copy agent's control port and a local ntfy. Start-
 # MeridianData.ps1 sends this same block, so a violation shows up on the local copy first. Keep one policy for /*: a
 # second rule matching the same paths would be enforced as well.
@@ -13,7 +14,7 @@
   Referrer-Policy: no-referrer
   X-Frame-Options: SAMEORIGIN
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-U2fNyTCUjc2v/5oZDQd0CcTrSnfVMaxwdd8bwjn0ajY=' 'sha256-Fx/ahWhqAwE50FN4dT/pXPMi7Yc/nC2DO3NNnhFr2KI=' 'sha256-ktNHUblqVo7KIqgEdT6lOabWM7zZax5nTaFq4z86ruA='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.meridian.xyz https://archive.meridian.xyz https://tradingview.meridian.xyz wss://ws.meridian.xyz https://api.predict.meridian.xyz https://gamma-api.polymarket.com https://clob.polymarket.com https://polygon-bor-rpc.publicnode.com https://1rpc.io https://rpc.mainnet.chain.robinhood.com https://api.frankfurter.dev https://coins.llama.fi https://api.coingecko.com https://ntfy.sh http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-QIjdnGzMplP0JkxYedUVYfb6NkGOpnOJQo+n2w/TEx4=' 'sha256-Fx/ahWhqAwE50FN4dT/pXPMi7Yc/nC2DO3NNnhFr2KI=' 'sha256-4sAMaIPojfqNvZUlZn8Eti34skS5oeblSQiP8FkapfA='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.meridian.xyz https://archive.meridian.xyz https://tradingview.meridian.xyz wss://ws.meridian.xyz https://api.predict.meridian.xyz https://gamma-api.polymarket.com https://clob.polymarket.com https://polygon-bor-rpc.publicnode.com https://1rpc.io https://rpc.mainnet.chain.robinhood.com https://api.frankfurter.dev https://coins.llama.fi https://api.coingecko.com https://ntfy.sh http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'
 /data/*
   Cache-Control: no-cache
 /index.html
