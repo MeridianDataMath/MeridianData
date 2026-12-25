@@ -1081,7 +1081,7 @@ async function run() {
         else if (rf.unfollow) { delete S.marketOwner[pid]; unowe(pid); delete S.more[pid]; if (S.books[l.sid]) delete S.books[l.sid][pid]; if (!S.orphans.includes(pid)) S.orphans.push(pid); note('leader', `${who(l)} was liquidated in ${prod.displayTicker}: holding ours (onLeaderLiquidation hold); it is no longer followed`); }
       }
       else if (Math.sign(a) !== Math.sign(ownQty)) { note('leader', `${who(l)} is on the other side in ${prod.displayTicker} (${why}); closing ours, not chasing`); acted(); await closeMarket(pid, `leader reversed (${why})`, who(l), Object.assign({ resync: true }, ctxL)); }
-      else if (b && Math.abs(a) < Math.abs(b) - 1e-12) { 
+      else if (b && Math.abs(a) < Math.abs(b) - 1e-12) {
         // at start only what is above our own size as last saved: killed right after a cut went in, the agent cut it once more
         let share = 1 - Math.abs(a) / Math.abs(b); const was = prior && saved.held && Math.abs(saved.held[pid]); if (was > 0) share = Math.max(0, 1 - was * (1 - share) / Math.abs(ownQty));
         if (!(share > 1e-9)) continue;

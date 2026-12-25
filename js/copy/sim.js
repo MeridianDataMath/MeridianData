@@ -255,7 +255,7 @@
     let cum = 0, cumL = 0, peak = 0, dd = 0; const curve = [], curveL = [];
     for (const r of rows) {
       const lAtC = r.L.entryQty ? r.L.net * (r.C.entryQty / r.L.entryQty) : 0;   // the leader's result at the copier's size, by quantity: by dollars, a leader's fill near $0 made it any multiple
-      T.leaderApp += r.L.app; T.leaderNet += r.L.net; T.leaderScaled += lAtC; T.copierNet += r.C.net; T.copierGross += r.C.gross; T.fees += r.C.fees; T.drift += r.C.driftCost; T.slip += r.C.slipCost; T.funding += r.C.funding; T.posFee += r.C.posFee; T.notional += r.C.notional;
+      T.leaderApp += r.L.app; T.leaderNet += r.L.net; T.leaderScaled += lAtC; T.copierNet += r.C.net; T.fees += r.C.fees; T.drift += r.C.driftCost; T.slip += r.C.slipCost; T.funding += r.C.funding; T.posFee += r.C.posFee; T.notional += r.C.notional;
       if (r.C.net > 0) T.wins++; if (r.open) T.open++; if (r.liq) T.liq++; if (r.C.capped) T.capped++;
       cum += r.C.net; cumL += lAtC; curve.push({ x: r.t1, y: cum }); curveL.push({ x: r.t1, y: cumL });
       if (cum > peak) peak = cum; if (peak - cum > dd) dd = peak - cum;

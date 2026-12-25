@@ -151,6 +151,12 @@ test('a refused snapshot is replaced by the last accepted one, which is kept a f
   const plain = gate(tmp(), snap(t0), { args: [] }); assert.equal(plain.code, 0); assert.equal(plain.output, ''); assert.equal(plain.kept, null);
 });
 
+test('a build whose read of the claims failed leaves their time out: accepted, while one without its list of makers is not', () => {
+  const dir = tmp(), at = Date.now() - 3600000, agg = snap(at)['predict.json'].agg, one = (t, over) => snap(t, { 'predict.json': { agg: { ...agg, claimAt: t, claimOnChain: true, ...over } } });
+  assert.equal(gate(dir, one(at)).kept.agg.claimOnChain, true); const later = gate(dir, one(at + 1800000, { claimAt: undefined, claimOnChain: undefined })); assert.equal(later.output, '', later.log); assert.equal(later.live.builtAt, at + 1800000);
+  assert.match(gate(dir, one(at + 1800000, { makers: undefined })).output, /^refused=[^\n]*predict\.json has no makers, which the last accepted one had/);
+});
+
 test('what a refused snapshot says of itself stays on one line, in the log and in the step\'s outputs', () => {
   const dir = tmp(), at = Date.now() - 600000; gate(dir, snap(at));
   const r = gate(dir, { 'predict.json': { builtAt: at, error: 'Error: x\r::error::y', agg: null }, 'predict-status.json': { builtAt: at } });

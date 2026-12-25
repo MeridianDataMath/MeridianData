@@ -64,8 +64,10 @@ export function pick(dir, excluded) {
 
 const iso = (t) => { try { return new Date(t).toISOString().slice(0, 16) + 'Z'; } catch (_) { return 'no date'; } };
 const rows = (x) => (Array.isArray(x) ? x.filter(Boolean) : []);
-/** A snapshot's size, from its predict.json: { builtAt, predictions, bettors } */
-const countsOf = (p) => ({ builtAt: Number(p.builtAt) || 0, predictions: Number(p.predictions) || 0, bettors: rows(p.agg && p.agg.bettors).length, parts: Object.keys((p && p.agg) || {}).filter((k) => p.agg[k] != null) });
+/** A snapshot's size, from its predict.json: { builtAt, predictions, bettors, parts }. parts: its lists and records, which
+ *  every build writes; a single value (when the claims were read) is left out by a build whose read of that failed, and
+ *  such a snapshot is good */
+const countsOf = (p) => ({ builtAt: Number(p.builtAt) || 0, predictions: Number(p.predictions) || 0, bettors: rows(p.agg && p.agg.bettors).length, parts: Object.entries((p && p.agg) || {}).filter(([, v]) => v && typeof v === 'object').map(([k]) => k) });
 /** The files a snapshot's own lists name and it does not hold, in words: a wallet's or a question's page would find nothing,
  *  a slip's link neither. main: its four parts, parsed, by name; have: its files' names in lower case. No address in the
  *  words: the run's log is public */
