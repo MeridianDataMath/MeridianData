@@ -193,14 +193,14 @@
           { key: 'kept', label: 'Of the leader\'s', num: true, title: 'The copier\'s net as a share of the leader\'s net on the same positions (the same basis: trading and position fees, all funding), scaled to the copier\'s size per position', render: (d) => (runs[d].T.edgeKept == null ? h('span.dim', '—') : h('span', { class: 'num ' + (runs[d].T.edgeKept >= 50 ? 'pos' : runs[d].T.edgeKept > 0 ? '' : 'neg') }, U.fmtPct(runs[d].T.edgeKept, { dp: 0 }))) },
           { key: 'drift', label: 'Drift cost', num: true, render: (d) => usd0(runs[d].T.drift, { sign: true }) },
           { key: 'wr', label: 'Profitable', num: true, render: (d) => U.fmtPct(runs[d].T.winRate || 0, { dp: 0 }) },
-        ], rows: DELAYS });
+        ], rows: DELAYS, phone: { half: true } });
         const sensCard = UI.card('Latency sensitivity', sens, h('span.dim.small', 'the same copy, acting later after each fill'));
         // per-position table
         const wrap = h('div'); let page = 1;
         const renderTbl = () => {
           const rows = R.rows.slice().sort((a, b) => b.t0 - a.t0); const slice = rows.slice((page - 1) * PAGE, page * PAGE);   // newest opened first, as the first column reads
           U.replace(wrap, UI.table({ cols: [
-            { key: 't', label: 'Opened (UTC)', render: (r) => h('span.dim', new Date(r.t0).toISOString().replace('T', ' ').slice(0, 16)) },
+            { key: 't', label: 'Opened (UTC)', cls: 'cell-tight', render: (r) => h('span.dim', new Date(r.t0).toISOString().replace('T', ' ').slice(0, 16)) },
             { key: 'm', label: 'Market', render: (r) => UI.marketCell(r.ticker) },
             { key: 's', label: 'Side', render: (r) => U.sideEl(r.long, true) },
             { key: 'h', label: 'Held', num: true, render: (r) => h('span', U.fmtDuration(r.hold), r.open ? UI.chip('open', 'blue') : r.liq ? UI.chip('LIQ', 'red') : null) },
