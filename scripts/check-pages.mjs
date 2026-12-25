@@ -173,7 +173,10 @@ export async function main(argv, { log = console.log, launch = start } = {}) {
   const at = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d), dist = path.resolve(at('--dist', 'dist')), only = at('--only', ''), t0 = Date.now();
   const file = chromeOf(at('--chrome')); let chrome = null;
   if (file) try { chrome = await launch(file); } catch (e) { log(`Chrome did not start: ${e.message}`); }
-  if (!chrome) { log(`::warning title=Pages not checked::${file ? 'Chrome did not start' : 'no Chrome here'}: the site goes out without its page check (scripts/check-pages.mjs)`); return 0; }
+  if (!chrome) {   // the data still goes out; the health job tells it (the step's output `unchecked`), a green run would hide it
+    const why = file ? 'Chrome did not start' : 'no Chrome here'; if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `unchecked=${why}\n`);
+    log(`::warning title=Pages not checked::${why}: the site goes out without its page check (scripts/check-pages.mjs)`); return 0;
+  }
   const server = await serve(dist), own = `http://${HOST}:${server.address().port}`, pages = pagesOf(dist).filter((p) => p.includes(only)), found = new Map(); let ended = false;
   const pass = async (list, jobs) => { let next = 0; await Promise.all(Array.from({ length: jobs }, async () => { while (next < list.length && Date.now() - t0 < TIMES.all) { const p = list[next++]; found.set(p, await open(chrome, p, { dist, own })); } })); };
   try {

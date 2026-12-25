@@ -132,8 +132,10 @@ How the workflow keeps the Cloudflare token safe:
 - The same gate refuses a Predict snapshot that is missing, empty or not whole: one that says it is
   incomplete (`health.complete`), was built over a week ago or in the future, lacks what its own
   lists name (the questions file, a wallet's, a question's or a slip file), or
-  whose parts were built at different times. It also refuses a step back from the last snapshot it
-  accepted: one built before it, or with over 5% fewer predictions or bettors.
+  whose parts were built at different times, or a file of its own that holds nothing. It also
+  refuses a step back from the accepted copy it keeps (renewed about every four hours): one built
+  before it, with over 5% fewer predictions or bettors, without a part that copy has, or with an
+  empty list of questions.
   - The perps data and the code still go out: with the last accepted snapshot, a copy in the
     Actions cache renewed about every four hours. The run warns and the health job tells the reason.
   - The run fails, and the previous deploy stays live, only without such a copy, or when the

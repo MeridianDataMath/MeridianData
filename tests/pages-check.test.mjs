@@ -131,8 +131,9 @@ test('a page that fails twice stops the deploy, and a cause many pages share is 
 });
 
 test('without a browser the check says so, leaves nothing behind, and the site goes out', async () => {
-  const said = [], dist = put(tmp(), { _headers: '' }), place = tmp(), set = { PATH: '', CHROME_PATH: '', TMPDIR: place, TMP: place, TEMP: place }, was = Object.keys(set).map((k) => [k, process.env[k]]); Object.assign(process.env, set);
+  const said = [], dist = put(tmp(), { _headers: '' }), place = tmp(), set = { PATH: '', CHROME_PATH: '', TMPDIR: place, TMP: place, TEMP: place, GITHUB_OUTPUT: path.join(dist, 'out.txt') }, was = Object.keys(set).map((k) => [k, process.env[k]]); Object.assign(process.env, set);
   try { assert.equal(os.tmpdir(), place); assert.equal(await check(['--dist', dist, '--chrome', path.join(root, 'package.json')], { log: (s) => said.push(s) }), 0); } finally { for (const [k, v] of was) if (v == null) delete process.env[k]; else process.env[k] = v; }
   assert.deepEqual(fs.readdirSync(place), [], 'the folder made for Chrome');
   assert.match(said.join('\n'), /::warning title=Pages not checked::Chrome did not start: the site goes out without its page check/);
+  assert.equal(read(dist, 'out.txt'), 'unchecked=Chrome did not start\n', 'and the health job is told');
 });

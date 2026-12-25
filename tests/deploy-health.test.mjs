@@ -166,6 +166,12 @@ test('a refused snapshot is one alarm with its reason, not a second one about it
   const odd = await run(goodSite(), { env: { SNAPSHOT_REFUSED: 'x\n::set-output name=a::b' } }); assert.ok(!/^::set-output/m.test(odd.log), odd.log);
 });
 
+test('a site that went out without its page check is told, once, and once when it is checked again', async () => {
+  const env = { PAGES_UNCHECKED: 'no Chrome here' }, a = await run(goodSite(), { env }); assert.equal(a.code, 1); assert.match(a.log, /::error::the site went out without its page check \(no Chrome here, on GitHub's runner\)/);
+  const b = await run(goodSite(), { env, state: a.state, now: NOW + 10 * M }); assert.equal(b.code, 0, b.log); const c = await run(goodSite(), { state: b.state, now: NOW + 20 * M }); assert.equal(c.code, 0); assert.match(c.log, /the check of every page before a deploy/);
+  assert.equal((await run(goodSite(), { args: ['--deploy', 'failure', '--build', ''], env })).log.includes('page check'), false, 'nothing went out');
+});
+
 test('parts of the Predict build: in the state from the first run on, told after six hours, gone when the list is', async () => {
   const failing = goodSite({ '/data/predict-status.json': json({ builtAt: NOW - 9 * M, health: { complete: true, failed: ['claims', 'odd\n::name'] } }) });
   const r = await run(failing); assert.equal(r.code, 0, r.log); assert.deepEqual(Object.keys(r.state.open), ['part claims', 'part oddname']);

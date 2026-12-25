@@ -143,8 +143,7 @@ as checked only when its orders, positions and balances were all read (`AN.readE
 could not be is counted in amber on both cards and keeps its levels from the scan before.
 Without a live connection (some networks block WebSockets) the prices are read over REST once a
 minute and the Markets card says from when they are. A trade shows in the tape once both its
-accounts are known, so that one of a left-out wallet never does; nothing is drawn while the tab
-is hidden.
+accounts are known; nothing is drawn while the tab is hidden.
 Since 2026-12-11 (user: "major improvements"; a ladder of one market's prices at a time showed
 neither where the money sits nor which market to look at) each card opens with tiles across
 the exchange (what would sell in a fall and buy in a rise, or the longs and shorts liquidated,

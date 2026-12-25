@@ -15,8 +15,10 @@
  *     tampered repository must not push the deploy past Cloudflare's 20,000-file limit
  *   - one that says it is incomplete (health.complete), was built over MAX_AGE ago or in the future, names a wallet,
  *     question or slip file it lacks, or whose parts were built at different times
- *   - one built before the last accepted one, or with over 5% fewer predictions or bettors: both only grow, so that is an old
- *     copy or a build cut short. Where it is meant, ACCEPT_DROP=true lets it through once (the workflow's accept_drop box)
+ *   - one built before the accepted copy kept here (renewed about every four hours, KEEP_EVERY), with over 5% fewer
+ *     predictions or bettors, without a part that copy has, or with an empty list of questions: all of it only grows, so that
+ *     is an old copy or a build cut short. Where it is meant, ACCEPT_DROP=true lets it through once (the workflow's box)
+ *   - one with a wallet, question or slip file that holds nothing
  * How near it is to its limits is printed every time, with a warning from 70% on.
  * A left-out wallet's own file (U.EXCLUDED), which a snapshot from an older builder could hold, is not copied; a snapshot
  * that names one anywhere else (built with an older list than the site's) is refused, so no file or share page holds it.
@@ -63,7 +65,7 @@ export function pick(dir, excluded) {
 const iso = (t) => { try { return new Date(t).toISOString().slice(0, 16) + 'Z'; } catch (_) { return 'no date'; } };
 const rows = (x) => (Array.isArray(x) ? x.filter(Boolean) : []);
 /** A snapshot's size, from its predict.json: { builtAt, predictions, bettors } */
-const countsOf = (p) => ({ builtAt: Number(p.builtAt) || 0, predictions: Number(p.predictions) || 0, bettors: rows(p.agg && p.agg.bettors).length });
+const countsOf = (p) => ({ builtAt: Number(p.builtAt) || 0, predictions: Number(p.predictions) || 0, bettors: rows(p.agg && p.agg.bettors).length, parts: Object.keys((p && p.agg) || {}).filter((k) => p.agg[k] != null) });
 /** The files a snapshot's own lists name and it does not hold, in words: a wallet's or a question's page would find nothing,
  *  a slip's link neither. main: its four parts, parsed, by name; have: its files' names in lower case. No address in the
  *  words: the run's log is public */
@@ -104,6 +106,12 @@ export function problems(files, excluded, { now = 0, last = null, acceptDrop = f
     for (const what of lacking(main, have)) e.push(`it lacks ${what}`);
     const n = countsOf(predict), meant = ' (if that is meant, run the workflow once by hand with accept_drop ticked)';
     if (last && !acceptDrop && stAt > 0 && stAt < last.builtAt) e.push(`built ${iso(stAt)}, before the last accepted one (${iso(last.builtAt)})${meant}`);
+    // its shape: a damaged one would break a page or leave it empty, and the check of every page then stops the whole run
+    if (last && !acceptDrop) {
+      const gone = (last.parts || []).filter((k) => predict.agg[k] == null); if (gone.length) e.push(`predict.json has no ${gone.slice(0, 5).join(', ')}, which the last accepted one had${meant}`);
+      if (predict.questionsFile && !rows((main[predict.questionsFile] || {}).questionsWithOi).length) e.push(`its questions file lists no question${meant}`);
+    }
+    const empty = files.filter((f) => f.name.includes('/') && f.text.length < 10).length; if (empty) e.push(`${empty} of its wallet, question and slip files hold nothing`);
     if (last && !acceptDrop) for (const k of ['predictions', 'bettors']) if (n[k] < last[k] * (1 - DROP_MAX)) e.push(`${n[k]} ${k}, where the last accepted one had ${last[k]}${meant}`);
   }
   if (PARTS.some((n) => main[n] && main[n].health && main[n].health.complete === false)) e.push('it says it is incomplete: its build read fewer predictions than the API counts');

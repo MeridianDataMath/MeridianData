@@ -109,6 +109,15 @@ test('the snapshot gate compares with the last accepted one: no step back, no sh
   assert.match(why(snap(at, { ...less(100), 'predict-status.json': { health: { complete: false } } }), { acceptDrop: true }), /incomplete/, 'which waives the comparison only');
 });
 
+test('the snapshot gate refuses a damaged shape: a part the last one had, a questions file without questions, files that hold nothing', () => {
+  const now = Date.UTC(2026, 11, 24, 12, 18), at = now - 9 * 60000, last = { builtAt: at - 3600000, predictions: 300, bettors: 2, parts: ['bettors', 'makers', 'tape', 'daily'] };
+  const why = (o, opts) => problems(files(o), null, Object.assign({ now, last }, opts)).join(' | '), agg = snap(at)['predict.json'].agg, whole = (over) => snap(at, { 'predict.json': { agg: { ...agg, daily: [], ...over } } });
+  assert.equal(why(whole()), ''); assert.match(why(whole({ daily: null })), /^predict\.json has no daily, which the last accepted one had \(if that is meant/); assert.equal(why(whole({ daily: null }), { acceptDrop: true }), '');
+  assert.equal(why(snap(at), { last: { builtAt: at - 1, predictions: 300, bettors: 2 } }), '', 'an accepted one that says nothing of its parts');
+  const none = { ...whole(), 'predict-questions.json': { builtAt: at, questionsWithOi: [] } }; assert.match(why(none), /^its questions file lists no question/); assert.equal(why(none, { last: null }), '', 'nothing to compare with');
+  const hollow = files(whole()).map((f) => (f.name === `bettors/${W(1)}.json` ? { ...f, size: 2, text: '{}' } : f)); assert.match(problems(hollow, null, { now, last }).join(' | '), /^1 of its wallet, question and slip files hold nothing$/);
+});
+
 const GATE = path.join(root, 'scripts/check-snapshot.mjs');
 /** The gate as the workflow's step runs it: a checkout, data/ and the kept copy as folders → what it did */
 const gate = (dir, checkout, { accept = '', args } = {}) => {
@@ -298,20 +307,27 @@ test('the workflow: what one step hands to another, and the way back', () => {
   // the version that goes out: main, or the one DEPLOY_REF names; the health job's scripts always come from main
   assert.match(deploy, /uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+ref: \$\{\{ vars\.DEPLOY_REF \|\| github\.ref \}\}/); assert.ok(!/^\s+ref:/m.test(health));
   // the outputs the health job reads, each from the step whose script writes it
-  assert.match(deploy, /build: \$\{\{ steps\.assets\.outputs\.build \}\}\n\s+refused: \$\{\{ steps\.snapshot\.outputs\.refused \}\}/);
+  assert.match(deploy, /build: \$\{\{ steps\.assets\.outputs\.build \}\}\n\s+refused: \$\{\{ steps\.snapshot\.outputs\.refused \}\}\n\s+unchecked: \$\{\{ steps\.pages\.outputs\.unchecked \}\}/); assert.match(step('Every page opens'), /id: pages\n/);
   assert.match(step('Scripts and stylesheets named by their content'), /id: assets\n\s+run: node scripts\/version-assets\.mjs --dist dist --site https:\/\/meridian\.thedatahub\.xyz\n/);
   const gateStep = step('Add the Predict snapshot (data/predict.json, bettors/, questions/, slips/)'); assert.match(gateStep, /id: snapshot\n/);
-  for (const n of ['build', 'refused']) assert.ok(health.includes(`\${{ needs.deploy.outputs.${n} }}`), n);
+  for (const n of ['build', 'refused', 'unchecked']) assert.ok(health.includes(`\${{ needs.deploy.outputs.${n} }}`), n);
   // the site made smaller once its files are together and before they get their names, the tests once more on that, the
   // pages' files made of the finished index.html (the site card's version is in it) before the names, and every page opened
   // when nothing changes any more. A version without one of these scripts goes out all the same (DEPLOY_REF)
   const order = ['Assemble the site (dist/)', 'Install the build tools', 'Scripts and stylesheets made smaller', 'Link preview cards', 'A file for every page', 'Scripts and stylesheets named by their content', 'Within Cloudflare\'s file limit', 'Every page opens', 'Deploy to Cloudflare'].map(at); assert.deepEqual(order, order.slice().sort((a, b) => a - b));
-  for (const [n, f, then] of [['Scripts and stylesheets made smaller', 'minify', '\n +MD_SCRIPTS=dist node --test "tests/\\*\\.test\\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test "tests/\\*\\.test\\.mjs"'], ['A file for every page', 'build-pages', ''], ['Every page opens', 'check-pages', '']]) { assert.match(step(n), new RegExp(`if \\[ ! -f scripts/${f}\\.mjs \\]; then echo "[^"]+"; exit 0; fi\n +node scripts/${f}\\.mjs --dist dist${then}\n +timeout-minutes: 3\n`)); assert.doesNotMatch(step(n), /continue-on-error/, n); }
+  for (const [n, f, then] of [['Scripts and stylesheets made smaller', 'minify', '\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests/\\*\\.test\\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests/\\*\\.test\\.mjs"'], ['A file for every page', 'build-pages', ''], ['Every page opens', 'check-pages', '']]) { assert.match(step(n), new RegExp(`if \\[ ! -f scripts/${f}\\.mjs \\]; then echo "[^"]+"; exit 0; fi\n +node scripts/${f}\\.mjs --dist dist${then}\n +timeout-minutes: 3\n`)); assert.doesNotMatch(step(n), /continue-on-error/, n); }
   // tests that fail run once more, and only those that fail again stop the run: as GitHub runs the step (bash -e), with a node
   // that fails so many times
   if (spawnSync('bash', ['-c', 'true']).status === 0) for (const n of ['Tests', 'Scripts and stylesheets made smaller']) for (const [fails, status, runs] of [[0, 0, 1], [1, 0, 2], [2, 1, 2]]) {
     const cmd = step(n).slice(step(n).indexOf('run: |\n') + 7).split('\n        timeout-minutes')[0], r = spawnSync('bash', ['-e', '-c', `k=0; node() { case "$*" in --test*) k=$((k+1)); echo "tests run"; [ $k -gt ${fails} ];; esac; }\n` + cmd], { encoding: 'utf8', cwd: root });
     assert.equal(r.status, status, `${n}, ${fails} failed: ${r.stdout}${r.stderr}`); assert.equal(r.stdout.split('tests run').length - 1, runs, n); assert.equal(/::warning::/.test(r.stdout), fails > 0, n);
+  }
+  // the site put together, as GitHub runs the step: also a version from before robots.txt (DEPLOY_REF), never with the copy agent
+  if (spawnSync('bash', ['-c', 'true']).status === 0) for (const [what, extra, status] of [['as it is now', { 'robots.txt': 'User-agent: *' }, 0], ['a version without robots.txt', {}, 0], ['the copy agent left in', { 'js/pages/other.js': 'eth_requestAccounts' }, 1]]) {
+    const dir = tmp(); for (const [f, t] of Object.entries({ 'index.html': '<i id="lazy-copyagent"></i>\n<b>x</b>\n', 'css/app.css': 'x', 'js/app.js': 'x', 'js/pages/copyagent.js': 'eth_requestAccounts', 'js/dev/t.js': 'x', 'vendor/v.js': 'x', 'assets/a.svg': 'x', _headers: 'x', _redirects: 'x', 'data/home.json': '{}', 'data/cache/c.json': '{}', ...extra })) put(dir, f, t);
+    const cmd = step('Assemble the site (dist/)').slice(step('Assemble the site (dist/)').indexOf('run: |\n') + 7), r = spawnSync('bash', ['-e', '-c', cmd], { encoding: 'utf8', cwd: dir }); assert.equal(r.status, status, `${what}: ${r.stdout}${r.stderr}`);
+    const got = fs.readdirSync(path.join(dir, 'dist'), { recursive: true }).map((f) => String(f).replace(/\\/g, '/')); assert.equal(got.includes('robots.txt'), 'robots.txt' in extra, what); for (const f of ['js/pages/copyagent.js', 'js/dev', 'data/cache']) assert.ok(!got.includes(f) || status, `${what}: ${f}`); if (!status) assert.ok(got.includes('data/home.json') && got.includes('_redirects'));
+    fs.rmSync(dir, { recursive: true, force: true });
   }
   // the link preview cards leave room under the file limit for what the steps after them add: the pages, and scripts of earlier releases
   const cap = Number(/\nconst FILES_MAX = (\d+);/.exec(fs.readFileSync(path.join(root, 'scripts/build-cards.mjs'), 'utf8'))[1]), stop = Number(/"\$n" -gt (\d+) \]/.exec(step('Within Cloudflare\'s file limit'))[1]); assert.ok(cap + PAGES.length + 2 + KEEP_MAX <= stop, `${cap} and what comes after it, ${stop}`);

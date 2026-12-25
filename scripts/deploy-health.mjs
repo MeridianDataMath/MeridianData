@@ -60,7 +60,7 @@ export const leaderboardProblem = (lb, now) => {
 /** The problems open in a state file as it was read ({} for none, or one that cannot be read) */
 const openOf = (state) => (state && state.v === 1 && state.open && typeof state.open === 'object' ? state.open : {});
 // what a check is called once it is fine again (a part of the Predict build by its own name)
-const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy' };
+const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy', pages: 'the check of every page before a deploy' };
 /**
  * What this run says about what it found, and the state the next run goes by. `found`: check → the problem in words, or
  * null when it is in order; a check that could not be made is left out, and a problem open there stays open, unsaid either
@@ -110,7 +110,7 @@ async function read(url, kind, { fetchImpl, pause, tries = 3, headers = {} }) {
 }
 
 /** Everything this run can check on the live site, side by side. → judge's `found` */
-export async function checkSite({ site, deploy, build, refused, runsUrl, token, was = {}, now, fetchImpl, pause, edge, log }) {
+export async function checkSite({ site, deploy, build, refused, unchecked, runsUrl, token, was = {}, now, fetchImpl, pause, edge, log }) {
   const found = {}, bad = (what) => what || null;
   const ask = (rel, kind, tries) => read(`${site}/${rel}?t=${Date.now()}`, kind, { fetchImpl, pause, tries });
   const status = async () => {
@@ -144,6 +144,7 @@ export async function checkSite({ site, deploy, build, refused, runsUrl, token, 
   const live = async () => {
     if (deploy !== 'success') return;
     found.refused = bad(refused && `the deploy refused the newest Predict snapshot and published the last accepted one: ${refused}`);
+    found.pages = bad(unchecked && `the site went out without its page check (${unchecked}, on GitHub's runner): a broken page would no longer stop a deploy`);
     const until = Date.now() + edge;
     const settle = async (f) => { for (;;) { const wrong = await f(); if (!wrong || Date.now() >= until) return wrong; await sleep(pause); } };
     const wrong = (await Promise.all([
@@ -186,6 +187,7 @@ export async function main(argv, { env = process.env, fetchImpl = globalThis.fet
   const found = await checkSite({
     site: String(at('--site', 'https://meridian.thedatahub.xyz')).replace(/\/+$/, ''), deploy, build: at('--build', ''),
     refused: deploy === 'success' ? oneLine(env.SNAPSHOT_REFUSED || '') : '',   // (a deploy that failed published nothing in its place)
+    unchecked: oneLine(env.PAGES_UNCHECKED || ''),
     runsUrl: env.GITHUB_REPOSITORY && `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/pages.yml/runs?event=workflow_dispatch&per_page=1`, token: env.GH_TOKEN,
     was: openOf(prev), now, fetchImpl, pause, edge, log,
   });
