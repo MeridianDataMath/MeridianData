@@ -22,11 +22,14 @@ const node = (i, ago, settled) => {
 };
 /** The build over these predictions, of which the exchange counts `extra` more than it lists; site: the published files
  *  (none: a first build), code: how the build is to end, cache: the price cache it finds (text), kalshi: every question is
- *  one of Kalshi's, as the exchange's list says */
+ *  one of Kalshi's, as the exchange's list says. What lies in the project's own data/ is not there for it: on GitHub the
+ *  tests run a second time with today's snapshot beside them, and at home with whatever was built last */
 function build(nodes, extra, { site = {}, code = 0, cache = null, kalshi = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-predict-')), at = (f) => path.join(dir, f), json = (f) => JSON.parse(fs.readFileSync(at(f), 'utf8'));
   fs.writeFileSync(at('world.json'), JSON.stringify({ nodes, total: nodes.length + extra, site, kalshi })); if (cache) { fs.mkdirSync(at('cache')); fs.writeFileSync(at('cache/prices.json'), cache); }
   fs.writeFileSync(at('stub.mjs'), `import fs from 'node:fs';
+    const own = ${JSON.stringify(path.resolve(path.dirname(builder), '../data') + path.sep)}, read = fs.readFileSync;
+    fs.readFileSync = (f, ...more) => { if (String(f).startsWith(own)) throw Object.assign(new Error('ENOENT: ' + f), { code: 'ENOENT' }); return read(f, ...more); };
     const w = JSON.parse(fs.readFileSync(${JSON.stringify(at('world.json'))}, 'utf8')), wait = globalThis.setTimeout, asked = {}, windows = new Set(), none = { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
     globalThis.setTimeout = (f, ms, ...a) => wait(f, ms > 300000 ? ms : 0, ...a);   // (the build's own end stays)
     const say = (data) => new Response(JSON.stringify({ data }), { headers: { 'content-type': 'application/json' } });
