@@ -188,6 +188,8 @@
       if (L.priced && L.priced.latest.date < TZ.addDays(TZ.dayKey(Math.min(L.cutoff, end) - 1, tz), -3)) notes.push(amber(`The USDe/USD price runs to ${L.priced.latest.date}: later dates take that day's price.`));
       if (method === 'uk' && L.now < end + AHEAD) notes.push(amber(`The 30 days after the period are not over: matches can still change (events read to ${TZ.fmt(L.cutoff, tz, 'datetime')}).`));
       if (res.uncovered.n) notes.push(dim(`${plural(res.uncovered.n, 'arrival')} of USDe (${U.fmtNum(res.uncovered.units, 2)} units) not covered by an opening lot: each enters at its value at that moment, so what it cost before it reached Meridian is not in these figures. Enter opening lots above for USDe brought in from elsewhere.`));
+      const wraps = LO.wrapsIn(res, start, end);
+      if (wraps.n) notes.push(dim(`${plural(wraps.n, 'deposit or withdrawal', 'deposits or withdrawals')} in the period (${U.fmtNum(wraps.units, 2)} units of them) would be disposals too under this reading and are not in the list: what those units cost is not known here.`));
       // what no lot covers because the data starts late is the 'not covered' note above; a shortfall here is the
       // matching's own (the flows had the units there)
       if (res.short.n) notes.push(amber(`${plural(res.short.n, 'disposal or move', 'disposals or moves')} (${U.fmtNum(res.short.units, 2)} units) found fewer units in the lots of their scope than its flows put there (a gap in this page's matching, not in the data): their cost is taken as their value then.`));
@@ -196,7 +198,7 @@
       for (const t of L.x.notes) notes.push(amber(t));
       if (L.x.check.length && !LO.offText(L.x.check)) notes.push(dim('The perps flows add up to the exchange\'s balance in every pool.'));
       // the Predict wallet's own transfers: known up to when they were read
-      if (L.transfers) notes.push(dim(`Transfers of the Predict wallet (${U.fmtNum(L.transfers.list.length, 0)}` + (L.transfers.at ? ', read ' + TZ.fmt(L.transfers.at, tz, 'datetime') : '') + ') are moves between it and the wallet outside Meridian, never a disposal: a payment to someone else cannot be told from one to a wallet of your own.' + (L.x.predict && !LO.predictOffText(L.x.predict) ? ' With them its flows add up to its recorded balance.' : '')));
+      if (L.transfers) notes.push(dim(`Transfers of the Predict wallet (${U.fmtNum(L.transfers.list.length, 0)}` + (L.transfers.at ? ', read ' + TZ.fmt(L.transfers.at, tz, 'datetime') : '') + ') are moves between it and the wallet outside Meridian, never a disposal: a payment to someone else cannot be told from one to a wallet of your own, nor what someone sent, a competition prize of Meridian\'s for example, from USDe of your own. A prize is in no result of this report.' + (L.x.predict && !LO.predictOffText(L.x.predict) ? ' With them its flows add up to its recorded balance.' : '')));
       if (L.transfers && !L.transfers.cut && opening.some((x) => x.at === LO.PREDICT)) notes.push(dim('Opening lots entered as in the Predict wallet count as held outside Meridian until one of its transfers brings them in.'));
       if (L.warnings.length) notes.push(amber('Incomplete: ' + L.warnings.join('; ') + '.'));
       if (L.predMissing) notes.push(dim('No Meridian Predict record for this wallet: Predict flows are not included.'));

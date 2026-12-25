@@ -52,6 +52,7 @@ test('the record names the wallet, the period in local time and UTC, the zone, t
   assert.match(fs.readFileSync(path.join(root, 'js/pages/tax.js'), 'utf8'), /sharedFees: vp \? vp\.sharedFees\(\) : null/);
   assert.match(get(m, 'Meridian Predict'), /claim \(when claimed, paid out\) in this report; also computed beside it: claimable .* and verdict/);
   assert.match(get(m, 'Meridian Predict data'), /published snapshot, built 2026-10-03 06:00:00 UTC/);
+  assert.match(get(m, 'Not in the results'), /competition prize of Meridian's.*ordinary USDe transfer/); for (const mode of MD.tax.predict.MODES) assert.match(MD.tax.predict.footnote(mode, null), /a competition prize of Meridian's for example/);
   assert.doesNotMatch(get(m, 'Meridian Predict'), /position tokens held to a winning verdict/, 'not said before the record is loaded');
   // with the record: how the claim basis dates tokens held to a winning verdict, with or without redemption times
   // (a record holding tokens to a verdict that pays: only then is there anything to date)

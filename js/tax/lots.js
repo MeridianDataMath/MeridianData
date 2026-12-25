@@ -402,10 +402,10 @@
     const take = (k, u) => { const p = poolOf(k); const ps = M.take(p, u); for (const x of ps) bump(k, -x.units, -x.usd, -x.c); return ps; };
     const at = (o.at || []).slice().sort((a, b) => a - b), snaps = []; let ai = 0;
     const snap = (t) => ({ t, pools: Array.from(tot.values()).map((x) => Object.assign({}, x)) });
-    const disposals = [], uncovered = { n: 0, units: 0 }, short = { n: 0, units: 0 };
+    const disposals = [], uncovered = { n: 0, units: 0 }, short = { n: 0, units: 0 }, wraps = [], wrap = LO.readingOf(o.reading) === 'disposal';
     for (const op of ops) {
       while (ai < at.length && op.t >= at[ai]) snaps.push(snap(at[ai++]));
-      if (op.uncovered) { uncovered.n++; uncovered.units += op.units; }
+      if (op.uncovered) { uncovered.n++; uncovered.units += op.units; if (wrap && (op.ev.kind === 'deposit' || op.ev.kind === 'withdraw')) wraps.push([op.t, op.units]); }
       if (op.op === 'acq') {
         const f = method === 'uk' ? op.uk.pool : 1;
         if (f > EPS) add(op.key, { acqT: op.t, units: op.units * f, usd: op.usd * f, c: op.c * f });
@@ -446,7 +446,7 @@
       });
     }
     while (ai < at.length) snaps.push(snap(at[ai++]));
-    return { method, scope, reading: LO.readingOf(o.reading), tz, disposals, pools: Array.from(tot.values()), at: snaps, uncovered, short, ops: ops.length };
+    return { method, scope, reading: LO.readingOf(o.reading), tz, disposals, pools: Array.from(tot.values()), at: snaps, uncovered, short, wraps, ops: ops.length };
   };
 
   // ---------- figures ----------
@@ -486,6 +486,9 @@
     o.any = o.fees + o.other > 0;
     return o;
   };
+  /** Under the reading that takes a deposit or withdrawal for a disposal: those of a period (from start on, before end)
+   *  whose units no lot covered. They are disposals of units whose cost is not known: in no list, so they are named. */
+  LO.wrapsIn = (r, start, end) => { const l = (r.wraps || []).filter(([t]) => t >= start && t < end); return { n: l.length, units: U.sum(l, (x) => x[1]) }; };
   LO.FACT_KEY = 'USDe disposed of in the period';
   /** The fact without its key (a file's value cell): 'yes (N fee payments, M other)' or 'no', and the deposits and
    *  withdrawals apart. */
@@ -525,6 +528,7 @@
       ...(ctx.skipped && ctx.skipped.length ? [['Opening lots not used', ctx.skipped.map(LO.lotText).join('; ') + ' (entered in another currency than this report\'s)']] : []),
       ...(ctx.early && ctx.early.length ? [['Opening lots before the first rate', ctx.early.map(LO.earlyText(ctx.money.ccy)).join('; ')]] : []),
       ['Not covered by a lot', r.uncovered.n ? `${U.fmtNum(r.uncovered.n, 0)} arrival(s), ${T.n6(r.uncovered.units)} units, entered at their value at that moment (no opening lot covered them: what they cost is not known here)` : 'none'],
+      ...(LO.wrapsIn(r, P.start, P.end).n ? [['Deposits and withdrawals not listed', (({ n, units }) => `${U.fmtNum(n, 0)} in the period, ${T.n6(units)} units of them: disposals too under this file's reading, not in its list because what those units cost is not known here`)(LO.wrapsIn(r, P.start, P.end))]] : []),
       ...(r.short.n ? [['Disposals without lots', `${U.fmtNum(r.short.n, 0)}, ${T.n6(r.short.units)} units: the lots of their scope held fewer units than its flows put there (a gap in the matching, not in the data); cost taken as their value at that moment`]] : []),
       ...(r.method === 'uk' ? [['UK 30-day rule', 'events read to ' + (ctx.cutoff ? TZ.fmt(ctx.cutoff, tz, 'datetime') + ' ' + tz : '?') + (ctx.res.disposals.some((d) => d.provisional) ? '; disposals whose 30 days run past that can still match later acquisitions (marked provisional)' : '; every 30-day window is complete')]] : []),
       ['Scope of the data', 'this wallet\'s Meridian perps subaccount (fills, funding and position-fee settlements, transfers) from its first event, and ' + (ctx.predFailed ? 'not its Predict wallet (the Meridian Predict data did not load)' : 'its Predict wallet') + '; USDe held or spent elsewhere is not seen' + (ctx.others && ctx.others.length ? ', nor what the wallet holds in its other subaccounts (' + ctx.others.join(', ') + '): each has lots of its own in its own report' : '')],

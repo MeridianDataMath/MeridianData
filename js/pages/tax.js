@@ -49,6 +49,7 @@
 
       // ---- resolve subaccount ----
       let subs, sa, ref;
+      U.replace(body, h('div.card', UI.loading('Loading the wallet…')));
       try { [subs, ref] = await Promise.all([A.subaccountsOf(addr, ctx), A.ref(ctx), U.clockSoon]); }
       catch (e) { if (isAbort(e)) return; U.replace(body, UI.error(e, () => MD.router.reload())); return; }
       sa = subs.length ? (subs.find((s) => s.id === subParam) || subs[0]) : null;
@@ -100,6 +101,8 @@
         h('span.grow'), set(CCY_LBL, ccySel), srcSel ? set(SRC_LBL, srcSel) : null, csvSel),
         h('div.dim.xs', { style: { marginTop: '8px', textAlign: 'right' } }, FX.ONLY_TEXT));
       const notices = [
+        // (the select alone hinted at it; print has it in the methodology)
+        subs.length > 1 ? h('div.card.no-print', h('div.small', `This wallet has ${subs.length} perps subaccounts, and this report is about one of them, ${U.subLabel(sa, subs)}: each has its own, chosen at the top of the page. Meridian Predict belongs to the wallet and is the same in all of them, so count it once.`)) : null,
         period.badRange ? TUI.notice(`The custom range in this link (${period.from || '?'} → ${period.to || '?'}) is not a valid period; showing ${label}.`) : null,
         period.yearMissing ? TUI.notice(`No Meridian activity in ${PER.fyLabel(fy, period.reqYear)} (before Meridian Predict launched on ${TZ.fmt(TX.LAUNCH(), 'UTC', 'short')}, or not started yet); showing ${label}.`) : null,
       ].filter(Boolean);

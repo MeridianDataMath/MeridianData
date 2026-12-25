@@ -266,7 +266,7 @@
     const x = prep.transfers, lost = 'USDe sent out of it still counts as held there, and what arrived in it counts only once it is spent';
     if (!x) return 'the snapshot has not read the transfers of the Predict wallet yet: ' + lost;
     if (x.cut) return `the snapshot keeps only the newest transfers of the Predict wallet (from ${x.list.length ? utc(x.list[0].t) : 'none'} on): before that, ${lost}`;
-    return x.at && period && !period.ongoing && x.at < period.end ? `the transfers of the Predict wallet were read at ${utc(x.at)}, before the period ended: later ones are not in these lots` : null;
+    return x.at && period && !period.ongoing && x.at < period.end ? `the transfers of the Predict wallet were read at ${utc(x.at)}, before the period ended: later ones are not in these lots (a wallet without new activity is read again within about a day, and the report is then complete)` : null;
   };
   const utc = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
   /** Everything this report knows to be missing from the wallet's Predict record, each in words: a record cut short, a
@@ -519,6 +519,7 @@
       mode === 'claim'
         ? 'Results decided in the period and not claimed by its end are listed apart (Decided, not claimed) and are not in the total.'
         : 'Results booked in the period and not claimed by its end are in the total, and listed apart too (Booked, not yet claimed).',
+      'What others sent to the Predict wallet is in no figure here, a competition prize of Meridian\'s for example: it arrives as an ordinary USDe transfer.',
       PR.sponsorText(prep),
     ].filter(Boolean).join(' ');
   };

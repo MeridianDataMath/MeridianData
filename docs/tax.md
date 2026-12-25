@@ -355,7 +355,9 @@ file's methodology.
     decided and not claimed is not USDe yet. What was sent to the Predict wallet or out of it (`cash` in its file, as last
     read by the snapshot, without the payments of its token trades, which are in the trades: same transaction) moves
     units from and to the wallet outside Meridian; a transfer to someone else cannot be told from one to a wallet of
-    the reader's own, which the card and the lots' methodology say. With them the flows are compared with the
+    the reader's own, which the card and the lots' methodology say. A competition prize is such a transfer
+    too (Meridian pays it in USDe straight to the Predict wallet): it is in no result, which the Predict card, the
+    methodology and the lots card say. With them the flows are compared with the
     wallet's last recorded balance (`cash.bh`): more than 1 USDe apart is a gap, named like the others (a payout or a
     transfer the snapshot lacks, or money that the protocol's own contracts moved, a market maker's vault for example,
     which the API leaves out of the list). The exchange records a balance some time after it was one, so the flows agree

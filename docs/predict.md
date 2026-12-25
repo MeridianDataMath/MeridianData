@@ -401,7 +401,7 @@
   to 0xea41…, a withdrawal to its owner). The
   builder keeps these in `data/cache/predict-cash.json` and reads, within 240 requests a build
   (`CASH_BUDGET`), the wallets never read (the most recently active first), then those active
-  since their last read, then those unread for a week (`cashPlan`); a wallet waits for a later
+  since their last read, then those unread for a day (`cashPlan`); a wallet waits for a later
   build until then. A wallet read before is read only back to its newest kept transfer (less a
   day) and its last kept day (less two), merged in (`mergeTransfers`, `mergeBalances`). Up to
   40 pages of transfers (1,000) are read; beyond them the file says so (`xfMore`, "1,000+ in

@@ -939,9 +939,9 @@ async function readTags() {
 // Each wallet's deposits and withdrawals on Meridian's chain as its app lists them (collateralTransfers without the
 // protocol's own) and its cash balance day by day (collateralBalanceHistory), kept in a cache beside the price cache. A
 // build reads the wallets never read (the most recently active first), then those active since their last read, then
-// those not read for a week, within a request budget; the rest wait for a later build.
+// those not read for a day (a tax report of a period that has ended is complete once its wallet was read after it), within a request budget; the rest wait for a later build.
 const cashFile = path.join(path.dirname(cacheFile), 'predict-cash.json');
-export const CASH_BUDGET = 240, CASH_PAGES = 40, CASH_STALE_MS = 7 * 86400000;   // 40 pages: 1,000 transfers (8 cut them at 200 unsaid)
+export const CASH_BUDGET = 240, CASH_PAGES = 40, CASH_STALE_MS = 86400000;   // 40 pages: 1,000 transfers (8 cut them at 200 unsaid)
 /** The wallets a build reads, in order: `active` maps each wallet to its last activity (ms), `cache` holds what was read. */
 export function cashPlan(active, cache, now, max) {
   const never = [], since = [], stale = [];

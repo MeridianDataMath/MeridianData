@@ -168,6 +168,16 @@ test('UK pooling runs with one pool for everything only: a move between pools ne
 });
 const U = (l, f) => l.reduce((a, x) => a + f(x), 0);
 
+test('wrapping read as a disposal: a deposit no lot covers is one too, in no list, so its number and units are said; as a transfer there is nothing to say', () => {
+  const dep = (d, units) => E(D(d), 'move', units, units, { from: LO.OUT, to: 'USDe', kind: 'deposit' }), ev = [dep(1, 100), dep(3, 40), dep(9, 5)], P = { start: D(2), end: D(5) };
+  const r = run(ev, { method: 'fifo', scope: 'global', reading: 'disposal' }), t = run(ev, { method: 'fifo', scope: 'global', reading: 'transfer' });
+  assert.equal(r.disposals.length, 0); assert.equal(r.uncovered.n, 3); assert.deepEqual(LO.wrapsIn(r, P.start, P.end), { n: 1, units: 40 }, 'of the period only'); assert.deepEqual(LO.wrapsIn(t, P.start, P.end), { n: 0, units: 0 });
+  const said = (res) => Object.fromEntries(LO.describe({ res, period: Object.assign({ startText: 'a', endText: 'b', tz: 'UTC' }, P), money: { ccy: 'USD', describe: () => [] }, addr: '0x1' }))['Deposits and withdrawals not listed'];
+  assert.match(said(r), /^1 in the period, 40(\.0+)? units of them: disposals too under this file's reading, not in its list/); assert.equal(said(t), undefined);
+  // with a lot of its own outside, the deposit is listed and nothing is left to say
+  const own = run([E(D(1), 'in', 40, 36, { loc: LO.OUT, kind: 'opening' }), dep(3, 40)], { method: 'fifo', scope: 'global', reading: 'disposal' }); assert.equal(own.disposals.length, 1); assert.equal(LO.wrapsIn(own, P.start, P.end).n, 0);
+});
+
 test('without opening lots a deposit enters at its value that day, said as not covered; the Predict wallet draws on outside USDe first', () => {
   const r = run(book(false), { method: 'fifo', scope: 'global' });
   assert.deepEqual(r.uncovered, { n: 1, units: 100 });
