@@ -158,7 +158,7 @@
       app = rec ? U.num(rec.realizedPnl) - U.num(rec.fundingAccruedUsd) - U.num(rec.feesAccruedUsd) : gross - fees + fundingSettled;
       const opened = rec ? U.num(rec.totalIncreaseNotional) : entryNotional; appPct = opened > 0 ? app / opened : null;
     }
-    return { open: !!e.qty, gross, fees, funding, fundingSettled, posFee, net: gross - fees + funding - posFee, app, appPct, fromRecord: !!rec, entryNotional };
+    return { open: !!e.qty, gross, fees, funding, fundingSettled, posFee, net: gross - fees + funding - posFee, app, appPct, fromRecord: !!rec, entryNotional, entryQty: U.sum(e.fills.filter((f) => Math.sign(f.q) === e.side), (f) => Math.abs(f.q)) };
   };
 
   /** The notional of the leader's opening order: every fill of the episode's first order, not just its first piece. */
@@ -174,7 +174,8 @@
 
   /**
    * Replay one episode as a copier. settings: {mode: 'fixed' | 'perfill' | 'ratio', size (USD), ratio, maxPos (USD),
-   * delaySec, slipBps (per pid or number), feeRate (per pid or number), priceAt(pid, t, px, delaySec) → price the copier gets}.
+   * delaySec, slipBps (per pid or number), feeRate (per pid or number), priceAt(pid, t, px, delaySec) → price the copier gets;
+   * priceAt.mark, the same → the market's price there, which dollars are turned into quantities at (left out: priceAt)}.
    *   fixed:   the leader's opening order is `size` USD for the copier; later adds follow in proportion, up to `maxPos`.
    *   perfill: every entry fill is `size` USD, up to `maxPos` in the position.
    *   ratio:   every fill is `ratio` × the leader's quantity.
@@ -184,11 +185,14 @@
    */
   S.replayEpisode = async function (e, settings, mark) {
     const fo = S.firstOrderNotional(e);
-    const kFixed = settings.mode === 'ratio' ? settings.ratio : settings.size / fo.notional;
+    // sized and capped at the market's price, as the agent does, never at the leader's own: a leader's fill at $0.01, with the
+    // market at $140, made a copy of "$2,000 per position" one of 28 million
+    const markAt = (f) => (f.synthetic ? f.px : (settings.priceAt.mark || settings.priceAt)(e.pid, f.t, f.px, settings.delaySec));
+    const kFixed = settings.mode === 'ratio' ? settings.ratio : settings.size / (fo.qty * (await markAt(e.fills[0])));
     const maxPos = S.maxPosition(settings);
     const slip = typeof settings.slipBps === 'number' ? settings.slipBps : (settings.slipBps && settings.slipBps[e.pid]) || 0;
     const feeRate = typeof settings.feeRate === 'number' ? settings.feeRate : (settings.feeRate && settings.feeRate[e.pid]) || 0.0003;
-    let cash = 0, fees = 0, driftCost = 0, slipCost = 0, notional = 0, entryNotional = 0, leaderQty = 0, copierQty = 0, capped = false;
+    let cash = 0, fees = 0, driftCost = 0, slipCost = 0, notional = 0, entryNotional = 0, entryQty = 0, leaderQty = 0, copierQty = 0, capped = false;
     // funding and position fees accrue with size × time: the copier's share of them is the ratio of the two positions' size-time
     let intL = 0, intC = 0, lastT = e.start;
     const span = (t) => { if (t > lastT) { intL += Math.abs(leaderQty) * (t - lastT); intC += Math.abs(copierQty) * (t - lastT); lastT = t; } };
@@ -199,15 +203,15 @@
       const entry = Math.sign(f.q) === e.side;
       if (!entry) { q = leaderQty ? (f.q / leaderQty) * copierQty : 0; if (Math.abs(q) > Math.abs(copierQty)) q = -copierQty; }   // the same share as the leader cut
       else {
-        q = settings.mode === 'perfill' ? Math.sign(f.q) * (settings.size / f.px) : f.q * kFixed;
-        const room = maxPos / f.px - Math.abs(copierQty);   // what the cap still allows in this position
+        const at = settings.mode === 'ratio' ? 0 : await markAt(f); q = settings.mode === 'perfill' ? Math.sign(f.q) * (settings.size / at) : f.q * kFixed;
+        const room = settings.mode === 'ratio' ? Infinity : maxPos / at - Math.abs(copierQty);   // what the cap still allows in this position
         if (Math.abs(q) > room + EPS) { q = Math.sign(q) * Math.max(0, room); capped = true; }
       }
       if (Math.abs(q) < EPS) { leaderQty += f.q; continue; }   // nothing to do for the copier (the cap is full, or nothing to cut)
       const dir = Math.sign(q);
       const late = f.synthetic ? f.px : await settings.priceAt(e.pid, f.t, f.px, settings.delaySec);   // a liquidation exit is taken at the leader's exit price
       const px = late * (1 + (dir * slip) / 1e4);
-      cash -= q * px; const n = Math.abs(q) * px; notional += n; if (dir === e.side) entryNotional += n; const fee = n * feeRate; fees += fee;
+      cash -= q * px; const n = Math.abs(q) * px; notional += n; if (dir === e.side) { entryNotional += n; entryQty += Math.abs(q); } const fee = n * feeRate; fees += fee;
       driftCost += q * (late - f.px);                 // paid because the price moved before the copier acted: a buy at a higher price, a sell at a lower one
       slipCost += Math.abs(q) * late * (slip / 1e4);
       leaderQty += f.q; copierQty += q;
@@ -218,7 +222,7 @@
     const openQ = copierQty; const m = openQ ? (mark || e.fills[e.fills.length - 1].px) : 0;
     const gross = cash + openQ * m;
     const funding = (e.fundingRecv || 0) * k, posFee = (e.posFee || 0) * k;
-    return { k, gross, fees, funding, posFee, driftCost, slipCost, net: gross - fees + funding - posFee, notional, entryNotional, legs, capped };
+    return { k, gross, fees, funding, posFee, driftCost, slipCost, net: gross - fees + funding - posFee, notional, entryNotional, entryQty, legs, capped };
   };
 
   /**
@@ -250,7 +254,7 @@
     const T = { leaderApp: 0, leaderNet: 0, leaderScaled: 0, leaderGross: 0, leaderFees: 0, copierNet: 0, copierGross: 0, fees: 0, drift: 0, slip: 0, funding: 0, posFee: 0, n: rows.length, wins: 0, open: 0, liq: 0, capped: 0, notional: 0, partial, noFunding, unmarked };
     let cum = 0, cumL = 0, peak = 0, dd = 0; const curve = [], curveL = [];
     for (const r of rows) {
-      const lAtC = r.L.entryNotional ? r.L.net * (r.C.entryNotional / r.L.entryNotional) : 0;   // the leader's result at the copier's size
+      const lAtC = r.L.entryQty ? r.L.net * (r.C.entryQty / r.L.entryQty) : 0;   // the leader's result at the copier's size, by quantity: by dollars, a leader's fill near $0 made it any multiple
       T.leaderApp += r.L.app; T.leaderNet += r.L.net; T.leaderScaled += lAtC; T.leaderGross += r.L.gross; T.leaderFees += r.L.fees; T.copierNet += r.C.net; T.copierGross += r.C.gross; T.fees += r.C.fees; T.drift += r.C.driftCost; T.slip += r.C.slipCost; T.funding += r.C.funding; T.posFee += r.C.posFee; T.notional += r.C.notional;
       if (r.C.net > 0) T.wins++; if (r.open) T.open++; if (r.liq) T.liq++; if (r.C.capped) T.capped++;
       cum += r.C.net; cumL += lAtC; curve.push({ x: r.t1, y: cum }); curveL.push({ x: r.t1, y: cumL });
@@ -262,25 +266,23 @@
   };
 
   /**
-   * The price a copier gets `delaySec` after a leader's fill, from one-minute oracle closes: inside the fill's own minute
-   * the price runs from the fill price to that minute's close; in a later minute it runs from the previous minute's close
-   * to that minute's close. Counts the fills that had no candle (then the fill price is used, and no drift).
+   * The price a copier gets `delaySec` after a leader's fill: the oracle's of that moment, on a straight line between its
+   * one-minute closes; without a delay the leader's own, to compare with. `mark`: the oracle's whatever the delay, for the
+   * sizes. (In the fill's own minute the line started at the leader's own price: one that swept a thin book, or caught a
+   * wick with a resting order, handed the copier a price nobody else got.) Counts the fills that had no candle: there the
+   * fill price is used, and no drift.
    */
   S.priceAtFactory = function (candles, ref) {
     const stats = { fills: 0, noCandle: 0 };
+    const line = async (pid, at) => {
+      const prod = ref.byId[pid], m = Math.floor(at / 60000) * 60000, to = prod ? await candles.at(prod.ticker, at) : null; if (to == null) return null;
+      const from = await candles.at(prod.ticker, m - 1); return from == null ? to : from + (to - from) * ((at - m) / 60000);
+    };
     const fn = async (pid, t, px, delaySec) => {
       if (!delaySec) return px;
-      stats.fills++;
-      const prod = ref.byId[pid]; if (!prod) { stats.noCandle++; return px; }
-      const target = t + delaySec * 1000;
-      const m0 = Math.floor(t / 60000) * 60000, mT = Math.floor(target / 60000) * 60000;
-      const cT = await candles.at(prod.ticker, target);
-      if (cT == null) { stats.noCandle++; return px; }
-      if (mT === m0) { const left = m0 + 60000 - t; return left > 0 ? px + (cT - px) * Math.min(1, (target - t) / left) : cT; }
-      const cPrev = await candles.at(prod.ticker, mT - 1);
-      const from = cPrev == null ? px : cPrev;
-      return from + (cT - from) * ((target - mT) / 60000);
+      stats.fills++; const v = await line(pid, t + delaySec * 1000); if (v == null) stats.noCandle++; return v == null ? px : v;
     };
+    fn.mark = async (pid, t, px, delaySec) => { const v = await line(pid, t + delaySec * 1000); return v == null ? px : v; };
     fn.stats = stats;
     return fn;
   };

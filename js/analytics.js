@@ -785,6 +785,12 @@
     return {
       /** close of the minute containing t (ms), or null when the window has no bar there */
       async at(ticker, t) { const minute = Math.floor(t / 60000) * 60000; const m = await load(ticker, Math.floor(minute / W)); const v = m.get(minute); return v == null ? null : U.num(v); },
+      /** Reads the windows these moments ([ticker, ms]) lie in ahead of time, `jobs` at once instead of one after another;
+       *  tell(read, all) after each; once stopped() says so, no more are begun */
+      async warm(moments, { jobs = 6, tell = () => {}, stopped = () => false } = {}) {
+        const need = new Map(); for (const [ticker, t] of moments) { const k = Math.floor(t / W); need.set(ticker + '|' + k, [ticker, k]); }
+        tell(0, need.size); await U.pLimit(Array.from(need.values(), ([ticker, k]) => () => (stopped() ? null : load(ticker, k))), jobs, tell);
+      },
       size() { return wins.size; },
       /** windows that could not be read */
       failed() { return fails; },

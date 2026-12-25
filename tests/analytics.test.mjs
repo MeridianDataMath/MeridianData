@@ -468,6 +468,8 @@ test('a candle host that fails or hangs costs a bounded number of requests and s
     await assert.rejects(p, (e) => e.name === 'AbortError');
     // healthy: one request per window, closes by minute
     A.candles = async (t, r, f) => [{ t: f, c: 101 }, { t: f + M, c: 102 }];
+    const w = AN.candleCache({}), told = []; await w.warm([['P', T], ['P', T + M], ['Q', T]], { tell: (n, all) => told.push(n + '/' + all) }); assert.deepEqual(told, ['0/2', '1/2', '2/2'], 'each window once'); assert.equal(await w.at('P', T + 30000), 101); assert.equal(w.size(), 2);
+    const x = AN.candleCache({}); await x.warm([['P', T]], { stopped: () => true }); assert.equal(x.size(), 0, 'stopped');
     const h = AN.candleCache({}); assert.equal(await h.at('P', T + 30000), 101); assert.equal(await h.at('P', T + M + 5), 102); assert.equal(h.failed(), 0);
   } finally { A.candles = real; }
 });

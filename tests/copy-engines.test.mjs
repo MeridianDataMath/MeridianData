@@ -44,13 +44,39 @@ test('the first-order notional covers every piece of the opening order', () => {
   near(assert, S.firstOrderNotional(e).notional, 300, 1e-9);
 });
 
-test('the delayed price runs from the fill to its minute\'s close, then close to close', async () => {
-  const closes = new Map([[0, 101], [60000, 103]]);
+test('the delayed price is the oracle\'s, on a line from close to close, in the fill\'s own minute too', async () => {
+  const closes = new Map([[-60000, 100.5], [0, 101], [60000, 103]]);
   const candles = { at: async (tk, t) => (closes.has(Math.floor(t / 60000) * 60000) ? closes.get(Math.floor(t / 60000) * 60000) : null) };
   const f = S.priceAtFactory(candles, { byId: { p: { ticker: 'X' } } });
-  near(assert, await f('p', 30000, 100, 15), 100 + (101 - 100) * (15 / 30), 1e-9, 'inside the fill\'s minute');
+  near(assert, await f('p', 30000, 100, 15), 100.5 + (101 - 100.5) * (45 / 60), 1e-9, 'inside the fill\'s minute'); near(assert, await f('p', 30000, 0.01, 15), 100.875, 1e-9, 'whatever the leader paid');
   near(assert, await f('p', 30000, 100, 60), 101 + (103 - 101) * (30000 / 60000), 1e-9, 'in the next minute');
-  near(assert, await f('p', 30000, 100, 0), 100, 0, 'no delay: the fill price');
+  near(assert, await f('p', 30000, 100, 0), 100, 0, 'no delay: the fill price'); near(assert, await f.mark('p', 30000, 0.01, 0), 100.75, 1e-9, 'and the oracle\'s for the size');
+  near(assert, await f('p', 30000 - 60000, 99, 15), 100.5, 1e-9, 'no close before it: this minute\'s'); near(assert, await f('p', 300000, 99, 15), 99, 0, 'no candle: the fill price'); assert.deepEqual(f.stats, { fills: 5, noCandle: 1 });
+});
+
+test('a leader\'s fill at a freak price is no measure of size: $2,000 are $2,000 at the market\'s price, in the simulator and the paper copy', async () => {
+  // sold at $0.01 while the market stood at $140, bought back at $0.01 four minutes later (two accounts of one trader)
+  const e = { pid: 'p', start: 0, end: 240000, side: -1, qty: 0, fundingRecv: 0, posFee: 0, fills: [{ ...fill(0, -0.072, 'o1'), px: 0.01 }, { ...fill(240000, 0.072, 'o2'), px: 0.01 }] };
+  const f = S.priceAtFactory({ at: async () => 140 }, { byId: { p: { ticker: 'X' } } });
+  for (const mode of ['fixed', 'perfill']) for (const delaySec of [0, 30]) {
+    const r = await S.replay({ episodes: [e], settings: Object.assign({}, base, { mode, delaySec, priceAt: f, feeRate: 0 }), marks: {}, since: 0, ref: null }), C = r.rows[0].C;
+    near(assert, C.entryQty, 2000 / 140, 1e-9, mode); near(assert, C.net, 0, 1e-9); assert.ok(Math.abs(r.T.leaderScaled) < 2000, 'the leader at your size: ' + r.T.leaderScaled); assert.equal(C.capped, false);
+  }
+  const st = PP.start('freak', '0x1', { mode: 'fixed', size: 2000, delay: 0, slip: 0, fee: 0 }, {}, 0); PP.apply(st, { id: 'f1', t: 1, pid: 'p', ticker: 'X', side: 'SELL', qty: 0.072, px: 0.01 }, { px: 140, live: true, at: 2 });
+  near(assert, st.open.p.qty, -2000 / 140, 1e-9, 'the paper copy');
+});
+
+test('a liquidation of the leader has no order fill: the paper copy notices it by the leader\'s positions and closes at that moment, at that price', async () => {
+  const ref = { byId: { p: { displayTicker: 'X' } } }, of = (id, t, side, q, price) => ({ id, orderId: id, productId: 'p', createdAt: t, side, filled: String(q), price: String(price) });
+  const run = async (more) => {
+    const st = PP.start('forced', '0x1', { mode: 'fixed', size: 2000, delay: 0, slip: 0, fee: 0 }, {}, 500), fills = [of('a', 1000, 0, 10, 100)];
+    await PP.applyFills(st, fills, ref, async (f) => ({ px: +f.price, live: false, at: f.createdAt })); assert.equal(PP.outOfLine(st, { p: 10 }, fills), false, 'as the fills say'); assert.equal(PP.outOfLine(st, {}, fills), true, 'gone without a fill');
+    assert.equal(PP.outOfLine(st, {}, [of('b', 2000, 1, 10, 90)]), false, 'a close that is in the history and not applied yet');
+    if (more) await PP.applyFills(st, more, ref, async (f) => ({ px: +f.price, live: false, at: f.createdAt })); return st;
+  };
+  // liquidated at 60, and a new position since: netted against the dead one it stood closed at the price of the day
+  const st = await run([of('c', 9000, 0, 5, 200), { ...of('forced:1', 5000, 1, 10, 60), orderId: null }]);
+  assert.equal(st.closed.length, 1); assert.equal(st.closed[0].closedAt, 5000); near(assert, st.closed[0].gross, 20 * (60 - 100), 1e-9); near(assert, st.open.p.qty, 10, 1e-9, '$2,000 at 200'); assert.equal(PP.outOfLine(st, { p: 5 }, []), false);
 });
 
 test('funding and position fees follow the copier\'s share of size × time, not the average over fills', async () => {

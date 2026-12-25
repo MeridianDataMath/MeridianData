@@ -138,9 +138,15 @@
         runBtn.disabled = true;
         readInputs();
         MD.router.setParams({ address: addr, sub: sid, since: st.since, mode: st.mode !== 'fixed' ? st.mode : null, size: st.mode !== 'ratio' && st.size !== AN.COPY_SIZE ? st.size : null, max: st.mode !== 'ratio' && st.maxPos ? st.maxPos : null, ratio: st.mode === 'ratio' ? st.ratio : null, delay: st.delay !== 30 ? st.delay : null, slip: st.slip === 'auto' ? null : st.slip, markets: st.markets ? Array.from(st.markets).join(',') : null }, { silent: true });
-        U.replace(results, h('div.card', UI.loading('Replaying fills against one-minute candles…')));
+        // the prices first, side by side and counted: one after another they took three minutes for a busy leader, without a word
+        let halted = false; const count = h('span.dim.small'), stopBtn = h('button.btn.sm', { onclick: () => { halted = true; stopBtn.disabled = true; } }, 'Stop');
+        U.replace(results, h('div.card', UI.loading('Replaying fills against one-minute candles…'), h('div.row', { style: { justifyContent: 'center', gap: '10px' } }, count, stopBtn)));
         try {
-          const since = Date.parse(st.since + 'T00:00:00Z');
+          const since = Date.parse(st.since + 'T00:00:00Z'), moments = [];
+          for (const e of episodes) if (e.start >= since && !e.partial && (!st.markets || st.markets.has(e.pid)) && ref.byId[e.pid]) for (const f of e.fills) if (!f.synthetic) for (const t of [f.t - 60000, f.t + DELAYS[DELAYS.length - 1] * 1000]) moments.push([ref.byId[e.pid].ticker, t]);
+          await candles.warm(moments, { tell: (n, all) => { count.textContent = all > 1 ? `price windows read: ${n} of ${all}` : ''; }, stopped: () => halted || ctx.signal.aborted });
+          if (ctx.signal.aborted) return;
+          if (halted) { U.replace(results, h('div.card', h('div.empty', 'Stopped. Run starts it again; a later start date or fewer markets need fewer prices.'))); return; }
           const copyNotional = st.mode !== 'ratio' ? st.size : null;
           const slipAuto = S.slippageFor(depth, ref, copyNotional || AN.COPY_SIZE);
           const feeRate = {}; for (const p of ref.active) feeRate[p.id] = U.num(p.takerFee) || 0.0003;
@@ -151,7 +157,7 @@
           if (ctx.signal.aborted) return;
           renderResults(runs, base, slipAuto, runs[st.delay].candleStats);
         } catch (e) { if (!isAbort(e)) U.replace(results, UI.error(e, () => run())); }
-        runBtn.disabled = false;
+        finally { runBtn.disabled = false; }
       }
 
       function renderResults(runs, base, slipAuto, candleStats) {
@@ -213,7 +219,7 @@
         // a market whose book did not load gets no entry from S.slippageFor, and the replay then uses 0 bps for it: say so
         const slipNote = st.slip === 'auto' ? 'Slippage from today\'s books at ' + usd0(base.mode !== 'ratio' ? st.size : AN.COPY_SIZE) + ': ' + traded.map((p) => `${p.displayTicker} ${slipAuto[p.id] == null ? 'no book loaded, 0 bps used' : U.fmtNum(slipAuto[p.id], 1) + ' bps'}`).join(' · ') + '. A size the book cannot fill, or one costing more than 60 bps, counts as 60 bps.' : `Slippage set to ${U.fmtNum(st.slip, 1)} bps each way.`;
         const notes = h('div.card', h('h3', { style: { marginBottom: '8px' } }, 'What this assumes'), h('div.note-grid',
-          h('div.it', h('div.t', 'Prices'), h('div.d', (st.delay ? 'Each of the leader\'s fills is copied at the estimated oracle price ' + st.delay + ' seconds later: a straight line between the nearest known prices on either side of that moment (the fill itself and the end of its minute while still inside the fill\'s minute; after that, the one-minute closes before and after it)' : 'Each of the leader\'s fills is copied at the leader\'s own fill price') + ', then moved against you by the slippage. The leader\'s own fills are what it actually paid.')),
+          h('div.it', h('div.t', 'Prices'), h('div.d', (st.delay ? 'Each of the leader\'s fills is copied at the estimated oracle price ' + st.delay + ' seconds later: a straight line between the one-minute closes before and after that moment' : 'Each of the leader\'s fills is copied at the leader\'s own fill price') + ', then moved against you by the slippage. Your size in dollars is turned into a quantity at the oracle price too. The leader\'s own fills are what it actually paid.')),
           h('div.it', h('div.t', 'Fees, funding, position fees'), h('div.d', 'You pay the taker fee of each market on every fill. Funding and mPerp position fees are the leader\'s for the same position, scaled to your size: you would hold it over the same hours. The leader\'s P&L is what Meridian shows for its positions (Closed P&L: realized − trading fees + settled funding, without position fees; an open position at the mark, before fees and funding); your net, the share kept and the leader\'s line on the chart count the position fees and the funding not yet settled too, on both sides, so they compare like for like.')),
           h('div.it', h('div.t', 'Sizing'), h('div.d', st.mode === 'fixed' ? `The leader's opening order (all of its fills, not just the first piece) becomes ${usd0(st.size)} for you; later adds follow the leader in proportion until the position reaches ${usd0(maxPos)}, the most one position may hold (a leader who opens small and scales in would otherwise make yours any multiple of ${usd0(st.size)}). A reduction cuts your position by the same share as the leader's.` : st.mode === 'perfill' ? `Every entry fill becomes ${usd0(st.size)} for you, until the position reaches ${usd0(maxPos)}, the most one position may hold; a reduction cuts your position by the same share as the leader's.` : `Every fill is ${U.fmtNum(st.ratio, 1)}% of the leader's quantity.`)),
           h('div.it', h('div.t', 'Liquidations and open positions'), h('div.d', 'A position the leader was liquidated out of is closed at the leader\'s exit price; whether you would have been liquidated depends on your own margin. Positions still open are marked at the current oracle price.')),
@@ -265,7 +271,6 @@
         if (ask.length) { try { const pm = await A.marketPrices(ask, { signal: ctx.signal, ttl: 3000 }); for (const pid of ask) { const x = pm[pid]; const v = x && U.num(x.oraclePrice); if (v) out[pid] = v; } } catch (e) { if (isAbort(e)) throw e; } }   // the market price endpoint has no markPrice: its oracle price is the mark
         return out;
       }
-      /** An order's size for a fixed-size copy: what filled once it is done, else what was asked (a working order, not cached). */
       /** The orders' sizes for these fills (orderQty each, four at a time): {orderId: size}; the first failure throws */
       async function orderQtys(fills) {
         const ids = Array.from(new Set(fills.map((f) => f.orderId).filter((x) => x != null)));
@@ -273,9 +278,23 @@
         const bad = res.find((r) => !r.ok); if (bad) throw bad.error;
         const out = {}; res.forEach((r, i) => { out[ids[i]] = r.value; }); return out;
       }
+      /** An order's size for a fixed-size copy: what filled once it is done, else what was asked (a working order, not cached);
+       *  null for an order the exchange does not know. One that could not be read throws, and the sync is made again: its
+       *  first piece taken for the whole order made a copy of $2,000 one of $10,000 */
       async function orderQty(id) {
         try { const o = await A.order(id, { signal: ctx.signal, ttl: 0 }); if (!o) return null; const done = /^(FILLED|CANCELED|CANCELLED|EXPIRED|REJECTED)$/i.test(String(o.status || '')); return (done ? U.num(o.filled) : U.num(o.quantity)) || null; }
-        catch (e) { if (isAbort(e)) throw e; return null; }
+        catch (e) { if (e && e.status === 404) return null; throw e; }
+      }
+      /** What the exchange itself closed (a liquidation, a deleveraging) since `from`, as fills with an id of their own: no
+       *  order's fills hold it, only the position's own, so the copy closed such a position at the price of the day the
+       *  visitor came back */
+      async function forcedFills(from) {
+        const out = [];
+        for (const p of await A.positions(sid, { maxPages: 5, signal: ctx.signal })) {
+          if (!(p.isLiquidated || p.wasDeleveraged) || U.num(p.updatedAt) < from) continue;
+          for (const f of await A.positionFills(p.id, { ttl: 1, signal: ctx.signal })) if (/^(LIQUIDATION|DELEVERAGE)$/.test(f.type) && U.num(f.createdAt) >= from) out.push(Object.assign({}, f, { id: ['forced', p.id, f.createdAt, f.filled].join(':'), orderId: null, productId: p.productId, forced: true }));
+        }
+        return out;
       }
       // another tab of this page may be following too: the newer copy of the same account wins (paper.rev counts writes).
       // Another account, or none, where this one was kept: discarded, started anew or restored from a copy in another
@@ -296,7 +315,7 @@
         const at = Date.now() + Math.max(0, ms);
         if (syncTimer && syncAt <= at) return;
         clearTimeout(syncTimer); syncAt = at;
-        syncTimer = setTimeout(() => { syncTimer = null; syncAt = 0; sync().then((n) => { if (n) renderPaper(); }).catch((e) => { if (!isAbort(e)) console.warn('paper sync', e); }); }, Math.max(0, ms));
+        syncTimer = setTimeout(() => { syncTimer = null; syncAt = 0; sync().then((n) => { if (n) renderPaper(); }).catch((e) => { if (isAbort(e)) return; console.warn('paper sync', e); scheduleSync(15000); }); }, Math.max(0, ms));
       }
       async function doSync() {
         const acct = paper; if (!acct) return 0;
@@ -309,16 +328,18 @@
         // first, so when the page cap cuts the list it cuts the newest, which the next sync picks up
         const from = (acct.fillT != null ? acct.fillT : (acct.v || 0) >= 3 ? acct.startedAt : acct.lastSeen) - 1000;
         const fills = await A.page(A.BASE, '/v1/order/fill', { subaccountId: sid, createdAfter: from, order: 'asc' }, { maxPages: 10, signal: ctx.signal });
+        // the leader's positions are not what the fills make of them: the exchange closed something itself
+        if (book && PP.outOfLine(acct, book, fills)) { const last = fills.truncated && fills.length ? U.num(fills[fills.length - 1].createdAt) : Infinity; fills.push(...(await forcedFills(from)).filter((f) => U.num(f.createdAt) <= last)); }
         if (paper !== acct) { syncAgain = true; return 0; }   // the account changed meanwhile (another tab, a rebuild, a discard)
         const now = serverNow(); const due = [], later = [];
         for (const f of fills) { if (acct.seen[f.id]) continue; (U.num(f.createdAt) + delayMs <= now + 500 ? due : later).push(f); }
         // order sizes only for markets the copy follows (P.apply discards the rest without using them)
         const follows = (f) => !acct.settings.markets || acct.settings.markets.includes(f.productId);
-        const oq = acct.settings.mode === 'fixed' ? await orderQtys(due.filter(follows)) : {};
+        const oq = acct.settings.mode === 'fixed' ? await orderQtys(due.filter((f) => follows(f) && !f.forced)) : {};
         const priceAt = S.priceAtFactory(AN.candleCache({ signal: ctx.signal }), ref);   // a fresh cache: one read earlier may end before these fills
         if (paper !== acct) { syncAgain = true; return 0; }
         const rows = await PP.applyFills(acct, due, ref, async (f) => {
-          const t = U.num(f.createdAt), dueAt = t + delayMs;
+          const t = U.num(f.createdAt), dueAt = t + delayMs; if (f.forced) return { px: U.num(f.price), live: false, at: t };   // at the leader's own exit price, as in the simulator
           if (serverNow() - dueAt < 20000) { const px = (await freshMarks([f.productId]))[f.productId]; if (px) return { px, live: true, at: Math.max(serverNow(), dueAt) }; }
           return { px: await priceAt(f.productId, t, U.num(f.price), acct.settings.delay), live: false, at: dueAt };
         }, oq);
@@ -373,9 +394,10 @@
           if (round >= 24) throw new Error('the leader has too many fills since then to rebuild here');
           after = U.num(part[part.length - 1].createdAt) - 1;   // a millisecond of overlap: the ids keep each fill once
         }
-        const oq = fresh.settings.mode === 'fixed' ? await orderQtys(fills.filter((f) => U.num(f.createdAt) >= t0)) : {};
+        fills.push(...await forcedFills(t0));
+        const oq = fresh.settings.mode === 'fixed' ? await orderQtys(fills.filter((f) => !f.forced && U.num(f.createdAt) >= t0)) : {};
         const priceAt = S.priceAtFactory(AN.candleCache({ signal: ctx.signal }), ref);
-        await PP.applyFills(fresh, fills, ref, async (f) => ({ px: await priceAt(f.productId, U.num(f.createdAt), U.num(f.price), fresh.settings.delay), live: false, at: U.num(f.createdAt) + fresh.settings.delay * 1000 }), oq);
+        await PP.applyFills(fresh, fills, ref, async (f) => (f.forced ? { px: U.num(f.price), live: false, at: U.num(f.createdAt) } : { px: await priceAt(f.productId, U.num(f.createdAt), U.num(f.price), fresh.settings.delay), live: false, at: U.num(f.createdAt) + fresh.settings.delay * 1000 }), oq);
         const skip = new Set(fills.filter((f) => U.num(f.createdAt) > snapAt - 2000).map((f) => f.productId));
         const act = PP.needsReconcile(fresh, book).filter((pid) => !skip.has(pid));
         if (act.length) { const px = await freshMarks(act); PP.reconcile(fresh, book, (pid) => (act.includes(pid) ? px[pid] || null : null), serverNow()); }
@@ -390,6 +412,7 @@
         detach();
         if (paper && !paper.fundingAt) paper.fundingAt = Date.now();
         for (const p of ref.active) unsubs.push(A.ws.subscribe('Ticker', p.ticker, (m) => { const d = m.data || {}; const prod = ref.byTicker[d.s]; if (prod && U.num(d.markPx)) { live[prod.id] = U.num(d.markPx); liveT[prod.id] = Date.now(); } }));
+        unsubs.push(A.ws.subscribe('SubaccountLiquidation', sid, () => scheduleSync(3000)));   // (no fill comes for it)
         unsubs.push(A.ws.subscribe('OrderFill', sid, (m) => {
           const d = m.data || {}; const items = Array.isArray(d.d) ? d.d : [];
           let first = null;
@@ -414,7 +437,8 @@
           paper.fundingAt = now; savePaper(); renderPaper();
         }, 60000);
         // a fill whose message the stream lost (a reconnect, a sleeping laptop) is found by the next look at the history
-        const poll = setInterval(() => { if (paper && !document.hidden) scheduleSync(0); }, 120000);
+        // (the exchange's clock measured again with it: this device's may have been set right meanwhile)
+        const poll = setInterval(() => { if (paper && !document.hidden) { syncClock().catch(() => {}); scheduleSync(0); } }, 120000);
         const tick = setInterval(async () => { if (!paper || !Object.keys(paper.open).length || document.hidden) return; await refreshMarks(Object.values(paper.open).map((p) => p.pid)); if (paper) renderPaper(); }, 10000);   // unrealized follows the mark
         unsubs.push(() => clearInterval(tick), () => clearInterval(poll));
       }

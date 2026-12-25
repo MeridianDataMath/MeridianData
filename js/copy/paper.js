@@ -39,7 +39,7 @@
   function openPos(st, fill, exec, q) {
     const s = st.settings;
     const orderQty = fill.orderQty && fill.orderQty > Math.abs(q) ? fill.orderQty : Math.abs(q);
-    const k = s.mode === 'ratio' ? s.ratio : s.size / (orderQty * fill.px);
+    const k = s.mode === 'ratio' ? s.ratio : s.size / (orderQty * exec.px);   // sized at the price the copy gets, as the agent and the simulator do (a leader's fill at a freak price is not a size)
     // basis: what the quantity still held cost at its entry prices (signed), scaled down in proportion on a reduction:
     // the exchange's average-cost convention. A position kept before it existed has none (see P.unrealized).
     return (st.open[fill.pid] = { pid: fill.pid, ticker: fill.ticker, k, qty: 0, leaderQty: 0, cash: 0, fees: 0, slip: 0, drift: 0, funding: 0, openedAt: exec.at, fills: 0, entryNotional: 0, basis: 0, leaderPx0: fill.px, side: Math.sign(q) });
@@ -152,6 +152,15 @@
       if (r) rows.push(...r);
     }
     return rows;
+  };
+
+  /** Whether the leader's positions (book: P.leaderBook) differ from what the account knows of them plus these fills of the
+   *  history (the ones applied already are left out): something changed there without a fill */
+  P.outOfLine = (st, book, fills) => {
+    const at = Object.assign({}, st.pre), add = (pid, q) => { at[pid] = (at[pid] || 0) + q; };
+    for (const o of Object.values(st.open)) add(o.pid, o.leaderQty);
+    for (const f of fills) if (!st.seen[f.id]) add(f.productId, (U.sideName(f.side) === 'BUY' ? 1 : -1) * U.num(f.filled));
+    return Object.keys(Object.assign({}, at, book)).some((pid) => Math.abs((book[pid] || 0) - (at[pid] || 0)) > 1e-6 * Math.max(1, Math.abs(at[pid] || 0)));
   };
 
   /** Cut a virtual position by `share` (1 = close) at a price without a leader fill: the leader's position changed without

@@ -95,10 +95,10 @@ the copier's position any multiple of the size it asked for (a $923 position ope
 $8 order made a $226,804 "fixed $2,000" copy before the cap), and adds beyond it are skipped
 ("capped" on the position). In every mode a reduction cuts the copier's position by the same
 share as the leader's, so a capped position is still closed when the leader closes. Each of
-the leader's fills is copied at the one-minute
-oracle price `delay` seconds later (from the fill price to its minute's close inside the fill's
-minute, from the previous close to that minute's close afterwards), moved against the copier
-by the slippage, at the market's taker fee; funding and position fees are the leader's scaled
+the leader's fills is copied at the oracle price `delay` seconds later (on a line between the
+one-minute closes before and after that moment, never from the leader's own price; without a
+delay the leader's own), sized and capped at the oracle price too, as the agent does at the
+mark, moved against the copier by the slippage, at the market's taker fee; funding and position fees are the leader's scaled
 by the copier's share of the leader's position size × time (they accrue with size held over
 time, so a leader who opens tiny and scales in does not inflate the copier's share), an open
 position's charged-but-unapplied funding (`fundingUsd`, `positionFeeUsd`) included; each
