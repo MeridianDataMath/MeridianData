@@ -329,7 +329,6 @@
       v.classList.remove('long'); v.classList.add('xlong');
     }
   };
-  UI.fitValues = fitValues;
   const balanceStats = () => { for (const el of document.querySelectorAll('.stats:not(.three)')) { if (tileRO && !watched.has(el)) { watched.add(el); tileRO.observe(el); } balanceOne(el); } fitValues(); };
   window.addEventListener('resize', () => { clearTimeout(fitValues._t); fitValues._t = setTimeout(() => fitValues(), 80); });
   UI.balanceStats = balanceStats;

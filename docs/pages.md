@@ -7,9 +7,64 @@ The addresses of all pages: `/`, `/dashboard`, `/account?address=0x…`, `/favor
 `/predict/vig`, `/predict/p/<prediction id>` and `/status`. A copy run locally has the same ones behind a `#`
 (`#/leaderboard`), and one more, the copy agent's (`#/copytrade/agent`).
 
+## On every page
+
+The sidebar opens with labels on desktop and collapses to icons with the button at its bottom
+(remembered per browser). Press `/` anywhere to jump to the search box. A thin progress line
+under the top bar shows every page load; "How are these calculated?" (leaderboard, copy trading,
+performance tab, tax center) opens the [metric definitions](metrics.md) in a panel, and so does *What the figures mean* on
+every page (the question mark in the top bar, on a phone an entry of More). The panel begins with *On this page*: the
+labels, column headers and groups of choices of the page it was opened from with their explanations, each once, by card,
+a tile's label also for a text on its figure (`MD.tips.onPage`).
+Published snapshots
+that are more than two hours old are flagged as stale wherever they are shown. Subaccounts that
+never traded (the exchange's fee-collector account "earns" PnL from fees received) are tagged
+*no trades* on the leaderboard, and the exchange's own subaccount 0x1598… (it took over a
+liquidated trader's position and is credited the mPerps position fees) is tagged *exchange
+account*; both are left out of Home's top wallets and the copy-trading leaders. The latter's row in
+the snapshot carries `exchange: true` for the share cards, which call it an exchange account
+rather than a trader of its style.
+
+**Explanations without a mouse** (`js/tips.js`). The explanations are tooltips (`title`), which only a mouse finds. A finger
+taps a label or a figure that does nothing by itself and reads the same text in a small box beside it (on a touch screen
+such labels are dotted); where a tap does something (a link, a button, a field, a row that opens) it holds the place for half a
+second instead, and the browser's own menu and text selection stay away then, but for a link whose tooltip is only its
+address or id (open in a new tab, copy the link) and for a field to paste into. A button that is switched off says why at a tap. A
+tap is answered as the finger lifts and needs no click, which a browser may not make of a tap on plain words. The
+keyboard's focus shows the text of what it comes to. The next tap, scrolling, Escape and a page change close the box; a
+screen reader is told its text. A phone's rows have no header, so a cell's label there answers with its column's text. A
+new element needs nothing but a `title`; one with a hold of its own says so with `data-hold`.
+
+**On a phone** (up to 720 px wide) the sidebar is a bar at the bottom with seven pages and *More*, each with a short name
+under its icon (`bar` in `SECTIONS`, `js/app.js`; cut where the phone's own text size makes them too large), and the top bar holds the site's name over "unofficial", the page's name in
+full and a magnifier that lays the search over it. `MD.setTopbar(text)` writes the page's name, which is its one `h1`: of
+"Section · Page" a phone shows the page (`.wide-only` is for a wide screen, `.ph-only` for a phone); an account's or a bettor's head in the
+bar takes the name as its second argument, for a screen reader, and a page with an `h1` of its own hands over an element.
+The result comes first: a long explanation goes into `UI.explain(text, label)`, which shows it as it is on a wide screen and on
+paper and behind one line on a phone ("How this is worked out"); what a reader must know (nothing here places orders, mostly older
+bets) stays outside. An account's head takes two lines there, and since when it exists is among the Overview's first figures. A time axis too
+narrow for all its dates has every second or third (`timeLabel` in `js/charts.js`), so that none touches the next. Controls answer
+to a thumb over 40 px where there is room, small ones through an `::after` that reaches into the space around them.
+
+**With a keyboard and a screen reader.** The shared parts do it, so a new page gets it by using them:
+
+* A chart is a picture with a name made from its data (`js/charts.js`): what it shows (`opts.name`, else its card's heading,
+else `opts.label`), from when to when, the last, highest and lowest value; up to 12 bars one by one. It is written at every
+draw, also before Chart.js is there.
+* `UI.error` is announced at once (`role="alert"`), the same failure drawn again only after a Retry; `UI.loading` after 0.8 s,
+and that it is there; an age that ticks never, but "updated" after a Refresh the reader pressed. `UI.say(text)` says anything else.
+* `UI.tabs` is a bar of tabs: one stop for the Tab key, the arrow keys, Home and End move along it, Enter opens. A row or a line
+that opens something goes through `UI.opens` (`UI.table` does it for `onRow`): Tab reaches it, Enter opens it. A table's
+column without a heading gives its `name`. A box that scrolls and holds nothing to Tab to becomes a stop by itself.
+* Dialogs keep the focus and give it back; a setting that draws the same page again leaves it on that setting (`js/router.js`),
+and so does a live re-render (`U.replace`, by `data-focus-key` or name). The focus ring shows on every control.
+* Every page has one `h1`, and its headings go down in steps of one. Text is at least 4.5:1 on its ground (`--text-3` is the
+palest there is for words; red words on a red ground are `--red-ink`). Who asks their system for less motion gets none, scrolling
+to a place on the page included (`U.scrollTo`).
+
 ## Home
 
-Search by wallet address (`0x…`) or subaccount UUID; ticker of the top accounts
+Search by wallet address (`0x…`) or subaccount UUID; a card of the top wallets (traders, by all-time PnL)
 from the latest leaderboard snapshot; exchange stats, read again every minute (after a read that failed
 they say "as of" when, and the biggest positions how many books could not be read). Under the search: your first eight
 favorites in your own order (a mouse drags one along the line; a finger holds it, then drags;

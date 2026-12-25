@@ -31,7 +31,8 @@ directly to Meridian's public APIs, which allow cross-origin requests:
   files (an allowlist: never `.git`, logs, scripts or anything in `agent/` beyond the copy agent's four
   files), answers only this machine, and sends the same headers as production, the
   Content-Security-Policy included, so a violation shows up locally first.
-* Or just open `index.html` directly in a browser — it works from `file://` too.
+* Or just open `index.html` directly in a browser: from `file://` the pages with live figures work; Leaderboard and
+  Predict read published files, which a browser does not give a page from the disk, so they need the local server.
 * Or copy the folder to any static host (GitHub Pages, Cloudflare Pages, S3, nginx…).
   There is nothing to configure: such a copy keeps the addresses of its pages behind a `#` (`#/leaderboard`), so the
   host needs to know only `index.html`. The published site has real ones ([docs/publishing.md](docs/publishing.md),
@@ -46,7 +47,7 @@ How it works, what watches it and how to go back: [docs/publishing.md](docs/publ
 
 | File | What it says |
 |---|---|
-| [docs/pages.md](docs/pages.md) | Home, account pages, Favorites, Leaderboard, Dashboard |
+| [docs/pages.md](docs/pages.md) | Home, account pages, Favorites, Leaderboard, Dashboard, and what every page shares (sidebar, explanations by touch, phone, keyboard and screen reader) |
 | [docs/copy-trading.md](docs/copy-trading.md) | leaders and their copyability, simulator, paper copy, alerts, the copy agent |
 | [docs/predict.md](docs/predict.md) | the Predict pages: bettors, questions, market makers, vig, the snapshot behind them |
 | [docs/tax.md](docs/tax.md) | the Tax center: methods, reports, exports, what it leaves out |
@@ -61,7 +62,7 @@ How it works, what watches it and how to go back: [docs/publishing.md](docs/publ
 index.html              shell + script order; the pages for an account, the dashboard, copy trading, its simulator and agent,
                         Predict and the Tax center, Chart.js and js/backup.js, in <template id="lazy-…"> groups: loaded on first need
                         (MD.need in js/router.js), or ahead of it once the first page stands
-css/app.css             theme (Meridian palette, Geist font)
+css/app.css             theme (Meridian palette, Geist font); css/fonts.css: the fonts, from assets/fonts
 js/util.js              DOM/format/storage helpers (a figure that is not known prints "—", never $0.00), favorites, and
                         the exchange's clock (U.now): js/app.js measures the device's error at start (and again once the
                         device's clock has been set), an error over half a minute is corrected in the ages and in every
@@ -83,6 +84,9 @@ js/tips.js              explanations without a mouse: a tooltip's text at a tap,
 js/router.js            hash router; loads the groups of index.html (MD.need) and tells which page needs which (R.LAZY)
                         on the published site it goes by the real addresses, /leaderboard for what the code writes #/leaderboard
 js/backup.js            the Favorites page's copy of what a visitor entered: saved to a file, checked, restored
+js/home-summary.js      what Home shows, cut from the snapshots (data/home.json, written by scripts/build-home.mjs)
+js/cards.js             the 1200 × 630 card of an account, a wallet or a slip and the pages behind a share link; js/flex.js draws
+                        it in the browser (Flex), scripts/cards.mjs in Node, js/share.js sends a person on to the page itself
 js/pages/*.js           home, account, favorites, leaderboard, dashboard, tax, copytrade, copysim, copyagent, predict, status
 js/tax/*.js             tax center modules (MD.tax): core (presets, currencies, CSV, the disclaimer), tz (local time),
                         periods, fx (exchange rates: sources, conventions, fallbacks, money formatting), ledger (the
@@ -97,6 +101,10 @@ js/tax/*.js             tax center modules (MD.tax): core (presets, currencies, 
                         writer), exports (the registry of export files, the tax-tool rows, Form 8949), ui (downloads,
                         progress), view-perps (the perps cards), view-predict (the Predict card), view-lots (the USDe
                         lots card), view-holdings (the Holdings card); pure except load, fx.load, fx.usde, ui and view-*
+scripts/build-snapshot.mjs  the snapshots every visitor reads: data/leaderboard.json (at each deploy) and Predict's (on the snapshot
+                        machine: its API refuses data centres), with the site's own scripts; scripts/burns.mjs reads for it when
+                        position tokens were redeemed
+scripts/build-cards.mjs the deploy: the card images and the pages behind share links (dist/cards, dist/a, dist/p, dist/s)
 scripts/build-fx.mjs    deploy-time official exchange rates for the tax center (data/fx/: ECB, NBP, Bank of Canada) and
                         DefiLlama's USDe/USD price (the USDe lots' market valuation)
 scripts/check-snapshot.mjs  the deploy's gate for the Predict snapshot: published names only, JSON, caps on files and size, whole
@@ -112,6 +120,7 @@ js/copy/sim.js          copy simulator engine: fills → position episodes → a
 js/copy/paper.js        paper copy: a virtual account mirroring a leader live, kept in localStorage
 js/copy/alerts.js       leader alerts: followed accounts, WebSocket classification, toast / notification / ntfy
 robots.txt              every page may be read (without it Cloudflare serves a text of its own there); the deploy adds the sitemap
+cron/                   the timer: a Worker of its own that starts the workflow at :14 and :44 (worker.js, wrangler.jsonc)
 worker/site.js          the site's Worker, asked only for what has no file: 404 for a file, its page for one account, wallet or slip
 agent/copy-agent.mjs    the copy agent (runs on the user's machine): keygen, link, run [--dry], status
 agent/package.json      its one dependency (ethers 6.18.0, pinned with package-lock.json); config.example.json documents every setting
@@ -120,6 +129,7 @@ js/dev/*                development only, not loaded by the site: sim-tax.js (a 
 js/predict/api.js       Predict (Sapience) GraphQL client; asks again after a 429, a network error, an HTTP 5xx or
                         the API's 8-second "Query timeout" (two more tries, 3 and 6 s apart); in the snapshot builder
                         (P.strict) an answer with errors beside its data is asked again the same way, then fails
+js/predict/wallets.js   which Predict wallet (a smart account) belongs to an address, and which address to a wallet
 js/predict/analytics.js Predict normalisation, aggregation, per-wallet slim records
 js/predict/resolution.js Polymarket Gamma + UMA oracle resolution tracker
 js/app.js               bootstrap, sidebar, global search

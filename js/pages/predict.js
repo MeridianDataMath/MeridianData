@@ -927,7 +927,6 @@
     }
     return modal;
   }
-  P.openPrediction = openPrediction;
 
   // =====================================================================
   // Slip page: #/predict/p/<predictionId>, Meridian's own path (index.html sends /predict/p/<id> here, so a link from
@@ -1038,7 +1037,6 @@
     return MD.flex.card({ title: 'Share this slip', alt: K.slipText(n).title, draw: (fontCss) => K.slipSvg(n, { fontCss }), fname: `meridian-slip-${id.slice(2, 10)}.png`,
       shareUrl: MD.api.shareUrl('s', id), refField: true, refDefault: MD.api.REF, card: 'cards/s/' + id + '.png', expected: K.slipCardWanted(n), postText: post });
   }
-  P.shareSlip = shareSlip;
 
   function renderSlip(body, n, builtAt, ctx, ref) {
     const wrap = h('div.slip-wrap');
@@ -1841,7 +1839,6 @@
       older: f.truncated ? new Set(f.predictions.slice(nHead).map((p) => p.id)) : null, windowFrom: f.truncated && nHead ? f.predictions[nHead - 1].t : null,
       cash: f.cash || null, aggRow: f.aggRow || null };   // its deposits, withdrawals and daily cash as the snapshot last read them (a file from before has none); its aggregate row (a truncated file: the figures over every prediction)
   }
-  P.loadBettor = loadBettor;
   /** A wallet's role, token ledger and headline figures, exactly as its bettor page shows them, from loadBettor's model;
    *  null when there is nothing under the address. { asBettor, asMaker, isMaker, marketMaker (a maker that took at least
    *  P.MAKER_MIN predictions; fewer is a one-off counterparty), mine, L, agg, F } */

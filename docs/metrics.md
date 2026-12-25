@@ -85,6 +85,7 @@ difference explained (the owner's call, 2026-10-06; the in-app definitions, `MD.
   takes a few minutes; the public rate limit is generous (20 000 points per window).
 * Meridian's history API clamps ranges (e.g. 3 days at 1-hour resolution, 120 days at daily);
   the client chunks requests automatically.
-* Nothing is written anywhere except `localStorage` (favorites, leaderboard snapshot, chart
-  preference, the Tax center's report currency and the USDe opening lots entered there) and
-  `sessionStorage` (the Tax center's frankfurter.dev and DefiLlama answers).
+* What the site keeps, it keeps in this browser only: in `localStorage` what a visitor entered or chose (favorites, followed
+  leaders and paper copies, the address and token of a copy agent on this computer, recent searches and the last account,
+  preferences, the Tax center's currency and opening lots) and copies of published data, in `sessionStorage` the Tax center's
+  answers from frankfurter.dev and DefiLlama.

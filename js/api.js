@@ -149,7 +149,6 @@
     }
     return parts.length ? '?' + parts.join('&') : '';
   };
-  A.qs = qs;
 
   /** Cursor pagination: collects up to maxPages pages of `limit` rows. opts.onPage(pages, rows read so far) after each
    *  page, for a progress line. rows.truncated: there are more than these, also when the answer does not say how to ask for

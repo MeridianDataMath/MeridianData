@@ -7,7 +7,7 @@
  *   data/predict-ideas.json — winning bettors and their slips the site still offers to copy (undecided, no leg past its
  *     listed end, settled or closed; the Copy trading page)
  * Reuses the site's own browser modules so the numbers match a local build.
- * Runs in GitHub Actions (see .github/workflows/pages.yml). Needs Node 18+ (global fetch).
+ * Runs in GitHub Actions (see .github/workflows/pages.yml). Needs Node 22+ (package.json).
  *
  *   node scripts/build-snapshot.mjs                 # both
  *   node scripts/build-snapshot.mjs --perps         # leaderboard only (what GitHub Actions runs: the Predict API

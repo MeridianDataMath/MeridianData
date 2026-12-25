@@ -251,11 +251,11 @@
     // basis, the copier's; leaderScaled: that net scaled to the copier's size position by position, which the share kept
     // and the leader's curve are measured against (dollars at two sizes would only show the size ratio, and the app's
     // figure, without position fees, would count those as copying costs)
-    const T = { leaderApp: 0, leaderNet: 0, leaderScaled: 0, leaderGross: 0, leaderFees: 0, copierNet: 0, copierGross: 0, fees: 0, drift: 0, slip: 0, funding: 0, posFee: 0, n: rows.length, wins: 0, open: 0, liq: 0, capped: 0, notional: 0, partial, noFunding, unmarked };
+    const T = { leaderApp: 0, leaderNet: 0, leaderScaled: 0, copierNet: 0, fees: 0, drift: 0, slip: 0, funding: 0, posFee: 0, n: rows.length, wins: 0, open: 0, liq: 0, capped: 0, notional: 0, partial, noFunding, unmarked };
     let cum = 0, cumL = 0, peak = 0, dd = 0; const curve = [], curveL = [];
     for (const r of rows) {
       const lAtC = r.L.entryQty ? r.L.net * (r.C.entryQty / r.L.entryQty) : 0;   // the leader's result at the copier's size, by quantity: by dollars, a leader's fill near $0 made it any multiple
-      T.leaderApp += r.L.app; T.leaderNet += r.L.net; T.leaderScaled += lAtC; T.leaderGross += r.L.gross; T.leaderFees += r.L.fees; T.copierNet += r.C.net; T.copierGross += r.C.gross; T.fees += r.C.fees; T.drift += r.C.driftCost; T.slip += r.C.slipCost; T.funding += r.C.funding; T.posFee += r.C.posFee; T.notional += r.C.notional;
+      T.leaderApp += r.L.app; T.leaderNet += r.L.net; T.leaderScaled += lAtC; T.copierNet += r.C.net; T.copierGross += r.C.gross; T.fees += r.C.fees; T.drift += r.C.driftCost; T.slip += r.C.slipCost; T.funding += r.C.funding; T.posFee += r.C.posFee; T.notional += r.C.notional;
       if (r.C.net > 0) T.wins++; if (r.open) T.open++; if (r.liq) T.liq++; if (r.C.capped) T.capped++;
       cum += r.C.net; cumL += lAtC; curve.push({ x: r.t1, y: cum }); curveL.push({ x: r.t1, y: cumL });
       if (cum > peak) peak = cum; if (peak - cum > dd) dd = peak - cum;

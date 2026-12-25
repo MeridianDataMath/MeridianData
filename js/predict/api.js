@@ -4,7 +4,6 @@
   const P = (MD.predict = MD.predict || {});
   P.URL = 'https://api.predict.meridian.xyz/graphql';
   P.ESCROW = '0xe4cea507b19796362a5a28fa7cb705a3f1866213';
-  P.SECONDARY_ESCROW = '0x7e318ef37c3bc3d0cba205af2d1fc9f9cefeb5df';
   P.CHAIN = 4663;
   P.PAGE = 25;                        // hard cap of the API
   P.LAUNCH_SEC = 1782691200;          // 2026-06-29 00:00 UTC, day before the first prediction
