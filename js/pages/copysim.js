@@ -75,6 +75,7 @@
       if (U.isExcluded(addr)) { U.replace(body, h('div.card', h('div.empty', 'This account is not shown on this site.'))); return; }   // U.EXCLUDED
 
       // ---- resolve the leader
+      U.replace(body, h('div.card', UI.loading('Loading the leader…')));
       let sa = null;
       try {
         const subs = await A.subaccountsOf(addr, ctx);

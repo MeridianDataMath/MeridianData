@@ -300,6 +300,9 @@ button.card-head.toggle-head { width: 100%; background: transparent; border: 0; 
 
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-2); overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
+/* a bar that goes on beyond its right edge fades there, at every width (UI.fitTabs sets .fits where all of it is seen) */
+.tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.tabs.fits { -webkit-mask-image: none; mask-image: none; }
 /* a tab is a button, or a link where it is a page of its own (the Predict pages: open in a new tab, copy the link) */
 .tabs button, .tabs a { flex: none; }
 .tabs button, .tabs a {
@@ -483,6 +486,10 @@ table.tbl .empty td { text-align: center; color: var(--text-3); padding: 28px; }
   .tbl-wrap.ph table.tbl tr:not(:has(.ph-lead)) td.ph-title { grid-column: span 4; }
   .tbl-wrap.ph table.tbl tr:not(:has(.ph-aside)) td.ph-title { grid-column: span 5; }
   .tbl-wrap.ph table.tbl tr:not(:has(.ph-lead)):not(:has(.ph-aside)) td.ph-title { grid-column: span 6; }
+  .tbl-wrap.ph table.tbl td.ph-aside { overflow-wrap: normal; }
+  /* the text enlarged (UI.fitCards): the title and its figure take a line each instead of running over one another */
+  .tbl-wrap.ph.big table.tbl td.ph-title, .tbl-wrap.ph.big table.tbl td.ph-aside { grid-column: 1 / -1; text-align: left; }
+  .tbl-wrap.ph.big table.tbl tr:has(.ph-lead) td.ph-title { grid-column: span 5; }
   .tbl-wrap.ph table.tbl td.ph-hide { display: none; }
   .tbl-wrap.ph table.tbl td.ph-wide { grid-column: span 4; }
   .tbl-wrap.ph table.tbl td.ph-line { grid-column: 1 / -1; }   /* (a column's cls: a line of its own, for words) */
@@ -674,12 +681,15 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .feed-card .card-head { flex: none; }
 .feed-card .feed-fill { flex: 1; min-height: 420px; position: relative; }
 .feed-card .feed-fill > * { position: absolute; inset: 0; max-height: none; overflow: auto; }
-/* a tape holds still under the pointer (see U.replaceLive); its card header says so */
-.card:has(.feed.pause-hover:hover) > .card-head::after, .live .card:has(> .scroll-y.pause-hover:hover) > .card-head::after { content: 'paused while hovering'; margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
-.card:has(.feed.pause-hover:hover) > .card-head > .grow { display: none; }
+/* a tape or a table holds still under the pointer (see U.replaceLive); the title over it says so */
+.card:has(> .pause-hover:not(.book, .mkt-body):hover) > .card-head::after, .card-head:has(+ .feed-fill .pause-hover:hover)::after { content: 'paused while hovering'; margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.card:has(> .pause-hover:not(.book, .mkt-body):hover) > .card-head > .grow, .card-head:has(+ .feed-fill .pause-hover:hover) > .grow { display: none; }
+/* (the Markets table's head has no room beside its hint: the note stands in its place) */
+.card:has(> .mkt-body:hover) > .card-head .wide-only { font-size: 0; }
+.card:has(> .mkt-body:hover) > .card-head .wide-only::after { content: ' · paused while hovering'; font-size: 12px; }
 /* …and while a row has the keyboard focus (U.replaceLive holds it then too) */
-.card:has(.feed.pause-hover :focus-visible):not(:has(.feed.pause-hover:hover)) > .card-head::after, .live .card:has(> .scroll-y.pause-hover :focus-visible):not(:has(> .scroll-y.pause-hover:hover)) > .card-head::after { content: 'paused while a row has the focus'; margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
-.card:has(.feed.pause-hover :focus-visible) > .card-head > .grow { display: none; }
+.card:has(> .pause-hover:not(.book) :focus-visible):not(:has(.pause-hover:hover)) > .card-head::after, .card-head:has(+ .feed-fill .pause-hover :focus-visible):not(:has(+ .feed-fill .pause-hover:hover))::after { content: 'paused while a row has the focus'; margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.card:has(> .pause-hover:not(.book) :focus-visible) > .card-head > .grow, .card-head:has(+ .feed-fill .pause-hover :focus-visible) > .grow { display: none; }
 .feed .it.click { cursor: pointer; }
 .feed .it.click:hover { background: var(--bg-4); }
 .feed .it.mine { background: var(--accent-dim); }
@@ -866,6 +876,7 @@ table.tbl tbody tr.sel { background: var(--accent-dim); }
 
 /* Empty / loading / error */
 .empty { color: var(--text-3); text-align: center; padding: 30px 16px; font-size: 13px; }
+.empty .addr { overflow-wrap: anywhere; }   /* a whole address is wider than a small phone's card */
 /* a card that is still loading keeps a plausible height, so the page below it does not jump when the data lands */
 .card .empty:has(> .loading) { min-height: 160px; display: grid; place-items: center; }
 .card .tall-list:has(> .empty > .loading) { min-height: 100vh; }   /* a list longer than the screen: what is under it starts below the fold and stays there */
@@ -1002,6 +1013,13 @@ textarea.input:focus { border-color: var(--accent); }
 .kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--border-3); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--text-2); background: var(--bg-3); }
 
 /* Print (tax reports): light palette, no chrome */
+/* a high-contrast theme (Windows) paints its own colours: the chosen tab, period and page are marked by a line of it, and
+   the word behind a chart does not stand over the curve */
+@media (forced-colors: active) {
+  .tabs .on, .seg .on, .rail a.nav.active { outline: 2px solid Highlight; outline-offset: -2px; }
+  .chart-box .watermark { display: none; }
+}
+
 @media print {
   :root { --bg-0: #fff; --bg-1: #fff; --bg-2: #fff; --bg-3: #f4f4f5; --bg-4: #f4f4f5; --bg-5: #ececee; --bg-6: #e4e4e7; --border-1: #ddd; --border-2: #ddd; --border-3: #ccc; --text-1: #111; --text-2: #333; --text-3: #666; --green: #0f8a52; --red: #c22a2f; --red-ink: #c22a2f; --accent: #0b8f7e; }
   body { overflow: visible; }
@@ -1026,7 +1044,15 @@ textarea.input:focus { border-color: var(--accent); }
   .frame { display: block; height: auto; }
   .main { overflow: visible; padding: 0; height: auto; }
   .main > .route > .page { max-width: none; }
-  .card { break-inside: avoid; box-shadow: none; }
+  /* a card may go on overleaf (the first page ended after ten lines, before a card taller than what was left), its rows,
+     tiles and titles stay whole */
+  .card { break-inside: auto; box-shadow: none; }
+  tr, .stat, .card-head, .metric { break-inside: avoid; }
+  .card-head, h2, h3 { break-after: avoid; }
+  /* paper is narrower than the screen that chose the tiles' columns (js/ui.js writes them on the element) */
+  .stats:not(.three) { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .stat .v { font-size: 15px; letter-spacing: -0.02em; overflow: visible; }
+  .tabs { -webkit-mask-image: none; mask-image: none; }
   table.tbl th { position: static; }
   .grid.cols-2, .grid.cols-2.wl { grid-template-columns: 1fr; }
   a { color: inherit; text-decoration: none; }
@@ -1243,11 +1269,9 @@ textarea.input:focus { border-color: var(--accent); }
   /* stat tiles: two per row, an odd last one spans the row */
   .stats, .stats.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-  /* tab bars: tighter so the five account tabs fit a phone; a soft fade on the right when they still overflow */
+  /* tab bars: tighter so the five account tabs fit a phone */
   .tabs { position: relative; }
   .tabs button, .tabs a { padding: 10px 8px; font-size: 13px; }
-  .tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
-  .tabs.fits { -webkit-mask-image: none; mask-image: none; }
 }
 /* the narrowest phones: the names in the bars still whole */
 @media screen and (max-width: 359px) {

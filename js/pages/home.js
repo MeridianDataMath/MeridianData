@@ -235,7 +235,7 @@
         else {
           const AN = MD.analytics, LB = MD.router.pages.leaderboard;
           // the ranking says, as the Leaderboard does, when accounts are missing from it or carried over, and when it is stale
-          U.replace(topNote, h('span', { title: 'All-time PnL as Meridian\'s app shows it (its Trade Stats): realized PnL, settled funding and trading fees, plus unrealized PnL; ROI on the deposits. Hover or hold a wallet for the site\'s net figure' }, 'by all-time PnL', LB ? LB.coverageNote(lb) : null, UI.staleNote(lb.builtAt, 'the publishing job may be down')));
+          U.replace(topNote, h('span', { title: 'All-time PnL as Meridian\'s app shows it (its Trade Stats): realized PnL, settled funding and trading fees, plus unrealized PnL; ROI on the deposits. Hover or hold a wallet for the site\'s net figure. Market makers, quoting bots and Meridian\'s own accounts are left out here; the Leaderboard has them, with their labels' }, 'traders, by all-time PnL', LB ? LB.coverageNote(lb) : null, UI.staleNote(lb.builtAt, 'the publishing job may be down')));
           U.replace(topBody, UI.table({ cols: [
             { key: 'rk', label: '#', render: (r) => UI.rank(lb.top.indexOf(r) + 1) },
             // a row carried over from an earlier build (the snapshot could not rebuild it) says how old its figures are

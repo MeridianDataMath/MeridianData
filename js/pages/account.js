@@ -258,6 +258,7 @@
         U.replace(page, pickAccountCard());
         return;
       }
+      U.replace(page, UI.loading('Loading the account…'));   // (a slow exchange left the page without a word)
       let subs = [];
       try {
         if (!addr && subParam && U.isUuid(subParam)) {

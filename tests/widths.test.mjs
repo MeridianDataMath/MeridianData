@@ -27,3 +27,20 @@ test('the open tab of a bar that scrolls is brought into sight, and the reader\'
   assert.equal(open(2), 100, 'under the fade at the edge: out of sight as well'); assert.equal(bar.classList.contains('fits'), false);
   bar.scrollLeft = 200; UI.fitTabs(); assert.equal(bar.classList.contains('fits'), true, 'at its end: no fade');
 });
+
+test('cards on a phone whose reader has enlarged the text: once a title or its figure is wider than its place, both take a line of their own', () => {
+  const w0 = globalThis.innerWidth, wrap = h('div.tbl-wrap.ph', h('table.tbl', h('tr', h('td.ph-title', '0x1234…5678'), h('td.ph-aside', '+$51,187.54'), h('td', 'more')))); doc.body.appendChild(wrap);
+  const [title, figure, other] = wrap.querySelectorAll('td'), big = () => { UI.fitTabs(); return wrap.classList.contains('big'); }; for (const c of [title, figure, other]) Object.assign(c, { clientWidth: 100, scrollWidth: 100 });
+  try {
+    globalThis.innerWidth = 390; other.scrollWidth = 300; assert.equal(big(), false, 'the other cells wrap');
+    figure.scrollWidth = 141; globalThis.innerWidth = 1366; assert.equal(big(), false, 'a wide window has no cards'); globalThis.innerWidth = 390; assert.equal(big(), true);
+  } finally { globalThis.innerWidth = w0; wrap.remove(); }
+  const css = read('css/app.css'); assert.match(css, /\.tbl-wrap\.ph\.big table\.tbl td\.ph-title, \.tbl-wrap\.ph\.big table\.tbl td\.ph-aside \{ grid-column: 1 \/ -1;/);
+});
+
+test('css/app.css: a bar of tabs fades at every width, paper gets whole figures and full pages, high contrast marks what is chosen', () => {
+  const css = read('css/app.css'), print = css.slice(css.indexOf('@media print {')).split('\n}\n')[0], high = css.slice(css.indexOf('@media (forced-colors: active) {')).split('\n}\n')[0];
+  assert.match(css, /^\.tabs \{ -webkit-mask-image: linear-gradient/m, 'outside every media query'); assert.match(css, /^\.tabs\.fits \{ -webkit-mask-image: none;/m);
+  assert.match(print, /\.stats:not\(\.three\) \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\) !important; \}/, 'js/ui.js writes the columns on the element'); assert.match(print, /\.card \{ break-inside: auto;/); assert.match(print, /tr, \.stat, \.card-head, \.metric \{ break-inside: avoid; \}/); assert.match(print, /\.tabs \{ -webkit-mask-image: none;/);
+  for (const what of ['.tabs .on', '.seg .on', '.rail a.nav.active']) assert.ok(high.includes(what), what); assert.match(high, /outline: 2px solid Highlight/);
+});

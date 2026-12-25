@@ -287,8 +287,14 @@
       t.classList.toggle('fits', t.scrollWidth <= t.clientWidth + 1 || t.scrollLeft + t.clientWidth >= t.scrollWidth - 1);
     }
   };
-  UI.fitTabs = fitTabs;
-  window.addEventListener('resize', fitTabs);
+  /** Phone cards whose reader has enlarged the text: where a title or its figure is wider than its place, both take a line
+   *  of their own (css .big); a table's first rows tell. Measured with fitTabs, on phones only. */
+  const fitCards = () => {
+    if (window.innerWidth > 720) return;
+    for (const w of document.querySelectorAll('.tbl-wrap.ph:not(.big)')) if (Array.from(w.querySelectorAll('td.ph-title, td.ph-aside')).slice(0, 24).some((c) => c.clientWidth && c.scrollWidth > c.clientWidth + 1)) w.classList.add('big');
+  };
+  UI.fitTabs = () => { fitTabs(); fitCards(); };
+  window.addEventListener('resize', UI.fitTabs);
   document.addEventListener('scroll', (e) => { if (e.target && e.target.classList && e.target.classList.contains('tabs')) fitTabs(); }, true);
   /** Stat tiles fill their rows evenly: auto-fit put nine tiles seven to a row with two alone underneath; the same number
    *  of rows with the tiles spread over them (5 + 4) reads as one block. Phones keep their two columns (CSS). */
@@ -342,7 +348,7 @@
   UI.scrollStops = scrollStops;
   new MutationObserver(() => {
     clearTimeout(scrollStops._t); scrollStops._t = setTimeout(scrollStops, 60);
-    clearTimeout(fitTabs._t); fitTabs._t = setTimeout(fitTabs, 50);
+    clearTimeout(fitTabs._t); fitTabs._t = setTimeout(UI.fitTabs, 50);
     clearTimeout(balanceStats._m); balanceStats._m = setTimeout(balanceStats, 50);
   }).observe(document.documentElement, { childList: true, subtree: true });
 
