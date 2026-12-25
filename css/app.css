@@ -3,6 +3,10 @@
    site's own texts): the lines break where they will then, so nothing moves when it comes */
 @font-face { font-family: "Geist stand-in"; font-weight: 100 500; src: local("Segoe UI"), local("Roboto"), local("Helvetica Neue"), local("Arial"); size-adjust: 103%; ascent-override: 97.6%; descent-override: 28.6%; line-gap-override: 0%; }
 @font-face { font-family: "Geist stand-in"; font-weight: 600 900; src: local("Segoe UI Bold"), local("Roboto Bold"), local("Helvetica Neue Bold"), local("Arial Bold"); size-adjust: 103%; ascent-override: 97.6%; descent-override: 28.6%; line-gap-override: 0%; }
+/* the same for Geist Mono, whose every character is 0.6 em wide: Consolas (Windows) has 0.55, so each column of figures grew
+   by a tenth when it came and the tags beside the addresses wrapped. Menlo (Apple) and Android's have the width by themselves */
+@font-face { font-family: "Geist Mono stand-in"; font-weight: 100 500; src: local("Consolas"); size-adjust: 109.13%; ascent-override: 92.1%; descent-override: 27%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Mono stand-in"; font-weight: 600 900; src: local("Consolas Bold"); size-adjust: 109.13%; ascent-override: 92.1%; descent-override: 27%; line-gap-override: 0%; }
 :root {
   --bg-0: #09090a;
   --bg-1: #0e0e0f;
@@ -36,7 +40,7 @@
   --c-pink: #f472b6;
   --c-cyan: #4cc9f0;
   --font: "Geist", "Geist stand-in", -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
-  --mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --mono: "Geist Mono", "Geist Mono stand-in", Menlo, ui-monospace, "Cascadia Mono", Consolas, monospace;
   --rail: 224px;
   --rail-min: 60px;
   --top: 56px;
@@ -598,6 +602,7 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .home-body .stats { display: flex; flex-wrap: wrap; }
 .home-body .stats .stat { flex: 1 1 150px; }
 .home-body .card { container: homecard / inline-size; }
+.home-body .five > .empty:has(> .loading) { min-height: 227px; }   /* as high as the five rows to come: what stands below stays put */
 @container home (max-width: 1000px) { .home-body .grid.cols-2 { grid-template-columns: minmax(0, 1fr); } }
 @container homecard (max-width: 520px) {
   .home-body .feed .it .opt { display: none; }

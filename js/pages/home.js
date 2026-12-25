@@ -176,17 +176,19 @@
       let ex = null, acc = null, ps = null;   // perps figures, the account list's, the Predict snapshot's status
       // a read that fails leaves the figures in place and says so (x.failed), with the time they are from (x.at)
       const under = (x, text) => (x && x.failed ? h('span', { style: { color: 'var(--amber)' }, title: 'The last refresh failed: ' + x.failed.message }, x.at ? 'as of ' + U.fmtHM(x.at) : 'could not be read') : text);
+      // (.soon: a line of the usual length keeps its place under each figure until the source answers)
+      const soon = (text) => h('span.soon', text);
       const renderTiles = () => U.replace(tiles,
-        UI.stat(h('span', { title: '24 h traded quantity × current oracle price, summed over markets' }, '24h volume'), ex ? U.fmtUsd(ex.vol, { compact: true }) : '—', under(ex, ex ? 'all markets' : null)),
-        UI.stat(h('span', { title: 'Long and short positions added together, as Meridian reports open interest' }, 'Open interest'), ex ? U.fmtUsd(ex.oi, { compact: true }) : '—', under(ex, ex ? 'long + short · one side ' + U.fmtUsd(ex.oi / 2, { compact: true }) : null)),
-        UI.stat('Perps accounts', acc ? U.fmtNum(acc.n, 0) : '—', under(acc, acc && acc.newest ? 'newest ' + U.fmtAgo(acc.newest) : null)),
-        UI.stat('Predict bettors', ps ? U.fmtNum(ps.bettors, 0) : '—', ps ? U.fmtNum(ps.predictions, 0) + ' predictions' : null),
-        UI.stat('Live questions', ps ? U.fmtNum(ps.questionsLive, 0) : '—', ps ? 'with money on them' : null));
+        UI.stat(h('span', { title: '24 h traded quantity × current oracle price, summed over markets' }, '24h volume'), ex ? U.fmtUsd(ex.vol, { compact: true }) : '—', under(ex, ex ? 'all markets' : soon('all markets'))),
+        UI.stat(h('span', { title: 'Long and short positions added together, as Meridian reports open interest' }, 'Open interest'), ex ? U.fmtUsd(ex.oi, { compact: true }) : '—', under(ex, ex ? 'long + short · one side ' + U.fmtUsd(ex.oi / 2, { compact: true }) : soon('long + short · one side $5.55M'))),
+        UI.stat('Perps accounts', acc ? U.fmtNum(acc.n, 0) : '—', under(acc, !acc ? soon('newest 20m ago') : acc.newest ? 'newest ' + U.fmtAgo(acc.newest) : null)),
+        UI.stat('Predict bettors', ps ? U.fmtNum(ps.bettors, 0) : '—', ps ? U.fmtNum(ps.predictions, 0) + ' predictions' : soon('16,300 predictions')),
+        UI.stat('Live questions', ps ? U.fmtNum(ps.questionsLive, 0) : '—', ps ? 'with money on them' : soon('with money on them')));
       renderTiles();
 
       const card = (icon, color, title, note, href, linkText, body) => h('div.card.tight', h('div.card-head', h('span.card-ic', { class: 'ic-' + color }, U.icon(icon)), h('h2', title), note, h('span.grow'), h('a.small', { href }, linkText)), body);
-      const topNote = h('span.dim.small'), topBody = h('div', UI.loading());
-      const posNote = h('span.dim.small', 'live'), posBody = h('div', UI.loading());
+      const topNote = h('span.dim.small'), topBody = h('div.five', UI.loading());
+      const posNote = h('span.dim.small', 'live', soon(' · the 8 biggest books')), posBody = h('div.five', UI.loading());
       const winsNote = h('span.dim.small'), winsBody = h('div', UI.loading());
       const betsNote = h('span.dim.small'), betsBody = h('div', UI.loading());
       const foot = h('div.footer-note');

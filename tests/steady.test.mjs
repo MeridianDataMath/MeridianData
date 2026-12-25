@@ -10,7 +10,7 @@ import { load, root as repo } from './_load.mjs';
 
 const tab = page();
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.UTC(2026, 11, 24, 12) });
-const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/charts.js', 'js/ui.js', 'js/router.js', 'js/predict/api.js', 'js/predict/wallets.js', 'js/copy/alerts.js', 'js/predict/analytics.js', 'js/predict/resolution.js', 'js/cards.js', 'js/pages/leaderboard.js', 'js/pages/account.js', 'js/pages/dashboard.js', 'js/pages/copytrade.js', 'js/pages/predict.js', 'js/app.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/charts.js', 'js/ui.js', 'js/router.js', 'js/predict/api.js', 'js/predict/wallets.js', 'js/copy/alerts.js', 'js/predict/analytics.js', 'js/predict/resolution.js', 'js/cards.js', 'js/home-summary.js', 'js/pages/leaderboard.js', 'js/pages/home.js', 'js/pages/account.js', 'js/pages/dashboard.js', 'js/pages/copytrade.js', 'js/pages/predict.js', 'js/app.js']);
 const css = fs.readFileSync(path.join(repo, 'css/app.css'), 'utf8'), UI = MD.ui; console.warn = () => {};
 globalThis.history = { replaceState() {}, pushState() {} }; globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 
@@ -35,6 +35,14 @@ test('the Dashboard shows its tiles with their labels, and the Markets\' place, 
   assert.deepEqual(p.all('.stats .stat .k').map((x) => x.textContent), ['Active markets', '24h volume', 'Trading fees 24h', 'Open interest', 'Accounts', 'Points distributed']);
   assert.equal(p.all('.stats .stat .soon').length, 4, 'the lines under the figures keep their height'); assert.deepEqual(balanced, [6], 'in rows as even as later on');
   assert.ok(p.one('.tall-list .empty .loading')); assert.equal(p.one('.card-head .seg-box').textContent, ''); assert.match(p.one('.card-head').textContent, /connecting/);
+  await p.go();
+});
+
+test('Home keeps the line under each of its figures, and the place of its two tables, until their answers', async () => {
+  const p = await open('home'), lines = () => p.all('.stats .stat .soon').length;
+  assert.equal(p.all('.stats .stat').length, 5); assert.equal(lines(), 5); assert.equal(p.all('.five .empty .loading').length, 2); assert.match(p.all('.card-head .soon')[0].textContent, /the 8 biggest books/);
+  await answer({ 'data/home.json': { builtAt: Date.now(), lb: { builtAt: Date.now(), cov: null, accounts: 3, copyable: 0, top: [], books: [] }, predict: null, status: { builtAt: Date.now(), bettors: 835, predictions: 16300, questionsLive: 531 } } });
+  assert.equal(lines(), 3, 'the Predict figures are there: their lines are read, no longer kept'); assert.match(p.one('.stats').textContent, /16,300 predictions.*with money on them/);
   await p.go();
 });
 
@@ -70,11 +78,13 @@ test('an account asks for its own figures before the scripts and data of its Pre
 });
 
 test('css/app.css has the places the pages keep', () => {
-  for (const rule of [/\.soon \{ visibility: hidden; \}/, /\.card \.tall-list:has\(> \.empty > \.loading\) \{ min-height: 100vh; \}/, /\.card-head \.seg-box:empty \{ width: \d+px; height: \d+px; \}/, /\.state-card > \.empty:has\(> \.loading\) \{ min-height: \d+px; \}/, /\.app:has\(> \.rail:empty\) \{ --rail: var\(--rail-min\); \}/]) assert.match(css, rule);
+  for (const rule of [/\.soon \{ visibility: hidden; \}/, /\.card \.tall-list:has\(> \.empty > \.loading\) \{ min-height: 100vh; \}/, /\.card-head \.seg-box:empty \{ width: \d+px; height: \d+px; \}/, /\.state-card > \.empty:has\(> \.loading\) \{ min-height: \d+px; \}/, /\.app:has\(> \.rail:empty\) \{ --rail: var\(--rail-min\); \}/, /\.home-body \.five > \.empty:has\(> \.loading\) \{ min-height: \d+px; \}/]) assert.match(css, rule);
   // Home's buttons: each that gets its figure later (js/pages/home.js) has the width of one from the start, whether its link
   // is '#/dashboard' or '/dashboard' (the published site)
   const home = fs.readFileSync(path.join(repo, 'js/pages/home.js'), 'utf8'), chips = Object.fromEntries([...home.matchAll(/\bgo\('(\w+)', '(#\/\w+)'/g)].map((m) => [m[1], m[2]])); assert.match(css, /\.n:empty::after \{ visibility: hidden; \}/);
   for (const key of ['dash', 'lb', 'pred', 'copy']) { assert.ok(home.includes(`setFig('${key}'`), key); assert.ok(css.includes(`.hero .quick [href$="${chips[key].slice(1)}"] .n:empty::after { content: ' · `), key); }
   // the letters drawn until the site's font is there are as wide and as high as its own
   assert.equal((css.match(/font-family: "Geist stand-in";/g) || []).length, 2); assert.match(css, /--font: "Geist", "Geist stand-in",/);
+  // and its figures as wide as Geist Mono's, 0.6 em each: Consolas has 1126 of 2048 (a tenth less, and every table's columns moved)
+  const mono = [...css.matchAll(/font-family: "Geist Mono stand-in";[^}]*local\("Consolas[^}]*size-adjust: ([\d.]+)%/g)].map((m) => Number(m[1])); assert.equal(mono.length, 2); for (const x of mono) assert.ok(Math.abs((x / 100) * (1126 / 2048) - 0.6) < 0.0005, x + '%'); assert.match(css, /--mono: "Geist Mono", "Geist Mono stand-in", Menlo,/);
 });
