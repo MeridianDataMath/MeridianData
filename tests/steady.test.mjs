@@ -85,6 +85,8 @@ test('css/app.css has the places the pages keep', () => {
   for (const key of ['dash', 'lb', 'pred', 'copy']) { assert.ok(home.includes(`setFig('${key}'`), key); assert.ok(css.includes(`.hero .quick [href$="${chips[key].slice(1)}"] .n:empty::after { content: ' · `), key); }
   // the letters drawn until the site's font is there are as wide and as high as its own
   assert.equal((css.match(/font-family: "Geist stand-in";/g) || []).length, 2); assert.match(css, /--font: "Geist", "Geist stand-in",/);
+  assert.ok(Number(/\.five > \.empty:has\(> \.loading\) \{ min-height: (\d+)px/.exec(css)[1]) >= 200 && Number(/\.five > \.empty:has\(> \.loading\) \{ min-height: (\d+)px/.exec(css)[1]) <= 260, 'five rows and their heads: 227 px');
+  for (const m of css.matchAll(/stand-in";[^}]*size-adjust: ([\d.]+)%; ascent-override: ([\d.]+)%; descent-override: ([\d.]+)%/g)) { assert.ok(Math.abs((m[1] * m[2]) / 100 - 100.5) < 0.3, m[0]); assert.ok(Math.abs((m[1] * m[3]) / 100 - 29.5) < 0.3, m[0]); }
   // and its figures as wide as Geist Mono's, 0.6 em each: Consolas has 1126 of 2048 (a tenth less, and every table's columns moved)
   const mono = [...css.matchAll(/font-family: "Geist Mono stand-in";[^}]*local\("Consolas[^}]*size-adjust: ([\d.]+)%/g)].map((m) => Number(m[1])); assert.equal(mono.length, 2); for (const x of mono) assert.ok(Math.abs((x / 100) * (1126 / 2048) - 0.6) < 0.0005, x + '%'); assert.match(css, /--mono: "Geist Mono", "Geist Mono stand-in", Menlo,/);
 });

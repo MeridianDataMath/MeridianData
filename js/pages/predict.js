@@ -372,7 +372,7 @@
       // the tables count each prediction's own result; only the Bettor net result tile adds the secondary-market trades
       const tblPnlTitle = `Payout − ${own}stake on decided predictions (claimed or not), as if every position was held to the verdict` + (withSec ? '; the Bettor net result tile adds secondary-market trades' : '');
       const catTbl = UI.table({ cols: [
-        { key: 'c', label: 'Category', cls: 'cell-wrap', title: 'Mixed: a combo with legs in more than one category', render: (r) => r.cat },
+        { key: 'c', label: 'Category', cls: 'cell-tight', title: 'Mixed: a combo with legs in more than one category', render: (r) => r.cat },
         { key: 'n', label: 'Predictions', num: true, render: (r) => U.fmtNum(r.n, 0) },
         { key: 'w', label: 'Wagered', num: true, render: (r) => usd(r.wagered, { compact: true }) },
         { key: 'wr', label: 'Bettor win rate', num: true, title: BREAKDOWN_WIN_TITLE, render: (r) => (r.winRate == null ? '—' : U.fmtPct(r.winRate, { dp: 0 })) },
@@ -1551,10 +1551,10 @@
         ...MK.oneOff.flatMap((m, i) => [i ? ', ' : '', bettorLink(m.address, 4), ` (${U.fmtNum(m.n, 0)} prediction${m.n === 1 ? '' : 's'}, ${usd(m.wagered)} collateral, ${usd(m.pnl || 0, { sign: true })} PnL)`]),
         `. ${MK.oneOff.length === 1 ? 'It is' : 'They are'} left out of the table and the chart but counted in the tiles above (collateral, PnL, win rate and vig).`) : null;
       const tbl = UI.table({ cols: [
-        { key: 'a', label: 'Market maker', render: (r) => h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } }, bettorLink(r.address, 6), makerName(r.address), U.copyBtn(r.address)) },
+        { key: 'a', label: 'Market maker', render: (r) => h('div.row.row-tight', { style: { gap: '6px' } }, bettorLink(r.address, 6), makerName(r.address), U.copyBtn(r.address)) },
         { key: 'n', label: 'Predictions taken', num: true, render: (r) => U.fmtNum(r.n, 0) },
         M.share, M.committed, M.open, M.pnl, M.winRate, M.vig, M.odds, M.topCat,
-        { key: 'f', label: 'Active', cls: 'cell-wrap', render: (r) => h('span.dim', U.fmtDate(r.first) + ' → ' + U.fmtAgo(r.last)) },
+        { key: 'f', label: 'Active', cls: 'cell-tight', render: (r) => h('span.dim', U.fmtDate(r.first) + ' → ' + U.fmtAgo(r.last)) },
       ], rows: MK.makers, onRow: (r) => { MD.router.go(bettorUrl(r.address)); } });
       // the Overview's bettor net result against the Maker PnL, from the aggregate: what makes them part
       const reconcile = (() => {
@@ -1641,7 +1641,7 @@
         { key: 'imp', label: 'Implied', num: true, title: 'Average locked odds = the win probability the bettors paid for', render: (r) => (r.implied == null ? '—' : U.fmtPct(r.implied * 100, { dp: 1 })) },
         { key: 'hit', label: 'Realized', num: true, title: 'Share actually won, with its 95% interval (bets on the same question counted as winning or losing together)', render: hitCell },
         { key: 'gap', label: 'Implied − realized', num: true, title: 'Positive = bettors won less often than they paid for; coloured when the implied rate is outside the 95% interval', render: gapCell },
-        { key: 'roi', label: 'Bettor ROI', num: true, cls: 'cell-wrap', title: 'Each bet\'s result (payout − stake, or the stake lost) ÷ stake, whoever paid the stake, as if every position was held to the verdict, before secondary-market trades; the maker side of the same bets is its mirror image' + (hasRange(v.realized.overall) ? '. In brackets its 95% range, measured between bettors; coloured only where that range leaves out zero' : ''), render: roiCell },
+        { key: 'roi', label: 'Bettor ROI', num: true, cls: 'cell-tight', title: 'Each bet\'s result (payout − stake, or the stake lost) ÷ stake, whoever paid the stake, as if every position was held to the verdict, before secondary-market trades; the maker side of the same bets is its mirror image' + (hasRange(v.realized.overall) ? '. In brackets its 95% range, measured between bettors; coloured only where that range leaves out zero' : ''), render: roiCell },
       ], rows, phone: { wide: ['roi'], half: true } });
       const bucketLabel = (b) => pct(b.from, 0) + '–' + pct(b.to, 0);
       // plain-language card for bettors, written from the numbers so it stays true as the snapshot changes
@@ -2206,7 +2206,7 @@
     const ownerEl = h('span.small'), ownerLine = (o) => [h('span.dim', 'Predict wallet of '), h('a.addr', { href: U.accountUrl(o, null, 'predict'), title: 'Owner ' + o + ' · its account page (its perps account, if it has one)' }, U.shortAddr(o, 4)), U.copyBtn(o)];
     if (!opts.embedded) {
       if (!marketMaker) U.replace(ownerEl, h('span.soon', ownerLine(addr)));   // (a market maker has none)
-    if (U.isAddress(addr)) P.wallets.ownerOf(addr).then((o) => { if (o) { perpsBtn.href = U.href(U.accountUrl(o)); perpsBtn.title = 'Account page of the owner ' + o + ' (its perps account, if it has one)'; } }).catch(() => {});
+      P.wallets.ownerOf(addr).then((o) => { if (!ctx.signal.aborted) U.replace(ownerEl, o ? ownerLine(o) : null); }, () => {});   // (a read that failed leaves the place: closing it would move the page)
     }
     const nPred = (k) => `${U.fmtNum(k, 0)} prediction${k === 1 ? '' : 's'}`;
     // the wallet's cash on Meridian's chain as the snapshot last read it (m.cash): its USDe balance day by day, then what it

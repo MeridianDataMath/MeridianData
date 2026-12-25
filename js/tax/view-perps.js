@@ -226,7 +226,7 @@
         { key: 'f', label: 'Fees', num: true, title: 'trading fees plus position fees', render: (q) => fmtC(q.C.fees + (q.C.pfees || 0)) },
         { key: 'fu', label: 'Funding', num: true, render: (q) => pnlEl(q.C.funding, q.funding) },
         { key: 'n', label: 'Net', num: true, render: (q) => pnlEl(q.C.net, q.net) },
-      ], rows: quarters, empty: 'No activity in this period', phone: { aside: 'n' } }));
+      ], rows: quarters, empty: 'No activity in this period', phone: { aside: 'n', half: true } }));
     };
     // in another currency the axis is in that currency too, in whole units like C.axisUsd; drawn once the cards are in
     // the page (start), and again when the trade detail recasts the months
@@ -351,7 +351,7 @@
         { key: 'a', label: 'Cash effect', num: true, title: 'Money in (+) or out (−) of the account from this event: a fill\'s realized PnL (on a reduction) less its fee, a funding or position-fee settlement, a transfer net of its fee; a position close is a marker with no cash effect. Together they equal the balance change, as the line above the table checks.', render: (e) => (e.amount ? pnlEl(money.fx(e.amount, e.t), e.amount) : h('span.dim', '—')) },
         { key: 'f', label: 'Fee', num: true, title: 'the fee part of the cash effect', render: (e) => (e.fee ? fmtC(money.fx(e.fee, e.t)) : h('span.dim', '—')) },
         { key: 'n', label: 'Notional', num: true, render: (e) => (e.notional ? fmtC(money.fx(e.notional, e.t)) : h('span.dim', '—')) },
-        { key: 'd', label: '', name: 'Details', render: (e) => h('span.dim.small', e.detail, e.tx ? [' · ', h('a', { href: U.explorerTx(e.tx), target: '_blank', rel: 'noopener' }, 'tx')] : null) },
+        { key: 'd', label: '', name: 'Details', cls: 'cell-wrap', render: (e) => h('div.dim.small', { style: { minWidth: '180px' } }, e.detail, e.tx ? [' · ', h('a', { href: U.explorerTx(e.tx), target: '_blank', rel: 'noopener' }, 'tx')] : null) },
       ], rows: slice, empty: 'No events of this type in the period', phone: { title: 'w', aside: 'a' } }), !printAll && rows.length > PAGE ? UI.pager({ page: txPage, pageSize: PAGE, total: rows.length, onPage: (p) => { txPage = p; renderTx(); } }) : null,
         printAll && rows.length > PRINT_MAX ? h('div.small.dim', { style: { padding: '8px 14px' } }, `The first ${U.fmtNum(PRINT_MAX, 0)} of ${U.fmtNum(rows.length, 0)} events are printed; the All transactions file has every one.`) : null);
     };

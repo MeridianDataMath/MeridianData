@@ -49,14 +49,29 @@ test('cards on a phone whose reader has enlarged the text: once a title or its f
 
 test('two cards side by side on a laptop: the tables that fit half a window are tables there, not phone rows', () => {
   const css = read('css/app.css'), cols = [1, 2, 3, 4, 5].map((i) => ({ key: 'k' + i, label: 'K' + i, render: () => String(i) })), cls = (phone) => UI.table({ cols, rows: [{}], phone }).className.trim();
-  assert.equal(cls(undefined), 'tbl-wrap ph'); assert.equal(cls({ half: true }), 'tbl-wrap ph half'); assert.equal(cls(false), 'tbl-wrap');
+  assert.equal(cls(undefined), 'tbl-wrap ph'); assert.equal(cls({ half: true }), 'tbl-wrap ph half'); assert.equal(cls({ half: 'slim' }), 'tbl-wrap ph half slim'); assert.match(css, /@media screen and \(min-width: 1120px\) \{ \.tbl-wrap\.ph\.half\.slim \{ container-name: none; \} \}/); assert.equal(cls(false), 'tbl-wrap');
   const from = /@media screen and \(min-width: (\d+)px\) \{ \.tbl-wrap\.ph\.half \{ container-name: none; \} \}/.exec(css); assert.ok(from, 'the phone rows ask for a container of the name tblph'); assert.ok(Number(from[1]) >= 1260 && Number(from[1]) <= 1280, 'from 1260 px on each half has the 479 px they need');
   // the Dashboard's liquidations need 640 px: beside the live trades where the window has them, under both cards below that, with no width between the two rules
   const beside = /@media \(min-width: (\d+)px\) \{ \.grid\.cols-2\.feeds \{ grid-template-columns: minmax\(0, 1fr\) minmax\(642px, 1fr\); \} \}/.exec(css), under = /@media screen and \(min-width: (\d+)px\) and \(max-width: (\d+)px\) \{\s*\.grid\.cols-2\.feeds > \.stack \{ display: contents; \}\s*\.grid\.cols-2\.feeds > \.stack > \.card:first-child \{ grid-column: 1 \/ -1; order: 1; \}\s*\}/.exec(css);
   assert.ok(beside && under); assert.equal(Number(under[2]) + 1, Number(beside[1])); assert.match(css, new RegExp('@media \\(max-width: ' + (Number(under[1]) - 1) + 'px\\) \\{[^@]*\\.grid\\.cols-2, \\.grid\\.cols-2\\.wl \\{ grid-template-columns: minmax\\(0, 1fr\\); \\}'), 'narrower: one column');
   // the pages say it of their pairs, and which cells may take a second line where a table of the whole width was cut at 1280 px
-  const src = (f) => read('js/pages/' + f + '.js'); for (const [f, n] of [['home', 1], ['dashboard', 1], ['predict', 6]]) assert.ok(src(f).split('half: true').length > n, f);
-  for (const [f, label] of [['dashboard', 'Bid / Ask'], ['dashboard', 'Status'], ['copytrade', 'Copier keeps'], ['predict', 'Active'], ['account', 'Closed PnL'], ['status', 'Deposits'], ['status', 'Withdrawals']]) assert.match(src(f), new RegExp(`label: '${label}',( num: true,)? cls: 'cell-wrap'`), f + ': ' + label);
+  const src = (f) => read('js/pages/' + f + '.js'); for (const [f, n] of [['home', 1], ['dashboard', 1], ['predict', 6]]) assert.ok(src(f).split(/half: (?:true|'slim')/).length > n, f);
+  for (const [f, label] of [['dashboard', 'Bid / Ask'], ['dashboard', 'Status'], ['copytrade', 'Copier keeps'], ['predict', 'Active'], ['predict', 'Bettor ROI'], ['predict', 'Category'], ['account', 'Closed PnL'], ['account', 'Unrealized PnL'], ['account', 'TP / SL'], ['account', 'Liq. price'], ['status', 'Deposits'], ['status', 'Withdrawals']]) assert.match(src(f), new RegExp(`label: '${label}',( num: true,)? cls: 'cell-tight'`), f + ': ' + label);
+  assert.match(src('copytrade'), /h\('span\.row\.row-tight', [^\n]*h\('span\.score'/);   // (the verdict under its number: lower than the two buttons one above the other)
+  assert.match(src('predict'), /h\('div\.row\.row-tight', [^\n]*makerName\(r\.address\)/);
+  // only where the table's own box is narrow: with room for one line every row of Copy trading took two (80 px instead of
+  // 49, at 1366 to 1728 px). Beside the scroll bar a window of 1366 px leaves 1,083 px (one line, closer columns), one of 1280 px 997
+  const tight = /@container tblph \(min-width: 561px\) and \(max-width: (\d+)px\) \{ \.res-cell \{ min-width: (\d+)px; \} table\.tbl td\.cell-tight \{ white-space: normal; \} \.row\.row-tight \{ flex-wrap: wrap; \} \}/.exec(css); assert.ok(tight); assert.ok(Number(tight[1]) >= 1014 && Number(tight[1]) < 1083, tight[1]); assert.ok(Number(tight[2]) <= 130);
+  const close = /@container tblph \(min-width: 900px\) and \(max-width: (\d+)px\) \{([\s\S]*?)\n\}/.exec(css); assert.ok(close); assert.ok(Number(close[1]) >= 1083 && Number(close[1]) < 1100, close[1]); for (const side of ['left', 'right']) assert.match(close[2], new RegExp(`\\.mkt-body table\\.tbl td:not\\(:(first|last)-child\\) \\{ padding-${side}: 5px; \\}`));
+  assert.equal(css.split('cell-tight').length - 1, 2); assert.match(css, /\(max-width: 1420px\) \{ \.half table\.tbl td\.cell-tight \{/); assert.equal(css.split('row-tight').length - 1, 1);
+});
+
+test('a table kept as one beside another card lists its rows after all where it does not fit: enlarged text, larger amounts', async () => {
+  const w0 = globalThis.innerWidth, wrap = h('div.tbl-wrap.ph.half', h('table.tbl', h('tr', h('td', 'x')))); doc.body.appendChild(wrap); globalThis.innerWidth = 1280;
+  try {
+    Object.assign(wrap, { clientWidth: 488, scrollWidth: 488 }); UI.fitTabs(); assert.equal(wrap.classList.contains('half'), true, 'it fits');
+    wrap.scrollWidth = 503; assert.ok(sized.has(wrap), 'enlarged on the open page: only its size tells'); sized.get(wrap)(); await new Promise((r) => setTimeout(r, 80)); assert.equal(wrap.classList.contains('half'), false); assert.equal(wrap.classList.contains('ph'), true);
+  } finally { globalThis.innerWidth = w0; wrap.remove(); }
 });
 
 test('css/app.css: a bar of tabs fades at every width, paper gets whole figures and full pages, high contrast marks what is chosen', () => {

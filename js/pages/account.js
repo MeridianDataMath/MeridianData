@@ -552,12 +552,12 @@
             { key: 'entry', label: 'Entry price', num: true, render: (r) => U.fmtPrice(r.entry, r.prod.tickSize) },
             { key: 'mark', label: 'Mark', num: true, render: (r) => (r.mark ? U.fmtPrice(r.mark, r.prod.tickSize) : '—') },
             { key: 'cost', label: 'Notional', num: true, render: (r) => U.fmtUsd(r.notional) },
-            { key: 'upnl', label: 'Unrealized PnL', num: true, title: UPNL_TITLE + ' The site\'s return on initial margin (net figure ÷ (notional at the mark ÷ the leverage Meridian\'s app offers on the market, 1 ÷ its initial margin: 50× on BTC)) is in the tooltip too.', render: upnlCell },
-            { key: 'tpsl', label: 'TP / SL', num: true, title: TPSL_TITLE, render: tpslCell },
+            { key: 'upnl', label: 'Unrealized PnL', num: true, cls: 'cell-tight', title: UPNL_TITLE + ' The site\'s return on initial margin (net figure ÷ (notional at the mark ÷ the leverage Meridian\'s app offers on the market, 1 ÷ its initial margin: 50× on BTC)) is in the tooltip too.', render: upnlCell },
+            { key: 'tpsl', label: 'TP / SL', num: true, cls: 'cell-tight', title: TPSL_TITLE, render: tpslCell },
             { key: 'rpnl', label: 'Realized PnL', num: true, title: RPNL_TITLE, render: (r) => U.pnlEl(r.realized) },
             { key: 'fund', label: 'Funding', num: true, title: FUND_TITLE, render: fundCell },
             { key: 'pfee', label: 'Position fee', num: true, title: PFEE_TITLE, render: pfeeCell },
-            { key: 'liq', label: 'Liq. price', num: true, title: 'Estimated liquidation price (pool maintenance margin)', render: (r) => liqCell(r) },
+            { key: 'liq', label: 'Liq. price', num: true, cls: 'cell-tight', title: 'Estimated liquidation price (pool maintenance margin)', render: (r) => liqCell(r) },
             { key: 'upd', label: 'Updated', render: (r) => h('span.dim', U.fmtAgo(r.p.updatedAt)) },
           ], rows: a.positions, empty: 'No open positions', phone: { title: 'm', aside: 'upnl', hide: ['upd', 'pfee'] },
         }));
@@ -596,7 +596,7 @@
             { key: 'cost', label: 'Cost', num: true, title: 'Total notional opened', render: (r) => U.fmtUsd(r.totalIncreaseNotional) },
             { key: 'avg', label: 'Avg entry', num: true, title: 'Average price of all fills that opened or added to the position (Cost ÷ Qty opened). For an open position that was partly closed and then added to, this differs from the Entry price under Open positions, which is the average entry of the size still open', render: (r) => (U.num(r.totalIncreaseQuantity) ? U.fmtPrice(U.num(r.totalIncreaseNotional) / U.num(r.totalIncreaseQuantity), tickOf(ref, r.productId)) : '—') },
             // Meridian's Closed P&L (AN.closedPnl); the site's net figure, position fees taken off too, in the tooltip
-            { key: 'rpnl', label: 'Closed PnL', num: true, cls: 'cell-wrap', title: 'As Meridian\'s app (its Closed P&L): realized PnL less trading fees, plus settled funding (minus if paid); mPerp position fees are not in it. In brackets its P&L %, on the notional opened. An open position shows what its partial closes booked so far. Hover or tap a cell for the site\'s net figure, position fees taken off too', render: (r) => { const c = AN.closedPnl(r); return h('span', { title: `Site's net figure incl. position fees: ${fmtS(c.site)}` }, U.pnlEl(c.pnl), c.pct != null ? h('span.dim.xs', ' (' + U.fmtPct(c.pct, { sign: true, dp: 2 }) + ')') : null); } },
+            { key: 'rpnl', label: 'Closed PnL', num: true, cls: 'cell-tight', title: 'As Meridian\'s app (its Closed P&L): realized PnL less trading fees, plus settled funding (minus if paid); mPerp position fees are not in it. In brackets its P&L %, on the notional opened. An open position shows what its partial closes booked so far. Hover or tap a cell for the site\'s net figure, position fees taken off too', render: (r) => { const c = AN.closedPnl(r); return h('span', { title: `Site's net figure incl. position fees: ${fmtS(c.site)}` }, U.pnlEl(c.pnl), c.pct != null ? h('span.dim.xs', ' (' + U.fmtPct(c.pct, { sign: true, dp: 2 }) + ')') : null); } },
             { key: 'fund', label: 'Funding', num: true, title: 'Settled funding (negative = paid)', render: (r) => U.pnlEl(-U.num(r.fundingAccruedUsd)) },
             // trading fees alone, as Meridian's app shows Fees; the mPerp position fees in a column of their own
             { key: 'fees', label: 'Fees', num: true, title: 'Trading fees paid on the position\'s fills', render: (r) => U.fmtUsd(r.feesAccruedUsd) },

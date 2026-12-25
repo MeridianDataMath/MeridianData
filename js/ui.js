@@ -47,7 +47,7 @@
     // other columns as label and value under them. o.phone: false keeps the table as it is; { lead, title, aside, hide, wide }
     // names those columns by key (hide: left out on a phone; wide: a value two thirds of the line wide, for a cell that does
     // not fit a third); without names, a leading '#' column is the lead and the next one the title. half: true for a table that
-    // fits beside another card on a laptop (479 px), where it stays a table (css .half).
+    // fits beside another card on a laptop (479 px), where it stays a table (css .half); 'slim': from 1120 px on (409 px).
     let ph = null;
     if (o.phone !== false && (o.phone || cols.length >= 5)) {
       const rankFirst = cols.length > 1 && (cols[0].label === '#' || cols[0].key === 'rank');
@@ -76,7 +76,7 @@
       const dir = cur ? h('button.btn.sm', { type: 'button', title: 'Reverse the order', 'aria-label': (o.sort.desc ? 'Descending' : 'Ascending') + ': reverse the order', dataset: { focusKey: 'phdir:' + sig }, onclick: (e) => refocus(e.currentTarget, () => o.onSort(cur)) }, o.sort.desc ? '↓' : '↑') : null;
       sorter = h('div.ph-sort', h('span.dim.xs', 'Sort by'), sel, dir);
     }
-    return h('div.tbl-wrap', { class: ph ? (ph.half ? 'ph half' : 'ph') : null }, sorter, h('table.tbl', thead, tbody));
+    return h('div.tbl-wrap', { class: ph ? 'ph' + (ph.half ? ' half' : '') + (ph.half === 'slim' ? ' slim' : '') : null }, sorter, h('table.tbl', thead, tbody));
     function rowEl(r) {
       const opens = !!o.onRow && (!o.canRow || o.canRow(r));
       const tr = h('tr', { class: [(opens ? 'clickable' : ''), o.rowClass ? o.rowClass(r) : ''].join(' ').trim() });
@@ -293,6 +293,12 @@
    *  a scroll width counts the area for a thumb around the copy button too, and at 360 px every row of the Leaderboard had it. */
   const cardRO = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { clearTimeout(fitTabs._t); fitTabs._t = setTimeout(UI.fitTabs, 50); }) : null, carded = new WeakSet();
   const fitCards = () => {
+    // a table kept as one beside another card (.half) that is wider than its box after all (enlarged text, larger amounts)
+    // lists its rows like the others do
+    for (const w of document.querySelectorAll('.tbl-wrap.half')) {
+      if (cardRO && !carded.has(w)) { carded.add(w); cardRO.observe(w); }
+      if (w.clientWidth && w.scrollWidth > w.clientWidth + 1) w.classList.remove('half');
+    }
     if (window.innerWidth > 720) return;
     for (const w of document.querySelectorAll('.tbl-wrap.ph:not(.big)')) {
       if (cardRO && !carded.has(w)) { carded.add(w); cardRO.observe(w); }   // (text enlarged on the open page: only the table's own size tells)

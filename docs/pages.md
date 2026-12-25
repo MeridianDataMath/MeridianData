@@ -43,7 +43,7 @@ bar takes the name as its second argument, for a screen reader, and a page with 
 The result comes first: a long explanation goes into `UI.explain(text, label)`, which shows it as it is on a wide screen and on
 paper and behind one line on a phone ("How this is worked out"); what a reader must know (nothing here places orders, mostly older
 bets) stays outside. On a laptop two cards side by side leave each table 479 to 560 px: one that fits there says `phone: { half: true }`
-and stays a table (the others become phone rows under 560 px), and a cell that may take a second line has the class `cell-wrap`, so
+and stays a table (the others become phone rows under 560 px), and a cell that may take a second line has the class `cell-wrap` (`cell-tight`: only in a table narrower than 1,060 px), so
 that from 1280 px on no table is wider than its card. An account's head takes two lines there, and since when it exists is among the Overview's first figures. A time axis too
 narrow for all its dates has every second or third (`timeLabel` in `js/charts.js`), so that none touches the next. Controls answer
 to a thumb over 40 px where there is room, small ones through an `::after` that reaches into the space around them.

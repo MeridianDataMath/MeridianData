@@ -472,6 +472,7 @@ table.tbl .empty td { text-align: center; color: var(--text-3); padding: 28px; }
 /* beside another card on a laptop a box is 479 to 560 px wide. A table that fits there (UI.table, phone.half) stays a table:
    as phone rows such a pair of cards stood 1,200 px high instead of 430 */
 @media screen and (min-width: 1260px) { .tbl-wrap.ph.half { container-name: none; } }
+@media screen and (min-width: 1120px) { .tbl-wrap.ph.half.slim { container-name: none; } }   /* (four short columns: 409 px) */
 /* a phone-row table's sort control (its header is hidden there): in the phone layout only */
 .tbl-wrap.ph > .ph-sort { display: none; }
 @container tblph (max-width: 560px) {
@@ -1112,8 +1113,15 @@ textarea.input:focus { border-color: var(--accent); }
   table.tbl th:not(:last-child), table.tbl td:not(:last-child) { padding-right: 6px; }
   .mkt-body .spark { max-width: 76px; }
 }
-/* a window of 1280 px leaves a table 997 px beside the scroll bar: the widest give way there (their long cells break too: .cell-wrap) */
-@media screen and (min-width: 721px) and (max-width: 1340px) { .res-cell { min-width: 130px; } }
+/* what counts is a table's own box: a window of 1366 px leaves it 1,083 px beside the scroll bar (the Live tab's stands beside a
+   card on wide screens), where the columns move a little closer; one of 1280 px leaves 997 px, and long cells take a second line.
+   Only there: a cell that may break is also made narrower where the table has room, and every row became two lines */
+@container tblph (min-width: 900px) and (max-width: 1099px) {
+  table.tbl th:not(:first-child), table.tbl td:not(:first-child), .mkt-body table.tbl th:not(:first-child), .mkt-body table.tbl td:not(:first-child) { padding-left: 5px; }
+  table.tbl th:not(:last-child), table.tbl td:not(:last-child), .mkt-body table.tbl th:not(:last-child), .mkt-body table.tbl td:not(:last-child) { padding-right: 5px; }
+}
+@container tblph (min-width: 561px) and (max-width: 1059px) { .res-cell { min-width: 130px; } table.tbl td.cell-tight { white-space: normal; } .row.row-tight { flex-wrap: wrap; } }
+@media screen and (min-width: 721px) and (max-width: 1420px) { .half table.tbl td.cell-tight { white-space: normal; } }
 /* the Dashboard's liquidations need ~640px; the live trades beside them wrap their longer lines */
 @media (min-width: 1360px) { .grid.cols-2.feeds { grid-template-columns: minmax(0, 1fr) minmax(642px, 1fr); } }
 /* half of a smaller window is too narrow for them (as phone rows they made this part of the page 4,000 px high): the market
