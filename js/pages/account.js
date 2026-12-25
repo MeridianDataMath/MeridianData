@@ -312,10 +312,10 @@
         h('button.btn.sm.ghost.share', { 'aria-label': 'Share', title: 'Copy a share link: Discord, X, Telegram and the like show this account\'s card with its PnL', onclick: () => { U.copyText(A.shareUrl('a', addr), 'Share link copied · it shows a preview card'); } }, U.icon('copy'), h('span.lbl', 'Share')),
         h('button.btn.sm.ghost.share', { 'aria-label': 'Flex', title: 'Equity curve flex: this account\'s PnL card, to download, copy or post', onclick: () => openFlex(addr, sa, ref) }, U.icon('trophy'), h('span.lbl', 'Flex')),
         h('span.dim.small.nowrap.since', { title: since.title }, 'since ' + since.text));   // (a phone has it in the Overview's first card)
-      // up to 900 px the topbar has no room for the header's controls, so the header sits in the page above the tabs instead
-      // (at 721 to 900 px the topbar cut it off: Share, Flex and Explorer hidden, the subaccount picker cut short)
+      // up to 1150 px the topbar has no room for the header's controls, so the header sits in the page above the tabs instead
+      // (the topbar cut it off there: Share, Flex and Explorer hidden, the subaccount picker cut short)
       const headSlot = h('div.acct-head-slot');
-      const narrow = window.matchMedia('(max-width: 900px)');
+      const narrow = window.matchMedia('(max-width: 1150px)');
       let slotted = null;   // (moved only when its place changes: a phone's keyboard resizes the window, and a part moved loses the focus)
       const placeHead = () => { if (slotted === narrow.matches) return; slotted = narrow.matches; if (slotted) { headSlot.appendChild(head); MD.setTopbar('Account'); } else { MD.setTopbar(head, 'Account ' + U.shortAddr(addr, 4)); } };
       placeHead(); narrow.addEventListener('change', placeHead); window.addEventListener('resize', placeHead); ctx.onCleanup(() => { narrow.removeEventListener('change', placeHead); window.removeEventListener('resize', placeHead); });
@@ -857,14 +857,16 @@
     const noteText = h('span'), again = h('button.btn.ghost.sm', { hidden: true, onclick: () => readOrders(true) }, 'Read all again');
     const bookNote = h('div.book-note.dim.xs', noteText, ' ', again);
     let bookHook = null;   // the book's render, once the book below is set up (the first reload runs before it)
-    U.replace(el, h('div.live',
+    // shown once the first reads are in: the cards stood as bare headings, and the fills jumped down a screen below them
+    U.replace(el, UI.loading('Loading positions, orders and fills…'));
+    const live = h('div.live',
       h('div.stack',
         h('div.card.tight', h('div.card-head', h('h2', 'Open positions'), status, statusTxt), posBody),
         h('div.card.tight', h('div.card-head', h('h2', 'Orders & stops')), ordBody),
         h('div.card.tight', h('div.card-head', h('h2', 'Fills'), h('span.dim.small', 'live')), fillBody),
         h('div.card.tight', h('div.card-head', h('h2', 'Transfers & liquidations'), h('span.dim.small', 'deposits, withdrawals and conversions as their status changes, and a liquidation the moment it happens')), evBody)),
       h('div.card.tight.feed-card', h('div.card-head', h('h2', 'Order book'), mkSel), h('div.book-bar', h('div.center', bookTitle), bookSeg, h('div.paused.hover', 'paused while hovering'), h('div.paused.focus', 'paused while a row has the focus')), h('div', { style: { flex: 'none' } }, book), bookNote,
-        h('div.card-head', { style: { borderTop: '1px solid var(--border-2)', flex: 'none' } }, h('h2', 'Market trades'), mktTitle), mktFill)));
+        h('div.card-head', { style: { borderTop: '1px solid var(--border-2)', flex: 'none' } }, h('h2', 'Market trades'), mktTitle), mktFill));
 
     const marks = {}; // ticker -> {mark, bid, ask}
     let positions = [], orders = [], fills = [], ordersRead = false;   // ordersRead: an order read has worked once
@@ -872,6 +874,16 @@
     const err = { live: null, orders: null, fills: null, events: null, mkt: null };
     const failNote = (what, e, retry) => UI.error(what + ' could not be read: ' + ((e && e.message) || e), retry);
     const prices = {};
+    // the word beside the dot: live; or that the last read failed, or that there is no live connection (some networks block
+    // it: everything here is then read once a minute), with the time of what is shown. A closed position stood there as
+    // open, its PnL moving, when the one read at the event failed
+    let behind = false, readAt = 0; const mountedAt = Date.now(), early = () => Date.now() - mountedAt < 10000;
+    const say = () => {
+      const open = A.ws.status === 'open', at = readAt ? ' · as of ' + U.fmtTime(readAt) : '';
+      status.className = 'status-dot ' + (behind ? 'warn' : open ? 'ok' : early() ? 'warn' : 'bad');
+      statusTxt.textContent = behind ? 'could not be read again' + at : open ? 'live' : early() ? 'connecting' : 'no live connection' + at;
+      statusTxt.title = open || early() ? '' : 'Some networks block it: positions, orders, fills and transfers are read once a minute';
+    };
     const renderPos = () => {
       const px = {};
       for (const p of positions) { const prod = ref.byId[p.productId]; const m = prod && marks[prod.ticker]; px[p.productId] = m ? { oraclePrice: m.mark } : prices[p.productId]; }
@@ -916,15 +928,17 @@
         // the orders apart from the positions: a failed order read keeps the orders read before (renderOrd)
         let ordErr = null;
         const [p, o] = await Promise.all([A.openPositions(sid, cx), A.activeOrders(sid, cx).catch((e) => { if (isAbort(e)) throw e; ordErr = e; return null; })]);
-        positions = p; err.live = null; err.orders = ordErr;
+        positions = p; err.live = null; err.orders = ordErr; behind = !!ordErr; readAt = Date.now(); say();
         if (o) { orders = o; ordersRead = true; }
+        if (A.ws.status !== 'open') for (const k of Object.keys(marks)) delete marks[k];   // (the stream's last marks are older than the prices read now)
         const pids = Array.from(new Set(positions.map((x) => x.productId)));
         if (pids.length) Object.assign(prices, await A.marketPrices(pids, { signal: cx.signal, ttl: 3000 }));
         renderPos(); renderOrd(); if (bookHook) bookHook();   // the book marks this account's own resting orders
       } catch (e) {
         if (isAbort(e)) return;
-        console.warn(e);
-        // a refresh that fails keeps what is shown; a first read that fails says so (the socket's next event tries again)
+        console.warn(e); behind = true; say();
+        // a refresh that fails keeps what is shown and says from when it is, and is made again within a minute; a first
+        // read that fails says so
         if (!positions.length && !orders.length) { err.live = e; renderPos(); renderOrd(); }
       }
     }
@@ -945,17 +959,17 @@
         events = U.sortBy(rest.concat(events.filter((e) => e.kind === 'liq' || !ids.has(e.id))), (x) => U.num(x.t), true); err.events = null; renderEvents();
       }, (e) => { if (isAbort(e) || cx.signal.aborted) return; err.events = e; renderEvents(); });
     }
-    await loadFills();
-    if (cx.signal.aborted) return;
+    await Promise.all([loadFills(), reload()]);
+    if (cx.signal.aborted) return;   // the viewer left during the first loads: no subscription would ever be cleaned up
+    U.replace(el, live);
     // the last transfers to start the feed with; the WebSocket adds the rest as they happen
     loadEvents();
-    await reload();
-    if (cx.signal.aborted) return;   // the viewer left during the first loads: no subscription would ever be cleaned up
 
     // WS subscriptions
     let curMarket = null, unsubBook = null;
     const throttledPos = U.throttle(renderPos, 1000);
-    cx.onCleanup(A.ws.onStatus((s) => { status.className = 'status-dot ' + (s === 'open' ? 'ok' : s === 'connecting' ? 'warn' : 'bad'); statusTxt.textContent = s === 'open' ? 'live' : s; }));
+    cx.onCleanup(A.ws.onStatus(say)); cx.onCleanup(U.every(5000, say));
+    cx.onCleanup(U.every(60000, () => { const off = A.ws.status !== 'open'; if (off || behind) reload(); if (off) { loadFills(); loadEvents(); const prod = ref.byTicker[curMarket]; if (prod) loadTrades(curMarket, prod); } }));
     for (const p of ref.active) cx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { const d = m.data; marks[d.s] = { mark: U.num(d.markPx), bid: U.num(d.bidPx), ask: U.num(d.askPx) }; if (positions.some((x) => ref.byId[x.productId] && ref.byId[x.productId].ticker === d.s)) throttledPos(); if (d.s === curMarket) renderBook(); }));
     cx.onCleanup(A.ws.subscribe('PositionUpdate', sid, () => reloadThrottled()));
     cx.onCleanup(A.ws.subscribe('OrderUpdate', sid, () => reloadThrottled()));
@@ -974,11 +988,11 @@
     // a reconnect (the laptop slept, the network dropped, Meridian closed the socket at its time limit): the account
     // streams send no snapshot when they are subscribed again (only L2Book does), so positions, orders, fills, transfers
     // and the market's trades are read over REST, or what happened during the outage would never show
-    let wsWas = A.ws.status, wsDown = false;
+    // (one that opens only after a refusal missed as much)
+    let wsDown = false;
     cx.onCleanup(A.ws.onStatus((s) => {
-      if (s === 'closed' && wsWas === 'open') wsDown = true;
+      if (s === 'closed') wsDown = true;
       if (s === 'open' && wsDown) { wsDown = false; reload(); loadFills(); loadEvents(); const prod = ref.byTicker[curMarket]; if (prod) loadTrades(curMarket, prod); }
-      wsWas = s;
     }));
 
     // order book
@@ -986,6 +1000,7 @@
     // a socket that (re)opens re-subscribes, and the book's next message is a full snapshot. It carries the latest
     // update's pt and t, so after a gap of exactly one update it would still chain: start the chain afresh here
     cx.onCleanup(A.ws.onStatus((s) => { if (s === 'open') lb.restart(); }));   // (lb.loaded: the market's first message is in; until then the book shows its loader)
+    cx.onCleanup(U.every(5000, () => { if (!lb.loaded && A.ws.status !== 'open' && !early()) U.replace(book, UI.empty('The order book comes over the live connection, and there is none right now')); }));
     let centerNext = true;    // the next render of a full book scrolls the spread into the middle of its box
     // every resting limit order of every account (AN.restingOrders), read on request: the public book has no owners.
     // A full read asks every subaccount (one request each); a quick read asks again only the subaccounts that had orders

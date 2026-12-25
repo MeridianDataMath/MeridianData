@@ -70,7 +70,7 @@
       const tiles = h('div.stats', soon('Active markets'), soon('24h volume'), soon('Trading fees 24h', 'takers 0.0175% · makers 0.0025%'), soon('Open interest', 'long + short · one side $1.00M'), soon('Accounts', 'newest 10m ago'), soon('Points distributed', 'updated 10d ago'));
       // the live tables hold still while the pointer is over them (U.replaceLive), so a tooltip can be read
       const mktBody = h('div.mkt-body.pause-hover.tall-list', UI.loading('Loading markets…'));
-      const tradesBody = h('div.feed.pause-hover', UI.loading('Loading trades…'));
+      const tradesBody = h('div.feed.pause-hover', UI.loading('Loading trades…')), tapeNote = h('span');
       const liqBody = h('div', UI.loading('Loading…'));
       const gapBody = h('div', UI.loading('Loading…'));
       const fundBody = h('div.pause-hover');
@@ -144,7 +144,7 @@
       U.replace(root, h('div.page', h('div.stack', tiles,
         h('div.card.tight', h('div.card-head', h('h2', 'Markets'), status, statusTxt, mktOld, catSel, h('span.grow'), h('span.dim.small', via, h('span.wide-only', ' · sparkline = 7d oracle price · click a column to sort'))), mktBody),
         h('div.grid.cols-2.feeds',
-          h('div.card.tight.feed-card', h('div.card-head', h('h2', 'Live trades'), h('span.dim.small', 'all markets · click a trade to open the account that took it')), h('div.feed-fill', tradesBody)),
+          h('div.card.tight.feed-card', h('div.card-head', h('h2', 'Live trades'), h('span.dim.small', 'all markets · click a trade to open the account that took it', tapeNote)), h('div.feed-fill', tradesBody)),
           h('div.stack', h('div.card.tight', h('div.card-head', h('h2', 'Liquidations'), h('span.dim.small', 'latest 20')), liqBody), h('div.card.tight', h('div.card-head', h('h2', 'Market closures (mPerps)'), h('span.dim.small', 'next 7 days')), gapBody))),
         h('div.card.tight', h('div.card-head', h('h2', 'Funding'), h('span.dim.small', 'projected next charge, as Meridian\'s app shows it · last hourly charge · annualized from the projected rate · the largest asset first, as in Markets', h('span.wide-only', '; click a column to sort')), fundOld), fundBody, pfBody),
         specsCard, stopCard, liqCard)));
@@ -445,14 +445,15 @@
           // list stands in when the refresh fails, and with no list at all the scan fails as before
           const accounts = await A.allSubaccounts({ signal: ctx.signal, ttl: 60000 }).then(shownSubs).catch((e) => { if (isAbort(e) || !subs) throw e; return subs; });
           if (accounts.length) subs = accounts;               // the Accounts tile follows on the next render
-          const levels = []; let scanned = 0, failed = 0, skipped = 0, done = 0;
+          const levels = []; let scanned = 0, failed = 0, skipped = 0, done = 0, down = 0;
           const tick = () => { done++; if (done % 10 === 0 || done === accounts.length) for (const n of counts) n.textContent = done + ' of ' + accounts.length; };
           const scanOne = async (sa) => {
             const k = known[sa.id];
             if (k && k.inactive) { skipped++; return; }       // empty with no positions and no trading volume in the last snapshot → nothing to find
             // every account's open positions, not only those the snapshot saw holding some: a position opened since (the
             // snapshot is half an hour old or more) is on the liquidation map too; its other orders only where there is one
-            const r = await AN.readExits(sa.id, { signal: ctx.signal });
+            if (down >= 5) { failed++; return; }   // five accounts in a row unread: the exchange does not answer, so the rest is not asked (the next scan tries again)
+            const r = await AN.readExits(sa.id, { signal: ctx.signal }); down = r.ok ? 0 : down + 1;
             // of one that could not be read whole, the last scan's levels stay, else what was read; it is counted apart
             if (r.ok) scanned++; else failed++;
             const before = !r.ok && sm ? sm.levels.filter((l) => l.sid === sa.id) : [];
@@ -608,7 +609,7 @@
         U.replace(smSummary, unread(), `${O.length} orders · ${new Set(O.map((l) => l.sid)).size} accounts · ${sm.scanned} of ${sm.total} accounts checked${sm.skipped ? ` (${sm.skipped} skipped: empty and never traded in the last snapshot)` : ''} · at ${U.fmtTime(sm.at)}`);
         // (none: the note alone, as while the first scan runs)
         smBody.classList.toggle('first', !markets.length);
-        if (!markets.length) { for (const el of [smTiles, smLegend, smSel, smBands, smLadder, smTable]) U.replace(el); U.replace(smMap, UI.empty('No stop orders on the exchange right now.')); return; }
+        if (!markets.length) { for (const el of [smTiles, smLegend, smSel, smBands, smLadder, smTable]) U.replace(el); U.replace(smMap, sm.failed ? UI.error(`${sm.failed} of ${sm.total} accounts could not be read, and the others hold no stop orders`, () => scanStops()) : UI.empty('No stop orders on the exchange right now.')); return; }
         const cur = markets.find((x) => x.pid === smMarket) || markets[0]; smMarket = cur.pid;
         // across the exchange, within the map's range: what would sell into a fall and buy into a rise (each position
         // once), and the biggest level among those stops
@@ -710,7 +711,7 @@
         const LQ = L.filter((l) => l.kind === 'LIQ');
         U.replace(lmSummary, unread(), `${LQ.length} positions with a liquidation price · ${new Set(LQ.map((l) => l.sid)).size} accounts · ${sm.pools ? 'the liquidator\'s pools read' : 'the liquidator\'s pools could not be read'} · ${sm.scanned} of ${sm.total} accounts checked · at ${U.fmtTime(sm.at)}`);
         lmBody.classList.toggle('first', !markets.length);
-        if (!markets.length) { for (const el of [lmTiles, lmLegend, lmSel, lmBands, lmPool, lmLadder, lmTable]) U.replace(el); U.replace(lmMap, UI.empty('No open position has a liquidation price right now.')); return; }
+        if (!markets.length) { for (const el of [lmTiles, lmLegend, lmSel, lmBands, lmPool, lmLadder, lmTable]) U.replace(el); U.replace(lmMap, sm.failed ? UI.error(`${sm.failed} of ${sm.total} accounts could not be read, and no position of the others has a liquidation price`, () => scanStops()) : UI.empty('No open position has a liquidation price right now.')); return; }
         const cur = markets.find((x) => x.pid === lmMarket) || markets[0]; lmMarket = cur.pid;
         // across the exchange, within the map's range: what is liquidated in a fall and in a rise (each position once), the
         // biggest of those liquidations, and the pool a jump empties first (ADL after that: user 10-18)
@@ -884,14 +885,18 @@
       // a trade shows once both its accounts are known: a left-out wallet's (U.EXCLUDED) showed until its orders were read
       const known = (t) => (t.taker || !t.takerOrder) && (t.maker || !t.makerOrder);
       const shownTrades = () => trades.filter((t) => known(t) && !hiddenSids.has(t.taker) && !hiddenSids.has(t.maker)).slice(0, SHOW);
-      const renderTrades = () => { const v = shownTrades(); U.replaceLive(tradesBody, v.length ? v.map((t, i) => tradeRow(t, t._new && i < 5)) : trades.length ? UI.loading('Reading the latest trades…') : UI.empty('No trades yet')); };
+      let seedErr = null;   // no market's trades could be read
+      const renderTrades = () => { const v = shownTrades(); U.replaceLive(tradesBody, v.length ? v.map((t, i) => tradeRow(t, t._new && i < 5)) : trades.length ? UI.loading('Reading the latest trades…') : seedErr ? UI.error('The trades could not be read: ' + (seedErr.message || seedErr), () => seedTrades()) : UI.empty('No trades yet')); };
       const renderTradesSoon = U.throttle(whileSeen(renderTrades), 400);   // (a burst of fills redrew the list for each)
+      // each row costs two order reads, half of all this page asks for: only what the list's box shows, more as it is scrolled
+      const wanted = () => { const row = tradesBody.querySelector('.it'), H = row ? row.offsetHeight : 0; return H ? Math.min(SHOW, Math.ceil((tradesBody.scrollTop + tradesBody.clientHeight) / H) + 5) : 5; };
+      tradesBody.addEventListener('scroll', U.throttle(() => resolveVisible(), 200), { passive: true });
       let resolving = false;
       const resolveVisible = async () => {
         if (resolving) return; resolving = true;
         try {
-          // the newest first, until the list is full
-          const asked = new Set(), next = () => (ctx.signal.aborted || shownTrades().length >= SHOW ? null : trades.find((t) => !known(t) && !asked.has(t)));
+          // the newest first, until the list's box is full
+          const asked = new Set(), next = () => (ctx.signal.aborted || shownTrades().length >= wanted() ? null : trades.find((t) => !known(t) && !asked.has(t)));
           await Promise.all(Array.from({ length: 4 }, async () => {
             for (let t; (t = next());) {
               asked.add(t);
@@ -909,16 +914,16 @@
       // socket delivered while the reads were out (they replaced it), and read again after a reconnect: the socket sends
       // no trades from the outage
       const seedTrades = async () => {
-        const seed = (await Promise.all(ref.active.map((p) => A.trades(p.id, SHOW, ctx).then((rows) => rows.map((r) => restTrade(p, r))).catch(() => [])))).flat();
+        let bad = 0, last = null; const seed = (await Promise.all(ref.active.map((p) => A.trades(p.id, SHOW, ctx).then((rows) => rows.map((r) => restTrade(p, r))).catch((e) => { bad++; last = e; return []; })))).flat();
         if (ctx.signal.aborted) return;
+        seedErr = bad && bad === ref.active.length ? last : null;
+        tapeNote.textContent = A.ws.status === 'closed' ? ' · no live connection: read once a minute, last at ' + U.fmtTime(Date.now()) : '';
         const ids = new Set(seed.map((t) => t.id));
         trades = U.sortBy(seed.concat(trades.filter((t) => !ids.has(t.id))), (t) => t.t, true).slice(0, 200);
         renderTrades();
         resolveVisible();
       };
-      seedTrades();
-      let wsWas = A.ws.status, wsDown = false;
-      ctx.onCleanup(A.ws.onStatus((st) => { if (st === 'closed' && wsWas === 'open') wsDown = true; if (st === 'open' && wsDown) { wsDown = false; seedTrades(); } wsWas = st; }));
+      seedTrades(); ctx.onCleanup(U.every(60000, () => { if (A.ws.status !== 'open' || seedErr) seedTrades(); }));
       for (const p of ref.active) {
         ctx.onCleanup(A.ws.subscribe('TradeFill', p.ticker, (m) => {
           for (const t of wsTrades(p, m)) trades.unshift(t);   // one at a time, as before: the last fill of a batch ends on top
@@ -927,6 +932,8 @@
         ctx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { live[p.ticker] = m.data; liveAt[p.ticker] = Date.now(); renderMarketsThrottled(); }));
       }
       ctx.onCleanup(A.ws.onStatus(showStatus));
+      let wsDown = false;   // (asked for above, so "closed" is a real one; a stream that opens only after a refusal missed as much as one that dropped)
+      ctx.onCleanup(A.ws.onStatus((st) => { if (st === 'closed') wsDown = true; if (st === 'open') { tapeNote.textContent = ''; if (wsDown) { wsDown = false; seedTrades(); } } }));
 
       // ---- liquidations ----
       // the API's cause (LiquidationCause) in plain words: what took the pool's equity below its maintenance margin

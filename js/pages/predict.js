@@ -1776,7 +1776,7 @@
     const head = h('div.acct-head', h('span.addr-box', h('span', { title: addr }, U.shortAddr(addr, 6)), U.copyBtn(addr)), perpsBtn, h('button.btn.sm.ghost', { title: 'Copy a share link: Discord, X, Telegram and the like show this wallet\'s card with its result (every wallet that placed or took a prediction by the last snapshot; any other address gets the site\'s card)', onclick: () => { U.copyText(MD.api.shareUrl('p', addr), 'Share link copied · it shows a preview card'); } }, U.icon('copy'), 'Share'), h('a.btn.sm.ghost', { href: U.explorerAddr(addr), target: '_blank', rel: 'noopener' }, U.icon('external'), 'Explorer'));
     // phones: the header goes into the page (the topbar cannot fit it); same arrangement as the perps account page
     const headSlot = h('div.acct-head-slot'); if (body.parentElement) body.parentElement.prepend(headSlot); else body.prepend(headSlot);
-    const narrow = window.matchMedia('(max-width: 720px)');
+    const narrow = window.matchMedia('(max-width: 980px)');   // (below it the head's last buttons did not fit)
     let slotted = null;   // (moved only when its place changes, as on the account page)
     const placeHead = () => { if (slotted === narrow.matches) return; slotted = narrow.matches; if (slotted) { headSlot.appendChild(head); MD.setTopbar('Predict · Bettor'); } else { MD.setTopbar(head, 'Predict bettor ' + U.shortAddr(addr, 4)); } };
     placeHead(); narrow.addEventListener('change', placeHead); window.addEventListener('resize', placeHead); ctx.onCleanup(() => { narrow.removeEventListener('change', placeHead); window.removeEventListener('resize', placeHead); });

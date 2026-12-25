@@ -64,7 +64,7 @@ export function page() {
   document.querySelectorAll = (s) => html.querySelectorAll(s); document.querySelector = (s) => html.querySelector(s);
   class Watcher { observe() {} unobserve() {} disconnect() {} }
   Object.assign(globalThis, { window: globalThis, document, Node: N, MutationObserver: Watcher, ResizeObserver: Watcher, IntersectionObserver: Watcher, CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') },
-    addEventListener: (t, fn) => win.addEventListener(t, fn), removeEventListener: (t, fn) => win.removeEventListener(t, fn), matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), innerWidth: 1200,
+    addEventListener: (t, fn) => win.addEventListener(t, fn), removeEventListener: (t, fn) => win.removeEventListener(t, fn), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), innerWidth: 1200,
     location: { hash: '#/', origin: 'https://x.test', pathname: '/', search: '' }, history: { state: null, replaceState(s, _, u) { this.state = s; if (u) globalThis.location.hash = u; }, pushState() {} }, localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); }, key: (i) => [...store.keys()][i] ?? null, get length() { return store.size; } } });
   // timers that outlive a test (the ages, a page's minute) shall not hold the test process open
   for (const k of ['setInterval', 'setTimeout']) { const f = globalThis[k]; globalThis[k] = (...a) => { const t = f(...a); if (t && t.unref) t.unref(); return t; }; }
