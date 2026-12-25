@@ -73,7 +73,7 @@
       }
       if (res.status === 429 && attempt < 5) {
         const reset = parseInt(res.headers.get('ratelimit-reset') || res.headers.get('retry-after') || '10', 10);
-        P.stats.retries++; await U.sleep(Math.min(65, Math.max(2, reset + 1)) * 1000); continue;
+        P.stats.retries++; await U.sleep(Math.min(65, Math.max(2, reset + 1)) * 1000, opts.signal); continue;   // (up to a minute: a page that was left does not wait it out)
       }
       let j = null; try { j = await res.json(); } catch (_) {}
       if (!res.ok && !(j && j.data)) {

@@ -181,6 +181,26 @@
     return { byPos, net: U.sum(Array.from(byPos.values()), (x) => x.amount) };
   };
 
+  LD.FEE_READS = 120;
+  /** What a position was charged between its fills of one day, which tells how much of the day's fee each settled
+   *  (FU.feeSpans; T.fills.disposals uses it): the newest days first, at most FEE_READS requests of 5 hours; prev: what the
+   *  read before had (a list read within five minutes after its end is read again: the archive lists a charge up to two
+   *  minutes after it). Returns Map(day → {from, to, rows, at} or {error}): a day not read shares its fee by notional,
+   *  which changes no total. */
+  LD.dayFees = async (sid, spans, prev, o = {}) => {
+    const out = new Map(), todo = []; let asks = 0, done = 0;
+    for (const s of spans.slice().reverse()) {
+      const had = prev && prev.get(s.day); if (had && had.rows && had.from === s.from && had.to === s.to && had.at > had.to + CLOSED) { out.set(s.day, had); continue; }
+      const n = Math.ceil((Math.ceil((s.to + 1) / HOUR) * HOUR - s.from) / (5 * HOUR)); if (asks + n > LD.FEE_READS) break;
+      asks += n; todo.push([s, n]);
+    }
+    for (const [s, n] of todo) {
+      const at = U.now(); let x; try { const rows = await A.positionFeeCharges(sid, s.from, { end: s.to + 1, ttl: o.ttl, signal: o.signal, onProgress: (d) => o.onProgress && o.onProgress(done + d, asks) }); x = rows ? { from: s.from, to: s.to, rows, at } : { error: 'too many charges' }; } catch (e) { if (T.isAbort(e)) throw e; x = { error: e.message }; }
+      out.set(s.day, x); done += n;
+    }
+    return out;
+  };
+
   /** A position's own fills before `to`, oldest first (the list takes no time bound): one that went on long after a past
    *  period costs only the pages it had by then. */
   const fillsBefore = async (id, to, o) => {
@@ -204,7 +224,8 @@
    * its opening is a guess (one fill closed another position and opened it) or where a UTC day's disposals do not add up
    * to the ledger; the daily ledger before the period when an mPerp position opened before it (its position fees),
    * and the hourly ledger of the UTC days on which two or more positions of one mPerp pool were filled, or whose fills
-   * were read in part (to tell their fees apart: FU.feeDays). o: {start, end, ref, dayRows (load.archive's balance rows), days (the period ledger's segments, to check
+   * were read in part (to tell their fees apart: FU.feeDays), and the position fees charged between two fills of a
+   * position on one day (LD.dayFees). o: {start, end, ref, dayRows (load.archive's balance rows), days (the period ledger's segments, to check
    * the disposals against; left out: not checked here), heldAt (the past instants to read the unsettled position fees
    * at: LD.heldFees), signal, progress(state)}, state: {fillPages,
    * fillRows, posDone, posTotal, fundDone, fundTotal, feeDone, feeTotal}. Kept for the tab: a range whose last hour ended more than 5
@@ -212,7 +233,7 @@
    * Returns {positions, touched, from, to (the data's end: the end of the hour the period ends in, or now), fills,
    * transfers (the period's, by exact instant), hourTransfers (with those of the hour its end cuts, for the per-day
    * checks), posFills: Map, charges (null: not readable), pre (daily rows, the period's included), resFrom (the first day
-   * the mPerp residuals count from), pfHours: Map(day → hourly rows), heldFees: Map(instant → LD.heldFees), truncated: {positions, fills, transfers, charges,
+   * the mPerp residuals count from), pfHours: Map(day → hourly rows), feeCharges (LD.dayFees), heldFees: Map(instant → LD.heldFees), truncated: {positions, fills, transfers, charges,
    * posFills: [ids]}, failed: [what could not be read]}.
    */
   LD.events = async function (sid, o) {
@@ -306,11 +327,14 @@
     }
     const dayRows = pre.filter((r) => U.num(r.time) < archFrom).concat(o.dayRows || []);
     const split = new Set((o.days || []).filter((s) => s.t1 - s.t0 < DAY).map((s) => s.day));
-    const days = FU.feeDays(T.ledger.residuals(dayRows, o.ref, DAY, resFrom), A1.byPos, positions, o.ref, { from, to: endH < now ? endH : Infinity, split }).filter((D) => D < now);
+    const residuals = T.ledger.residuals(dayRows, o.ref, DAY, resFrom);
+    const days = FU.feeDays(residuals, A1.byPos, positions, o.ref, { from, to: endH < now ? endH : Infinity, split }).filter((D) => D < now);
     const pfHours = new Map();
     const hres = await U.pLimit(days.map((D) => async () => { pfHours.set(D, await A.history('balance', sid, { start: D - HOUR, end: Math.min(D + DAY, now), resolution: 'hour1', signal, ttl: CLOSED })); }), 4);
     const hab = hres.find((r) => !r.ok && T.isAbort(r.error)); if (hab) throw hab.error;
     if (hres.some((r) => !r.ok)) failed.push('the hourly ledger of ' + hres.filter((r) => !r.ok).length + ' day(s) with position fees');
+
+    const feeCharges = await LD.dayFees(sid, FU.feeSpans(FU.feeBuckets(residuals, pfHours, o.ref), A1.byPos, positions, o.ref), prev && prev.feeCharges, { ttl, signal, onProgress: (d, n) => tell({ feeDone: d, feeTotal: n }) });
 
     // the position fees charged and not settled at the instants asked for: of the mPerp positions open there that were ever
     // charged one (a read that fails leaves only the holdings without them, so it is not among `failed`)
@@ -322,8 +346,8 @@
       heldFees.set(t, await LD.heldFees(sid, t, held, { ttl, signal, onProgress: (d, n) => tell({ feeDone: d, feeTotal: n }) }));
     }
 
-    const value = { positions, touched, from, to, fills, transfers: tr, hourTransfers, posFills, charges, pre: dayRows, resFrom, pfHours, heldFees, truncated, failed, loadedAt: now };
-    const whole = !failed.length && charges != null && !Array.from(heldFees.values()).some((x) => x.error);
+    const value = { positions, touched, from, to, fills, transfers: tr, hourTransfers, posFills, charges, pre: dayRows, resFrom, pfHours, feeCharges, heldFees, truncated, failed, loadedAt: now };
+    const whole = !failed.length && charges != null && !Array.from(heldFees.values()).concat(Array.from(feeCharges.values())).some((x) => x.error);
     T.cache.set(key, { closed: whole && endH < now - CLOSED, value });   // that hour over too: nothing more can come; and every read came back
     return value;
   };

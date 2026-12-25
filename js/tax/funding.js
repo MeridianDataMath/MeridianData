@@ -2,9 +2,9 @@
    hour but moves it into the balance only at a fill of the position (an increase, a reduction or the close): each
    hourly charge settles at the position's first fill at or after it (checked hour by hour against the archive on every
    account tried). mPerp position fees settle the same way; the archive's balance rows have no field for them (its list of
-   the charges covers 5 hours a request: T.load.heldFees reads it for the fees not settled at an instant), so each
-   bucket's residual in an mPerp pool goes to that pool's fills in the bucket, told apart by the exchange's own total per
-   position where two were filled in it. Received and paid are kept apart, per
+   the charges covers 5 hours a request: read for the fees not settled at an instant, T.load.heldFees, and between two
+   fills of a position on one day, FU.feeSpans), so each bucket's residual in an mPerp pool goes to that pool's fills in
+   the bucket, told apart by the exchange's own total per position where two were filled in it. Received and paid are kept apart, per
    settlement, never netted across positions or days. Pure: no DOM, no network. */
 (function () {
   const MD = window.MD; const U = MD.util; const T = MD.tax;
@@ -159,18 +159,49 @@
     return out.sort((a, b) => a.t0 - b.t0);
   };
 
+  // a position fee is charged at each quarter hour: as a rule within a second (16,452 charges of 15 accounts: 0.07 to 0.72 s
+  // after it), on 25 Dec 2026 at 01:00 UTC after 1.5 s. A charge up to a minute late is reckoned with (2 requests more for the
+  // account with the most), so
+  // between two fills without one nothing is charged
+  const QUARTER = 900000, LATE = 60000, mayCharge = (a, b) => Math.floor(b / QUARTER) * QUARTER + LATE > a;
+  const instants = (fills) => Array.from(new Set(fills.map((f) => f.t)));   // (ascending, as the fills are)
+  /** What has to be read of the list of charges to tell which fill of a position settled how much of a bucket's fee: per
+   *  UTC day the range between the fills of one position with a quarter hour between them. Returns [{day, from, to}],
+   *  ascending: 166 requests for the whole lives of 56 accounts with such fees, 97 for the one with the most. */
+  FU.feeSpans = (buckets, byPos, positions, ref) => {
+    const pf = poolFills(byPos, positions, ref), out = new Map();
+    for (const b of buckets) for (const fs of Object.values(U.groupBy(inBucket(pf.get(b.tokenId) || [], b.t0, b.t1), (f) => f.positionId))) {
+      const day = Math.floor(b.t0 / DAY) * DAY, ts = instants(fs);
+      for (let i = 1; i < ts.length; i++) {
+        if (!mayCharge(ts[i - 1], ts[i])) continue;
+        const s = out.get(day); if (!s) out.set(day, { day, from: ts[i - 1], to: ts[i] }); else { s.from = Math.min(s.from, ts[i - 1]); s.to = Math.max(s.to, ts[i]); }
+      }
+    }
+    return Array.from(out.values()).sort((a, b) => a.day - b.day);
+  };
+  /** (positionId, a, b) → what the position was charged after a and up to b, two of its fills on one UTC day: 0 without a
+   *  quarter hour between them, else from what was read (load.events' feeCharges: Map(day → {from, to, rows})), null where
+   *  it was not. */
+  FU.chargedBetween = (read) => (id, a, b) => {
+    if (!mayCharge(a, b)) return 0;
+    const s = read && read.get(Math.floor(a / DAY) * DAY); if (!s || !s.rows || a < s.from || b > s.to) return null;
+    return U.sum(s.rows.filter((c) => c.positionId === id && U.num(c.time) > a && U.num(c.time) <= b), (c) => U.num(c.positionFeeCharge));
+  };
+
   /**
    * Position fees per position and fill. buckets: FU.feeBuckets; byPos: F.assign's map; known: Map(positionId → the
    * exchange's own total, positionFeeAccruedUsd) of the positions whose fills are all in byPos. Each bucket's amount goes
    * to the pool's positions with a fill in it (and to one that closed in it before the first fill read, whose part stays
    * unmatched). Where two share one (a flip closes a position and opens the next within seconds), a known total less that
    * position's other buckets is its part, and the rest the other's; where no total tells, it is the part of the one that
-   * was open when the bucket began, with all that was charged since its last fill to settle. A position's part is split
-   * over its fills in the bucket by notional. Returns {list: [{positionId, productId, t, amount (+ = paid)}] ascending,
-   * unmatched: [{t0, t1, tokenId, amount}], byPos: Map(positionId → total)}.
+   * was open when the bucket began, with all that was charged since its last fill to settle. Each fill then settles what was
+   * charged since the one before it (charged: FU.chargedBetween), the position's first in the bucket the rest of its
+   * part; where that is not known the part is split over the fills by notional. Returns {list: [{positionId, productId, t,
+   * amount (+ = paid)}] ascending, unmatched: [{t0, t1, tokenId, amount}], byPos: Map(positionId → total), shared: the
+   * UTC days with a part split by notional}.
    */
-  FU.posFees = (buckets, byPos, positions, ref, known = new Map()) => {
-    const pf = poolFills(byPos, positions, ref), agg = new Map(), unmatched = [], tot = new Map(), poolOf = FU.poolOf(ref), of = new Map();
+  FU.posFees = (buckets, byPos, positions, ref, known = new Map(), charged = FU.chargedBetween(null)) => {
+    const pf = poolFills(byPos, positions, ref), agg = new Map(), unmatched = [], shared = new Set(), tot = new Map(), poolOf = FU.poolOf(ref), of = new Map();
     const opened = new Map(positions.map((p) => [p.id, U.num(p.createdAt)])), unread = positions.filter((p) => poolOf.has(p.productId) && U.num(p.size) === 0 && !(byPos.get(p.id) || []).length);
     // each bucket's positions with their fills in it, and each one's part of it as far as it is told
     const all = buckets.map((b) => {
@@ -202,14 +233,17 @@
       for (const [id, part] of x.part) {
         if (Math.abs(part) < 1e-9) continue;
         const fs = x.fills.get(id), N = notional(fs); if (!fs.length) { unmatched.push(Object.assign({}, x.b, { amount: part })); continue; }
-        for (const f of fs) {
-          const v = N > 0 ? part * f.notional / N : part / fs.length, k = id + '|' + f.t;
+        const put = (f, v) => {
+          const k = id + '|' + f.t;
           let y = agg.get(k); if (!y) agg.set(k, (y = { positionId: id, productId: f.productId, t: f.t, amount: 0 }));
           y.amount += v; tot.set(id, (tot.get(id) || 0) + v);
-        }
+        };
+        const ts = instants(fs), own = ts.map((t, i) => (i ? charged(id, ts[i - 1], t) : 0)), later = U.sum(own, (v) => v);
+        if (own.includes(null) || Math.abs(later) > Math.abs(part) + EPS) { shared.add(Math.floor(x.b.t0 / DAY) * DAY); for (const f of fs) put(f, N > 0 ? part * f.notional / N : part / fs.length); continue; }
+        own[0] = part - later; ts.forEach((t, i) => { if (Math.abs(own[i]) >= 1e-9) put(fs.find((f) => f.t === t), own[i]); });
       }
     }
-    return { list: Array.from(agg.values()).sort((a, b) => a.t - b.t), unmatched, byPos: tot };
+    return { list: Array.from(agg.values()).sort((a, b) => a.t - b.t), unmatched, byPos: tot, shared: Array.from(shared) };
   };
 
   /** Each ledger segment's position fees (the mPerp residual) against the attributed settlements in it: the segments

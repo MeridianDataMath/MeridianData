@@ -66,8 +66,9 @@
       let all = norms, cutoff = null;
       if (truncated && fileNorms.length) {
         // the API's newest predictions, and before them what the snapshot has: its rows for the figures, its older
-        // predictions on traded pick configurations for the ledger
-        cutoff = Math.min(...norms.map((n) => n.t));
+        // predictions on traded pick configurations for the ledger. The second the oldest of them was placed in is the
+        // snapshot's too: the API's list can end in the middle of it, and the next one was in neither
+        cutoff = Math.min(...norms.map((n) => n.t)) + 1;
         const seen = new Set(norms.map((n) => n.id));
         all = norms.concat(fileNorms.filter((n) => !seen.has(n.id) && n.t < cutoff));
       }
@@ -98,7 +99,8 @@
     const addrText = (w) => [h('span.no-print', U.shortAddr(w, 4)), h('span.print-only', w)];
     const walletLink = (w) => h('a.addr', { href: '#/predict/bettor?address=' + w, title: w }, addrText(w));
     const via = pw.error ? h('span.small', { style: { color: 'var(--amber)' } }, 'Could not look up the Predict wallet of this address (the Robinhood Chain RPC did not answer): these are only the predictions placed from the address itself. Reload to try again · ')
-      : pw.via ? h('span.dim.small', 'Predict wallet ', walletLink(pw.via), ' (the smart account of ', addrText(ctx.addr), ')', pw.also ? h('span', { style: { color: 'var(--amber)' } }, ' · the address itself has predictions of its own too, not in these figures: ', walletLink(pw.also)) : null, ' · ') : null;
+      : PR.walletUnread(pw) ? h('span.small', { style: { color: 'var(--amber)' } }, 'The record of this address\'s Predict wallet could not be read just now: these are only the predictions placed from the address itself. Reload to try again · ')
+      : pw.via ? h('span.dim.small', 'Predict wallet ', walletLink(pw.via), ' (the smart account of ', addrText(ctx.addr), ')', pw.also ? h('span', { style: { color: 'var(--amber)' } }, ' · the address itself has predictions of its own too, not in these figures: ', walletLink(pw.also)) : pw.alsoUnread ? h('span', { style: { color: 'var(--amber)' } }, ' · whether the address itself has predictions of its own too could not be read: any are not in these figures') : null, ' · ') : null;
     const headRow = (...kids) => h('div.row.wrap', { style: { marginBottom: '10px' } }, h('h2', 'Meridian Predict'), UI.chip('prediction markets', 'accent'), h('span.grow'), via, ...kids);
     // nothing to report: the summary reads a plain zero
     const none = (text) => { card.dataset.pnl = '0'; card.dataset.pnlLabel = 'Predict realized PnL (no activity)'; U.replace(card, headRow(), h('div.empty', text)); return null; };
@@ -115,14 +117,14 @@
     }
 
     const cmp = PR.compare(prep, period, money);
-    const cov = PR.coverageNote(prep), makerNote = PR.makerText(prep);
+    const cov = PR.coverageNote(prep, period), makerNote = PR.makerText(prep);
     // what a file says when it cannot be whole: the period figures (totals: payouts without a date of their own count under
     // the claim basis only) or a list that goes by the claim under every basis: the per-prediction record (file: every date
     // is in it) and what is not claimed by the period's end (tail)
     // (and a snapshot built before an ended period's end: every Predict file is then incomplete)
     const join = (a) => a.filter(Boolean).join(' · ') || null;
     const claimNote = join([PR.payoutNote(prep, period), PR.goneNote(prep, period)]);
-    const notesOf = (mode) => ({ totals: join(PR.gaps(prep, { pw, period, claims: mode === 'claim' })), tail: join(PR.gaps(prep, { pw, period, claims: true })), file: join([PR.fileNote(prep), PR.snapshotNote(prep, period), PR.walletNote(pw), claimNote]) });
+    const notesOf = (mode) => ({ totals: join(PR.gaps(prep, { pw, period, claims: mode === 'claim' })), tail: join(PR.gaps(prep, { pw, period, claims: true })), file: join([PR.fileNote(prep, period), PR.snapshotNote(prep, period), PR.walletNote(pw), claimNote]) });
     const sel = h('select.input.sm.no-print', { style: { width: 'auto' }, 'aria-label': MODE_LBL, title: MODE_LBL + ': the date a result is booked at (sales and matched sets are always booked on their own dates)' },
       PR.MODES.map((m) => h('option', { value: m }, PR.MODE_LABEL[m])));
     // print hides the select: the basis in force is written beside its label instead

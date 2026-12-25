@@ -1,7 +1,7 @@
 // Predict API client: what it asks again (P.gql)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './_load.mjs';
+import { load, withClock } from './_load.mjs';
 
 const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js']);
 const P = MD.predict, U = MD.util;
@@ -29,6 +29,16 @@ test('P.gql asks again after the API\'s query timeout (twice), other errors at o
     await assert.rejects(P.gql('{ x }'), /Cannot query field/); assert.equal(calls(), 1);
   });
 });
+
+test('P.gql: a 429 waits what its headers ask, and a page that is left ends that wait at once', () => withClock(async (pass) => {
+  const f0 = globalThis.fetch; let asked = 0, got = null, ended = null;
+  globalThis.fetch = async (url, opt) => { if (opt.signal && opt.signal.aborted) throw new DOMException('Aborted', 'AbortError'); asked++; return asked % 2 ? { ok: false, status: 429, headers: { get: (k) => (k === 'ratelimit-reset' ? '40' : null) }, json: async () => ({}) } : { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ data: { ok: 1 } }) }; };
+  try {
+    P.gql('{ ok }').then((d) => { got = d; }); await pass(40999); assert.equal(asked, 1); await pass(1); assert.equal(asked, 2, 'a second after the limit starts anew'); assert.deepEqual(got, { ok: 1 });
+    const ctl = new AbortController(); P.gql('{ ok }', null, { signal: ctl.signal }).catch((e) => { ended = e; }); await pass(20000); assert.equal(asked, 3); assert.equal(ended, null);
+    ctl.abort(); await pass(0); assert.equal(ended && ended.name, 'AbortError', 'not after the other 21 s'); await pass(60000); assert.equal(asked, 3);
+  } finally { globalThis.fetch = f0; }
+}));
 
 test('P.gql: an answer without data (a page of the host, one cut off, a list) is a failed read said in words, and is not kept', async () => {
   for (const bad of [null, {}, { data: null }, { data: {} }, { data: [{ x: 1 }, { x: 2 }] }]) {

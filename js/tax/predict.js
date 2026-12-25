@@ -192,13 +192,26 @@
   /** What a market maker is told, on the card and in the methodology (null for every other wallet): its report adds up the
    *  predictions the site lists, and the exchange's own account history is what to compare it with. */
   PR.makerText = (prep) => { const r = prep && prep.coverage.roles; return r && r.maker > r.bettor && MD.predict.isMarketMaker(r.maker) ? 'This report adds up the predictions listed on this site: compare a market maker\'s total with the exchange\'s own account history before using it.' : null; };
-  /** What the loaded data leaves out, in words: {text, blocking} (blocking: the period figures are incomplete), or null. */
-  PR.coverageNote = (prep) => {
+  /** The predictions of a period (of all time without one) that the wallet's file has as a compact row only: they count in
+   *  the figures, and the per-prediction record would list them (PR.recordFile) but cannot. A row is one of the loaded
+   *  predictions by its time, side and stake (to the rows' rounding), each of those once; where several were alike (a maker
+   *  takes two of one size in a second) those with the same dates first, so that the one named is the one not loaded. */
+  PR.unlisted = (prep, period) => {
+    const at = new Map(); for (const x of prep.mine) at.set(x.n.t, (at.get(x.n.t) || []).concat(x));
+    const s = (d) => (d ? Math.round(d.t / 1000) : 0), dates = new Map(), datesOf = (x) => { if (!dates.has(x)) dates.set(x, PR.dates(x)); return dates.get(x); };
+    const loaded = (it, keys) => { const l = at.get(it.t) || [], i = l.findIndex((x) => (it.x ? x === it.x : (x.role === 'maker') === it.maker && Math.abs(x.stakeW - it.stakeW) < 2e-4 && keys.every((k) => s(datesOf(x)[k]) === s(it[k])))); if (i >= 0) l.splice(i, 1); return i >= 0; };
+    let rest = prep.items; for (const keys of [['claimable', 'verdict', 'claim'], ['claimable'], []]) rest = rest.filter((it) => !loaded(it, keys));
+    return rest.filter((it) => !period || ofPeriod(period, it.t, it.claimable && it.claimable.t, it.claim && it.claim.t, it.verdict && it.verdict.t));
+  };
+  /** What the loaded data leaves out of a period (of all time without one), in words: {text, blocking} (blocking: the
+   *  period figures are incomplete), or null: nothing. */
+  PR.coverageNote = (prep, period) => {
     const c = prep.coverage; if (!c.truncated) return null;
+    const lacks = c.rows ? PR.unlisted(prep, period).length : null; if (lacks === 0) return null;
     const role = c.roles.maker >= c.roles.bettor ? 'the market maker' : 'the bettor';
     const src = c.live ? 'the API returned' : 'the snapshot keeps';
     const N = U.fmtNum(c.total, 0), M = U.fmtNum(c.newest, 0);
-    if (c.rows) return { blocking: false, text: `This wallet is ${role} on ${N} predictions and ${src} only the newest ${M} of ${N} in full: the period figures come from the snapshot's row for every prediction${PR.makerText(prep) ? ' listed on this site' : ' (complete)'}, the per-prediction export lists only the ${U.fmtNum(prep.mine.length, 0)} loaded in full.` };
+    if (c.rows) return { blocking: false, text: `This wallet is ${role} on ${N} predictions and ${src} only the newest ${M} of ${N} in full: the period figures come from the snapshot's row for every prediction${PR.makerText(prep) ? ' listed on this site' : ' (complete)'}, the per-prediction export lacks ${U.fmtNum(lacks, 0)}${period ? ' of this period' : ''}.` };
     return { blocking: true, text: `This wallet is ${role} on ${N} predictions; ${src} only the newest ${M} of ${N}, so the period figures are incomplete.` };
   };
   /** A snapshot built before an ended period's end leaves out what came after it (a 2026 report made at 00:10 on 1 Jan from
@@ -210,8 +223,17 @@
     return `the Meridian Predict snapshot was built at ${new Date(at).toISOString().replace('T', ' ').slice(0, 16)} UTC, before the period ended: what happened after that is not in these figures`;
   };
   /** What the lookup of the address's Predict wallet (P.wallets.predictAddress) leaves out of the record, in words, or
-   *  null: the wallet could not be looked up, or the address placed predictions of its own beside its wallet's. */
-  PR.walletNote = (pw) => (!pw ? null : pw.error ? 'the Predict wallet of this address could not be looked up: only predictions placed from the address itself are in' : pw.also ? 'the address itself has Meridian Predict predictions of its own, beside those of its Predict wallet: they are not in these figures' : null);
+   *  null: the wallet could not be looked up, or its record not read (the address's own predictions stand in for it), or the
+   *  address placed predictions of its own beside its wallet's, or may have. */
+  PR.walletNote = (pw) => {
+    if (!pw) return null;
+    if (pw.error) return 'the Predict wallet of this address could not be looked up: only predictions placed from the address itself are in';
+    if (PR.walletUnread(pw)) return 'the record of this address\'s Predict wallet could not be read: only predictions placed from the address itself are in';
+    if (pw.also) return 'the address itself has Meridian Predict predictions of its own, beside those of its Predict wallet: they are not in these figures';
+    return pw.alsoUnread ? 'whether the address itself has Meridian Predict predictions of its own, beside those of its Predict wallet, could not be read: any it has are not in these figures' : null;
+  };
+  /** Whether the figures are the address's own predictions only because its Predict wallet's record could not be read */
+  PR.walletUnread = (pw) => !!(pw && pw.unread && pw.active && !pw.via);
   /** The payouts dated by the transaction that settled them on-chain, because the snapshot has no payout for them (one
    *  from before it read payouts, or a list that does not reach them yet): the money can have arrived later, or be waiting
    *  still. {n, usd}; before: only those dated before it. */
@@ -250,16 +272,17 @@
   /** Everything this report knows to be missing from the wallet's Predict record, each in words: a record cut short, a
    *  snapshot older than the period's end, predictions under another address; for whatever goes by the claim (o.claims),
    *  payouts without a date of their own and results without a known claim; for the USDe lots (o.transfers), what its transfers lack. o: {pw
-   *  (P.wallets.predictAddress), period, claims, transfers}. */
+   *  (P.wallets.predictAddress), period, claims, transfers}. Without a record (prep null) only what the wallet's look-up left open. */
   PR.gaps = (prep, o = {}) => {
+    if (!prep) return [PR.walletNote(o.pw)].filter(Boolean);
     const cov = PR.coverageNote(prep);
     return [cov && cov.blocking ? cov.text : null, PR.snapshotNote(prep, o.period), PR.walletNote(o.pw), o.claims ? PR.payoutNote(prep, o.period) : null, o.claims ? PR.goneNote(prep, o.period) : null, o.transfers ? PR.transfersNote(prep, o.period) : null].filter(Boolean);
   };
-  /** The note every per-prediction file carries when it cannot list every prediction (null when it can). */
-  PR.fileNote = (prep) => {
-    const c = prep.coverage; if (!c.truncated) return null;
-    const note = PR.coverageNote(prep);
-    return note.blocking ? note.text : `This file lists the newest ${U.fmtNum(prep.mine.length, 0)} of the wallet's ${U.fmtNum(c.total, 0)} predictions only (the rest are in the period totals, not listed here).`;
+  /** The note the per-prediction record of a period carries when it cannot list every prediction of it (null when it can). */
+  PR.fileNote = (prep, period) => {
+    const note = PR.coverageNote(prep, period); if (!note || note.blocking) return note && note.text;
+    const k = PR.unlisted(prep, period).length;
+    return `This file lists the newest ${U.fmtNum(prep.mine.length, 0)} of the wallet's ${U.fmtNum(prep.coverage.total, 0)} predictions only: ${U.fmtNum(k, 0)} more${period ? ' of this period' : ''} ${k === 1 ? 'is' : 'are'} in the period totals, not listed here.`;
   };
 
   /**
@@ -529,6 +552,8 @@
   /** a file under another basis than the default says so in its name */
   const sfx = (mode) => (PR.modeOf(mode) === PR.DEFAULT ? '' : '-' + mode);
   const inPeriod = (period) => (t) => t != null && t >= period.start && t < period.end;
+  /** Whether a period's record lists a prediction with these dates: one of them in the period, or still open at its end */
+  const ofPeriod = (period, placed, dec, claim, booked) => { const inP = inPeriod(period); return inP(placed) || inP(dec) || inP(claim) || inP(booked) || (placed < period.end && !(dec != null && dec < period.end)); };
 
   /** The daily ledger: one row per local day with anything booked or placed. Its cumulative runs inside the period, so
    *  the last row is the Realized PnL tile. */
@@ -567,8 +592,7 @@
       // (a verdict on a remainder below the files' precision is no holding: those tokens count as sold)
       const ve0 = x.traded && n.pc ? verdictOf.get(n.pc) : null, ve = ve0 && !dustVerdict(ve0) ? ve0 : null;
       const booked = res === 'open' ? null : ve ? whenVerdict(ve, mode) : PR.when({ res, claimable: d.claimable, verdict: d.verdict, claim: d.claim }, mode);
-      const openAtEnd = n.t < end && !(dec != null && dec < end);
-      if (!(inP(n.t) || inP(dec) || inP(claim) || inP(booked) || openAtEnd)) continue;
+      if (!ofPeriod(period, n.t, dec, claim, booked)) continue;
       const sold = x.traded && (x.notSold < 1e-6 || (ve0 && !ve)) && (lastSale.get(n.pc) != null ? lastSale.get(n.pc) : Infinity) < end;
       // a traded prediction's status follows its tokens (the ledger's verdict), as its Booked date does, never its own claim
       const status = sold ? 'sold' : dec == null || dec >= end ? 'open' : ve ? PR.tokenStatus(prep, ve, end) : claim != null && claim < end ? 'claimed' : d.gone ? 'decided, claim not known' : 'decided, not claimed';

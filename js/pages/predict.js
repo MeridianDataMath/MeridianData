@@ -178,6 +178,7 @@
   };
   const snapNoteEl = (s) => (s.remote ? h('span', 'snapshot ', U.agoEl(s.builtAt), ' · all predictions since launch', UI.staleNote(s.builtAt)) : h('span', 'built in this browser ', U.agoEl(s.builtAt), ' · predictions placed in the last ' + s.windowDays + ' days only'));
   const offlineNote = 'live queries are not available from this domain (the Predict API does not accept browser requests from it), so this shows the published snapshot';
+  const refusedNote = 'the Predict API could not give this wallet\'s history just now, so this shows the published snapshot';
   const loadingCard = (progress) => h('div.card', h('div.empty', h('span.loading', h('span.spinner'), progress)));
   async function withSnapshot(body, ctx, render) {
     const prog = h('span', 'Loading Predict data…');
@@ -1780,16 +1781,15 @@
     if (!U.isAddress(addr)) { U.replace(body, h('div.card', h('div.error', 'Invalid address'))); return; }
     await P.renderBettor(body, addr, ctx);
   }
-  /** Bettor model from live queries, or from the per-wallet snapshot file when the API refuses this origin. Besides the
-   *  predictions and history: claim, the winning position tokens the wallet still holds (P.claimRows; live the API's
+  /** Bettor model from live queries, or from the per-wallet snapshot file when the API refuses this origin or cannot give
+   *  this wallet's history (refused). Besides the predictions and history: claim, the winning position tokens the wallet still holds (P.claimRows; live the API's
    *  claimable positions, offline the file's claim where the snapshot read them; null when unknown), selfNorms / selfN /
    *  selfVol, its self-matched predictions (left out of every figure; the app counts them, both sides in its volume), and
    *  pre, its launch-day tests where the figures leave them out (offline: P.PRE_LAUNCH; live they are in, as in the app). */
   async function loadBettor(addr, ctx) {
     if (P.EXCLUDED.has(addr)) return null;   // a left-out wallet (P.EXCLUDED) has no page here
-    const live = await P.live();
-    if (live) {
-      const [acct, raw, openPos, tf, claimRaw] = await Promise.all([
+    let refused = null;   // (the exchange answers, but not with this wallet's history: "Internal server error" for the largest market maker)
+    const got = (await P.live()) && await Promise.all([
         // from the exchange's start, as the app's all-time figures: the launch-day tests are booked before the launch
         P.account(addr, { interval: 'DAY', fromSec: P.EXCHANGE_START_SEC, signal: ctx.signal, ttl: 60000 }),
         P.predictionsOf(addr, { maxPages: 12, signal: ctx.signal }),
@@ -1797,7 +1797,9 @@
         P.snapshotFile('bettors/' + addr + '.json', { signal: ctx.signal }).catch(() => null),   // the wallet's secondary-market trades, tied to their predictions by the snapshot builder
         // its Claimable Payout as the app reads it (a list cut short would understate it: then the old way)
         P.claimableOf(addr, { signal: ctx.signal, maxPages: 40 }).then((r) => (r.truncated ? null : r)).catch((e) => { if (isAbort(e)) throw e; return null; }),
-      ]);
+      ]).catch((e) => { if (isAbort(e)) throw e; refused = e; return null; });
+    if (got) {
+      const [acct, raw, openPos, tf, claimRaw] = got;
       const all = raw.map(P.norm);
       const norms = all.filter((n) => (n.predictor === addr || n.counterparty === addr) && !P.selfMatch(n) && !P.excluded(n));   // a bet against itself moves no money
       P.markTokenClaims(norms);   // decided predictions a claim on the same token already paid
@@ -1813,7 +1815,8 @@
       return { live: true, norms, truncated: !!raw.truncated, hist, totalVolume: Math.max(0, acct.totalVolume - U.sum(self, (n) => n.stake + n.cp)), selfPending: self.filter((n) => !n.decided).length, balance: acct.balance, posRows, openCount: undecided.length, openPosTotal: openPos.totalCount != null ? openPos.totalCount : null, posCapped: (openPos.totalCount || 0) > (openPos.nodes || []).length, builtAt: U.now(), trades: (tf && tf.trades) || [], curve: null, daily: null, older: null, windowFrom: null,
         claim: claimRaw ? P.claimRows(claimRaw) : null, selfNorms: self, selfN: self.length, selfVol: U.sum(self, (n) => n.stake + n.cp), pre: null, cash: (tf && tf.cash) || null };
     }
-    const f = await P.snapshotFile('bettors/' + addr + '.json', { signal: ctx.signal });
+    const f = await P.snapshotFile('bettors/' + addr + '.json', { signal: ctx.signal }).catch((e) => { throw refused && !isAbort(e) ? refused : e; });
+    if (refused && !(f && Array.isArray(f.predictions))) throw refused;   // (a wallet whose history was not read is not one without any)
     if (!f) return null;
     const every = f.predictions.map(P.unslim);
     // (a self-match is filed under both of its sides, the same wallet: once here)
@@ -1829,7 +1832,7 @@
     // build-snapshot.mjs keeps the newest f.newest predictions, then every older one on a pick configuration the wallet
     // traded; a truncated file also carries the curve and the stake per UTC day from every prediction (older files: neither)
     const nHead = f.newest != null ? f.newest : f.truncated ? Math.min(600, f.predictions.length) : f.predictions.length;
-    return { live: false, norms, truncated: !!f.truncated, hist: P.historyFromPredictions(mine, addr, asMaker), totalVolume: U.sum(mine, (n) => (asMaker ? n.cp : n.stake)), balance: null, posRows, openCount: open.length, builtAt: f.builtAt, trades: f.trades || [],
+    return { live: false, refused: !!refused, norms, truncated: !!f.truncated, hist: P.historyFromPredictions(mine, addr, asMaker), totalVolume: U.sum(mine, (n) => (asMaker ? n.cp : n.stake)), balance: null, posRows, openCount: open.length, builtAt: f.builtAt, trades: f.trades || [],
       // the snapshot's read of the wallet's winning tokens still held (an older file has none: then the old way)
       claim: Array.isArray(f.claim) ? P.claimRows(f.claim) : null, selfNorms: self, selfN: self.length, selfVol: U.sum(self, (n) => n.stake + n.cp), pre: P.preLaunchOf(addr),
       curve: Array.isArray(f.curve) && f.curve.length >= 2 ? f.curve : null, daily: Array.isArray(f.daily) ? f.daily : null,
@@ -2260,7 +2263,7 @@
       };
     })() : null;
     U.replace(el, h('div.stack',
-      h('div.row.wrap', !mine.length && L.trades.length ? UI.chip('secondary-market trader', 'blue') : isMaker ? UI.chip(marketMaker ? 'market maker' : 'one-off counterparty', 'blue') : UI.chip('bettor', 'accent'), ownerEl, h('span.dim.small', F.fromSnap ? [`${nPred(agg.n)} · the tables show the ${loaded}; the figures below cover all of them, from the snapshot built `, U.agoEl(agg.at), UI.staleNote(agg.at)] : m.live ? `${nPred(mine.length)} · figures from Meridian's own account history` : [`${nPred(agg ? agg.n : mine.length)} · snapshot `, U.agoEl(m.builtAt), UI.staleNote(m.builtAt), ` · ${offlineNote}`], exclText ? [' · ', exclEl()] : null), h('span.grow'), h('button.btn.sm', { title: 'This wallet\'s PnL card, to download, copy or post', onclick: openFlex }, U.icon('trophy'), 'Equity curve flex'), h('a.btn.sm.ghost', { href: P.APP_URL, target: '_blank', rel: 'noopener' }, U.icon('external'), 'Predict app')),
+      h('div.row.wrap', !mine.length && L.trades.length ? UI.chip('secondary-market trader', 'blue') : isMaker ? UI.chip(marketMaker ? 'market maker' : 'one-off counterparty', 'blue') : UI.chip('bettor', 'accent'), ownerEl, h('span.dim.small', F.fromSnap ? [`${nPred(agg.n)} · the tables show the ${loaded}; the figures below cover all of them, from the snapshot built `, U.agoEl(agg.at), UI.staleNote(agg.at), m.refused ? ' · ' + refusedNote : null] : m.live ? `${nPred(mine.length)} · figures from Meridian's own account history` : [`${nPred(agg ? agg.n : mine.length)} · snapshot `, U.agoEl(m.builtAt), UI.staleNote(m.builtAt), ` · ${m.refused ? refusedNote : offlineNote}`], exclText ? [' · ', exclEl()] : null), h('span.grow'), h('button.btn.sm', { title: 'This wallet\'s PnL card, to download, copy or post', onclick: openFlex }, U.icon('trophy'), 'Equity curve flex'), h('a.btn.sm.ghost', { href: P.APP_URL, target: '_blank', rel: 'noopener' }, U.icon('external'), 'Predict app')),
       tiles,
       // offline, a truncated file's curve and daily volume are the snapshot's, from every prediction; say what is shown when they are not
       h('div.grid.cols-2', h('div.card', h('div.row', { style: { marginBottom: '10px' } }, h('h3', 'Cumulative PnL'), h('span.grow'), pnlNote ? h('span.dim.xs', pnlNote) : null), noCurve ? h('div.empty.small', 'This wallet has more predictions than its file holds; its curve comes with the next snapshot') : h('div.chart-box.sm', cPnl)), h('div.card', h('div.row', { style: { marginBottom: '10px' } }, h('h3', { title: volTitle }, 'Stakes per day (UTC)'), h('span.grow'), h('span.dim.xs', { title: volTitle }, (volNote ? volNote + ' · ' : '') + 'excl. token trades')), h('div.chart-box.sm', cVol))),

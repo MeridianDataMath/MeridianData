@@ -126,6 +126,24 @@ test('two positions in one hour (a flip closes one and opens the next): the exch
   assert.deepEqual(FU.feeDays(b, one, [A], ref, { from: day + H }), [day], 'from the opening of the first position on'); assert.deepEqual(FU.feeDays(b, one, [A], ref, { from: day - DAY, to: day + 4 * H }), [day], 'to the period\'s end');
 });
 
+test('the fee of a day goes to the fills that settled it: to each what was charged since the fill before, to the day\'s first the rest (0x4dde…, QQQ, 12 Dec 2026)', () => {
+  // the exchange's list from 07:00, a charge every quarter hour; its hourly ledger that day: 1.72501328 at 08, 0.5494402 at 10, 4.77238332 at 21
+  const D = at('2026-12-12T00:00:00Z'), Q = 900000, ref = { byId: { qqq: { id: 'qqq', quoteTokenAddress: '0xT' } }, tokenById: { tq: { id: 'tq', name: 'QQQUSD', address: '0xt' } } };
+  const amounts = [0.06104608, 0.0612516, 0.06145712, 0.06161128, 0.0618168, 0.0620224, 0.0777849, 0.0780418, 0.0782345, 0.0784915, 0.0787484, 0.0789411, 0.079198, 0.09534588, 0.09565428, 0.09596256, 0.09627084, 0.09665628, 0.09696456, 0.09727284, 0.09765828, 0.09796656, 0.098352, 0.09866028, 0.09904572, 0.099354, 0.09973944, 0.10012476, 0.10043304, 0.10081848, 0.10120392, 0.10158924, 0.10197468, 0.10236, 0.10274544, 0.10313088, 0.1035162, 0.10397868, 0.10436412, 0.10474944, 0.10521192, 0.10559736, 0.10605984, 0.10644516, 0.10690764, 0.10737012, 0.1078326, 0.10829508, 0.10875756, 0.10922004, 0.10968252, 0.110145, 0.11060748, 0.111147, 0.11160948, 0.112149, 0.11261148, 0.113151, 0.11369064];
+  const q = { id: 'q', productId: 'qqq', side: 0, size: '0', createdAt: D - 3 * DAY, updatedAt: D + 3 * DAY }, f = (time, side, qty, price) => ({ positionId: 'q', t: at('2026-12-12T' + time + 'Z'), side, qty, price, fee: 0 });
+  const by = new Map([['q', [f('08:18:19.923', '0', 20, 642.77), f('10:13:20.382', '0', 10, 642.67), f('10:13:29.043', '0', 10, 642.67), f('21:30:43.425', '1', 20, 642.77)]]]), [a, b, , z] = by.get('q').map((x) => x.t), day = [{ t0: D, t1: D + DAY, tokenId: 'tq', amount: 7.0468368 }];
+  assert.deepEqual(FU.feeSpans(day, by, [q], ref), [{ day: D, from: a, to: z }]);
+  const read = (rows, from = a) => FU.chargedBetween(new Map([[D, { from, to: z, rows }]])), rows = amounts.map((x, i) => ({ positionId: 'q', time: D + 7 * H + i * Q + 150, positionFeeCharge: String(x) })), other = rows.map((c) => ({ ...c, positionId: 'other' }));
+  const fees = (charged) => { const PF = FU.posFees(day, by, [q], ref, undefined, charged); near(assert, PF.byPos.get('q'), 7.0468368, 1e-9, 'the total stays'); return PF; }, list = (PF) => PF.list.map((s) => [new Date(s.t).toISOString().slice(11, 19), +s.amount.toFixed(8)]);
+  const PF = fees(read(rows.concat(other))); assert.deepEqual(list(PF), [['08:18:19', 1.72501328], ['10:13:20', 0.5494402], ['21:30:43', 4.77238332]], 'nothing for the fill nine seconds after another'); assert.deepEqual(PF.shared, []);
+  // not read, read in part, or more than the day's fee: by notional, and said
+  for (const c of [undefined, FU.chargedBetween(new Map([[D, { error: 'HTTP 503' }]])), read(rows, b), read(rows.map((x) => ({ ...x, positionFeeCharge: '1' })))]) { const N = fees(c); assert.deepEqual(N.list.map((s) => +s.amount.toFixed(2)), [2.35, 1.17, 1.17, 2.35]); assert.deepEqual(N.shared, [D]); }
+  assert.match(fs.readFileSync(path.join(root, 'js/tax/view-perps.js'), 'utf8'), /if \(D\.fees\.shared\.length\) out\.push\(amber\(`Position fees of /, 'on the page');
+  // a charge comes within a second after the quarter hour as a rule, and came 1.5 s after it on 25 Dec 2026: fills on both sides of it, or one of them in the minute after it, need the list
+  const two = (x, y) => FU.feeSpans(day, new Map([['q', [f('10:' + x, '0', 1, 600), f('10:' + y, '1', 1, 600)]]]), [q], ref).length;
+  assert.deepEqual([two('14:59.900', '15:00.100'), two('15:00.050', '15:20.000'), two('15:01.200', '15:01.600'), two('16:00.000', '29:59.999'), two('16:00.000', '30:00.000')], [1, 1, 1, 0, 1]);
+});
+
 test('a period that starts inside an hour: the fee a position closed before it settled in that hour is not missing from it, in the files or on the page', () => {
   const ref = { byId: { xau: { id: 'xau', quoteTokenAddress: '0xT' } }, tokenById: { tx: { id: 'tx', name: 'XAUUSD', address: '0xt' } } }, day = at('2026-09-01T00:00:00Z'), P = { start: at('2026-09-01T18:30:00Z'), end: at('2026-09-03T18:30:00Z'), tz: 'Asia/Kolkata' };
   const row = (t, amount) => ({ time: t, tokenId: 'tx', balance: String(amount) }), hours = Array.from({ length: 25 }, (_, i) => row(day + (i - 1) * H, i - 1 < 18 ? 100 : 98.86));   // 1.14 settled between 18:00 and 19:00, by a position closed at 18:10

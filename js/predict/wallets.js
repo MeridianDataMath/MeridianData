@@ -126,15 +126,17 @@
    *  itself: not checked); also is the address itself when it has activity of its own besides its wallet's (none do
    *  today, but the figures shown would leave it out). Falls back to the address itself, with `error`, if the RPC
    *  cannot be reached. unread: one of the two records could not be read (the error), so whether it has activity is not
-   *  known: active is null then, unless the other one has some, and address is the one not read, whose page says so. */
+   *  known: active is null then, unless the other one has some, and address is the one not read, whose page says so.
+   *  alsoUnread: the wallet's predictions are the ones to show, and whether the address has any of its own could not be read. */
   W.predictAddress = async (address, { signal } = {}) => {
     const a = lc(address);
     let r; try { r = await W.resolve(a); } catch (e) { return { address: a, owner: null, wallet: null, via: null, active: null, also: null, error: e }; }
     if (r.isWallet || !r.wallet || r.wallet === a) return { address: a, owner: r.owner, wallet: r.wallet, via: null, active: null, also: null };
     const [inWallet, own] = await Promise.all([r.wallet, a].map((x) => W.hasActivity(x, { signal }).catch((e) => { if (e && e.name === 'AbortError') throw e; return { unread: e }; })));
-    if (inWallet === true) return { address: r.wallet, owner: a, wallet: r.wallet, via: r.wallet, active: true, also: own === true ? a : null };
+    const beside = own && own.unread ? { alsoUnread: own.unread } : null;
+    if (inWallet === true) return Object.assign({ address: r.wallet, owner: a, wallet: r.wallet, via: r.wallet, active: true, also: own === true ? a : null }, beside);
     if (own === true) return Object.assign({ address: a, owner: a, wallet: r.wallet, via: null, active: true, also: null }, inWallet || null);
-    if (inWallet || own) return Object.assign({ address: inWallet ? r.wallet : a, owner: a, wallet: r.wallet, via: inWallet ? r.wallet : null, active: null, also: null }, inWallet || own);
+    if (inWallet || own) return Object.assign({ address: inWallet ? r.wallet : a, owner: a, wallet: r.wallet, via: inWallet ? r.wallet : null, active: null, also: null }, inWallet || own, inWallet ? beside : null);
     return { address: r.wallet, owner: a, wallet: r.wallet, via: r.wallet, active: false, also: null };   // nothing either way: the Predict wallet is where it would be
   };
 })();

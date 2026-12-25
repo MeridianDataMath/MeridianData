@@ -19,8 +19,8 @@
    * subaccount), predict ({mode, live, builtAt, held (T.predict.heldClaimText), sponsor (T.predict.sponsorText), maker (T.predict.makerText)} | {missing: true} | {failed: true} |
    * null while loading), lots ({method, scope, dep, valuation {kind, name, rule}, opening (how many lots entered)} once
    * built, else null), rateBasis (how the perps figures convert to the report currency, added to the Rate rule: each
-   * part at its own date, and the UTC days still converted whole; null in USD), warnings (what the report found
-   * missing), now}.
+   * part at its own date, and the UTC days still converted whole; null in USD), sharedFees (the UTC days of the period
+   * with a position fee shared by notional; null: not known yet), warnings (what the report found missing), now}.
    */
   M.build = (ctx) => {
     const P = ctx.period, tz = P.tz, money = ctx.money, PR = T.predict, LO = T.lots;
@@ -32,7 +32,7 @@
       ['Wallet', ctx.addr || ''],
       ['Subaccount', ctx.sid ? ctx.sid : 'none: this wallet has no Meridian perps subaccount'],
       ...(ctx.others && ctx.others.length ? [['Other subaccounts', M.othersText(ctx.others)]] : []),
-      ['Predict wallet', pw ? pw + (ctx.pw && ctx.pw.error ? ' (the address itself: its Predict wallet could not be looked up)' : ctx.pw && ctx.pw.via ? ' (the smart account the wallet owns, from which the Meridian app places predictions)' : '') : pr && pr.failed ? 'not known (the Predict data did not load)' : 'not looked up yet'],
+      ['Predict wallet', pw ? pw + (ctx.pw && ctx.pw.error ? ' (the address itself: its Predict wallet could not be looked up)' : PR.walletUnread(ctx.pw) ? ' (the address itself: the record of its Predict wallet could not be read)' : ctx.pw && ctx.pw.via ? ' (the smart account the wallet owns, from which the Meridian app places predictions)' : '') : pr && pr.failed ? 'not known (the Predict data did not load)' : 'not looked up yet'],
       ['Report link', ctx.link || ''],
       ['Period', P.label + ': ' + P.startText + ' → ' + P.endText + ' (the end is the first instant after the period)'],
       ['Fiscal year', P.mode === 'year' ? (T.PRESETS[P.preset] || T.PRESETS.cal).label + '; the year is named as that country names it' : 'a custom range of local dates, both included (quarters are calendar quarters)'],
@@ -47,7 +47,7 @@
       ['Perps disposals', 'one per reducing fill (a reduction, partial close, liquidation or auto-deleverage), on its own date, booked against the position\'s average entry price (the exchange\'s method: replaying the fills that way reproduces each fill\'s realized PnL); each position is its own lot'],
       ['Perps fees', 'a disposal carries its closing fill\'s fee and its share of the opening fees (the fees of the increases still open, shared by quantity closed); fees are inside its result'],
       ['Proceeds and costs', 'disposals and Form 8949: a notional convention (a long\'s cost is its entry notional plus the opening-fee share and its proceeds the exit notional less the closing fee; a short\'s proceeds its entry notional less the opening-fee share and its cost the exit notional plus the closing fee; proceeds − cost = the result either way); gains and losses by class: cash flows per disposal (credits: a positive result, funding received when inside; debits: a negative result, fees, funding paid and position fees when inside), not notional'],
-      ['Funding and position fees', 'two readings, computed side by side, neither marked as the one that applies: (a) separate items on their settlement dates (each hourly funding charge settles at the position\'s next fill; mPerp position fees are booked when settled into the balance, at a fill); (b) inside each disposal\'s result (the settlements since the position opened, shared by quantity closed)'],
+      ['Funding and position fees', 'two readings, computed side by side, neither marked as the one that applies: (a) separate items on their settlement dates (each hourly funding charge settles at the position\'s next fill; mPerp position fees are booked when settled into the balance, at a fill: what was charged since the position\'s fill before it, or a share of the day\'s fee by notional where the charges were not read or do not fit that fee' + (ctx.sharedFees == null ? '' : ctx.sharedFees ? ` (${ctx.sharedFees} UTC day${ctx.sharedFees === 1 ? '' : 's'} of this period)` : ' (no day of this period)') + '); (b) inside each disposal\'s result (the settlements since the position opened, shared by quantity closed)'],
       ['Holding period', 'held over a year when sold on or after the day after the anniversary of the acquisition, in local dates in ' + tz + ' (the anniversary of 29 Feb is 28 Feb); a disposal averaged over several increases counts from the last of them, which is stricter than counting from the position\'s opening; the Form 8949 statement\'s Part also follows the IRS\'s month-end ruling (Rev. Rul. 66-7, read for one year): an acquisition on the last day of a month is held more than a year only from the first day of the 13th month after it, so an increase on 28 Feb 2027 sold on 29 Feb 2028 is Part I there and held over a year elsewhere'],
     );
     rows.push(['Meridian Predict', !pr ? 'loading' : pr.failed ? 'not available (the Predict data did not load)' : pr.missing ? 'no Meridian Predict record for this wallet'

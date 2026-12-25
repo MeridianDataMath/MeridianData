@@ -41,11 +41,15 @@ test('the record names the wallet, the period in local time and UTC, the zone, t
   assert.equal(get(m, 'Wallet'), '0x8ddba2fdbfa8542bc52340b74eca451f180c8cec');
   assert.equal(get(m, 'Subaccount'), '01a0c566-fb90-71c2-8d5b-31da92ffcf6b', 'by its ID: a subaccount name is never written into a file');
   assert.match(get(m, 'Predict wallet'), /^0x1111.*smart account/);
+  const own = '0x' + '2'.repeat(40); assert.equal(get(M.build(Object.assign(base(), { pw: { address: own, wallet: '0x' + '3'.repeat(40), via: null, active: true, unread: new Error('HTTP 503') } })), 'Predict wallet'), own + ' (the address itself: the record of its Predict wallet could not be read)');
   assert.match(get(m, 'Period'), /6 Apr 2026 00:00 Europe\/London \(2026-04-05 23:00 UTC\)/, 'local and the exact UTC instant');
   assert.match(get(m, 'Time zone'), /^Europe\/London \(Europe\/London, UTC\+01:00 at the period start\)/);
   for (const k of ['Report currency', 'Rate source', 'Rate rule', 'Latest rate']) assert.ok(get(m, k), k);
   assert.match(get(m, 'USDe valuation'), /1 USDe = 1 USD/);
-  assert.match(get(m, 'Funding and position fees'), /neither marked as the one that applies/);
+  assert.match(get(m, 'Funding and position fees'), /neither marked as the one that applies/); assert.match(get(m, 'Funding and position fees'), /at a fill: what was charged since the position's fill before it/);
+  // on how many days the fees are shares by notional, as the card says it: every file has it, none looks exact where it is not
+  for (const [n, want] of [[undefined, ''], [0, ' (no day of this period)'], [1, ' (1 UTC day of this period)'], [3, ' (3 UTC days of this period)']]) assert.ok(get(M.build(base({ sharedFees: n })), 'Funding and position fees').includes("a share of the day's fee by notional where the charges were not read or do not fit that fee" + want + '); (b)'), String(n));
+  assert.match(fs.readFileSync(path.join(root, 'js/pages/tax.js'), 'utf8'), /sharedFees: vp \? vp\.sharedFees\(\) : null/);
   assert.match(get(m, 'Meridian Predict'), /claim \(when claimed, paid out\) in this report; also computed beside it: claimable .* and verdict/);
   assert.match(get(m, 'Meridian Predict data'), /published snapshot, built 2026-10-03 06:00:00 UTC/);
   assert.doesNotMatch(get(m, 'Meridian Predict'), /position tokens held to a winning verdict/, 'not said before the record is loaded');

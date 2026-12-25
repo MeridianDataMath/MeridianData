@@ -249,7 +249,7 @@
    * everything reconciles; shift: what the hour a boundary cuts moves), funding {S (T.funding.settle), fig
    * (T.funding.figures), inP (settlements in the period by exact instant), chargedIn, unsettledEnd, byPos: Map(id →
    * {received, paid})}, fees {list, inP, unmatched, bad, byPos, mismatch (positions whose attributed fees differ from the
-   * exchange's)}, openFeesEnd (opening fees still on positions open at the period end)}.
+   * exchange's), shared (the UTC days of the period with a fee shared by notional: FU.posFees)}, openFeesEnd (opening fees still on positions open at the period end)}.
    */
   F.disposals = function (ev, ctx) {
     const FU = T.funding, P = ctx.period, tz = ctx.tz || P.tz, fx = ctx.fx || ((v) => v), ref = ctx.ref || {};
@@ -264,7 +264,7 @@
     const buckets = FU.feeBuckets(T.ledger.residuals(ev.pre || [], ref, DAY, ev.resFrom), ev.pfHours, ref);
     const truncP = new Set((ev.truncated && ev.truncated.posFills) || []);
     const complete = (p) => !(ev.truncated && ev.truncated.fills) && !truncP.has(p.id) && U.num(p.createdAt) >= ev.from && U.num(p.updatedAt) < ev.to;   // every fill of it is read
-    const PF = FU.posFees(buckets, asg.byPos, ev.positions, ref, new Map((ev.touched || ev.positions).filter((p) => complete(p) && p.positionFeeAccruedUsd != null).map((p) => [p.id, U.num(p.positionFeeAccruedUsd)])));
+    const PF = FU.posFees(buckets, asg.byPos, ev.positions, ref, new Map((ev.touched || ev.positions).filter((p) => complete(p) && p.positionFeeAccruedUsd != null).map((p) => [p.id, U.num(p.positionFeeAccruedUsd)])), FU.chargedBetween(ev.feeCharges));
     const fBy = S ? FU.byPosition(S.list) : new Map(), pBy = FU.byPosition(PF.list);
     const reps = new Map(), rows = [], failed = [], mismatch = [];
     let unchecked = 0, openFeesEnd = 0, openFeesEndC = 0;
@@ -291,7 +291,7 @@
       for (const s of S.list) { let x = byPos.get(s.positionId); if (!x) byPos.set(s.positionId, (x = { received: 0, paid: 0 })); if (s.amount > 0) x.received += s.amount; else x.paid -= s.amount; }
       funding = { S, fig: FU.figures(S.list, ctx.ledger.days, fx), inP: S.list.filter((s) => s.t >= P.start && s.t < P.end), chargedIn: FU.chargedIn(S.charges, P.start, P.end, fx), unsettledEnd: FU.unsettledAt(S.charges, P.end), byPos };
     } else funding = { S: null, fig: FU.figures(null, ctx.ledger.days, fx), inP: [], chargedIn: null, unsettledEnd: null, byPos: new Map() };
-    const fees = { list: PF.list, inP: PF.list.filter((s) => s.t >= P.start && s.t < P.end), unmatched: PF.unmatched.filter((b) => b.t1 > P.start && b.t0 < P.end), bad: FU.feeCheck(PF.list, ctx.ledger.days), byPos: PF.byPos, mismatch };
+    const fees = { list: PF.list, inP: PF.list.filter((s) => s.t >= P.start && s.t < P.end), unmatched: PF.unmatched.filter((b) => b.t1 > P.start && b.t0 < P.end), bad: FU.feeCheck(PF.list, ctx.ledger.days), byPos: PF.byPos, mismatch, shared: PF.shared.filter((t) => t + DAY > P.start && t < P.end) };
     // the ledger's figures in the report currency from these events, each at its own local date (T.ledger.recast applies
     // them to the page's ledger); the realized PnL outside the disposals is the ledger's less theirs on that same basis
     const fillFees = [];

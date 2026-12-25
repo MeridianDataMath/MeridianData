@@ -11,17 +11,18 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-prices-')), file = path.jo
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 process.argv.push('--cache', file);   // (the builder reads it when it is loaded)
 const wait = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => wait(f, ms > 15000 ? ms : 0, ...a);
-const { attachPricesAtBet, polymarketAt, kalshiMid, kalshiGroups, kalshiKey, KALSHI_SPREAD } = await import('../scripts/build-snapshot.mjs');
-const P = globalThis.MD.predict;
+const { attachPricesAtBet, polymarketAt, kalshiMid, kalshiGroups, kalshiKey, KALSHI_SPREAD, restorePrices, slipPrices, updateCache } = await import('../scripts/build-snapshot.mjs');
+const P = globalThis.MD.predict, SITE = globalThis.MD.api.SITE_URL + '/data/';
 
 // ---- the stand-in world: what each source knows (reset by every test) and what it was asked
 const NOW = Math.floor(Date.now() / 1000), H = 3600, D = 86400, near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg || ''} ${a} is not ${b}`);
 let world, asked;
-const fresh = () => { world = { gamma: {}, src: {}, pm: {}, minutes: {}, hours: {}, old: {}, cutoff: NOW - 60 * D, refuse: new Set() }; asked = { gamma: 0, list: 0, pm: 0, kalshi: 0, archive: 0 }; fs.rmSync(file, { force: true }); };
+const fresh = () => { world = { gamma: {}, src: {}, pm: {}, minutes: {}, hours: {}, old: {}, cutoff: NOW - 60 * D, refuse: new Set(), site: {} }; asked = { gamma: 0, list: 0, pm: 0, kalshi: 0, archive: 0, site: [] }; for (const f of fs.readdirSync(dir)) if (/^prices/.test(f)) fs.rmSync(path.join(dir, f)); };
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } }), refused = () => json({ error: 'no' }, 403);
 const within = (list, q) => (list || []).filter((c) => c.end_period_ts >= Number(q.get('start_ts')) && c.end_period_ts <= Number(q.get('end_ts')));
 globalThis.fetch = async (url, opts) => {
   const u = new URL(url), q = u.searchParams;
+  if (url.startsWith(SITE)) { const f = url.slice(SITE.length); asked.site.push(f); return world.refuse.has(f) ? json({}, 503) : world.site[f] ? json(world.site[f]) : new Response('<h1>404</h1>', { status: 404 }); }
   if (u.host.startsWith('gamma')) { asked.gamma++; return world.refuse.has('gamma') ? refused() : json(q.getAll('condition_ids').filter((id) => world.gamma[id]).map((id) => ({ conditionId: id, clobTokenIds: JSON.stringify([world.gamma[id].token, 'no']), events: [Object.assign({ id: 1 }, world.gamma[id].event)] }))); }
   if (u.host.startsWith('data-api')) {
     asked.pm++; if (world.refuse.has('pm') || world.refuse.has(q.get('token_id'))) return refused();
@@ -51,6 +52,13 @@ const bet = (legs, t, { cp = 1, cat = 'sports', done } = {}) => P.norm({ predict
   pickConfig: { pickConfigId: id(), resolved: false, picks: legs.map((l) => ({ conditionId: l.replace('-', ''), predictedOutcome: l[0] === '-' ? 'NO' : 'YES', condition: { question: 'Q', endTime: t + D, settled: !!done, settledAt: done || null, category: { name: cat[0].toUpperCase() + cat.slice(1), slug: cat } } })) } });
 const again = (norms) => norms.map((n) => { const m = JSON.parse(JSON.stringify(n)); m.vig = m.sameEvent = undefined; for (const k of m.picks) k.priceAtBet = undefined; return m; });
 const kept = () => JSON.parse(fs.readFileSync(file, 'utf8')).preds;
+/** what a build publishes of these predictions (their status and slips files), and a price cache as it left it */
+const publish = (norms, builtAt = Date.now(), durationMs) => { const out = { 'predict-status.json': { builtAt, durationMs, vigCoverage: norms.filter((n) => n.vig != null).length } }; for (const n of norms) { const f = 'slips/' + n.id.slice(2, 4) + '.json'; (out[f] = out[f] || { slips: {} }).slips[n.id] = P.slim(n); } return JSON.parse(JSON.stringify(out)); };
+const store = (norms, prices) => fs.writeFileSync(file, JSON.stringify({ v: 1, preds: Object.fromEntries(norms.map((n, i) => [n.id, { p: prices[i], ids: n.picks.map((k) => k.id), at: 1 }])) }));
+/** a bet whose id begins with these two digits, so in the slips file of that name */
+const under = (two, n) => { n.id = '0x' + two + n.id.slice(4); return n; };
+/** these published files as this machine's copy (texts as they are: a file cut off) */
+const mine = path.join(dir, 'mine'), copy = (files) => { fs.rmSync(mine, { recursive: true, force: true }); for (const [f, x] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(mine, f)), { recursive: true }); fs.writeFileSync(path.join(mine, f), typeof x === 'string' ? x : JSON.stringify(x)); } };
 
 test('Kalshi\'s price is the middle of the book at the end of the last minute before the bet; a book that says no price gives none', () => {
   const T = 1000000;
@@ -137,6 +145,88 @@ test('a market Kalshi does not have (any more) is an answer, no refusal: the oth
   asked.archive = 0; const next = again(all); assert.equal((await attachPricesAtBet(next)).kalshi, null); assert.equal(asked.archive, 7, 'the one of nine days ago has no price for good'); assert.equal(kept()[long.id].x, 1); assert.equal(kept()[lost[0].id], undefined);
   // Kalshi's address gone, or its answer in another form: nothing it said, so nothing is settled by it
   world.moved = true; const [old] = again([long]); fs.rmSync(file); assert.match((await attachPricesAtBet([old])).kalshi.message, /refused/); assert.equal(kept()[long.id], undefined);
+});
+
+test('a lost price cache: every price comes back from the last published snapshot, the vigs the same to the last digit, and no source is asked for them', async () => {
+  fresh(); const t = NOW - 90 * D, q = () => id(), all = [bet([q()], t, { cp: 2 }), under('ab', bet([q(), '-' + q(), q()], t, { cp: 7 })), under('ab', bet([q(), q()], t)), bet([q()], t)];
+  store(all, [[0.3127], [0.7419, 0.1383, 0.0971], [0.55, null], [null]]); await attachPricesAtBet(all); assert.deepEqual(all.map((n) => n.vig != null), [true, true, false, false]);
+  world.site = publish(all); fs.rmSync(file);
+  const back = again(all); assert.equal(await restorePrices(back, []), 3); await attachPricesAtBet(back);
+  back.forEach((n, i) => { assert.equal(n.vig, all[i].vig); assert.equal(n.fairAtBet, all[i].fairAtBet); assert.deepEqual(n.picks.map((k) => k.priceAtBet), all[i].picks.map((k) => k.priceAtBet)); });
+  assert.deepEqual(asked.site.slice().sort(), ['predict-status.json', 'slips/00.json', 'slips/ab.json']); assert.equal(asked.pm + asked.kalshi, 0);
+  // the cache is whole again: the next build asks the site for its status only
+  asked.site = []; assert.equal(await restorePrices(again(all), []), 0); assert.deepEqual(asked.site, ['predict-status.json']);
+  // a copy of this machine with as many prices is read instead of the site's files, one with fewer is not
+  for (const [list, files] of [[all, 1], [all.slice(0, 1), 3]]) { copy(publish(list, Date.now() - H * 1000)); fs.rmSync(file); asked.site = []; assert.equal(await restorePrices(again(all), [path.join(dir, 'none'), mine]), 3); assert.equal(asked.site.length, files); }
+  // whatever is left of the cache: an empty file, half of one, one that holds nothing
+  const text = fs.readFileSync(file, 'utf8');
+  for (const x of ['', text.slice(0, 90), '{}', 'null', '{"preds":null}']) { fresh(); world.site = publish(all); fs.writeFileSync(file, x); const next = again(all); assert.equal(await restorePrices(next, []), 3, x); await attachPricesAtBet(next); assert.deepEqual(next.map((n) => n.vig), all.map((n) => n.vig)); }
+});
+
+test('one lost price is noticed: the cache is counted as the snapshot counts its own, those placed before its build began and without self-matches', async () => {
+  fresh(); const t = NOW - 90 * D, old = [bet([id()], t), bet([id(), id()], t), bet([id()], t)], self = bet([id()], t), later = [2, 3].map((h) => bet([id()], NOW - h * H)); self.counterparty = self.predictor;
+  store(old, [[0.3], [0.6, 0.2], [0.35]]); await attachPricesAtBet(old); world.site = publish(old, (NOW - D) * 1000, 8 * 60000); later.push(bet([id()], NOW - D - 240));   // (the last while that snapshot was being built)
+  // more entries than the snapshot counts, and one of its three is not among them
+  store([old[0], old[1], self, ...later], [[0.3], [0.6, 0.2], [0.5], [0.4], [0.4], [0.4]]);
+  const next = again([...old, self, ...later]); assert.equal(await restorePrices(next, []), 1); await attachPricesAtBet(next); assert.equal(next[2].picks[0].priceAtBet, 0.35);
+  asked.site = []; assert.equal(await restorePrices(again([...old, self, ...later]), []), 0); assert.deepEqual(asked.site, ['predict-status.json'], 'whole again');
+});
+
+test('of a copy on this machine that was cut off while it was written comes what can be read, the rest from the site; a file the site does not give stops nothing the copy has', async () => {
+  fresh(); const t = NOW - 90 * D, all = ['00', 'ab', 'cd'].map((two) => under(two, bet([id()], t))), prices = [[0.3], [0.4], [0.5]]; store(all, prices); await attachPricesAtBet(all); world.site = publish(all, Date.now() - H * 1000);
+  // newer than the site's: its status is there, one file is whole, one is half a file, one is not there yet
+  const { 'slips/cd.json': none, ...part } = publish(all); part['slips/ab.json'] = JSON.stringify(part['slips/ab.json']).slice(0, 60); copy(part); fs.rmSync(file);
+  assert.equal(await restorePrices(again(all), [mine]), 3); assert.deepEqual(Object.values(kept()).map((x) => x.p[0]).sort(), [0.3, 0.4, 0.5]); assert.deepEqual(asked.site.slice().sort(), ['predict-status.json', 'slips/ab.json', 'slips/cd.json']);
+  copy(publish(all.slice(0, 2), Date.now() - 2 * H * 1000)); fs.rmSync(file); world.refuse.add('slips/ab.json'); assert.equal(await restorePrices(again(all), [mine]), 3);
+});
+
+test('prices are lost and the site does not say what it has: no build from an older copy on this machine, and the next one finds the loss again', async () => {
+  fresh(); const t = NOW - 90 * D, all = [bet([id()], t), bet([id()], t), bet([id()], t)]; store(all, [[0.3], [0.4], [0.5]]); await attachPricesAtBet(all); world.site = publish(all); copy(publish(all.slice(0, 2), Date.now() - 9 * D * 1000));
+  for (const left of [all.slice(0, 1), []]) {
+    store(left, [[0.3]]); const was = fs.readFileSync(file, 'utf8'); world.refuse.add('predict-status.json');
+    await assert.rejects(() => restorePrices(again(all), [mine]), /the last snapshot, which has its prices, was not read/); assert.equal(fs.readFileSync(file, 'utf8'), was);
+    world.refuse.clear(); assert.equal(await restorePrices(again(all), [mine]), 3 - left.length);
+  }
+  // nothing is missing that this machine knows of: the build goes on
+  world.refuse.add('predict-status.json'); assert.equal(await restorePrices(again(all), [mine]), 0);
+});
+
+test('an older copy of the price cache gets what it lacks; a price it knows stays, whatever the snapshot says', async () => {
+  fresh(); const t = NOW - 90 * D, a = bet([id()], t), b = bet([id(), id()], t), c = bet([id()], t);
+  store([a, b, c], [[0.9], [0.6, 0.2], [0.35]]); await attachPricesAtBet([a, b, c]); world.site = publish([a, b, c]);
+  store([a, b], [[0.4], [0.5, null]]); const next = again([a, b, c]); assert.equal(await restorePrices(next, []), 2); await attachPricesAtBet(next);
+  assert.deepEqual(next.map((n) => n.picks.map((k) => k.priceAtBet)), [[0.4], [0.5, 0.2], [0.35]]);
+});
+
+test('prices the last snapshot has and this build could not read stop it, and what was read is kept: its own snapshot would replace their only copy', async () => {
+  fresh(); const t = NOW - 90 * D, all = ['00', 'ab', 'cd'].map((two) => under(two, bet([id()], t))); store(all, [[0.3], [0.4], [0.5]]); await attachPricesAtBet(all); world.site = publish(all); fs.rmSync(file);
+  world.refuse.add('predict-status.json'); await assert.rejects(() => restorePrices(again(all), []), /no price cache, and the last snapshot, which has its prices, was not read/); world.refuse.clear();
+  world.refuse.add('slips/ab.json'); await assert.rejects(() => restorePrices(again(all), []), /1 of 3 files with prices the cache lacks were not read .*would replace their only copy/); assert.deepEqual(Object.values(kept()).map((x) => x.p[0]).sort(), [0.3, 0.5]);
+  world.refuse.clear(); assert.equal(await restorePrices(again(all), []), 1); assert.equal(kept()[all[1].id].p[0], 0.4);
+  // with a cache of its own a build goes on when the site does not answer; a site without a snapshot has nothing to lose
+  world.refuse.add('predict-status.json'); assert.equal(await restorePrices(again(all), []), 0); fresh(); assert.equal(await restorePrices(again(all), []), 0);
+});
+
+test('a published slip gives its prices to the same legs only: side and question at every place, one reworded question allowed', () => {
+  const n = bet([id(), '-' + id(), id()], NOW - 90 * D); n.picks.forEach((k, i) => { k.q = 'Question ' + i; k.priceAtBet = [0.1, 0.2, 0.3][i]; });
+  const row = (f) => { const s = JSON.parse(JSON.stringify(P.slim(n))); if (f) f(s.k); return slipPrices(n, s); };
+  assert.deepEqual(row(), [0.1, 0.2, 0.3]); assert.deepEqual(row((k) => { k[1][0] = 'Question 1, reworded'; }), [0.1, 0.2, 0.3]); assert.deepEqual(row((k) => { k[0][6] = null; }), [null, 0.2, 0.3]);
+  assert.equal(row((k) => { k.reverse(); }), null, 'another order'); assert.equal(row((k) => { [k[0], k[2]] = [k[2], k[0]]; for (const x of k) x[5] = null; }), null, 'two legs on the same side changed places (a decided leg has no id there)'); assert.equal(row((k) => { k[1][1] = 1; }), null, 'the other side');
+  assert.equal(row((k) => { k.pop(); }), null); assert.equal(row((k) => { k[2][5] = id(); }), null, 'another question by its id'); assert.equal(slipPrices(n, undefined), null, 'not in the snapshot');
+});
+
+test('bets priced from the last snapshot still get their match and their source from Kalshi\'s question', async () => {
+  fresh(); const t = NOW - 20 * D, k = (ticker) => { world.minutes[ticker] = [candle(t - 30, 0.49, 0.51)]; return kalshi(ticker); }, all = [bet([k('KXEPLGAME-26DEC05TOTBOU-TOT'), k('KXEPLTOTAL-26DEC05TOTBOU-3')], t, { cp: 3 })];
+  await attachPricesAtBet(all); assert.deepEqual([all[0].sameEvent, all[0].kalshi], [true, true]); world.site = publish(all); fs.rmSync(file); asked.kalshi = 0;
+  const back = again(all); assert.equal(await restorePrices(back, []), 1); await attachPricesAtBet(back); assert.deepEqual([back[0].sameEvent, back[0].kalshi, asked.kalshi], [true, true, 0]);
+});
+
+test('a price cache that would lose prices, or cannot be read, stays beside the new one', () => {
+  fresh(); const beside = () => fs.readdirSync(dir).filter((f) => /^prices-.+\.json$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')), all = [bet([id()], NOW), bet([id(), id()], NOW)];
+  store(all, [[0.4], [0.5, 0.6]]); const was = fs.readFileSync(file, 'utf8'), preds = kept();
+  updateCache({ resolved: { x: 1 } }); updateCache({ preds: Object.assign({}, preds, { more: { p: [0.7], ids: [id()] } }) }); assert.equal(beside().length, 0, 'nothing lost: nothing kept beside');
+  store(all, [[0.4], [0.5, 0.6]]); updateCache({ preds: { [all[0].id]: preds[all[0].id] } }); assert.deepEqual(beside(), [was]); assert.equal(Object.keys(kept()).length, 1);
+  fs.writeFileSync(file, was.slice(0, 80)); updateCache({ resolved: {} }); assert.ok(beside().includes(was.slice(0, 80)), 'half a file: whoever repairs it finds it'); assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { resolved: {} });
 });
 
 test('Kalshi has its minute a build, and no build waits for a source that refuses: its part is named, the other source\'s prices stand', async () => {

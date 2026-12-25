@@ -178,14 +178,14 @@
       // still loading, or waiting to be asked for: a file saved now lacks what it brings, and says so
       else if (ctx.led) w.push('the trade detail had not loaded: positions changed since an instant have no size, and funding not settled at a past instant is missing');
       w.push(...feesUnread());
-      if (st.pred && st.pred.prep) w.push(...T.predict.gaps(st.pred.prep, { pw: st.pred.pw, period, claims: true }));
+      w.push(...T.predict.gaps(st.pred && st.pred.prep, { pw: st.pw, period, claims: true }));   // (no record: what is not known of it all the same)
       if (st.predFailed) w.push('the Meridian Predict data did not load: its holdings are missing');
       return w;
     };
 
     // ---- the inputs, each redrawing the card when it arrives ----
     const upnlP = ctx.upnl ? ctx.upnl.then((r) => { st.reads = r; if (r.some((x) => x.error)) st.upnlErr = r.find((x) => x.error).error.message; draw(); }, (e) => { st.upnlFailed = true; st.upnlErr = T.isAbort(e) ? 'cancelled' : e.message; draw(); }) : Promise.resolve();
-    const predP = (ctx.predict ? Promise.resolve(ctx.predict()) : Promise.resolve(null)).then((D) => { st.predFailed = !!(D && D.failed); st.pred = D && D.prep ? D : null; draw(); }, () => { st.predFailed = true; st.pred = null; draw(); });
+    const predP = (ctx.predict ? Promise.resolve(ctx.predict()) : Promise.resolve(null)).then((D) => { st.predFailed = !!(D && D.failed); st.pred = D && D.prep ? D : null; st.pw = D ? D.pw : null; draw(); }, () => { st.predFailed = true; st.pred = null; draw(); });
     draw();
     return {
       setDetail(ev, D, err, o) { st.ev = ev; st.D = D; st.detailErr = err ? (T.isAbort(err) ? 'cancelled' : err.message) : null; st.deferred = !!(o && o.deferred); draw(); },

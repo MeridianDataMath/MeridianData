@@ -117,10 +117,10 @@ test('a wallet whose only activity is secondary-market trades counts, live or no
 test('a record that cannot be read is an error, not "no activity"', async () => {
   reset(); const at = (x) => '0x' + x.repeat(20), read = async (x) => W.predictAddress(x);
   const x = at('21'), w = derived(x); DOWN.add(w); await assert.rejects(W.hasActivity(w), /could not be read \(HTTP 503\)/);
-  let r = await read(x); assert.equal(r.active, null, 'not known'); assert.equal(r.address, w, 'the page to open is the one that was not read: it says so and asks again'); assert.equal(r.via, w); assert.match(r.unread.message, /could not be read/); assert.ok(!r.error, 'the wallet itself was found');
+  let r = await read(x); assert.equal(r.active, null, 'not known'); assert.equal(r.alsoUnread, undefined, 'the address itself has none'); assert.equal(r.address, w, 'the page to open is the one that was not read: it says so and asks again'); assert.equal(r.via, w); assert.match(r.unread.message, /could not be read/); assert.ok(!r.error, 'the wallet itself was found');
   const y = at('22'); DOWN.add(y); r = await read(y); assert.equal(r.active, null); assert.equal(r.address, y); assert.equal(r.via, null);
   // activity in the other record is an answer
-  const z = at('23'); DOWN.add(z); FILES.set(derived(z), bets); r = await read(z); assert.equal(r.active, true); assert.equal(r.address, derived(z)); assert.equal(r.also, null);
+  const z = at('23'); DOWN.add(z); FILES.set(derived(z), bets); r = await read(z); assert.equal(r.active, true); assert.equal(r.address, derived(z)); assert.equal(r.also, null); assert.ok(r.alsoUnread, 'whether the address has any of its own is not known'); assert.equal(r.unread, undefined);
   const d = at('24'); DOWN.add(derived(d)); FILES.set(d, bets); r = await read(d); assert.equal(r.active, true); assert.equal(r.address, d); assert.ok(r.unread);
   // live: a count that fails says nothing either where there is no file
   P._live = true; const c = at('25'); COUNTS.set(c, 'down'); await assert.rejects(W.hasActivity(c), /down/); FILES.set(at('26'), bets); COUNTS.set(at('26'), 'down'); assert.equal(await W.hasActivity(at('26')), true, 'its file has some');

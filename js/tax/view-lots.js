@@ -96,7 +96,7 @@
       const ac = new AbortController(); const stop = () => ac.abort();
       ctx.signal.addEventListener('abort', stop); ctx.onCleanup(() => ctx.signal.removeEventListener('abort', stop));
       const prog = TUI.progress(statusEl, stop);
-      const say = (s) => prog.set('Reading the account\'s whole history for its lots: ' + (s.stage === 'ledger' ? 'daily ledger…' : [s.fillPages ? `fills ${plural(s.fillPages, 'page')}` + (s.fillRows ? ` (${U.fmtNum(s.fillRows, 0)})` : '') : 'fills…', s.posTotal ? `positions ${s.posDone}/${s.posTotal}` : null, s.fundTotal ? `funding ${s.fundDone}/${s.fundTotal}` : null].filter(Boolean).join(' · ')));
+      const say = (s) => prog.set('Reading the account\'s whole history for its lots: ' + (s.stage === 'ledger' ? 'daily ledger…' : [s.fillPages ? `fills ${plural(s.fillPages, 'page')}` + (s.fillRows ? ` (${U.fmtNum(s.fillRows, 0)})` : '') : 'fills…', s.posTotal ? `positions ${s.posDone}/${s.posTotal}` : null, s.fundTotal ? `funding ${s.fundDone}/${s.fundTotal}` : null, s.feeTotal ? `position fees ${s.feeDone}/${s.feeTotal}` : null].filter(Boolean).join(' · ')));
       prog.set(sa ? 'Reading the account\'s whole history for its lots…' : 'Waiting for the Predict record…');
       // the span ends 30 days after the period (the UK rule looks that far ahead); one that has not ended yet ends at a
       // day's end, so the tab's cache (MD.tax.cache) keeps one span for the day and only extends it
@@ -110,7 +110,7 @@
           ctx.predict ? ctx.predict().catch(() => ({ failed: true })) : null,
         ]);
         U.replace(statusEl);
-        return { perps, pred: pred && pred.prep ? pred : null, predFailed: !!(pred && pred.failed) };
+        return { perps, pred: pred && pred.prep ? pred : null, pw: pred ? pred.pw : null, predFailed: !!(pred && pred.failed) };
       })();
       dataP.catch((e) => {
         dataP = null;
@@ -160,8 +160,8 @@
       if (P0) warnings.push(...EX.eventWarnings({ ev: P0.ev, D: P0.D }, { netted: false, whole: true }));
       if (P0 && P0.ev.truncated && P0.ev.truncated.transfers) warnings.push('more transfers than could be read');
       const off = LO.offText(x.check); if (off) warnings.push(off);
-      const cov = pred ? T.predict.coverageNote(pred) : null;
-      if (pred) warnings.push(...T.predict.gaps(pred, { pw: data.pred.pw, period, claims: true, transfers: true }));
+      const cov = pred ? T.predict.coverageNote(pred, period) : null;
+      warnings.push(...T.predict.gaps(pred, { pw: data.pw, period, claims: true, transfers: true }));
       const offP = LO.predictOffText(x.predict); if (offP) warnings.push(offP);
       // a Predict load that failed leaves its flows out: said, and the files marked incomplete (not "no Predict record")
       if (data.predFailed) warnings.push('the Meridian Predict data did not load: its USDe flows are missing');

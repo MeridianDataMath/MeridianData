@@ -257,6 +257,10 @@ test('the Predict wallet\'s gaps in words: it could not be looked up, or the add
   assert.equal(PR.walletNote(null), null); assert.equal(PR.walletNote({ address: W, via: null, also: null, error: null }), null);
   assert.match(PR.walletNote({ address: W, error: 'HTTP 503' }), /could not be looked up: only predictions placed from the address itself are in$/);
   assert.match(PR.walletNote({ address: W, also: B(1) }), /^the address itself has Meridian Predict predictions of its own/);
+  // one of the two records not read: the address's own predictions alone, or the wallet's alone; not where it is shown after all
+  const unread = new Error('HTTP 503'); assert.match(PR.walletNote({ address: W, wallet: B(1), via: null, active: true, unread }), /^the record of this address's Predict wallet could not be read: only predictions placed from the address itself are in$/);
+  assert.match(PR.walletNote({ address: B(1), wallet: B(1), via: B(1), active: true, alsoUnread: unread }), /^whether the address itself has .* could not be read: any it has are not in these figures$/);
+  assert.equal(PR.walletNote({ address: B(1), wallet: B(1), via: B(1), active: null, unread }), null); assert.equal(PR.walletNote({ address: W, wallet: B(1), via: null, active: null, unread }), null);
 });
 
 test('never an empty card: a period whose only event is an unclaimed win, or a void (0x65a2…: September)', () => {
@@ -325,6 +329,24 @@ test('a truncated maker file: the rows give the whole period, the same as every 
   assert.match(PR.fileNote(withRows), /lists the newest .* of the wallet's 300 predictions only/);
   assert.match(PR.coverageNote(withRows).text, /the snapshot's row for every prediction listed on this site, the per-prediction export/, 'a market maker\'s rows are not called complete');
   assert.equal(PR.coverageNote(full), null);
+  // a period's record lacks what the wallet's whole record would list for it, no more: nothing in one whose predictions
+  // were all placed, decided and claimed while the file keeps them in full, and then no file is called incomplete
+  const recorded = (prep, m, period) => PR.recordFile(prep, { mode: m, period, tz: 'UTC', money: USD, fname: (k) => k }).rows.length; let whole = 0;
+  for (const [from, to] of [[0, 3], [10, 20], [20, 24], [24, 26], [26, 30], [30, 34], [34, 90], [-9, -1]]) for (const m of PR.MODES) {
+    const period = per(T0 + from * DAY, T0 + to * DAY), k = recorded(full, m, period) - recorded(withRows, m, period), text = [PR.fileNote(withRows, period), (PR.coverageNote(withRows, period) || {}).text];
+    assert.equal(PR.unlisted(withRows, period).length, k, `${from} to ${to} ${m}`); if (!k) { whole++; assert.deepEqual(text, [null, undefined]); } else { assert.match(text[0], new RegExp('only: ' + k + ' more of this period (is|are) in the period totals, not listed here')); assert.match(text[1], new RegExp('export lacks ' + k + ' of this period')); }
+    assert.equal(PR.fileNote(without, period), note.text, 'without the rows it is not known what is missing');
+  }
+  assert.equal(whole, 4 * PR.MODES.length, 'days 26 to 30, 30 to 34, 34 to 90 and before the first one');
+  // two alike placed at once, one of them loaded: the other one is missing
+  const twins = ['a', 'b'].map((id) => mk({ id, stake: 5, cp: 5, t: T0 }));
+  assert.equal(PR.unlisted(PR.prepare({ norms: twins.slice(0, 1), trades: [], rows: P.taxRows(twins, W, () => false), rowsFmt: 1, truncated: true, total: 2, newest: 1, addr: W }), ALL).length, 1);
+  // alike but decided or paid in different weeks: the week that lacks one is the one of the prediction not loaded, whichever is listed first
+  const alike = (id, d, paid) => mk({ id, stake: 5, cp: 5, t: T0, verdict: 'PREDICTOR_WINS', decidedAt: T0 + d * DAY, claimedAt: T0 + paid * DAY, vt: T0 + d * DAY }), week = (k) => per(T0 + k * 7 * DAY + HOUR, T0 + (k + 1) * 7 * DAY);
+  for (const [x, y] of [[alike('x', 1, 2), alike('y', 8, 9)], [alike('x', 1, 2), alike('y', 1, 9)]]) for (const list of [[x, y], [y, x]]) for (const kept of list) {
+    const prep = PR.prepare({ norms: [kept], trades: [], rows: P.taxRows(list, W, () => false), rowsFmt: 1, truncated: true, total: 2, newest: 1, addr: W }), gone = kept === x ? y : x;
+    for (const k of [0, 1, 2]) assert.equal(PR.unlisted(prep, week(k)).length, recorded(PR.prepare({ norms: [gone], trades: [], addr: W }), 'claim', week(k)), `${gone.id} missing, week ${k}`);
+  }
   // an unknown rows format is not read (an older page meeting a newer file falls back to the note)
   assert.equal(PR.prepare({ norms: fileNorms, trades, rows, rowsFmt: 2, truncated: true, total: 300, newest: 100, addr: W }).coverage.rows, false);
   // live: the API's newest predictions from the cutoff, the snapshot's rows before it

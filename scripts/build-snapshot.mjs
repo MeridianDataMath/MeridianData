@@ -62,13 +62,23 @@ const GAMMA = 'https://gamma-api.polymarket.com/markets';
 const PM_HISTORY = 'https://data-api.polymarket.com/v2/prices-history';   // the CLOB's own /prices-history is gone since 11 December 2026 (HTTP 410)
 const cacheFile = args.includes('--cache') ? path.resolve(args[args.indexOf('--cache') + 1]) : path.join(root, 'data', 'cache', 'polymarket-prices.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-/** The price cache, whole (an unreadable one reads as empty) */
-const readCache = () => { try { return JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch (_) { return {}; } };
+/** The price cache, whole (an unreadable one, or one that holds nothing, reads as empty) */
+const readCache = () => { try { return JSON.parse(fs.readFileSync(cacheFile, 'utf8')) || {}; } catch (_) { return {}; } };
 /** A file written whole beside its place and swapped in: a crash or a full disk mid-write leaves the last good file, never
  *  half of one (a half-written price cache read as empty, and the next run asked Polymarket for every price again) */
 export const writeAtomic = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); const tmp = `${file}.tmp-${process.pid}`; fs.writeFileSync(tmp, text); fs.renameSync(tmp, file); };
-/** Fields of the price cache replaced, the others kept as they are on disk */
-const updateCache = (fields) => writeAtomic(cacheFile, JSON.stringify(Object.assign(readCache(), fields)));
+/** How many prices at a bet a cache holds */
+const pricesIn = (preds) => Object.values(preds || {}).reduce((a, c) => a + (c && Array.isArray(c.p) ? c.p.filter((p) => p != null).length : 0), 0);
+/** Fields of the price cache replaced, the others kept as they are on disk. It is the only copy of the older prices
+ *  (PM_REACH): a file that would lose some of them, or that is there and cannot be read, is first kept beside it. */
+export const updateCache = (fields) => {
+  let was = {}, why = '';
+  try { was = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) || {}; } catch (e) { if (e.code !== 'ENOENT') why = 'could not be read (' + e.message + ')'; }
+  const had = pricesIn(was.preds), next = Object.assign(was, fields), has = pricesIn(next.preds);
+  if (has < had) why = `held ${had} prices, the new one ${has}`;
+  if (why) { const aside = cacheFile.replace(/\.json$/, '') + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json'; fs.copyFileSync(cacheFile, aside); console.warn(`  predict: the price cache ${why}: the old file is kept as ${path.basename(aside)}`); }
+  writeAtomic(cacheFile, JSON.stringify(next));
+};
 // Polymarket and Kalshi: what they are asked for is optional, so a try is cut off after 20 seconds (Node itself waits five
 // minutes), and a host that let every try of a request run out is not asked again in this build: its parts are left to
 // the next one, named in health.failed, instead of holding up all the rest
@@ -203,6 +213,59 @@ async function kalshiAt(legs, ms, stat) {
   await both(old, byMarket, (g) => KALSHI_OLD + '/markets/' + [...g.k][0] + '/candlesticks?', (j, l) => j.candlesticks || (Date.now() / 1000 - l.t > 7 * 86400 ? [] : null));
   if (stat.bad && stat.bad * 2 >= stat.asked) throw new Error('Kalshi refused ' + stat.bad + ' of ' + stat.asked + ' requests');
 }
+// A cache that is lost, unreadable or an older copy: the prices it lacks are in the last published snapshot, whose slips
+// files (slips/<first two hex digits of the id>.json) have every prediction's legs with the price each was counted with, to
+// the cache's own four decimals, so the vig comes out the same to the last digit. Everything else in the cache can be read again.
+/** The prices a slips file's row gives n's legs, null for one it has none for. Both list the legs by condition id (P.norm),
+ *  which the row names for undecided legs only: side and question must be the same at every place, one question may have
+ *  been reworded since. null: these are not the same legs, or not in this order. */
+export const slipPrices = (n, s) => {
+  const k = (s && s.k) || [];
+  if (k.length !== n.picks.length || !n.picks.every((p, i) => !!k[i][1] === p.yes && (!k[i][5] || lc(k[i][5]) === lc(p.id)))) return null;
+  return n.picks.filter((p, i) => k[i][0] !== p.q).length <= 1 ? k.map((x) => (typeof x[6] === 'number' ? x[6] : null)) : null;
+};
+/** Every snapshot with prices there is, the one with the most first: { list: [{ at (it has the predictions placed up to
+ *  then: when its build began), built, priced (its predictions with a vig), where, read(file): null when it has none }], why:
+ *  the error when the published one could not be asked }. Of this machine's copies (dirs) what can be read counts: one may be
+ *  older than the published one, or cut off while it was written. */
+async function snapshots(dirs) {
+  const here = (dir) => async (f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (_) { return null; } };
+  const site = async (f) => { const j = await getJson(A.SITE_URL + '/data/' + f, 3, /^/); if (!j) throw new Error(f + ' refused'); return j.none ? null : j; };   // (only a 404 says that there is none)
+  const list = []; let why = null;
+  for (const [where, read] of [...dirs.map((d) => ['this machine\'s copy', here(d)]), ['the published site', site]]) {
+    try { const s = await read('predict-status.json'); if (s && s.vigCoverage > 0) list.push({ at: s.builtAt - (s.durationMs || 0), built: s.builtAt, priced: s.vigCoverage, where, read }); } catch (e) { why = e; }
+  }
+  return { list: list.sort((a, b) => b.priced - a.priced), why };
+}
+/** Puts the prices the last snapshots show and the cache lacks into the cache (a price it knows stays) and returns how many
+ *  predictions got one. Nothing but a snapshot's status is read while the cache has all prices of as many predictions,
+ *  counted as the snapshot does: those placed before its build, self-matches left out. The snapshot of this build replaces the
+ *  published one, the only copy of the older prices: what the cache lost and could not be read there throws. */
+export async function restorePrices(norms, dirs = Array.from(new Set([outDir, path.join(root, 'data')]))) {
+  const preds = Object.assign(dict(), readCache().preds), whole = (n) => !needsPrice(n, preds[n.id]) && preds[n.id].p.every((p) => p != null);
+  const has = (at) => norms.filter((n) => n.t <= at && !P.selfMatch(n) && whole(n)).length, short = (s) => has(s.at) < s.priced, any = has(Infinity) > 0, { list, why } = await snapshots(dirs);
+  // (what this machine's older copy has would hide the rest of the loss from the next build: nothing is taken from it then)
+  if (why && (!any || list.some(short))) throw new Error(`${any ? 'prices missing in the price cache' : 'no price cache'}, and the last snapshot, which has its prices, was not read: ${why.message}`);
+  if (why) console.warn('  predict: the last snapshot was not read, so prices the cache may have lost are not looked for:', why.message);
+  const done = new Set(); let failed = null;
+  for (const [i, s] of list.entries()) {
+    if (!list.slice(0, i + 1).some(short)) continue;   // (one before it that did not give all it counts: the rest can be in this one)
+    const was = has(s.at), todo = norms.filter((n) => n.t <= s.at && needsPrice(n, preds[n.id])), files = Array.from(new Set(todo.map((n) => lc(n.id).slice(2, 4)))), slips = dict();
+    const got = await U.pLimit(files.map((f) => () => s.read('slips/' + f + '.json')), 4); let count = 0, prices = 0;
+    for (const r of got) if (r.ok && r.value) Object.assign(slips, r.value.slips);
+    for (const n of todo) {
+      const known = cachedPrices(n, preds[n.id]) || [], old = slipPrices(n, slips[lc(n.id)]); if (!old) continue;
+      const p = old.map((v, i) => (known[i] != null ? known[i] : v)), more = p.filter((v, i) => v != null && known[i] == null).length; if (!more) continue;
+      preds[n.id] = { p, ids: n.picks.map((k) => k.id), at: Date.now() }; done.add(n.id); count++; prices += more;
+    }
+    const left = s.priced - has(s.at), bad = got.filter((r) => !r.ok);
+    console.log(`  predict: the price cache had all prices of ${was} predictions, the snapshot of ${new Date(s.built).toISOString().slice(0, 16)}Z (${s.where}) of ${s.priced}: ${prices} prices of ${count} predictions taken from it` + (left > 0 ? `, ${left} predictions still without` : ''));
+    if (bad.length) failed = { s, text: `${bad.length} of ${files.length} files with prices the cache lacks were not read (${bad[0].error.message})` };
+  }
+  if (done.size) updateCache({ preds });
+  if (failed && short(failed.s)) throw new Error(failed.text + ': no snapshot this time, it would replace their only copy');
+  return done.size;
+}
 /** Each prediction's prices at its bet (P.applyAtBet), from the cache or their source; { polymarket, kalshi }: why that
  *  source gave none, if so (both null: all is well). */
 export async function attachPricesAtBet(norms, apiOrder, { kalshiMs = KALSHI_MS, links = LINKS_PER_RUN } = {}) {
@@ -251,7 +314,8 @@ export async function attachPricesAtBet(norms, apiOrder, { kalshiMs = KALSHI_MS,
   // a question Gamma does not have mirrors a market of Kalshi's: its ticker is in the question's source link (k; no: the
   // question's YES is that market's NO), and says which match it is on
   const why = { polymarket: null, kalshi: null };
-  const noTok = Array.from(new Set(todo.flatMap((n) => n.picks.map((k) => k.id)))).filter((id) => { const t = cache.tokens[id]; return t && !t.yes && t.k === undefined; }).slice(0, links);
+  // (the bets still without a price first; one whose price came from the last snapshot needs its match too)
+  const noTok = Array.from(new Set(todo.concat(norms).flatMap((n) => n.picks.map((k) => k.id)))).filter((id) => { const t = cache.tokens[id]; return t && !t.yes && t.k === undefined; }).slice(0, links);
   try {
     for (let i = 0; i < noTok.length; i += 25) {
       const pg = await P.conditions({ conditionIds: noTok.slice(i, i + 25), first: 25 });
@@ -444,7 +508,7 @@ async function attachRedemptions(norms, trades) {
   const want = Array.from(B.redemptions(args0).open).map((token) => { const f = first[byTok[token].split('|')[0]]; return { token, tx: f ? f.tx : null }; });
   const r = await B.readBurns({ rpc: rpcBatch, state, want, head, cap: BURN_CAP, batch: 10, pause: 300, sleep, log: (s) => console.warn(s) });
   // 'burns' was the whole-wallet reader's progress, never advanced: replaced
-  { const cur = readCache(); cur.burnRead = state; delete cur.burns; writeAtomic(cacheFile, JSON.stringify(cur)); }
+  updateCache({ burnRead: state, burns: undefined });
   const { rd } = B.redemptions(args0);
   const found = Object.values(rd).reduce((a, x) => a + Object.keys(x).length, 0);
   const blind = Object.values(held).reduce((a, h) => a + Object.keys(h).filter((k) => !tokOf[k]).length, 0);
@@ -1211,8 +1275,11 @@ async function buildPredict() {
   if (taken.length) P.markTokenClaims(norms.map((n) => Object.assign({}, n)).concat(taken));
   // each prediction's legs in the API's order as read (P.norm sorts them): what prices kept by position were stored in
   const apiOrder = new Map(raw.map((x) => [x && x.predictionId, ((x && x.pickConfig && x.pickConfig.picks) || []).map((k) => k.conditionId)]));
+  // (a cache that lost its prices lost the questions' Kalshi markets too: all are looked up now, not some a build, as a combo
+  // whose match is not known is in neither vig figure)
+  const restored = await restorePrices(norms);
   try {
-    const why = await attachPricesAtBet(norms, apiOrder);
+    const why = await attachPricesAtBet(norms, apiOrder, restored ? { links: Infinity } : {});
     if (why.polymarket) lost('prices', why.polymarket, 'Polymarket gave no prices at the bets, their vig will be missing');
     if (why.kalshi) lost('kalshi-prices', why.kalshi, 'Kalshi gave no prices at the bets, their vig will be missing');
   } catch (e) { lost('prices', e, 'price-at-bet lookup failed, vig will be missing for new predictions'); }
@@ -1460,8 +1527,9 @@ async function buildPredict() {
 export const withLimit = (impl, ms = 60000) => (url, opts) => impl(url, opts && opts.signal ? opts : Object.assign({}, opts, { signal: AbortSignal.timeout(ms) }));
 /** How long a whole Predict build may take. One takes a minute or two, the day's full read about five, and one is started
  *  every 30 minutes (none while another runs): a hung one costs two starts at most, and a day on which the API answers ten
- *  times slower still gets its snapshots. Without any cached price (a first build, or a lost cache) every prediction is
- *  priced anew, which can take most of an hour, and the prices are kept only at the end */
+ *  times slower still gets its snapshots. Without any cached price (a first build, or a lost cache whose older prices come
+ *  from the last snapshot) every question's market is looked up and every other bet priced anew, which can take most of an
+ *  hour, and the prices are kept only at the end */
 export const PREDICT_MAX = 55 * 60000, PREDICT_MAX_COLD = 2 * 3600000;
 if (doPredict) {
   // one Predict build at a time on this machine: two would read and write the same caches. A lock file beside the price

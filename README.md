@@ -224,13 +224,13 @@ the files kept from the live site when a build fails, what the workflow's steps 
 `deploy-health`: what the health job counts as a problem and when it tells it; `timer`: the
 Cloudflare timer against a stand-in GitHub; `build-limits`: the time limits of the Predict build; `build-predict` and
 `build-perps`: whole builds against a stand-in exchange that lists too few predictions, refuses parts or leaves out a
-field; `bet-prices`: the source's price at a bet against stand-ins of Polymarket and Kalshi), and its per-fill core
+field; `bet-prices`: the source's price at a bet against stand-ins of Polymarket and Kalshi, and a lost price cache against a published snapshot), and its per-fill core
 (`tax-fills`, `tax-funding`): fills to positions at a close/open tie, the replay at average entry
 against the exchange's own per-fill realized PnL, every UTC day's disposals against the archive,
 the liquidation fill as a disposal of its own, the holding period in calendar dates (and Form 8949's
 Rev. Rul. 66-7 month-end reading), funding
 received and paid per settlement with the per-day fallback, what is charged and not yet settled,
-mPerp position fees split hour by hour, both readings of funding and position fees, the
+mPerp position fees split hour by hour and, between a position's fills of one day, by what was charged, both readings of funding and position fees, the
 Disposals and Funding settlements files, and the event loader (reading to the end of the hour an India period
 ends in, which the ledger counts whole; a position that went on after a past period read from its own fills only where
 its replay is a guess or a day is off, no further than the period; `load.span` not reading again what another read of the tab covers, done
@@ -727,7 +727,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     more requests on 428, for one of them, and 12 days that were off by $25.73 in all add up; ordinary accounts need
     none). Then the daily ledger before the period when an mPerp position opened before it, and the hourly ledger only of the UTC
     days on which two or more positions of one mPerp pool were filled. Last, for the holdings at the period's start and
-    end, the position fees charged since the last fill of the mPerp positions open there. Kept for the tab (`MD.tax.cache`): a range
+    end, the position fees charged since the last fill of the mPerp positions open there, and before that those charged
+    between two fills of an mPerp position on one UTC day. Kept for the tab (`MD.tax.cache`): a range
     whose last hour ended more than 5 minutes ago is reused, one still running is extended with what happened since.
     Every export that needs it waits on the same load, with its button's spinner. If it is cancelled or fails, the
     ledger figures stay, the parts that need it say so, funding falls back to each day's net, and **Load again**
@@ -761,15 +762,25 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     funding; a day that does not add up (unreadable or missing charges) falls back to its own net and the page says
     `n days netted per day: settlement detail unavailable`. Two lines for information, in no total: funding charged
     in the period, and the part of it settled after it (or not yet). mPerp **position fees**: each bucket's residual
-    in an mPerp pool goes to that pool's fills in it, by notional. The days on which two positions of a pool were filled,
+    in an mPerp pool goes to that pool's fills in it. The days on which two positions of a pool were filled,
     and those the period's end, a month's start or the first position's opening cuts, are read hour by hour, so what was
     settled after the period is not in it. Where two positions still share an hour (a flip closes one and opens the next
     within seconds), the exchange's own total per position (`positionFeeAccruedUsd`) tells their parts apart, and without
     one the hour is the position's that was open when it began. Each position's sum is then that total (29 positions of 6
-    accounts checked); which of its fills on one day settled how much is not known, hence by notional. **Both readings, side by side**, neither marked as the one that applies:
-    funding and position fees as separate items on their settlement dates (the tiles, the results table, the funding
-    settlements file), or inside each disposal's result (those settled since the position opened, shared by quantity
-    closed: the *Net, inside* columns).
+    accounts checked). On one day each fill settles what was charged since the position's fill before it: the exchange
+    charges once a quarter hour, 0.07 to 1.5 s after it, so between two fills with a quarter hour between them, or up to
+    a minute before the earlier one, the archive's list of charges is read (`load.dayFees`: 5 hours a request, at most
+    120 requests, the newest days first; once more if it was read within five minutes of its end, as a charge is listed
+    up to two minutes late), and the day's first fill settled the rest. The whole lives of 56 accounts with position
+    fees take 166 requests, 97 of them one account's (0x2f46…, 32 days since September). Every fill of 15 of them,
+    checked against all their charges, then has what it settled; shares by notional had $334 of $2,015 at the wrong fill
+    (0x4dde…, 12 Dec 2026: 2.35, 1.17, 1.17 and 2.35 for 1.73, 0.55, 0 and 4.77). A day whose list was not read, or does
+    not fit its fee, is shared by notional: the page says so, and the methodology on how many days. No total of the fees
+    per position, day or period goes by it; the period's net *inside* does, by cents, where a position closed in parts
+    crosses its edge. **Both readings, side by side**,
+    neither marked as the one that applies: funding and position fees as separate items on their settlement dates (the
+    tiles, the results table, the funding settlements file), or inside each disposal's result (those settled since the
+    position opened, shared by quantity closed: the *Net, inside* columns).
   * *Results, costs and transfers* (`summary.js` `byType`) – each line with a **Type** that says what it is (trading
     result, funding, fee, transfer), never how it is taxed: trading gains and losses, realized PnL outside the
     disposals (only when there is any), funding received and paid, trading fees, position fees, withdrawal and
@@ -827,8 +838,9 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
     total; which winning tokens the wallet still holds comes from the API, and a payout the file does not date yet from
     the wallet's own transfers (`viewPredict.payouts`). What the record lacks is said wherever it counts, on the cards, in
     the methodology and in each file it touches, whose name then ends in `-INCOMPLETE` (`PR.gaps`): a record cut short, a
-    snapshot from before the period's end, a Predict wallet that could not be looked up, an address with predictions of
-    its own beside its Predict wallet's, payouts without a date of their own and results without a known claim (whatever
+    snapshot from before the period's end, a Predict wallet that could not be looked up or whose record could not be read
+    (the address's own predictions are shown then), an address with predictions of
+    its own beside its Predict wallet's or one whose own record could not be read, payouts without a date of their own and results without a known claim (whatever
     goes by the claim; under the other bases that is the record and the list of what is not claimed) and transfers that
     were not read (the USDe lots).
     * **Both sides.** Every prediction the wallet is part of counts from its own side (a bet against itself is left
@@ -881,9 +893,12 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       0x79cb…, a maker with 5,690 predictions, +$14,465.09 from its compact rows.
     * **Big makers**: a wallet file keeps the newest 600 predictions (and older ones on pick configurations it
       traded, and every older one still open); its `rows` hold one compact row for every prediction, so the period
-      figures stay whole, and only the per-prediction record is limited to the loaded predictions (said in an amber
-      note and in that file, whose name then ends in `-INCOMPLETE`). Without rows the figures are incomplete, said on
-      the card and in every Predict file.
+      figures stay whole, and only the per-prediction record is limited to the loaded predictions. Where one of the
+      period is not among them (`PR.unlisted`: placed, decided, resolved or claimed in it, or open at its end; of several
+      alike in second, side and stake the one whose dates no loaded one has) an amber note and that file say how many,
+      and its name ends in `-INCOMPLETE`; a period whose predictions are all loaded has a whole record and no note.
+      Without rows the figures are incomplete, said on the card and in every Predict file.
+      Live, the second in which the API's newest 1,000 end is the file's too: that list can stop in the middle of it.
   * *USDe lots* (`lots.js`, card `view-lots.js`; on request, after the Predict card) – perps balances are
     MeridianUSD, which the exchange mints 1:1 when USDe is deposited and burns when it is withdrawn; Predict settles
     in USDe. If the reader's rules treat USDe as a cryptoasset rather than money, spending it can itself give a gain
@@ -1676,7 +1691,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       bets with a price from the minute before, one in 20 was 6 points off or more by the sample
       alone, 1.5 with this rule, which leaves one in eight without a price). Without a sample in
       the 6 hours before, the first of the 6 hours after. Older than that there is no price to be had
-      any more: **the price cache is the only copy of those before late October 2026, so keep it.**
+      any more: **the price cache and the published files made from it are the only copies of those
+      before late October 2026, so keep it.**
     - *Kalshi* (`kalshiAt`), whose markets most questions mirror since 2026-10-13: the middle of the
       best bid and ask of YES at the end of the last one-minute candle that ended at or before the
       bet (its public candles, 100 markets a request, no key; hourly ones over the week before for
@@ -1692,7 +1708,25 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       again in the next build; what a source answered it does not have is not (a market Kalshi does
       not have, once the bet is a week old). The cache is written
       whole beside itself and swapped in (`writeAtomic`), so a crash never leaves half a file, and
-      a lock beside it keeps a second build on the same machine from running at the same time.
+      a lock beside it keeps a second build on the same machine from running at the same time. One
+      that cannot be read, or that would lose prices, stays beside the new one, with the time in
+      its name (`updateCache`).
+    - *A lost cache* (a new machine, a broken file, an older copy) gets its prices back from the
+      last published snapshot (`restorePrices`): `slips/` has every prediction's legs with their
+      prices, to the cache's own four decimals (checked on 2026-12-25 on two whole snapshots: 14,727 and 15,335
+      predictions, every fair price the same to the last digit; and with a whole build after the cache was deleted:
+      14 minutes, all 42,092 prices back). Each build counts the predictions its cache has
+      all prices of the way the snapshot counts its own (`vigCoverage` in `predict-status.json`: those placed before
+      its build began, `builtAt` less `durationMs`, self-matches left out), so one lost price is enough to show;
+      with fewer it reads the files of the predictions that lack one, puts in what the cache does not know, and says
+      in the log how many. The published snapshot and this machine's copy of it in `data/` both count, the one with
+      more prices first: a copy that was cut off while it was written gives what can be read of it,
+      the other one the rest. If a published file cannot be read, or the published status while
+      prices are missing, the build stops without a snapshot, because that would replace the only
+      copy. So a price taken out of the cache by hand comes back while the published files show it.
+      The rest of the cache is read again from its sources in the same build, the Kalshi markets of
+      all questions too: a combo whose match is not known is in neither vig figure, so while only a
+      part of them was looked up the average vig read 3.06 % for 3.33 %.
 
     Combos multiply the legs, so combos with legs on the same match or
     asset (correlated: the product understates fair for legs that go together and overstates it
@@ -1794,6 +1828,10 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
       other side the wallet also bought (the matched amount is booked when both are held).
     - A wallet that only trades tokens shows what it *Traded* on the secondary market instead of a
       $0 Volume, and has no share card of its own (its flex card links the site).
+    - Where the Predict API answers but cannot give one wallet's history (on 2026-12-24 *Internal server error* for the
+      largest market maker, after 9 seconds), the page shows the wallet's published file with its time
+      and says so (`loadBettor`: `refused`), as where the API is out of reach. Without a file it
+      shows the API's error.
   **How the Predict data gets there.** The Predict API refuses datacenter IPs (GitHub's
   runners get 403) and answers browsers only from an allowlist of origins (Meridian's and
   Sapience's domains, localhost), which this site is not on, so a Mac mini on a home connection
@@ -1834,8 +1872,8 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
   - **Time limits:** a request gets a minute (20 seconds a try at Polymarket and Kalshi), and one of
     those two that let every try of a request run out is not asked again in that build: its parts are
     left out and named in `health.failed`. The build as a whole stops after 55 minutes
-    (`--max-min <n>` for another limit; two hours without a price cache, when every prediction is
-    priced anew), so a source that hangs costs two snapshots at most.
+    (`--max-min <n>` for another limit; two hours without a price cache, when every question's market is
+    looked up anew), so a source that hangs costs two snapshots at most.
   - **What the builder will not publish:** a list of trades shorter than the API's count (a sale
     missing books wrong PnL for everyone who traded), and any GraphQL answer that came back with
     errors beside its data (`P.strict`: asked twice more, then the build fails). What it can do

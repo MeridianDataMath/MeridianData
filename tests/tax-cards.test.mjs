@@ -84,6 +84,18 @@ test('live: a win is dated by its payout, from the wallet\'s file or else from i
   } finally { for (const k of Object.keys(was)) P[k] = was[k]; }
 });
 
+test('live: a prediction placed in the second where the exchange\'s list ends, but not on it any more, is in the report all the same', async () => {
+  // three, the two older ones placed in one second; the list ends between them, the file has a row for each
+  const list = [won('c1', 10, 15, 3), won('c2', 20, 30, 4), won('c3', 5, 7, 5)]; list[0].createdAt = new Date(aug(1, 5)).toISOString();
+  const file = { builtAt: aug(30), predictions: [JSON.parse(JSON.stringify(P.slim(P.norm(list[0]), { stx: true })))], trades: [], rows: P.taxRows(list.map(P.norm), PW, () => false), rowsFmt: P.ROWS_FMT, truncated: true, total: 3, newest: 1 };
+  const was = {}, stub = { live: async () => true, account: async () => ({ history: [] }), predictionsOf: async () => Object.assign(list.slice(0, 2), { truncated: true, total: 3 }), claimableOf: async () => [], snapshotFile: async () => file, gql: async () => { throw new Error('busy'); }, wallets: { predictAddress: async () => ({ address: PW, via: PW }) } };
+  for (const k of Object.keys(stub)) { was[k] = P[k]; P[k] = stub[k]; }
+  try {
+    const { prep } = await T.viewPredict.load(ADDR); assert.deepEqual(prep.items.map((it) => it.stakeW).sort((a, b) => a - b), [5, 10, 20]);
+    assert.deepEqual(PR.unlisted(prep, { start: aug(1), end: aug(20), tz: 'UTC' }).map((it) => it.stakeW), [5], 'and the record says that it cannot list it');
+  } finally { Object.assign(P, was); }
+});
+
 test('a payout without a date of its own marks what goes by the claim under every basis: the figures only when claimed, the record and what is not claimed always', async () => {
   const was = {}, stub = { live: async () => false, wallets: { predictAddress: async () => ({ address: PW, via: PW }) }, snapshotFile: async () => ({ builtAt: aug(30), predictions: [won('w1', 10, 15, 3), won('w2', 20, 30, null)].map((x) => JSON.parse(JSON.stringify(P.slim(Object.assign(P.norm(x), x.settled ? {} : { toClaim: true }), { stx: true })))), trades: [] }) };
   for (const k of Object.keys(stub)) { was[k] = P[k]; P[k] = stub[k]; }
@@ -97,6 +109,41 @@ test('a payout without a date of its own marks what goes by the claim under ever
       for (const id of ['predict-daily', 'predict-koinly']) if (all) assert.match(marked[id], dated, id); else assert.equal(marked[id], '', mode + ' ' + id);
       el.remove();
     }
+  } finally { for (const k of Object.keys(was)) P[k] = was[k]; }
+});
+
+test('a wallet with more predictions than its file keeps in full: the card and the record speak of a gap only where the period has one', async () => {
+  const early = P.norm(won('w0', 5, 5, 3)), late = P.norm(won('w1', 10, 15, 3)); for (const n of [early, late]) n.paid = { t: n.settledAt, tx: n.stx };
+  const back = 40 * DAY; early.t -= back; early.settledAt -= back; early.paid.t -= back; for (const k of early.picks) { k.settledAt -= back; k.endTime -= back; }
+  const file = JSON.parse(JSON.stringify({ builtAt: aug(30), truncated: true, total: 2, newest: 1, predictions: [P.slim(late, { stx: true })], rows: P.taxRows([late, early], PW, () => false), rowsFmt: P.ROWS_FMT, trades: [] }));
+  const was = {}, stub = { live: async () => false, wallets: { predictAddress: async () => ({ address: PW, via: PW }) }, snapshotFile: async () => file }; for (const k of Object.keys(stub)) { was[k] = P[k]; P[k] = stub[k]; }
+  try {
+    for (const [from, lacks] of [[aug(1), 0], [aug(1) - 30 * DAY, 0], [aug(1) - 60 * DAY, 1]]) {
+      const el = tab.document.createElement('div'); tab.document.body.appendChild(el); let c = null;
+      await T.viewPredict.render(el, { addr: ADDR, period: { start: from, end: aug(20), tz: 'UTC', preset: 'cal' }, fname: (k) => k + '.csv', money: T.fx.money(null, 'UTC'), pnlEl: (x) => String(x), mode: 'claim', signal: new AbortController().signal, onDraw: (x) => { c = x; } });
+      const record = T.exports.build('predict-record', c); assert.equal(record.rows.length, 1); assert.equal(c.fig.won, 1 + lacks, 'the figures have every one');
+      if (lacks) { assert.match(el.textContent, /the per-prediction export lacks 1 of this period\./); assert.deepEqual(record.warnings, ['This file lists the newest 1 of the wallet\'s 2 predictions only: 1 more of this period is in the period totals, not listed here.']); }
+      else { assert.doesNotMatch(el.textContent, /in full/); assert.deepEqual(record.warnings, []); }
+      el.remove();
+    }
+  } finally { for (const k of Object.keys(was)) P[k] = was[k]; }
+});
+
+test('an address with predictions of its own whose Predict wallet could not be read, or the other way round: the card, its files and the methodology say what is missing', async () => {
+  const was = {}, stub = { live: async () => false, snapshotFile: async () => ({ builtAt: aug(30), predictions: [won('w1', 10, 15, 3)].map((x) => { const n = P.norm(x); n.paid = { t: aug(5), tx: '0xpay' }; return JSON.parse(JSON.stringify(P.slim(n, { stx: true }))); }), trades: [] }) };
+  for (const k of Object.keys(stub).concat('wallets')) was[k] = P[k]; Object.assign(P, stub);
+  const show = async (pw) => {
+    P.wallets = { predictAddress: async () => pw }; const el = tab.document.createElement('div'); tab.document.body.appendChild(el); let c = null, D = null;
+    await T.viewPredict.render(el, { addr: PW, period: { start: aug(1), end: aug(20), tz: 'UTC', preset: 'cal' }, fname: (k) => k + '.csv', money: T.fx.money(null, 'UTC'), pnlEl: (x) => String(x), mode: 'claim', signal: new AbortController().signal, onData: (x) => { D = x; }, onDraw: (x) => { c = x; } });
+    const text = el.textContent; el.remove(); return { text, files: ['predict-daily', 'predict-record', 'predict-koinly'].map((id) => T.exports.build(id, c)), gaps: PR.gaps(D.prep, { pw: D.pw, period: c.period, claims: true }) };
+  };
+  try {
+    const unread = new Error('HTTP 503'), other = '0x' + 'd4'.repeat(20);
+    for (const [pw, card, words] of [[{ address: PW, wallet: other, via: null, active: true, also: null, unread }, /The record of this address's Predict wallet could not be read just now: these are only the predictions placed from the address itself\. Reload to try again/, 'the record of this address\'s Predict wallet could not be read: only predictions placed from the address itself are in'],
+      [{ address: PW, wallet: PW, via: PW, active: true, also: null, alsoUnread: unread }, /whether the address itself has predictions of its own too could not be read: any are not in these figures/, 'whether the address itself has Meridian Predict predictions of its own, beside those of its Predict wallet, could not be read: any it has are not in these figures']]) {
+      const x = await show(pw); assert.match(x.text, card); assert.ok(!x.text.includes(other.slice(0, 6))); assert.deepEqual(x.gaps, [words]); for (const f of x.files) assert.deepEqual(f.warnings, [words], f.name);
+    }
+    const ok = await show({ address: PW, wallet: PW, via: PW, active: true, also: null }); assert.deepEqual(ok.gaps, []); assert.doesNotMatch(ok.text, /could not be read/); for (const f of ok.files) assert.deepEqual(f.warnings, []);
   } finally { for (const k of Object.keys(was)) P[k] = was[k]; }
 });
 
@@ -127,6 +174,20 @@ test('the holdings: position fees that could not be read at a past instant are n
   const ok = await show(new Map([[P.start, one(0)], [P.end, one(12.5)]])); assert.match(ok.text, /Position fees accrued, not settled \(mPerps\)\$0\.00\$12\.50/); assert.deepEqual(ok.warnings, []); assert.doesNotMatch(ok.text, /could not be read \(/); assert.equal(ok.text.split('net of unsettled funding and position fees').length, 3, 'the row and the change in equity say what is taken off');
   const bad = await show(new Map([[P.start, one(0)], [P.end, { error: 'HTTP 503' }]])), words = 'the mPerp position fees charged and not settled at the period end could not be read (HTTP 503): the equity net of unsettled funding there is before them';
   assert.match(bad.text, /Position fees accrued, not settled \(mPerps\)\$0\.00could not be read/); assert.ok(bad.text.includes('T' + words.slice(1) + '.')); assert.deepEqual(bad.warnings, [words]); assert.deepEqual(bad.file.warnings, [words]); assert.doesNotMatch(bad.text, /funding and position fees/);
+});
+
+test('no Predict record found, and the address\'s own could not be read: the holdings, the USDe lots and their files say that it is not known', async () => {
+  const unread = new Error('HTTP 503'), words = 'whether the address itself has Meridian Predict predictions of its own, beside those of its Predict wallet, could not be read: any it has are not in these figures';
+  const P = { start: Date.UTC(2026, 8, 1), end, tz: 'UTC', preset: 'cal', startText: 'a', endText: 'b' }, holdings = async (D) => {
+    const el = tab.document.createElement('div'); tab.document.body.appendChild(el);
+    const v = T.viewHoldings.render(el, { addr: ADDR, sid: null, ref: d.ref, period: P, money: T.fx.money(null, 'UTC'), fname: (k) => k + '.csv', now: end + DAY, led: null, positions: [], upnl: null, predict: () => D, signal: new AbortController().signal, methodology: null });
+    await settle(); el.remove(); return [v.warnings(), (await v.fileParts()).file.warnings];
+  };
+  for (const [pw, want] of [[{ address: PW, wallet: PW, via: PW, active: null, also: null, unread, alsoUnread: unread }, [words]], [{ address: PW, wallet: PW, via: PW, active: false, also: null }, []]]) {
+    const D = { missing: true, live: false, pw }, c = await card({ predict: D });
+    for (const w of [c.warnings, c.file.warnings, c.completeness, ...await holdings(D)]) assert.deepEqual(w, want);
+    assert.equal(/Incomplete: whether the address itself/.test(c.text), want.length > 0);
+  }
 });
 
 test('a wallet with other subaccounts, and an address with predictions beside its Predict wallet\'s: said on the card and in the files', async () => {

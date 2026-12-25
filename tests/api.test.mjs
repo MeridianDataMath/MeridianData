@@ -97,14 +97,17 @@ test('a 429 waits what Retry-After asks (1 to 10 s, 3 s when it says nothing); a
 });
 
 test("the caller's abort ends a 429's wait at once (the snapshot build's deadline does not wait out a minute)", () => withClock(async (pass) => {
-  const f0 = globalThis.fetch, w0 = A.RETRY_WAIT_MAX_MS; let asked = 0, ended = null;
+  const f0 = globalThis.fetch, s0 = U.sleep, w0 = A.RETRY_WAIT_MAX_MS; let asked = 0, ended = null, pause = null;
   globalThis.fetch = async () => { asked++; return answer(429, null, { 'retry-after': '30' }); };
+  // A.get lets its reader go at the abort whatever the wait does, so the wait itself is watched: one that runs on keeps the build's process up
+  U.sleep = (ms, signal) => { const p = s0(ms, signal); pause = ms; p.then(() => { pause = 'over'; }, (e) => { pause = e.name; }); return p; };
   A.RETRY_WAIT_MAX_MS = 60000;
   try {
     const ctl = new AbortController(); A.get('https://api.test/wait', { signal: ctl.signal, ttl: 0 }).catch((e) => { ended = e; });
-    await pass(29000); assert.equal(asked, 1); assert.equal(ended, null, 'in the 30 s wait');
-    ctl.abort(); await pass(0); assert.equal(ended && ended.name, 'AbortError', 'ended at the abort, not after the 30 s wait');
-  } finally { globalThis.fetch = f0; A.RETRY_WAIT_MAX_MS = w0; }
+    await pass(29000); assert.equal(asked, 1); assert.equal(ended, null, 'in the 30 s wait'); assert.equal(pause, 30000);
+    ctl.abort(); await pass(0); assert.equal(ended && ended.name, 'AbortError', 'ended at the abort, not after the 30 s wait'); assert.equal(pause, 'AbortError', 'and the wait with it');
+    await pass(60000); assert.equal(asked, 1, 'nothing is asked again');
+  } finally { globalThis.fetch = f0; U.sleep = s0; A.RETRY_WAIT_MAX_MS = w0; }
   // and a pause given no signal still just waits
   let over = false; U.sleep(20).then(() => { over = true; }); await pass(19); assert.equal(over, false); await pass(1); assert.equal(over, true);
 }));

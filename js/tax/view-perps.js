@@ -22,7 +22,7 @@
    * classExtras() ({predict: {prep, mode} | null, lots: {runs, method, scope} | null}: the other sections of Gains and
    * losses by class), zip() and importNotes() (the page's ZIP of everything and the tax-tool import notes)}.
    * Returns {cards (in page order), start(), summaryPerps(), files(), toolFiles(), warnings(), refreshClasses(),
-   * rateBasis()}: start draws the chart and loads the per-fill detail, or offers to when it is big (call it once the
+   * rateBasis(), sharedFees()}: start draws the chart and loads the per-fill detail, or offers to when it is big (call it once the
    * cards are in the page); summaryPerps, files and toolFiles wait for the detail (or its failure, and start it when it
    * waited to be asked for) and give the summary's perps part, every perps
    * file built, and the perps tax-tool files built; rateBasis says how the perps figures convert to the report currency
@@ -143,6 +143,7 @@
       }
       // (by the ledger's days, as the files say it: an hour's fee without a fill can be from before a period that starts inside that hour)
       if (D.fees.bad.length) out.push(amber(`Position fees of ${plural(D.fees.bad.length, 'UTC day')} could not be matched to the fills of their pool, so the position fees inside those disposals are incomplete; the Fees figures above come from the ledger and are complete.`));
+      if (D.fees.shared.length) out.push(amber(`Position fees of ${plural(D.fees.shared.length, 'UTC day')} are shared among a position's fills of that day by notional, as the exchange's list of the charges was not read or does not fit that day's fee; the fees of each position, day and period in all are not affected.`));
       if (D.funding.fig.fallback.length) out.push(amber(`${plural(D.funding.fig.fallback.length, 'day')} netted per day: settlement detail unavailable (${D.funding.S ? 'the settlements found do not add up to the exchange\'s ledger' : 'the hourly funding charges could not be read'}), so received and paid there are that day's net.`));
       if (w.length) out.push(amber('Incomplete trade detail: ' + w.join('; ') + '. The ledger figures above are complete; the per-disposal tables and exports are marked.'));
       U.replace(checksEl, ...out);
@@ -480,6 +481,8 @@
       refreshClasses: () => renderClasses(),
       /** how the perps figures are converted to the report currency, for the Rate rule (null in USD) */
       rateBasis: () => (rates ? EX.DISPOSAL_RATE_TEXT + '; ' + T.ledger.basisText(led) : null),
+      /** the UTC days of the period with a position fee shared by notional (T.funding.posFees), for the methodology; null before the trade detail */
+      sharedFees: () => (D ? D.fees.shared.length : null),
     };
   };
 })();

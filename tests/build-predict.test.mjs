@@ -20,26 +20,30 @@ const node = (i, ago, settled) => {
   return { predictionId: hex(i + 1, 64), createdAt: at(ago), settledAt: settled ? at(ago - 600) : null, settled, result, predictor: hex(4096 + (i % 7), 40), counterparty: hex(8192, 40), predictorCollateral: '1' + WEI, counterpartyCollateral: '1' + WEI,
     pickConfig: { pickConfigId: hex(i + 9, 64), resolved: settled, result, endsAt: null, picks: [{ conditionId: id, predictedOutcome: 'YES', condition: { conditionId: id, question: 'Question ' + i, endTime: NOW + 86400, settled, resolvedToYes: false, estimatedPrice: 0.5, category: { name: 'Sports', slug: 'sports' }, tags: [] } }] } };
 };
-/** The build over these predictions, of which the exchange counts `extra` more than it lists */
-function build(nodes, extra) {
+/** The build over these predictions, of which the exchange counts `extra` more than it lists; site: the published files
+ *  (none: a first build), code: how the build is to end, cache: the price cache it finds (text), kalshi: every question is
+ *  one of Kalshi's, as the exchange's list says */
+function build(nodes, extra, { site = {}, code = 0, cache = null, kalshi = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-predict-')), at = (f) => path.join(dir, f), json = (f) => JSON.parse(fs.readFileSync(at(f), 'utf8'));
-  fs.writeFileSync(at('world.json'), JSON.stringify({ nodes, total: nodes.length + extra }));
+  fs.writeFileSync(at('world.json'), JSON.stringify({ nodes, total: nodes.length + extra, site, kalshi })); if (cache) { fs.mkdirSync(at('cache')); fs.writeFileSync(at('cache/prices.json'), cache); }
   fs.writeFileSync(at('stub.mjs'), `import fs from 'node:fs';
     const w = JSON.parse(fs.readFileSync(${JSON.stringify(at('world.json'))}, 'utf8')), wait = globalThis.setTimeout, asked = {}, windows = new Set(), none = { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
     globalThis.setTimeout = (f, ms, ...a) => wait(f, ms > 300000 ? ms : 0, ...a);   // (the build's own end stays)
     const say = (data) => new Response(JSON.stringify({ data }), { headers: { 'content-type': 'application/json' } });
     globalThis.fetch = async (url, opts) => {
       const { query = '', variables: v = {} } = opts && typeof opts.body === 'string' ? JSON.parse(opts.body) : {}, kind = (query.match(/^query (\\w+)/) || [0, new URL(url).host])[1]; asked[kind] = (asked[kind] || 0) + 1;
+      if (kind === 'meridian.thedatahub.xyz') { const f = w.site[new URL(url).pathname.slice(6)]; return new Response(JSON.stringify(f || ''), { status: f === 503 ? 503 : f ? 200 : 404 }); }
       if (kind === 'C') return say({ predictions: { totalCount: v.filter ? 0 : w.total } });
       if (kind === 'Preds') { const c = v.filter.createdAt; windows.add(c.gte); const nodes = w.nodes.filter((n) => { const t = Date.parse(n.createdAt) / 1000; return t >= c.gte && t <= c.lte; }); return say({ predictions: Object.assign({}, none, { totalCount: nodes.length, nodes }) }); }
-      if (kind.startsWith('gamma')) return new Response(JSON.stringify(new URL(url).searchParams.getAll('condition_ids').filter((id) => parseInt(id.slice(-4), 16) % 2).map((conditionId) => ({ conditionId, clobTokenIds: '["7"]' }))));
+      if (kind.startsWith('gamma')) return new Response(JSON.stringify(new URL(url).searchParams.getAll('condition_ids').filter((id) => !w.kalshi && parseInt(id.slice(-4), 16) % 2).map((conditionId) => ({ conditionId, clobTokenIds: '["7"]' }))));
+      if (w.kalshi && v.filter && v.filter.conditionIds) return say({ conditions: Object.assign({}, none, { nodes: v.filter.conditionIds.map((id) => ({ conditionId: id, similarMarket: { markets: ['https://kalshi.example/x?op_market_ticker=kxa-26sep25aa' + id.slice(-5) + '-x&op_order_side=yes'] } })) }) });
       const list = query.match(/\\b(trades|secondaryTrades)\\(/); if (list) return say({ [list[1]]: none });
       return new Response('{"errors":[{"message":"refused"}]}', { status: 400 });
     };
     process.on('exit', () => fs.writeFileSync(${JSON.stringify(at('asked.json'))}, JSON.stringify(Object.assign(asked, { windows: windows.size }))));`);
   const r = spawnSync(process.execPath, ['--import', pathToFileURL(at('stub.mjs')).href, builder, '--predict', '--out', at('out'), '--cache', at('cache/prices.json')], { encoding: 'utf8', timeout: 60000 });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const got = { asked: json('asked.json'), status: json('out/predict-status.json'), snapshot: json('out/predict.json'), list: json('out/predict-questions.json').questionsWithOi };
+  assert.equal(r.status, code, r.stdout + r.stderr);
+  const got = { asked: json('asked.json'), status: json('out/predict-status.json'), snapshot: json('out/predict.json'), list: code ? null : json('out/predict-questions.json').questionsWithOi, slips: code ? null : json('out/slips/00.json'), cache: fs.existsSync(at('cache/prices.json')) ? fs.readFileSync(at('cache/prices.json'), 'utf8') : null };
   fs.rmSync(dir, { recursive: true, force: true }); return got;
 }
 
@@ -55,6 +59,21 @@ test('predictions the exchange counts and the build has not read: read once more
   // the question list: every question with money on it, and 1,000 of the settled ones, the newest settled first
   assert.equal(status.questionsLive, 1210); assert.equal(list.length, 2210); assert.equal(status.questions, 2210);
   assert.deepEqual(list.slice(1210).map((q) => q.q), settled.slice(0, 1000).map((n) => n.pickConfig.picks[0].condition.question)); assert.equal(status.recentFrom, Date.parse(settled[999].settledAt), 'how far back they reach');
+});
+
+test('a build without its price cache takes the prices from the published snapshot, and publishes nothing when it cannot read them there', () => {
+  const nodes = [node(1, 90 * 86400, true), node(2, 90 * 86400, true)], k = (i, p) => ({ k: [['Question ' + i, 1, 0.5, null, 'Sports', null, p]] });
+  const site = { 'predict-status.json': { builtAt: Date.now() - 600000, vigCoverage: 1 }, 'slips/00.json': { slips: { [nodes[0].predictionId]: k(1, 0.42), [nodes[1].predictionId]: k(2) } } };
+  const first = build(nodes, 0, { site }); assert.equal(first.status.vigCoverage, 1);
+  // the next build, with what the first left and published: the same price, and the site is asked for its status only
+  const next = build(nodes, 0, { site: { 'predict-status.json': first.status, 'slips/00.json': first.slips }, cache: first.cache }); assert.deepEqual([next.status.vigCoverage, next.asked['meridian.thedatahub.xyz']], [1, 1]); assert.equal(next.slips.slips[nodes[0].predictionId].k[0][6], 0.42);
+  assert.match(build(nodes, 0, { site: Object.assign({}, site, { 'slips/00.json': 503 }), code: 1 }).status.error, /would replace their only copy/);
+});
+
+test('with the prices of a lost cache come the Kalshi markets of all their questions, not of some a build', () => {
+  const nodes = Array.from({ length: 1100 }, (_, i) => node(i, 90 * 86400 + i * 60, true)), slips = Object.fromEntries(nodes.map((n, i) => [n.predictionId, { k: [['Question ' + i, 1, 0.5, null, 'Sports', null, 0.42]] }]));
+  const { coverage } = build(nodes, 0, { kalshi: true, site: { 'predict-status.json': { builtAt: Date.now() - 600000, vigCoverage: 1100 }, 'slips/00.json': { slips } } }).snapshot.agg.vig;
+  assert.deepEqual([coverage.withAtBet, coverage.kalshi], [1100, 1100]);
 });
 
 test('a few predictions short (some arrive while it reads): counted, but no part that failed, and nothing read again', () => {

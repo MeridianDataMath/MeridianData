@@ -78,6 +78,18 @@ test('a maker\'s page reads from the maker\'s side', async () => {
   }, MAKER);
 });
 
+test('the exchange answers but cannot give this wallet\'s history: its published file is shown, with its time and why; without a file its error is', async () => {
+  const broken = () => { live(); P.account = async () => { throw new Error('Internal server error'); }; }, said = /could not give this wallet's history just now, so this shows the published snapshot/;
+  broken(); await page(file(), (p) => { assert.equal(p.tile('Net PnL').v, U.fmtUsd(PNL, { sign: true, dp: 0 })); assert.equal(p.tile('Volume').v, '$190'); assert.match(p.text(), /4 predictions · snapshot 1h ago/); assert.match(p.text(), said); assert.doesNotMatch(p.text(), /not available from this domain/); });
+  // a market maker with more predictions than its file: the figures over all of them, from its row
+  const list = of(), row = json(P.aggregate(list, { trades: [] }).makers.find((r) => r.address === MAKER)); broken();
+  await page(file({ address: MAKER, truncated: true, total: 900, newest: 4, aggRow: { role: 'maker', row: Object.assign(row, { n: 900 }) }, claim: [] }, list), (p) => { assert.equal(p.tile('Maker PnL').v, U.fmtUsd(-PNL, { sign: true, dp: 0 })); assert.match(p.text(), /900 predictions · the tables show the newest 4/); assert.match(p.text(), said); }, MAKER);
+  // no file, or one that cannot be read either: the exchange's error, never "no activity"
+  for (const f of [{}, { ['bettors/' + ME + '.json']: new Error('HTTP 503') }]) { broken(); await page(f, (p) => { assert.match(p.text(), /Internal server error/); assert.doesNotMatch(p.text(), /No Meridian Predict activity/); }); }
+  // out of reach altogether, the page says that
+  await page(file(), (p) => { assert.match(p.text(), /not available from this domain/); assert.doesNotMatch(p.text(), said); });
+});
+
 test('what a wallet can claim says so where the balances were not read, instead of passing for the amount', async () => {
   await page(file({ claim: undefined }), (p) => { const t = p.tile('Unclaimed winnings'); assert.equal(t.v, '$60.00'); assert.equal(t.cls, 'muted'); assert.match(t.sub, /^1 won prediction not marked as claimed · an estimate: the balances to claim were not read/); assert.match(t.title, /tokens it bought are not among them/); assert.match(p.tile('Record').sub, /1 won, not marked as claimed/); });
   const claimed = OF.map(([id, o]) => [id, Object.assign({}, o, { claimed: true })]);
