@@ -30,7 +30,7 @@
    * from the events (T.ledger.recast), so the tiles, tables, summary and holdings agree with the disposals.
    */
   VP.render = function (ctx) {
-    const { sid, addr, ref, period, money, pnlEl, rates, cur, fname, positions, led } = ctx;
+    const { sid, addr, ref, period, money, pnlEl, rates, fname, positions, led } = ctx;
     const { mode, tz, start, end, label } = period;
     const TUI = T.ui, EX = T.exports, F = T.fills, FU = T.funding, S = T.summary;
     const { exBtn } = TUI;

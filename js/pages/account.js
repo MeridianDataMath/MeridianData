@@ -309,7 +309,7 @@
         h('span.subsel', h('span.wide-only', 'sub:'), subSel),
         h('a.btn.sm.ghost', { href: '#/tax?address=' + encodeURIComponent(addr) + '&sub=' + encodeURIComponent(sa.id), title: 'Tax center for this account' }, U.icon('receipt'), 'Tax'),
         h('a.btn.sm.ghost.explorer', { href: U.explorerAddr(addr), target: '_blank', rel: 'noopener', title: 'Robinhood Chain explorer' }, U.icon('external'), 'Explorer'),
-        // Share and Flex: icons only where the topbar is short of room (css .share), never hidden as Explorer is there
+        // Share and Flex keep their place where the topbar is short of room; Explorer goes there
         h('button.btn.sm.ghost.share', { 'aria-label': 'Share', title: 'Copy a share link: Discord, X, Telegram and the like show this account\'s card with its PnL', onclick: () => { U.copyText(A.shareUrl('a', addr), 'Share link copied · it shows a preview card'); } }, U.icon('copy'), h('span.lbl', 'Share')),
         h('button.btn.sm.ghost.share', { 'aria-label': 'Flex', title: 'Equity curve flex: this account\'s PnL card, to download, copy or post', onclick: () => openFlex(addr, sa, ref) }, U.icon('trophy'), h('span.lbl', 'Flex')),
         h('span.dim.small.nowrap.since', { title: since.title }, 'since ' + since.text));   // (a phone has it in the Overview's first card)

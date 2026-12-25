@@ -85,7 +85,7 @@
       sid = sa.id;
       const LB = MD.router.pages.leaderboard; let lbRow = null;
       try { const snap = LB && (await LB.loadRemote()); lbRow = snap && snap.rows ? snap.rows.find((r) => r.sid === sid) : null; } catch (_) {}
-      const sc = lbRow ? AN.copyScore(lbRow) : null;
+      const sc = lbRow && !AN.exchangeAccount(lbRow) && !AN.marketMaker(lbRow) ? AN.copyScore(lbRow) : null;   // (those two the list of leaders leaves out: a market maker read "copyability 88 · Copyable" here)
 
       const head = h('div.card', h('div.row.wrap', { style: { gap: '10px' } },
         UI.starBtn({ address: sa.account, subaccountId: sid }), MD.bellBtn({ sid, address: sa.account }), h('h2', U.shortAddr(sa.account, 6)), U.copyBtn(sa.account),
