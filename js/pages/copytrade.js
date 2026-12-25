@@ -217,7 +217,7 @@
         h('p', `Predict is copied by hand, one slip at a time: further down are open slips of bettors at least ${U.fmtUsd(MD.predict && MD.predict.IDEAS ? MD.predict.IDEAS.minPnl : 500, { dp: 0 })} in profit, the biggest winners first; each opens on Meridian Predict, where Add To Slip adds its picks to your slip.`)]),
         h('div.row.wrap', { style: { gap: '8px', marginTop: '4px' } }, LOCAL ? h('a.btn.primary.sm', { href: '#/copytrade/agent' }, 'Set up the copy agent') : null, LOCAL ? h('span.dim.small', 'simulate and paper-copy a leader first') : null, h('span.grow'),
           h('button.btn.sm', { type: 'button', onclick: () => { const a = U.$('#leader-alerts'); if (a) U.scrollTo(a); } }, U.icon('bell'), 'Leader alerts'),
-          ideas ? h('button.btn.sm', { type: 'button', onclick: () => U.scrollTo(ideas) }, U.icon('target'), 'Predict ideas') : null));
+          h('button.btn.sm', { type: 'button', onclick: () => U.scrollTo(ideas) }, U.icon('target'), 'Predict ideas')));
       const filterSeg = UI.seg([{ v: 'all', label: 'All traders' }, { v: 'scored', label: 'Scored' }, { v: 'copyable', label: 'Copyable' }], state.filter, (v) => { state.filter = v; state.page = 1; MD.router.setParams({ show: v === 'scored' ? null : v }, { silent: true }); render(); }, 'sm');
       const winSeg = UI.seg(WINDOWS, state.win, (v) => { state.win = v; MD.router.setParams({ window: v === 'all' ? null : v }, { silent: true }); render(); }, 'sm');
       winSeg.title = 'The window of the PnL and ROI columns (the score reads all-time figures)';
@@ -253,7 +253,7 @@
         // the PnL and ROI columns' window (a row without that window's figures counts as none)
         const win = (x) => x.r.stats[state.win] || null;
         // a leader with nothing to keep (no result per position) sorts under one whose result a copier's costs take in full
-        const val = (x, k) => { const s = x.r.stats.all, c = x.c || {}; switch (k) { case 'score': return x.sc ? x.sc.total : null; case 'edge': { const K = AN.copyKeep(x.c); return !K ? null : K.kept == null ? -1 : K.kept; } case 'pnl': return win(x) ? win(x).pnl : null; case 'roi': return win(x) ? win(x).roi : null; case 'winRate': return x.r.winRate; case 'closed': return c.closed != null ? c.closed : x.r.closedCount; case 'hold': return c.holdMed; case 'size': return c.notMed; case 'dd': return s.ddPct; case 'last': return c.lastAt; default: return null; } };
+        const val = (x, k) => { const s = x.r.stats.all, c = x.c || {}; switch (k) { case 'score': return x.sc ? x.sc.total : null; case 'edge': { const K = AN.copyKeep(x.c); return !K ? null : K.kept == null ? -1 : K.kept; } case 'pnl': return win(x) ? win(x).pnl : null; case 'roi': return win(x) ? win(x).roi : null; case 'winRate': return x.r.winRate; case 'closed': return c.closed != null ? c.closed : x.r.closedCount; case 'hold': return c.holdMed; case 'size': return c.notMed; case 'dd': return s.ddPct; default: return null; } };
         rows = U.sortBy(rows, (x) => val(x, state.sort.key), state.sort.desc);
         if (state.sort.key === 'score') rows = rows.slice().sort((a, b) => { const d = (b.sc ? b.sc.total : -1) - (a.sc ? a.sc.total : -1); return (state.sort.desc ? d : -d) || (b.r.stats.all.pnl - a.r.stats.all.pnl); });
         const onSort = (k) => { if (state.sort.key === k) state.sort.desc = !state.sort.desc; else state.sort = { key: k, desc: true }; state.page = 1; render(); };

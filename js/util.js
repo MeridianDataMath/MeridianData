@@ -177,7 +177,6 @@
     const to = el.querySelector('[data-focus-key="' + CSS.escape(key) + '"]');
     if (to) to.focus({ preventScroll: true });
   };
-  U.esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   U.svg = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 
   // ---------- Icons (lucide-style, 24px viewBox) ----------
