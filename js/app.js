@@ -12,11 +12,11 @@
     ] },
     // tools that span perps and Predict sit between the two, ruled off above and below
     { title: null, rule: true, items: [
-      { name: 'copytrade', path: '/copytrade', icon: 'users', label: 'Copy trading' },
+      { name: 'copytrade', path: '/copytrade', icon: 'users', label: 'Copy trading', bar: 'Copy' },
       { name: 'tax', path: '/tax', icon: 'receipt', label: 'Tax center' },
     ] },
     { title: 'Predict', items: [
-      { name: 'predict', path: '/predict', icon: 'target', label: 'Overview', aria: 'Predict overview' },
+      { name: 'predict', path: '/predict', icon: 'target', label: 'Overview', aria: 'Predict overview', bar: 'Predict' },
       { name: 'predict', path: '/predict/bettors', icon: 'ticket', label: 'Bettors', prefix: '/predict/bettor' },
       { name: 'predict', path: '/predict/questions', icon: 'help', label: 'Questions' },
       { name: 'predict', path: '/predict/makers', icon: 'layers', label: 'Market makers' },
@@ -28,7 +28,11 @@
   const X_URL = 'https://x.com/meridiandotxyz';
   const ALERTS_X_URL = 'https://x.com/LookonMeridian';   // this site's Meridian Predict alerts on X (the bot in bot/)
 
-  MD.setTopbar = (node) => { const t = U.$('#topbar-title'); if (t) U.replace(t, node); };
+  /** What the top bar shows. A text is the page's name and its h1; a node is the page's own: an account's header (`name`: the
+   *  h1 then, for a screen reader only), or the title of a page with an h1 in it. A phone's bar has room for the last part of a name:
+   *  "Bettors" for "Predict · Bettors", and "Predict" for its Overview. */
+  const titleEl = (text) => { const [a, b] = text.split(' · '); return h('h1.title', !b ? a : b === 'Overview' ? [a, h('span.wide-only', ' · ' + b)] : [h('span.wide-only', a + ' · '), b]); };
+  MD.setTopbar = (what, name) => { const t = U.$('#topbar-title'); if (t) U.replace(t, name ? h('h1.sr-only', name) : null, typeof what === 'string' ? titleEl(what) : what); };
 
   /** Resolve a search string to an account page. Returns {ok} or {error}. */
   /** The last few searches that found something, newest first, kept in this browser only: the home page offers them as
@@ -125,11 +129,20 @@
     ['Vig (Predict)', 'Locked odds (stake ÷ pool) minus the mirrored market\'s price at the moment the bet was placed, Polymarket\'s or, for a question mirrored from Kalshi, Kalshi\'s, from that market\'s own price history (last sample at or before the bet; combos multiply the legs, and combos with legs on the same match or asset are shown separately because that product ignores correlation). Positive = the bettor paid above the fair price; that margin is the market maker\'s quoted edge.'],
     ['Realized edge (Predict)', 'On decided bets (claimed or not): average locked odds (the win probability bettors paid for) versus the share they actually won, with a 95% interval that allows for bets on the same question winning or losing together, and bettor ROI = each bet\'s result (payout − stake, or the stake lost) ÷ stake, whoever paid the stake, as if held to the verdict, before secondary-market trades. Outcomes include correlation and bettor skill, so this is the maker\'s realized take; a gap inside the interval could be luck.'],
   ];
-  MD.openDefinitions = () => MD.ui.modal({ title: 'How the numbers are calculated', body: h('div', h('div.kv', MD.DEFINITIONS.flatMap(([k, v]) => [h('div.k', k), h('div', { style: { color: 'var(--text-2)' } }, v)])), h('p.muted.small', { style: { margin: '14px 0 0' } }, 'MeridianDataHub is an independent site, not affiliated with Meridian. Perps figures are computed from Meridian\'s public API, archive and oracle price candles. Predict figures come from Meridian Predict\'s API, plus Polymarket\'s prices and resolutions and reads from Polygon and Robinhood Chain where a page or definition says so; values taken from a snapshot before Polymarket answers are marked as estimates. Some figures are the site\'s own calculations rather than values the exchange reports, and their definitions or tooltips say so: liquidation prices, the PnL a take-profit or stop-loss would book at its level (before fees), copyability\'s slippage and what a copier keeps, the copy simulator\'s and paper copy\'s fills, and the 24h volume (24h base volume at today\'s price). The Tax center adds its own (see its entry above): report-currency amounts at official daily rates of each amount\'s local date (NBP table A for PLN, the last business day before; the Bank of Canada for CAD; the ECB\'s euro reference rates crossed through the euro for every other currency, and for PLN and CAD on request), published with the site at each deploy (frankfurter.dev for the ECB\'s when a file is missing), each converted amount in the exports with its rate and the rate\'s date; its disposals, replayed from each position\'s fills at average entry (the exchange\'s own method: it reproduces the realized PnL of every fill); its funding settlements, each hourly charge on the position\'s next fill; and its mPerp position fees, which the exchange records only as a balance change, attributed to the fills of their pool in the hour they settled in (by notional when two positions were filled in that hour). Amounts are USD-equivalent (USDe-settled) unless another report currency is chosen in the Tax center. Times are shown in your local time zone unless marked UTC; the Tax center uses the time zone chosen on it for its periods, months, quarters, dates and times (its daily ledger keeps the exchange\'s UTC days), and the per-day charts and the share cards use UTC days.')) });
+  const defList = (items) => h('div.kv', items.flatMap(([k, v]) => [h('div.k', k), h('div.def', v)]));
+  /** The labels and column headers of the page itself, with the explanations a mouse finds by resting on them: for the
+   *  keyboard, a screen reader and a phone (js/tips.js) */
+  const pageDefs = () => {
+    const g = MD.tips ? MD.tips.onPage(U.$('#main')) : [];
+    return !g.length ? null : [h('h3', 'On this page'), h('p.muted.small', 'Tap a label or a figure to read this beside it, hold it where a tap opens something, or rest on it with a mouse.'),
+      g.map((x) => [x.head ? h('h4.defs-of', x.head) : null, defList(x.items)]), h('h3.defs-all', 'On the whole site')];
+  };
+  MD.openDefinitions = () => MD.ui.modal({ title: 'How the numbers are calculated', body: h('div', pageDefs(), defList(MD.DEFINITIONS), h('p.muted.small', { style: { margin: '14px 0 0' } }, 'MeridianDataHub is an independent site, not affiliated with Meridian. Perps figures are computed from Meridian\'s public API, archive and oracle price candles. Predict figures come from Meridian Predict\'s API, plus Polymarket\'s prices and resolutions and reads from Polygon and Robinhood Chain where a page or definition says so; values taken from a snapshot before Polymarket answers are marked as estimates. Some figures are the site\'s own calculations rather than values the exchange reports, and their definitions or tooltips say so: liquidation prices, the PnL a take-profit or stop-loss would book at its level (before fees), copyability\'s slippage and what a copier keeps, the copy simulator\'s and paper copy\'s fills, and the 24h volume (24h base volume at today\'s price). The Tax center adds its own (see its entry above): report-currency amounts at official daily rates of each amount\'s local date (NBP table A for PLN, the last business day before; the Bank of Canada for CAD; the ECB\'s euro reference rates crossed through the euro for every other currency, and for PLN and CAD on request), published with the site at each deploy (frankfurter.dev for the ECB\'s when a file is missing), each converted amount in the exports with its rate and the rate\'s date; its disposals, replayed from each position\'s fills at average entry (the exchange\'s own method: it reproduces the realized PnL of every fill); its funding settlements, each hourly charge on the position\'s next fill; and its mPerp position fees, which the exchange records only as a balance change, attributed to the fills of their pool in the hour they settled in (by notional when two positions were filled in that hour). Amounts are USD-equivalent (USDe-settled) unless another report currency is chosen in the Tax center. Times are shown in your local time zone unless marked UTC; the Tax center uses the time zone chosen on it for its periods, months, quarters, dates and times (its daily ledger keeps the exchange\'s UTC days), and the per-day charts and the share cards use UTC days.')) });
+  const DEFS_LABEL = 'What the figures mean';   // the way to it on every page: the top bar, on a phone the More menu
   MD.defsLink = () => h('a.defs.small', { href: '#', onclick: (e) => { e.preventDefault(); MD.openDefinitions(); } }, U.icon('help'), 'How are these calculated?');
 
   MD.router.pages.notfound = { async mount(root) {
-    MD.setTopbar(h('span.title', 'Page not found')); document.title = 'Page not found · MeridianDataHub (unofficial)';
+    MD.setTopbar('Page not found'); document.title = 'Page not found · MeridianDataHub (unofficial)';
     const go = (href, icon, label) => h('a.btn.sm', { href }, U.icon(icon), label);
     U.replace(root, h('div.page', h('div.card', h('div.empty', h('div', { style: { fontSize: '15px', color: 'var(--text-1)', marginBottom: '6px' } }, 'There is no page at this address.'), h('div', { style: { marginBottom: '14px' } }, 'The link may be mistyped or from an older version of the site.'),
       h('div.row.wrap', { style: { justifyContent: 'center', gap: '6px' } }, go('#/', 'home', 'Home'), go('#/dashboard', 'grid', 'Dashboard'), go('#/leaderboard', 'trophy', 'Leaderboard'), go('#/copytrade', 'users', 'Copy trading'), go('#/predict', 'target', 'Predict'))))));
@@ -165,25 +178,27 @@
   const PHONE_PREDICT = new Set(['/predict', '/predict/bettors', '/predict/questions']);
   const inMore = (n) => PHONE_MORE.has(n.name) || (n.name === 'predict' && !PHONE_PREDICT.has(n.path));
   function openMore(btn) {
-    const close = () => { menu.remove(); btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', onKey, true); };
+    const close = () => { menu.remove(); btn.setAttribute('aria-expanded', 'false'); for (const t of ['pointerdown', 'focusin']) document.removeEventListener(t, outside, true); document.removeEventListener('keydown', onKey, true); };
     const outside = (e) => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
     const onKey = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
     const links = U.$$('#rail a.nav').filter((a) => a.classList.contains('ph-more')).map((a) => h('a.more-link', { href: a.getAttribute('href'), class: a.classList.contains('active') ? 'active' : null, 'aria-current': a.classList.contains('active') ? 'page' : null, onclick: () => close() }, a.querySelector('svg').cloneNode(true), h('span', a.dataset.label || '')));
     // the rail's outside links, in its order (Trade on Meridian, Meridian on X, @LookonMeridian, Docs): a phone's bar hides them
     const exts = U.$$('#rail a.nav.ext').map((a) => { const ic = a.querySelector('svg'), lbl = a.querySelector('.lbl');
       return h('a.more-link', { href: a.getAttribute('href'), target: '_blank', rel: 'noopener', class: Array.from(a.classList).filter((c) => c.startsWith('ic-')).join(' ') || null, onclick: () => close() }, ic ? ic.cloneNode(true) : null, h('span', lbl ? lbl.textContent : a.textContent)); });
-    const menu = h('nav.more-menu', { 'aria-label': 'More pages' }, links, exts.length ? h('div.more-rule') : null, exts);
+    const defs = h('button.more-link', { type: 'button', onclick: () => { close(); btn.focus(); MD.openDefinitions(); } }, U.icon('help'), h('span', DEFS_LABEL));   // (More has the focus again when the dialog closes)
+    const menu = h('nav.more-menu', { 'aria-label': 'More pages' }, links, defs, exts.length ? h('div.more-rule') : null, exts);
     document.body.appendChild(menu); btn.setAttribute('aria-expanded', 'true');
-    // the focus leaving it (Tab past its last link) closes it too: it stayed drawn over the page
-    menu.addEventListener('focusout', (e) => { const to = e.relatedTarget; if (to && !menu.contains(to) && to !== btn && !btn.contains(to)) close(); });
-    document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true);
+    // the focus arriving elsewhere (Tab past its last link, by way of the browser's own bar) closes it too: it stayed drawn
+    // over the page
+    for (const t of ['pointerdown', 'focusin']) document.addEventListener(t, outside, true); document.addEventListener('keydown', onKey, true);
     const first = menu.querySelector('a'); if (first) first.focus();
   }
   function renderRail() {
     const rail = U.$('#rail');
-    // aria-label: the link's name when the rail shows icons only (collapsed, a phone), where the label text is hidden
+    // aria-label: the link's name when the rail shows icons only (collapsed), where the label text is hidden; a phone's bar
+    // has a short name under each icon (`bar`: a word of the full one)
     const navLink = (n) => h('a.nav', { href: n.name === 'account' ? lastAccountHref() : n.name === 'tax' ? lastAccountHref().replace('#/account', '#/tax') : '#' + n.path, class: inMore(n) ? 'ph-more' : null, 'aria-label': n.aria || n.label, dataset: { name: n.name, path: n.path, prefix: n.prefix || '', label: n.label } },
-      U.icon(n.icon), h('span.lbl', n.label, n.badge ? h('span.chip.accent', { style: { marginLeft: '8px' } }, n.badge) : null), h('span.tip', n.label));
+      U.icon(n.icon), h('span.lbl', n.label, n.badge ? h('span.chip.accent', { style: { marginLeft: '8px' } }, n.badge) : null), h('span.tip', n.label), inMore(n) ? null : h('span.bar-lbl', n.bar || n.label));
     // color: the icon's colour (.ic-<color>), as the sections above have theirs
     const ext = (href, icon, label, color) => h('a.nav.ext', { href, target: '_blank', rel: 'noopener', class: color ? 'ic-' + color : null, 'aria-label': label + ' (opens in a new tab)' }, icon, h('span.lbl', label), h('span.ext-ico', U.icon('external')), h('span.tip', label));
     U.replace(rail,
@@ -198,9 +213,13 @@
       ext(ALERTS_X_URL, U.icon('radar'), '@LookonMeridian', 'orange'),
       ext('https://docs.meridian.xyz', U.icon('book'), 'Docs', 'blue'),
       navLink({ name: 'status', path: '/status', icon: 'pulse', label: 'Data status' }),   // last in the rail (user 10-16)
-      h('button.nav.more-btn', { type: 'button', 'aria-label': 'More pages', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: (e) => { const b = e.currentTarget; if (U.$('.more-menu')) { U.$('.more-menu').remove(); b.setAttribute('aria-expanded', 'false'); } else openMore(b); } }, U.icon('more')),
+      h('button.nav.more-btn', { type: 'button', 'aria-label': 'More pages', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: (e) => { const b = e.currentTarget; if (U.$('.more-menu')) { U.$('.more-menu').remove(); b.setAttribute('aria-expanded', 'false'); } else openMore(b); } }, U.icon('more'), h('span.bar-lbl', 'More')),
       h('button.toggle', { type: 'button', onclick: () => { const c = !U.$('.app').classList.contains('rail-collapsed'); U.storage.set(RAIL_KEY, c); applyRail(c); } }));
     applyRail(railCollapsed());
+    // a phone's own text size makes the words of the bar larger than it has room for: they pushed More off the screen, and are cut
+    // instead (css .tight). Told whenever a word or the bar (the phone turned) changes its size; on a wide screen there are none
+    const fit = () => { rail.classList.remove('tight'); rail.classList.toggle('tight', rail.scrollWidth > rail.clientWidth + 1); };
+    if (typeof ResizeObserver !== 'undefined') { const ro = new ResizeObserver(() => requestAnimationFrame(fit)); for (const x of [rail, ...U.$$('.bar-lbl', rail)]) ro.observe(x); }
     // collapsed rail: the hover label sits just right of the row it names (fixed, so the rail's overflow cannot clip it)
     if (!rail.__tips) { rail.__tips = true; rail.addEventListener('mouseover', (e) => { const row = e.target.closest('a.nav, .toggle'); const tip = row && row.querySelector('.tip'); if (!tip) return; const r = row.getBoundingClientRect(); tip.style.top = (r.top + r.height / 2) + 'px'; tip.style.left = (r.right + 10) + 'px'; }); }
   }
@@ -208,7 +227,16 @@
   // Meridian's maintenance notice: one element kept across pages (the router empties #main on every page change, which
   // took the notice with it before the check had answered), put back at the top of each page
   let banner = null;
+  // a phone's bar has no room for the search field beside the page's name: the magnifier lays it over the bar (css .finding), until
+  // the cross, Escape, a page change, the focus going on elsewhere (Shift+Tab reached what lies under it) or, with nothing in it, a
+  // tap elsewhere puts it away
+  const showFind = (on, back) => {
+    const bar = U.$('.topbar'), open = U.$('#find-open'); if (!bar || !open) return;
+    bar.classList.toggle('finding', on); open.setAttribute('aria-expanded', String(on));
+    if (on) U.$('#mini-search input').focus(); else if (back) open.focus();
+  };
   function onRoute(route) {
+    if (MD.tips) MD.tips.close();
     const mainEl = U.$('#main'); if (banner && mainEl && banner.parentNode !== mainEl) mainEl.insertBefore(banner, mainEl.firstChild);
     U.$$('#rail a.nav').forEach((a) => {
       const p = a.dataset.path;
@@ -220,8 +248,9 @@
     const mb = U.$('#rail .more-btn'); if (mb) { mb.setAttribute('aria-expanded', 'false'); mb.classList.toggle('active', U.$$('#rail a.nav.ph-more.active').length > 0); }
     const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);   // (#/constructor is no title)
     const title = own(PATH_TITLES, route.path) || own(TITLES, route.name);
-    MD.setTopbar(h('span.title', title || 'MeridianDataHub'));
-    const mini = U.$('#mini-search'); if (mini) mini.style.display = route.name === 'home' ? 'none' : '';
+    MD.setTopbar(route.name === 'home' ? h('span.title', title) : title || 'MeridianDataHub');   // (Home's h1 is in the page)
+    for (const id of ['#mini-search', '#find-open']) { const e = U.$(id); if (e) e.style.display = route.name === 'home' ? 'none' : ''; }   // (Home has a search of its own)
+    showFind(false);
     const main = U.$('#main'); if (main) { main.classList.toggle('home', route.name === 'home'); main.dataset.route = route.name; }
     if (route.name === 'account' && route.params.address) MD.rememberAccount(route.params.address, route.params.sub);
     // 45: a wallet's page names its wallet in the tab (every bettor's and account's read the same), a slip is a slip
@@ -249,7 +278,15 @@
     readClock(); U.every(60000, MD.checkClock);
     const input = U.$('#mini-search input');
     const mini = U.$('#mini-search');
-    input.setAttribute('aria-label', 'Search by wallet address or subaccount ID');
+    const FIND = 'Search by wallet address or subaccount ID';
+    input.setAttribute('aria-label', FIND); input.setAttribute('enterkeyhint', 'search');
+    const open = h('button.btn.icon.ghost#find-open', { type: 'button', 'aria-label': FIND, 'aria-expanded': 'false', 'aria-controls': 'mini-search', onclick: () => showFind(true) }, U.icon('search'));
+    mini.parentNode.insertBefore(open, mini); mini.appendChild(h('button.btn.icon.ghost#find-close', { type: 'button', 'aria-label': 'Close the search', onclick: () => showFind(false, true) }, U.icon('x')));
+    const finding = () => open.getAttribute('aria-expanded') === 'true';
+    mini.addEventListener('keydown', (e) => { if (e.key === 'Escape' && finding()) showFind(false, true); });
+    document.addEventListener('pointerdown', (e) => { if (finding() && !input.value && !mini.contains(e.target)) showFind(false); });
+    document.addEventListener('focusin', (e) => { if (finding() && !mini.contains(e.target)) showFind(false); });
+    mini.parentNode.insertBefore(h('button.btn.sm.icon.ghost#page-defs', { type: 'button', title: DEFS_LABEL, 'aria-label': DEFS_LABEL, onclick: () => MD.openDefinitions() }, U.icon('help')), mini);
     const skip = U.$('#skip-link'); if (skip) skip.addEventListener('click', () => MD.router.focusPage());
     const touch = window.matchMedia ? window.matchMedia('(max-width: 720px), (hover: none)') : null;
     const setPlaceholder = () => { input.placeholder = touch && touch.matches ? 'Address or ID' : 'Search by address…  ( / )'; };
@@ -258,13 +295,14 @@
       e.preventDefault(); if (mini.classList.contains('busy')) return;
       mini.classList.add('busy'); mini.setAttribute('aria-busy', 'true'); input.readOnly = true;
       let r; try { r = await MD.search(input.value); } finally { mini.classList.remove('busy'); mini.removeAttribute('aria-busy'); input.readOnly = false; }
-      if (r.error) U.toast(r.error, Math.max(3000, r.error.length * 55)); else input.value = '';
+      if (r.error) U.toast(r.error, Math.max(3000, r.error.length * 55)); else { input.value = ''; showFind(false); }
     });
     // "/" focuses the search box (desktop shortcut)
     document.addEventListener('keydown', (e) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       const mini = U.$('#mini-search'); const target = mini && mini.style.display !== 'none' ? input : U.$('.hero form input');
+      if (target === input && getComputedStyle(mini).display === 'none') showFind(true);
       if (target) { e.preventDefault(); target.focus(); target.select(); }
     });
     banner = U.$('#banner');

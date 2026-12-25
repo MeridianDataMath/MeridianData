@@ -60,10 +60,11 @@
   // shown in each, taken up again by a visit within 2 minutes (Back from an account rescanned from nothing, both closed);
   // the maps' range and smallest size stay as chosen while the site is open
   const MAPS = { sm: null, smMarket: null, lmMarket: null, stop: false, liq: false, left: 0, range: 10, min: 0 };
+  let productsAt = 0;   // when the minute's read last brought the products anew (into the rows A.ref keeps five minutes)
   MD.router.pages.dashboard = {
     ratePct, fundingGap, fundingOf, restTrade, wsTrades, lastLongGap, chargesSum, pctT, tradeFee, fees24h, oiUse,
     async mount(root, route, ctx) {
-      MD.setTopbar(h('span.title', 'Dashboard'));
+      MD.setTopbar('Dashboard');
       // the tiles with their labels and lines of the usual length until the first figures: nothing below them moves then
       const soon = (k, sub) => UI.stat(k, h('span.dim', '…'), sub ? h('span.soon', sub) : null);
       const tiles = h('div.stats', soon('Active markets'), soon('24h volume'), soon('Trading fees 24h', 'takers 0.0175% · makers 0.0025%'), soon('Open interest', 'long + short · one side $1.00M'), soon('Accounts', 'newest 10m ago'), soon('Points distributed', 'updated 10d ago'));
@@ -75,6 +76,7 @@
       const fundBody = h('div.pause-hover');
       const pfBody = h('div.pause-hover');   // the Funding card's mPerp position fees, under the funding table
       const status = h('span.status-dot.warn'); const statusTxt = h('span.dim.small', 'connecting'), via = h('span', 'prices via WebSocket');
+      const mktOld = h('span.small', { hidden: true }), fundOld = h('span.small', { hidden: true });   // of when the figures are that the stream does not bring (asOf)
       const catSel = h('span.seg-box');   // the Markets' category buttons (renderCatSel); a phone scrolls them sideways
       // stop map and liquidation map elements: both cards are closed on every visit, so the page does not scan every account
       // on load; opening either starts the scan they share (user 10-18: "not load instantly by default … hidden by default")
@@ -92,7 +94,8 @@
       const smLadder = h('div.smap');
       const smSide = h('div.lmap-side', smSel, smBands, smLadder);
       const smTable = h('div');
-      const smRescan = h('button.btn.sm', { disabled: true, onclick: () => scanStops() }, U.icon('refresh'), 'Rescan');   // on with the first scan
+      const rescan = (line) => () => scanStops().then(() => { if (!ctx.signal.aborted) UI.say(line.textContent); });   // (what came of it is said too)
+      const smRescan = h('button.btn.sm', { disabled: true, onclick: rescan(smSummary) }, U.icon('refresh'), 'Rescan');   // on with the first scan
       const smBody = h('div.smap-body.first', { style: { display: 'none' } }, h('div.card-head', smSummary, h('span.grow'), smRescan), smTiles,
         h('div.smap-wrap', h('div.lmap-main', smCtl, smMap, smLegend), smSide),
         UI.fold('Every market in numbers', 'orders by type, stops within 2% of the mark, the nearest stop-loss', () => smTable, { card: false }));
@@ -110,7 +113,7 @@
       const lmLadder = h('div.smap.lm');
       const lmSide = h('div.lmap-side', lmSel, lmBands, lmPool, lmLadder);
       const lmTable = h('div');
-      const lmRescan = h('button.btn.sm', { disabled: true, onclick: () => scanStops() }, U.icon('refresh'), 'Rescan');
+      const lmRescan = h('button.btn.sm', { disabled: true, onclick: rescan(lmSummary) }, U.icon('refresh'), 'Rescan');
       const lmBody = h('div.smap-body.first', { style: { display: 'none' } }, h('div.card-head', lmSummary, h('span.grow'), lmRescan), lmTiles,
         h('div.smap-wrap', h('div.lmap-main', lmCtl, lmMap, lmLegend), lmSide),
         UI.fold('Every market in numbers', 'positions, the nearest liquidations, the liquidator\'s pools', () => lmTable, { card: false }));
@@ -139,11 +142,11 @@
       U.append(specsCard, [specsHead, specsBody]);
       if (U.storage.get(SPECS_KEY, false) === true) setSpecs(true);
       U.replace(root, h('div.page', h('div.stack', tiles,
-        h('div.card.tight', h('div.card-head', h('h2', 'Markets'), status, statusTxt, catSel, h('span.grow'), h('span.dim.small', via, h('span.wide-only', ' · sparkline = 7d oracle price · click a column to sort'))), mktBody),
+        h('div.card.tight', h('div.card-head', h('h2', 'Markets'), status, statusTxt, mktOld, catSel, h('span.grow'), h('span.dim.small', via, h('span.wide-only', ' · sparkline = 7d oracle price · click a column to sort'))), mktBody),
         h('div.grid.cols-2',
           h('div.card.tight.feed-card', h('div.card-head', h('h2', 'Live trades'), h('span.dim.small', 'all markets · click a trade to open the account that took it')), h('div.feed-fill', tradesBody)),
           h('div.stack', h('div.card.tight', h('div.card-head', h('h2', 'Liquidations'), h('span.dim.small', 'latest 20')), liqBody), h('div.card.tight', h('div.card-head', h('h2', 'Market closures (mPerps)'), h('span.dim.small', 'next 7 days')), gapBody))),
-        h('div.card.tight', h('div.card-head', h('h2', 'Funding'), h('span.dim.small', 'projected next charge, as Meridian\'s app shows it · last hourly charge · annualized from the projected rate · the largest asset first, as in Markets', h('span.wide-only', '; click a column to sort'))), fundBody, pfBody),
+        h('div.card.tight', h('div.card-head', h('h2', 'Funding'), h('span.dim.small', 'projected next charge, as Meridian\'s app shows it · last hourly charge · annualized from the projected rate · the largest asset first, as in Markets', h('span.wide-only', '; click a column to sort')), fundOld), fundBody, pfBody),
         specsCard, stopCard, liqCard)));
       UI.balanceStats();   // the tiles' even rows from the first look on
 
@@ -164,6 +167,16 @@
       }
       const live = {}, liveAt = {}; // ticker -> its last Ticker message's data, and when it came
       let pricesAt = Date.now(); const mounted = pricesAt;
+      // The stream brings the prices and the volumes. Open interest, the last funding charge and the volume of a market the
+      // stream has not named come with the products, the projected rates by themselves, both once a minute (refreshRest):
+      // from when they are (at), and since when a read of them has been due (it failed, or has no answer yet)
+      const read = { products: { at: Math.max(A.readAt(A.PRODUCTS), productsAt) || mounted, due: 0 }, projected: { at: Object.keys(projected).length ? mounted : 0, due: 0 } };
+      /** An amber "… as of 12:34" while a read has been due for over 20 s, else null. parts: [what it brings, the read] */
+      const asOf = (...parts) => {
+        const old = parts.filter(([, r]) => r.at && r.due && Date.now() - r.due > 20000), by = {}; for (const [what, r] of old) (by[U.fmtHM(r.at)] = by[U.fmtHM(r.at)] || []).push(what);
+        return !old.length ? null : h('span', { style: { color: 'var(--amber)' }, title: 'Read once a minute, and the reads since then have failed' }, Object.entries(by).map(([t, what]) => (what.join(' and ') + ' as of ' + t).trim()).join(' · '));
+      };
+      const putOld = (el, x) => { if (el.textContent !== (x ? x.textContent : '')) { U.replace(el, x); el.hidden = !x; } };
       // drawn only while the tab is seen, and once on the return to it (its streams go on: the alerts share the socket)
       const whileSeen = (fn) => {
         let missed = false;
@@ -222,7 +235,7 @@
             { key: 'now', label: 'Now', render: nowCell },
             { key: 'next', label: 'Next charge', num: true, title: 'The projected rate of the next position fee, as Meridian\'s app shows it (Next position fee): per charge, how often, and when; it can change before then. Only while the market is closed', render: (r) => { const x = nextFee(r.p); return x ? h('span', x) : h('span.dim', { title: 'Charged only while the market is closed' }, '—'); } },
             { key: 'risk', label: 'Typical closure move', num: true, title: 'Meridian\'s estimate of how far the price moves over the current closure, or the next one: one standard deviation (σ) of its return over the whole closure, from past closures or options volatility, whichever is greater. Meridian works the position fee out with it', render: riskCell },
-            { key: 'wk', label: 'Last weekend', num: true, title: 'The charges of the last weekend closure added up: about the share of a position\'s value it cost, long or short alike; hover a figure for the window and the dollars per unit', render: lastCell },
+            { key: 'wk', label: 'Last weekend', num: true, title: 'The charges of the last weekend closure added up: about the share of a position\'s value it cost, long or short alike; hover or tap a figure for the window and the dollars per unit', render: lastCell },
             { key: 'im', label: 'Initial margin open → closed', num: true, title: 'The initial margin Meridian\'s product data sets while the market is open and while it is closed (a mark-price gap), as a share of a position\'s value', render: (r) => imCell(r.p) },
             { key: 'cum', label: 'Since launch / unit', num: true, title: 'Position fee paid by a one-unit position held through every closure since launch, long or short alike: the sum of the per-unit charges, as Meridian\'s product data reports it', render: (r) => h('span', { title: r.p.positionFeeUpdatedAt ? 'Last charged ' + U.fmtWhen(r.p.positionFeeUpdatedAt) : null }, U.fmtUsd(r.p.cumulativePositionFeeUsd, { dp: 4 }) + ' / ' + (r.p.baseTokenName || 'unit')) },
           ], rows, phone: { title: 'm', aside: 'wk', hide: ['cum'] } }),
@@ -249,15 +262,16 @@
         let vol = 0, oi = 0;
         for (const r of rows) { vol += r.volUsd; oi += r.oiUsd; }
         // the fees those trades paid: each market's 24h volume × its taker fee (and maker fee, nothing so far)
+        const quiet = rows.filter((r) => r.volRest).length, volOld = () => (quiet ? asOf([quiet < rows.length ? 'partly' : '', read.products]) : null);
         const fz = fees24h(rows), rates = (k) => Array.from(new Set(ref.active.map((p) => pctT(p[k])))).join(' / ');
         U.replaceLive(tiles, UI.stat('Active markets', String(ref.active.length), ref.products.length - ref.active.length ? (ref.products.length - ref.active.length) + ' pending/delisted' : null),
-          UI.stat(h('span', { title: '24 h traded quantity (base units) × current mark price, summed over markets' }, '24h volume'), U.fmtUsd(vol, { compact: true })),
-          UI.stat(h('span', { title: `The trading fees of the last 24 hours, worked out: each market's 24h volume × its taker fee (${rates('takerFee')}) and its maker fee (${rates('makerFee')}), summed over markets; one taker pays on each trade` }, 'Trading fees 24h'), '≈' + U.fmtUsd(fz.taker + fz.maker, { compact: true }), 'takers ' + rates('takerFee') + ' · makers ' + rates('makerFee')),
-          UI.stat('Open interest', U.fmtUsd(oi, { compact: true }), 'long + short · one side ' + U.fmtUsd(oi / 2, { compact: true })),
+          UI.stat(h('span', { title: '24 h traded quantity (base units) × current mark price, summed over markets' }, '24h volume'), U.fmtUsd(vol, { compact: true }), volOld()),
+          UI.stat(h('span', { title: `The trading fees of the last 24 hours, worked out: each market's 24h volume × its taker fee (${rates('takerFee')}) and its maker fee (${rates('makerFee')}), summed over markets; one taker pays on each trade` }, 'Trading fees 24h'), '≈' + U.fmtUsd(fz.taker + fz.maker, { compact: true }), volOld() || 'takers ' + rates('takerFee') + ' · makers ' + rates('makerFee')),
+          UI.stat('Open interest', U.fmtUsd(oi, { compact: true }), asOf(['', read.products]) || 'long + short · one side ' + U.fmtUsd(oi / 2, { compact: true })),
           UI.stat('Accounts', subs ? String(subs.length) : '—', subs && subs.length ? 'newest ' + U.fmtAgo(Math.max(...subs.map((s) => s.createdAt))) : null), UI.stat('Points distributed', points ? U.fmtCompact(points.totalPoints) : '—', points ? 'updated ' + U.fmtAgo(points.updatedAt) : null));
       }
       const mark = (p) => { const l = live[p.ticker]; if (l && U.num(l.markPx)) return U.num(l.markPx); const px = prices[p.id]; return px ? U.num(px.oraclePrice) : 0; };
-      const sparks = {};
+      const sparks = {}, sparkName = (p) => p.displayTicker + ', price over the last 7 days';
       // one row per market, shared by the tiles and the Markets / Funding tables
       function marketRows() {
         return ref.active.map((p) => {
@@ -271,7 +285,7 @@
           const oiN = U.num(p.openInterest); const volN = U.num(l.vol24h || p.volume24h);
           // the clock, not the mount time: a closure that starts while the page is open pauses funding on the next render
           const f = fundingOf(p, { projected, live: l, gaps, t: U.now() });
-          return { p, cat: AN.marketCategory(p), size: AN.marketSize(p, caps, m), m, chg: p24 ? ((m - p24) / p24) * 100 : null, bid, ask, bidAmt, askAmt, spread: bid && ask ? ((ask - bid) / ((ask + bid) / 2)) * 100 : null, oiUsd: oiN * m, volUsd: volN * m, f };
+          return { p, cat: AN.marketCategory(p), size: AN.marketSize(p, caps, m), m, chg: p24 ? ((m - p24) / p24) * 100 : null, bid, ask, bidAmt, askAmt, spread: bid && ask ? ((ask - bid) / ((ask + bid) / 2)) * 100 : null, oiUsd: oiN * m, volUsd: volN * m, volRest: !l.vol24h, f };
         });
       }
       // funding cells: the app's format (4 dp, a minus but no plus), greyed "Paused" on an mPerp market inside a closure
@@ -321,6 +335,7 @@
         const put = now ? U.replaceNow : U.replaceLive;
         const rows = marketRows();
         renderCatSel(rows);
+        putOld(mktOld, asOf(['open interest' + (rows.every((r) => r.volRest) ? ', volume' : ''), read.products], ['funding', read.projected])); putOld(fundOld, asOf(['last charges', read.products], ['projected rates', read.projected]));
         const groups = AN.MARKET_CATS.filter(([k]) => mktCat === 'all' || k === mktCat).map(([k, name]) => {
           const list = U.sortBy(rows.filter((r) => r.cat === k), SORTS[mktSort.key] || SORTS.cap, mktSort.desc);
           return { head: catHead(name, list, (l) => '24h volume ' + U.fmtUsd(U.sum(l, (r) => r.volUsd), { compact: true }) + ' · open interest ' + U.fmtUsd(U.sum(l, (r) => r.oiUsd), { compact: true })), rows: list };
@@ -333,12 +348,12 @@
             capCol,
             { key: 'px', label: 'Mark price', num: true, sortVal: 1, title: 'live mark price; the oracle price is shown until the first live update arrives', render: (r) => U.fmtPrice(r.m, r.p.tickSize) },
             { key: 'chg', label: '24h', num: true, sortVal: 1, title: 'mark price now against the oracle price 24 hours ago', render: (r) => UI.pct(r.chg, { dp: 2 }) },
-            { key: 'ba', label: 'Bid / Ask', num: true, title: 'Best bid and best ask, and the spread between them · hover a market\'s for the quantity waiting at each', render: (r) => h('span', { title: baTitle(r) }, h('span.pos', r.bid ? U.fmtPrice(r.bid, r.p.tickSize) : '—'), h('span.dim', ' / '), h('span.neg', r.ask ? U.fmtPrice(r.ask, r.p.tickSize) : '—'), r.spread != null ? h('span.xs.dim', ' ' + U.fmtPct(r.spread, { dp: 3 })) : null) },
+            { key: 'ba', label: 'Bid / Ask', num: true, title: 'Best bid and best ask, and the spread between them · hover or tap a market\'s for the quantity waiting at each', render: (r) => h('span', { title: baTitle(r) }, h('span.pos', r.bid ? U.fmtPrice(r.bid, r.p.tickSize) : '—'), h('span.dim', ' / '), h('span.neg', r.ask ? U.fmtPrice(r.ask, r.p.tickSize) : '—'), r.spread != null ? h('span.xs.dim', ' ' + U.fmtPct(r.spread, { dp: 3 })) : null) },
             // the app's Funding column: the projected rate, not the last charge (they can differ in sign); Paused in a closure
-            { key: 'fr', label: 'Funding 1h', num: true, sortVal: 1, title: 'Projected rate for the next hourly charge, as Meridian\'s app shows it · positive = longs pay · hover a rate for the last charge · Paused: an mPerp market inside a closure, when no funding is charged. It moves as the hour\'s samples come in: this page reads it every minute, Meridian\'s app every 5 minutes, so the two can differ in the last digit for a few minutes', render: (r) => projEl(r.f, r.p) },
+            { key: 'fr', label: 'Funding 1h', num: true, sortVal: 1, title: 'Projected rate for the next hourly charge, as Meridian\'s app shows it · positive = longs pay · hover or tap a rate for the last charge · Paused: an mPerp market inside a closure, when no funding is charged. It moves as the hour\'s samples come in: this page reads it every minute, Meridian\'s app every 5 minutes, so the two can differ in the last digit for a few minutes', render: (r) => projEl(r.f, r.p) },
             { key: 'oi', label: 'Open interest', num: true, sortVal: 1, title: 'Long and short positions added together, as Meridian reports open interest; one side is half of it', render: (r) => U.fmtUsd(r.oiUsd, { compact: true }) },
             { key: 'vol', label: '24h volume', num: true, sortVal: 1, title: '24 h traded quantity (base units) × current mark price', render: (r) => U.fmtUsd(r.volUsd, { compact: true }) },
-            { key: 'spark', label: '7d', render: (r) => { const c = sparks[r.p.ticker] || (sparks[r.p.ticker] = h('canvas.spark', { width: 110, height: 30 })); return c; } },
+            { key: 'spark', label: '7d', render: (r) => { const c = sparks[r.p.ticker] || (sparks[r.p.ticker] = h('canvas.spark', { width: 110, height: 30, role: 'img', 'aria-label': sparkName(r.p) })); return c; } },
             { key: 'note', label: 'Status', render: (r) => closureNote(r.p) || h('span.xs.dim', r.p.marginMode === 'CROSS' ? '24/7' : 'open') },
           ], groups, sort: mktSort,
           // a phone: the market and its price on the first line, the figures under them, no bid/ask or sparkline
@@ -372,7 +387,7 @@
         await Promise.all(ref.active.map(async (p) => { try { const c = await A.candles(p.ticker, '240', now - 7 * U.DAY, now, 42, ctx); sparkData[p.ticker] = c.map((x) => x.c); } catch (_) {} }));
         drawSparks();
       }
-      function drawSparks() { for (const t of Object.keys(sparkData)) { const cv = sparks[t]; if (cv && cv.isConnected && !cv.__chart) C.sparkline(cv, sparkData[t]); } }
+      function drawSparks() { for (const p of ref.active) { const cv = sparks[p.ticker], v = sparkData[p.ticker]; if (v && cv && cv.isConnected && !cv.__chart) C.sparkline(cv, v, { name: sparkName(p), fmt: (x) => U.fmtPrice(x, p.tickSize) }); } }
       const renderMarketsThrottled = U.throttle(whileSeen(() => { renderMarkets(); renderTiles(); }), 1500);
       const showStatus = () => {
         const s = A.ws.status, open = s === 'open';
@@ -394,12 +409,14 @@
       // change on the exchange every hour or faster; refresh them every minute on a page left open
       const refreshRest = async () => {
         pricesWithoutTicks().catch(() => {});
-        try {
-          const r = await A.get(A.BASE + '/v1/product?limit=200', { signal: ctx.signal, want: (b) => Array.isArray(b.data) });   // no ttl: A.ref's 5-minute cache would hand back the same objects
+        const part = async (r, get) => { r.due = r.due || Date.now(); try { await get(); r.at = Date.now(); r.due = 0; } catch (_) {} };   // (one that fails keeps its figures, which say of when they are: asOf)
+        await Promise.all([part(read.products, async () => {
+          const r = await A.get(A.PRODUCTS, { signal: ctx.signal, want: (b) => Array.isArray(b.data) });   // no ttl: A.ref's 5-minute cache would hand back the same objects
           for (const p of r.data) if (ref.byId[p.id]) Object.assign(ref.byId[p.id], p);   // ref.active and ref.byId hold the same objects
-          Object.assign(projected, await A.projectedFunding(ids, ctx));
-          renderMarketsThrottled(); renderSpecs();
-        } catch (_) {}
+          productsAt = Date.now();
+        }), part(read.projected, async () => { Object.assign(projected, await A.projectedFunding(ids, ctx)); })]);
+        if (ctx.signal.aborted) return;
+        renderMarketsThrottled(); renderSpecs();
         try { const t = Math.floor(U.now() / 3600000) * 3600000; setGaps(await A.gaps(ids, t, t + 7 * U.DAY, ctx)); renderGaps(); renderMarketsThrottled(); } catch (_) {}   // (by the hour, as above)
         loadPf();   // the next position fee changes every charge; the last weekend's figure only after a new weekend
       };
@@ -543,7 +560,7 @@
       };
       // a chosen market's levels come into view where they sit under the map (a phone, a narrow window); beside it they
       // already are
-      const showSide = (el) => { const r = el.getBoundingClientRect(); if (r.top < 56 || r.top > window.innerHeight * 0.75) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+      const showSide = (el) => { const r = el.getBoundingClientRect(); if (r.top < 56 || r.top > window.innerHeight * 0.75) U.scrollTo(el); };
       let smPick = null, lmPick = null;   // the level whose dot is open on each map
 
       // ---- stop map: the orders (TP / SL / entry stops); a stop fires as a market order into the order book ----
@@ -812,12 +829,12 @@
         U.replaceLive(specsBody, h('div', UI.table({
           cols: [
             { key: 'm', label: 'Market', render: (r) => UI.marketCell(r.p.displayTicker, r.p.marginMode === 'CROSS' ? 'cross margin' : 'isolated margin') },
-            { key: 'lev', label: 'Max leverage', num: true, title: 'The highest leverage Meridian\'s app offers on the market: 1 ÷ its initial margin (BTC: 2% → 50×), and on an mPerp while its market is closed 1 ÷ the closed-market initial margin. The product data\'s own maxLeverage field (100 for BTC) is what the app falls back on only where a market has no initial margin; hover a figure for it', render: (r) => { const pm = AN.productMargin(r.p); return h('span', { title: 'The product data\'s maxLeverage field: ' + r.p.maxLeverage + '×' }, pm.lev + '×', pm.levClosed ? h('span.xs.dim', ' · ' + pm.levClosed + '× closed') : null); } },
+            { key: 'lev', label: 'Max leverage', num: true, title: 'The highest leverage Meridian\'s app offers on the market: 1 ÷ its initial margin (BTC: 2% → 50×), and on an mPerp while its market is closed 1 ÷ the closed-market initial margin. The product data\'s own maxLeverage field (100 for BTC) is what the app falls back on only where a market has no initial margin; hover or tap a figure for it', render: (r) => { const pm = AN.productMargin(r.p); return h('span', { title: 'The product data\'s maxLeverage field: ' + r.p.maxLeverage + '×' }, pm.lev + '×', pm.levClosed ? h('span.xs.dim', ' · ' + pm.levClosed + '× closed') : null); } },
             { key: 'im', label: 'Initial margin', num: true, title: 'The initial margin Meridian\'s product data sets, as a share of a position\'s value: while the market is open, and while it is closed (an mPerp\'s mark-price gap) where that differs', render: (r) => imS(r.p) },
             { key: 'mm', label: 'Maint. margin', num: true, title: 'The equity a margin pool must keep for a position, as a share of its value: below it the pool is liquidated. On every market so far it is 1 ÷ (2 × the product data\'s maxLeverage field), as Meridian\'s docs give it', render: (r) => pctT(r.p.maintenanceMargin) },
             { key: 'oi', label: 'Open interest / cap', num: true, title: 'Meridian caps the open interest of each side of a market: one side\'s positions at the mark price now, the cap, and how much of it they use', render: oiS },
             { key: 'pos', label: 'Max position', num: true, title: 'The largest position one account can hold in the market, by value', render: (r) => usdC(r.p.maxPositionNotionalUsd) },
-            { key: 'qty', label: 'Order size', num: true, title: 'The smallest order and the largest Meridian\'s app lets one place (its Min and Max Order Size): 10% of the max position\'s value at the price now, never more than the exchange\'s own per-order limit; hover a figure for the sums', render: (r) => {
+            { key: 'qty', label: 'Order size', num: true, title: 'The smallest order and the largest Meridian\'s app lets one place (its Min and Max Order Size): 10% of the max position\'s value at the price now, never more than the exchange\'s own per-order limit; hover or tap a figure for the sums', render: (r) => {
               const base = r.p.baseTokenName || '', mx = AN.appMaxOrder(r.p, r.mark), cap = U.num(r.p.maxPositionNotionalUsd) * AN.MAX_ORDER_NOTIONAL_RATIO, maxQ = U.num(r.p.maxQuantity);
               const why = r.mark > 0 && cap > 0 ? (mx >= maxQ ? `the exchange's own per-order limit, ${plain(maxQ)} ${base} (10% of the max position, ${U.fmtUsd(cap, { dp: 0 })}, would be more at ${U.fmtPrice(r.mark, r.p.tickSize)})` : `10% of the max position, ${U.fmtUsd(cap, { dp: 0 })}, at ${U.fmtPrice(r.mark, r.p.tickSize)}, to the step below; the exchange's own per-order limit is ${plain(maxQ)} ${base}`) : `the exchange's own per-order limit (no price yet)`;
               return h('span', { title: `Smallest order ${plain(r.p.minQuantity)} ${base}; the largest Meridian's app lets one place is ${lotPlain(mx, r.p.lotSize)} ${base}: ${why}` }, plain(r.p.minQuantity) + ' – ' + lotPlain(mx, r.p.lotSize) + ' ' + base);
@@ -829,7 +846,7 @@
             { key: 'feed', label: 'Pyth feed', num: true, title: 'The id of the Pyth price feed the market\'s oracle price comes from', render: (r) => (r.p.pythFeedId != null ? '#' + r.p.pythFeedId : '—') },
             { key: 'listed', label: 'Listed', title: 'When the market was listed (a link to the Robinhood Chain block it was registered in), its id on-chain and the engine type it was registered with', render: (r) => listedS(r.p) },
           ], groups, phone: { title: 'm', aside: 'lev', hide: ['tl', 'px'], wide: ['oi'] },
-        }), h('div.footer-note', 'From Meridian\'s product data, refreshed every minute; open interest at the mark price. Funding reads the order book at the impact size (', h('a', { href: 'https://docs.meridian.xyz/trading/perpetual-futures/funding-rates', target: '_blank', rel: 'noopener' }, 'Meridian\'s docs'), ').')));
+        }), h('div.footer-note', asOf(['', read.products]) ? ['From Meridian\'s product data, ', asOf(['', read.products])] : 'From Meridian\'s product data, refreshed every minute', '; open interest at the mark price. Funding reads the order book at the impact size (', h('a', { href: 'https://docs.meridian.xyz/trading/perpetual-futures/funding-rates', target: '_blank', rel: 'noopener' }, 'Meridian\'s docs'), ').')));
       };
       renderSpecs();
 
@@ -859,9 +876,10 @@
       const tradeRow = (t, flash) => {
         const link = (which, label) => { const sid = t[which]; return sid || t[which + 'Order'] ? h('a', { href: sid ? U.accountUrl('', sid) : '#', title: sid || 'resolving…', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openAccount(t, which); } }, label) : h('span.dim', label); };
         const clickable = !!(t.taker || t.takerOrder);
-        return h('div.it', { class: (flash ? 'flash ' : '') + (clickable ? 'click' : ''), title: clickable ? 'Open the account that took this trade' : undefined, onclick: clickable ? () => openAccount(t, 'taker') : undefined },
+        const row = h('div.it', { class: (flash ? 'flash ' : '') + (clickable ? 'click' : ''), title: clickable ? 'Open the account that took this trade' : undefined, dataset: { focusKey: 'trade:' + t.id } },
           h('span.t', U.fmtFeedTime(t.t)), h('span.m', t.ticker), U.sideEl(t.side), h('span.num', U.fmtQty(t.size, t.lot) + ' @ ' + U.fmtPrice(t.price, t.tick)), h('span.grow'), h('span.num.dim', { title: feeTitle(t) }, U.fmtUsd(U.num(t.size) * U.num(t.price))),
           h('span.xs.tm', link('taker', 'taker'), h('span.dim', ' · '), link('maker', 'maker')));   // .tm: left out on a phone (css)
+        return clickable ? UI.opens(row, () => openAccount(t, 'taker')) : row;
       };
       // a trade shows once both its accounts are known: a left-out wallet's (U.EXCLUDED) showed until its orders were read
       const known = (t) => (t.taker || !t.takerOrder) && (t.maker || !t.makerOrder);

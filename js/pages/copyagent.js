@@ -65,7 +65,7 @@
   MD.copyagentPage = {
     leverage, history,
     async mount(root, route, ctx) {
-      MD.setTopbar(h('span.title', 'Copy trading · Copy agent'));
+      MD.setTopbar(h('span.title', h('span.wide-only', 'Copy trading · '), 'Copy agent'));
       const st = load(); const save = () => U.storage.set(KEY, st); save();   // a token made just now must be the one next time too
       const agentNow = { S: null };   // the running agent's last status (read in step 4), for step 3's differences from it
       // the agent's local port: every request carries the token, /status included
@@ -399,7 +399,7 @@
           { key: 'l', label: 'Leader', render: (p) => (p.leader ? h('a.addr', { href: U.accountUrl(p.leader.address, p.leader.sid) }, who(p.leader)) : h('span.dim', 'no leader')) },
           { key: 'n', label: 'Positions', num: true, render: (p) => h('span', String(p.closed), p.open ? h('span.dim.xs', ' + ' + p.open + ' open') : null) },
           { key: 'wr', label: 'Profitable', num: true, render: (p) => (p.winRate == null ? h('span.dim', '—') : U.fmtPct(p.winRate, { dp: 0 })) },
-          { key: 'pnl', label: 'P&L', num: true, title: 'As Meridian shows the positions: Closed P&L (realized − trading fees + settled funding, without position fees) for closed ones, P&L at the mark (before fees and funding) for open ones, summed. Hover a cell for the site\'s net', render: (p) => h('span', { title: `Site's net incl. position fees and unsettled funding${p.open ? ', open positions also with their partial closes, fees and funding' : ''}: ${usd2(p.net)}` + (Math.abs(p.posFee) >= 0.005 ? ` (position fees ${usd2(-p.posFee)})` : '') }, U.pnlEl(p.pnl, { dp: 2 })) },
+          { key: 'pnl', label: 'P&L', num: true, title: 'As Meridian shows the positions: Closed P&L (realized − trading fees + settled funding, without position fees) for closed ones, P&L at the mark (before fees and funding) for open ones, summed. Hover or tap a cell for the site\'s net', render: (p) => h('span', { title: `Site's net incl. position fees and unsettled funding${p.open ? ', open positions also with their partial closes, fees and funding' : ''}: ${usd2(p.net)}` + (Math.abs(p.posFee) >= 0.005 ? ` (position fees ${usd2(-p.posFee)})` : '') }, U.pnlEl(p.pnl, { dp: 2 })) },
           { key: 'f', label: 'Fees', num: true, title: 'trading fees plus position fees (mPerps)', render: (p) => U.fmtUsd(p.fees + p.posFee, { dp: 2 }) },
           { key: 'fu', label: 'Funding', num: true, render: (p) => U.pnlEl(p.funding, { dp: 2 }) },
           { key: 'sl', label: 'Slippage', num: true, render: (p) => (p.slipBps == null ? h('span.dim', '—') : h('span', { class: p.slipBps > 0 ? 'neg' : 'pos' }, (p.slipBps > 0 ? '+' : '') + U.fmtNum(p.slipBps, 1) + ' bps')) },
@@ -412,10 +412,10 @@
           { key: 'm', label: 'Market', render: (r) => UI.marketCell(r.ticker) },
           { key: 's', label: 'Side', render: (r) => U.sideEl(r.e.side > 0, true) },
           // entry notional with the quantity opened beside it; Meridian's Size (that quantity at the exit price) in the tooltip
-          { key: 'sz', label: 'Entry notional', num: true, title: 'What the agent put into the position: the opening order plus every add, each at its own fill price, with the quantity opened beside it. Meridian\'s Closed P&L "Size" is that quantity valued at the exit price instead: hover a row for it', render: (r) => { const prod = MD._agentRef && MD._agentRef.byId[r.e.pid]; return h('span', { title: MD.copysimPage.sizeTitle(r.e, r.entryNotional, prod) }, U.fmtUsd(r.entryNotional, { dp: 0 }), h('span.dim.xs', ' · ' + U.fmtQty(MD.copysimPage.closedSize(r.e).qty, prod && prod.lotSize))); } },
+          { key: 'sz', label: 'Entry notional', num: true, title: 'What the agent put into the position: the opening order plus every add, each at its own fill price, with the quantity opened beside it. Meridian\'s Closed P&L "Size" is that quantity valued at the exit price instead: hover or tap a row for it', render: (r) => { const prod = MD._agentRef && MD._agentRef.byId[r.e.pid]; return h('span', { title: MD.copysimPage.sizeTitle(r.e, r.entryNotional, prod) }, U.fmtUsd(r.entryNotional, { dp: 0 }), h('span.dim.xs', ' · ' + U.fmtQty(MD.copysimPage.closedSize(r.e).qty, prod && prod.lotSize))); } },
           { key: 'h', label: 'Held', num: true, render: (r) => U.fmtDuration(r.hold) },
           // Meridian's figure for the position, the site's net with what makes the difference in the tooltip
-          { key: 'pnl', label: 'P&L', num: true, title: 'As Meridian shows the position: Closed P&L (realized − trading fees + settled funding, without position fees), or for an open one the P&L at the mark before fees and funding. Hover a row for the site\'s net (position fees and unsettled funding)', render: (r) => h('span', h('span', { title: MD.copysimPage.pnlTitle(r.L) }, U.pnlEl(r.pnl, { dp: 2 })), r.liq ? UI.chip('LIQ', 'red') : null) },
+          { key: 'pnl', label: 'P&L', num: true, title: 'As Meridian shows the position: Closed P&L (realized − trading fees + settled funding, without position fees), or for an open one the P&L at the mark before fees and funding. Hover or tap a row for the site\'s net (position fees and unsettled funding)', render: (r) => h('span', h('span', { title: MD.copysimPage.pnlTitle(r.L) }, U.pnlEl(r.pnl, { dp: 2 })), r.liq ? UI.chip('LIQ', 'red') : null) },
           { key: 'sl', label: 'Slippage', num: true, title: 'your fill price against the leader\'s, size-weighted over the position\'s fills; "at mark" when the leader\'s price was unknown (a close after a resync)', render: (r) => (r.slipBps == null ? h('span.dim', r.standIn ? 'at mark' : '—') : h('span', { class: r.slipBps > 0 ? 'neg' : 'pos' }, (r.slipBps > 0 ? '+' : '') + U.fmtNum(r.slipBps, 1) + ' bps', r.standIn ? h('span.dim.xs', ' · part at mark') : null)) },
           { key: 'd', label: 'Delay', num: true, render: (r) => (r.delayMs == null ? h('span.dim', '—') : U.fmtNum(r.delayMs / 1000, 1) + ' s') },
         ], rows: H.rows.slice(0, 40), empty: 'No position the agent opened has a fill yet; positions it adopted at start or that were closed by Close all are not listed.' });
@@ -520,7 +520,7 @@
           ], rows: (S.orders || []).slice(0, 30), empty: 'No order yet' }), h('span.dim.small', ((S.orders || []).length > 30 ? `latest 30 of ${S.orders.length}` : 'newest first') + ' · every order is in the agent\'s daily log files')),
           UI.card('Events', UI.table({ cols: [
             { key: 't', label: 'Time', render: (r) => h('span.dim', U.fmtFeedTime ? U.fmtFeedTime(r.t) : U.fmtAgo(r.t)) },
-            { key: 'k', label: '', render: (r) => UI.chip(r.kind, r.kind === 'error' || r.kind === 'trip' ? 'red' : r.kind === 'skip' || r.kind === 'warn' ? 'amber' : r.kind === 'order' ? 'green' : '') },
+            { key: 'k', label: '', name: 'Kind', render: (r) => UI.chip(r.kind, r.kind === 'error' || r.kind === 'trip' ? 'red' : r.kind === 'skip' || r.kind === 'warn' ? 'amber' : r.kind === 'order' ? 'green' : '') },
             { key: 'm', label: 'What', cls: 'wrap-text', render: (r) => h('span.small', r.msg) },
           ], rows: (S.events || []).slice(0, 30), empty: 'Nothing yet' })));
       };

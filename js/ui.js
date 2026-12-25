@@ -5,7 +5,7 @@
   // a caller's value that lands in h()'s second argument goes through U.kid: an object from an API would be read as attributes
 
   /**
-   * table({cols:[{key,label,num,render(row),sortVal(row),title}], rows, empty, sort:{key,desc}, onSort(key), onRow(row), canRow(row)
+   * table({cols:[{key,label,name,num,render(row),sortVal(row),title}], rows, empty, sort:{key,desc}, onSort(key), onRow(row), canRow(row)
    * (which rows onRow takes: the others look and act as plain rows), rowClass(row)})
    */
   /** Give the focus back to the control a re-render replaced (the same data-focus-key), when it had it: a sort or a page
@@ -18,11 +18,20 @@
     if (to && to.disabled) { const alt = to.parentNode && to.parentNode.querySelector('button:not([disabled])'); if (alt) alt.focus({ preventScroll: true }); return; }
     if (to) to.focus({ preventScroll: true });
   };
+  /** A row, or a line of a live list, that opens something at a click (not at one on a link or button in it): Tab reaches
+   *  it, Enter opens it, and a screen reader says so, by its own title or by one hidden sentence for all of them */
+  const opensHint = () => { if (!U.$('#opens-hint')) document.body.appendChild(h('span', { id: 'opens-hint', hidden: true }, 'Enter opens it')); return 'opens-hint'; };
+  UI.opens = (el, open) => {
+    el.tabIndex = 0; if (!el.title) el.setAttribute('aria-describedby', opensHint());
+    el.addEventListener('click', (e) => { if (!e.target.closest('a,button,.copy')) open(); });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === el) { e.preventDefault(); open(); } });
+    return el;
+  };
   UI.table = function (o) {
     const cols = o.cols; const sig = cols.map((c) => c.key).join(',');
     const thead = h('thead', h('tr', cols.map((c) => {
       const on = o.sort && o.sort.key === c.key;
-      const th = h('th', { class: [c.num ? 'num' : '', c.sortVal ? 'sortable' : '', on ? 'sorted ' + (o.sort.desc ? '' : 'asc') : '', c.cls || ''].join(' ').trim(), title: c.title || null }, c.label);
+      const th = h('th', { class: [c.num ? 'num' : '', c.sortVal ? 'sortable' : '', on ? 'sorted ' + (o.sort.desc ? '' : 'asc') : '', c.cls || ''].join(' ').trim(), title: c.title || null }, c.label || h('span.sr-only', c.name || 'Actions'));   // (a column without a heading is named for a screen reader: c.name, else it holds buttons)
       if (c.sortVal && o.onSort) {
         // reachable with Tab and sorted with Enter or Space too, its order announced (aria-sort)
         th.tabIndex = 0; th.setAttribute('aria-sort', on ? (o.sort.desc ? 'descending' : 'ascending') : 'none');
@@ -79,12 +88,7 @@
         U.append(td, [v == null ? '—' : v]);
         tr.appendChild(td);
       }
-      if (opens) {
-        tr.addEventListener('click', (e) => { if (e.target.closest('a,button,.copy')) return; o.onRow(r); });
-        tr.tabIndex = 0;   // reachable with Tab, opened with Enter
-        tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === tr) { e.preventDefault(); o.onRow(r); } });
-      }
-      return tr;
+      return opens ? UI.opens(tr, () => o.onRow(r)) : tr;
     }
   };
 
@@ -127,8 +131,49 @@
     U.append(el, [head, body]);
     return el;
   };
-  UI.loading = (text) => h('div.empty', h('span.loading', h('span.spinner'), text || 'Loading…'));
-  UI.error = (err, retry) => h('div.error', h('div', String((err && err.message) || err || 'Error')), retry ? h('div', { style: { marginTop: '8px' } }, h('button.btn.sm', { onclick: retry }, 'Retry')) : null);
+  /** A long explanation: there on a wide screen and on paper, behind one line on a phone, where the result comes first (css .ph-fold) */
+  UI.explain = function (body, label) {
+    const el = h('div.ph-fold'), btn = h('button.ph-fold-btn', { type: 'button', 'aria-expanded': 'false', onclick: () => { const on = !el.classList.contains('open'); el.classList.toggle('open', on); btn.setAttribute('aria-expanded', String(on)); } }, U.icon('chevR'), label || 'How this is worked out');
+    U.append(el, [btn, h('div.ph-fold-body', U.kid(body))]);
+    return el;
+  };
+  /** Said by a screen reader, politely, without showing anything (one region for the site, on the page before it speaks) */
+  let sayEl, sayT;
+  const sayBox = () => { if (!sayEl && document.body) { sayEl = h('div.sr-only', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }); document.body.appendChild(sayEl); } return sayEl; };
+  if (typeof document !== 'undefined' && document.addEventListener) { if (document.body) sayBox(); else document.addEventListener('DOMContentLoaded', sayBox); }
+  UI.say = (text) => {
+    if (!sayBox()) return;
+    clearTimeout(sayT); sayEl.textContent = '';   // (emptied first, so the same words are said again; and once they are said)
+    sayT = setTimeout(() => { sayEl.textContent = text; sayT = setTimeout(() => { sayEl.textContent = ''; }, 10000); }, 60);
+  };
+  // What a page waits for is said once it takes a moment, and that it is there; one wait at a time, as a page fills a
+  // dozen boxes at once. (An age that ticks, "updated 5s ago", is never said by itself: only after a Refresh pressed.)
+  let wait = null;   // the loading note last said: { el, box, page }
+  const later = (fn, ms) => { const t = setTimeout(fn, ms); if (t && t.unref) t.unref(); };   // (unref: a Node test run is not kept alive by it)
+  const waited = () => {
+    if (!wait) return;
+    const { el, box, page } = wait;
+    if (el.isConnected) { later(waited, 400); return; }
+    wait = null;
+    if (page && page.isConnected && !(box.isConnected && box.querySelector('.loading'))) UI.say('Loaded');   // (not once the page was left, nor where another wait took its place)
+  };
+  UI.loading = (text) => {
+    const el = h('div.empty', h('span.loading', h('span.spinner'), text || 'Loading…'));
+    later(() => {
+      if (wait || !el.isConnected || el.offsetParent === null) return;   // (null: in a part that is folded away)
+      wait = { el, box: el.parentNode, page: el.closest('.route, .modal') }; UI.say(text || 'Loading…'); waited();
+    }, 800);
+    return el;
+  };
+  // A failure is said at once (role alert). The same one drawn again beside or in place of the last, by a page's own
+  // refresh, is not said a second time; after a Retry it is
+  let failure = null;   // the last one: { text, el }
+  UI.error = (err, retry) => {
+    const text = String((err && err.message) || err || 'Error'), again = !!failure && failure.text === text && failure.el.isConnected;
+    const el = h('div.error', { role: again ? null : 'alert' }, h('div', text), retry ? h('div', { style: { marginTop: '8px' } }, h('button.btn.sm', { onclick: (e) => { failure = null; retry(e); } }, 'Retry')) : null);
+    failure = { text, el }; wait = null;
+    return el;
+  };
   UI.empty = (text) => h('div.empty', U.kid(text));
 
   /** segmented control: seg([{v,label}], value, onChange) → el with .set(v) */
@@ -137,6 +182,27 @@
     const set = (v) => { value = v; U.$$('button', el).forEach((b) => { const on = b.dataset.v === String(v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); };
     for (const o of options) el.appendChild(h('button', { type: 'button', dataset: { v: String(o.v) }, title: o.title || null, onclick: () => { set(o.v); onChange(o.v); } }, o.label));
     set(value); el.set = set; el.get = () => value;
+    return el;
+  };
+  /** A bar of tabs: tabs({ items: [[v, label, more?], …] (null: a divider), value, onPick(v), label (the bar's name), panel (the
+   *  element the chosen tab shows in) }) → el with .set(v). One stop for the Tab key, at the chosen tab; the arrow keys, Home
+   *  and End move along the bar, and Enter or Space opens (a tab reads from the exchange: passing one opens nothing) */
+  let tabsSeq = 0;
+  UI.tabs = function ({ items, value, onPick, label, panel }) {
+    const id = 'tabs-' + (++tabsSeq);
+    const el = h('div.tabs', { role: 'tablist', 'aria-label': label }, items.map((x) => (x
+      ? h('button', { type: 'button', role: 'tab', id: id + '-' + x[0], 'aria-controls': id + '-panel', dataset: { v: x[0], focusKey: 'tab:' + label + ':' + x[0] }, onclick: () => { el.set(x[0]); onPick(x[0]); } }, x[1], x[2])
+      : h('span.tab-sep', { 'aria-hidden': 'true' }))));
+    const btns = U.$$('button', el), stop = (b) => btns.forEach((x) => { x.tabIndex = x === b ? 0 : -1; }), chosen = () => btns.find((b) => b.dataset.v === String(value));
+    panel.id = id + '-panel'; panel.setAttribute('role', 'tabpanel');
+    el.set = (v) => { value = v; for (const b of btns) { const on = b === chosen(); b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); } stop(chosen()); panel.setAttribute('aria-labelledby', id + '-' + v); };
+    el.addEventListener('keydown', (e) => {
+      const i = btns.indexOf(e.target), n = btns.length, to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: n - 1 }[e.key];
+      if (i < 0 || to == null || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;   // (Alt + Left goes back)
+      e.preventDefault(); const b = btns[(to + n) % n]; stop(b); b.focus();
+    });
+    el.addEventListener('focusout', (e) => { if (!el.contains(e.relatedTarget)) stop(chosen()); });   // (left without opening: Tab comes back to the chosen one)
+    el.set(value);
     return el;
   };
   /** A select with a search box, for long lists: a button with the chosen option's label; clicking it opens the list
@@ -149,8 +215,9 @@
     const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     const index = options.map((o, i) => { const hay = norm(o.label + ' ' + (o.keys || '') + ' ' + (o.note || '')); return { o, i, hay, toks: hay.split(/[\s,()·]+/).filter(Boolean) }; });
     const cur = options.find((o) => o.v === value) || null;
-    const btn = h('button.input.sm.pick-btn', { type: 'button', title: title || label || null, 'aria-label': label || null, 'aria-haspopup': 'listbox', 'aria-expanded': 'false' },
-      h('span.pick-val', cur ? cur.label : String(value == null ? '' : value)), h('span.pick-caret', '▾'));
+    const now = cur ? cur.label : String(value == null ? '' : value);
+    const btn = h('button.input.sm.pick-btn', { type: 'button', title: title || label || null, 'aria-label': label ? label + ': ' + now : null, 'aria-haspopup': 'listbox', 'aria-expanded': 'false', dataset: { focusKey: 'pick:' + (label || '') } },
+      h('span.pick-val', now), h('span.pick-caret', { 'aria-hidden': 'true' }, '▾'));
     // the search box drives the list (a combobox): the option the arrow keys are on is announced (aria-activedescendant)
     const search = h('input.input.sm', { type: 'search', placeholder: placeholder || 'Search…', autocomplete: 'off', spellcheck: false, 'aria-label': 'Search ' + (label || '').toLowerCase(), role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': pid + '-list', 'aria-expanded': 'true' });
     const list = h('div.pick-list', { role: 'listbox', id: pid + '-list', 'aria-label': label || null });
@@ -250,7 +317,21 @@
   const balanceStats = () => { for (const el of document.querySelectorAll('.stats:not(.three)')) { if (tileRO && !watched.has(el)) { watched.add(el); tileRO.observe(el); } balanceOne(el); } fitValues(); };
   window.addEventListener('resize', () => { clearTimeout(fitValues._t); fitValues._t = setTimeout(() => fitValues(), 80); });
   UI.balanceStats = balanceStats;
+  /** A box that scrolls and holds nothing to Tab to (a tape of fills, a table wider than its card) is a stop of its own,
+   *  named by its card's heading or its tab, so that the arrow keys scroll it. Checked after renders. */
+  const scrollStops = () => {
+    for (const el of document.querySelectorAll('.tbl-wrap, .feed, .scroll-y, .smap, .book')) {
+      const s = getComputedStyle(el), scrolls = (a, over, has) => /auto|scroll/.test(a) && over > has + 1;
+      const need = (scrolls(s.overflowX, el.scrollWidth, el.clientWidth) || scrolls(s.overflowY, el.scrollHeight, el.clientHeight)) && !el.querySelector('a[href], button, input, select, [tabindex="0"]');
+      if (need === !!el.__stop || (!need && document.activeElement === el)) continue;   // (it keeps the focus it has)
+      el.__stop = need;
+      const name = U.headOf(el), tab = el.closest('[role="tabpanel"]');
+      for (const [k, v] of Object.entries({ tabindex: '0', role: 'region', 'aria-label': name || (tab ? null : 'List'), 'aria-labelledby': !name && tab ? tab.getAttribute('aria-labelledby') : null })) { if (need && v) el.setAttribute(k, v); else el.removeAttribute(k); }
+    }
+  };
+  UI.scrollStops = scrollStops;
   new MutationObserver(() => {
+    clearTimeout(scrollStops._t); scrollStops._t = setTimeout(scrollStops, 60);
     clearTimeout(fitTabs._t); fitTabs._t = setTimeout(fitTabs, 50);
     clearTimeout(balanceStats._m); balanceStats._m = setTimeout(balanceStats, 50);
   }).observe(document.documentElement, { childList: true, subtree: true });
@@ -274,7 +355,8 @@
   const modals = []; let dialogSeq = 0;
   // how the last dialog was opened: only a keyboard user gets the focus back on close (a mouse user's row, focused by
   // the click, would otherwise hold its live tape still under U.replaceLive's keyboard-focus rule)
-  let lastInput = 'pointer';
+  // (until a pointer goes down it is not one: a screen reader presses buttons without)
+  let lastInput = 'keyboard';
   if (typeof document !== 'undefined') { document.addEventListener('keydown', () => { lastInput = 'keyboard'; }, true); document.addEventListener('pointerdown', () => { lastInput = 'pointer'; }, true); }
   const syncInert = () => { const app = document.querySelector('.app'); if (app) app.inert = modals.length > 0; modals.forEach((x, i) => { x.el.inert = i < modals.length - 1; }); };
   UI.modal = function ({ title, body, wide }) {
@@ -310,6 +392,9 @@
   };
   UI.closeModals = () => { while (modals.length) modals[modals.length - 1].close(); };
   UI.checkbox = (label, checked, onChange) => { const inp = h('input', { type: 'checkbox', checked, onchange: (e) => onChange(e.target.checked) }); return h('label.checkbox', inp, label); };
+
+  /** The way to "Save a copy" on the Favorites page (js/backup.js), for the places where something is entered */
+  UI.copyLink = () => h('a', { href: '#/favorites?at=copy' }, 'save a copy');
 
   UI.starBtn = function (fav, cls) {
     const has = U.favorites.has(fav.subaccountId);

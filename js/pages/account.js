@@ -122,16 +122,16 @@
   }
 
   // column tooltips shared by the Overview's and the Live tab's open positions
-  const UPNL_TITLE = 'As Meridian\'s app (its P&L column): (oracle price − entry) × size, before funding and fees, and in brackets its P&L %, the price move since the entry (a fall, for a short) with no leverage in it. Hover a cell for the site\'s net figure: the funding charged since the position\'s last fill and not settled yet (received +, paid −; the unsettled part of the Funding column) and the unsettled mPerp position fees counted too, the amount that counts in equity.';
+  const UPNL_TITLE = 'As Meridian\'s app (its P&L column): (oracle price − entry) × size, before funding and fees, and in brackets its P&L %, the price move since the entry (a fall, for a short) with no leverage in it. Hover or tap a cell for the site\'s net figure: the funding charged since the position\'s last fill and not settled yet (received +, paid −; the unsettled part of the Funding column) and the unsettled mPerp position fees counted too, the amount that counts in equity.';
   const RPNL_TITLE = 'Gross PnL booked on partial closes of this position, before fees and funding (Positions history shows its Closed PnL)';
-  const FUND_TITLE = 'Funding since the position opened (received +, paid −), as Meridian\'s app shows it: settled into the balance at its fills, plus charged every hour since its last fill and not settled yet. The unsettled part counts in equity and in the site\'s net unrealized figure, not in Meridian\'s P&L. Hover a cell for the split';
+  const FUND_TITLE = 'Funding since the position opened (received +, paid −), as Meridian\'s app shows it: settled into the balance at its fills, plus charged every hour since its last fill and not settled yet. The unsettled part counts in equity and in the site\'s net unrealized figure, not in Meridian\'s P&L. Hover or tap a cell for the split';
   // an open position's funding since it opened: settled at its fills (fundingAccruedUsd) and charged since its last fill,
   // not settled yet (fundingUsd, the row's funding); both fields are positive when paid
   const fundCell = (r) => {
     const settled = -U.num(r.p.fundingAccruedUsd), unsettled = -U.num(r.funding);
     return h('span', { title: `Settled into the balance at its fills: ${U.fmtUsd(settled, { sign: true, dp: 2 })}\nSince its last fill, not settled yet: ${U.fmtUsd(unsettled, { sign: true, dp: 2 })} (in equity and the site's net unrealized figure)` }, U.pnlEl(settled + unsettled));
   };
-  const PFEE_TITLE = 'Position fees since the position opened (paid −), as Meridian\'s app shows them: the isolated markets (XAU, XAG, SPY, QQQ) charge them, crypto perps do not. Settled into the balance at its fills, plus charged since its last fill and not settled yet (that part counts in equity). Hover a cell for the split; the Position fees tab lists every charge';
+  const PFEE_TITLE = 'Position fees since the position opened (paid −), as Meridian\'s app shows them: the isolated markets (XAU, XAG, SPY, QQQ) charge them, crypto perps do not. Settled into the balance at its fills, plus charged since its last fill and not settled yet (that part counts in equity). Hover or tap a cell for the split; the Position fees tab lists every charge';
   // an open position's mPerp position fees since it opened, as the app's Position Fee column: settled at its fills
   // (positionFeeAccruedUsd) and charged since its last fill (positionFeeUsd, the row's positionFee); positive when paid
   const pfeeCell = (r) => {
@@ -142,7 +142,7 @@
   // Meridian's P&L and P&L % (gross, the price move); the site's net figure and its return on initial margin in the tooltip
   const upnlCell = (r) => h('span', { title: `Site's net figure incl. unsettled funding and position fees: ${fmtS(r.net)}` + (r.roe != null ? `\nIts return on initial margin: ${U.fmtUsd(r.net)} ÷ (${U.fmtUsd(r.notional)} ÷ ${r.lev}×) = ${U.fmtPct(r.roe, { sign: true, dp: 1 })}` : '') },
     U.pnlEl(r.upnl), r.pnlPct != null ? h('span.dim.xs', ' (' + U.fmtPct(r.pnlPct, { sign: true, dp: 2 }) + ')') : null);
-  const TPSL_TITLE = 'As Meridian\'s app: the trigger prices of the take profit and the stop loss set on the whole position (the nearest of each kind when there are several), and the take profits and stop losses set on part of it counted ("Partial"). Hover a cell for the site\'s nearest exit levels: every stop or reduce-only order, whole or partial, with its distance from the mark and its PnL.';
+  const TPSL_TITLE = 'As Meridian\'s app: the trigger prices of the take profit and the stop loss set on the whole position (the nearest of each kind when there are several), and the take profits and stop losses set on part of it counted ("Partial"). Hover or tap a cell for the site\'s nearest exit levels: every stop or reduce-only order, whole or partial, with its distance from the mark and its PnL.';
   /** an exit level of AN.attachStops in words: price, how much, how it was placed, distance from the mark, PnL there */
   const exitTxt = (e, r) => U.fmtPrice(e.price, r.prod.tickSize) + (e.qty != null ? ' for ' + U.fmtQty(e.qty, r.prod.lotSize) : ' for the whole position')
     + (e.kind === 'limit' ? ', a reduce-only limit' : e.trigger === 'last' ? ', a stop on the last price' : '') + (e.oco ? ', OCO' : '')
@@ -241,7 +241,7 @@
     async mount(root, route, ctx) {
       const page = h('div.page');
       root.appendChild(page);
-      MD.setTopbar(h('span.title', 'Account'));
+      MD.setTopbar('Account');
       // a path-style link (/account/<address>, as /a/<address> is) opens that address; another segment is no account (both
       // fell back to the last account seen in this browser without a word)
       let seg = (route.path.split('/')[2] || '').trim(); try { seg = decodeURIComponent(seg); } catch (_) {}
@@ -299,35 +299,37 @@
 
       // ---- topbar header ----
       const subSel = h('select', { 'aria-label': 'Subaccount', onchange: (e) => MD.router.navigate('/account', { address: addr, sub: e.target.value, tab: route.params.tab || 'overview' }) }, subs.map((s) => h('option', { value: s.id, selected: s.id === sa.id }, U.subLabel(s, subs))));
+      // the UTC day, like the flex card, the share card and the all-time curve's first day
+      const since = { text: U.fmtDayUTC(sa.createdAt).replace(' (UTC day)', ' UTC'), title: 'Subaccount created ' + new Date(U.num(sa.createdAt)).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
+        + (sa.createdBlockNumber ? ' · created in Robinhood Chain block ' + sa.createdBlockNumber : '') + (sa.registeredBlockNumber ? ', registered in block ' + sa.registeredBlockNumber : '') };
       const head = h('div.acct-head',
         h('span.addr-box', h('span', { title: addr }, U.shortAddr(addr, 6)), U.copyBtn(addr)),
         UI.starBtn(fav, 'btn icon'),
-        h('span.subsel', 'sub:', subSel),
+        h('span.subsel', h('span.wide-only', 'sub:'), subSel),
         h('a.btn.sm.ghost', { href: '#/tax?address=' + encodeURIComponent(addr) + '&sub=' + encodeURIComponent(sa.id), title: 'Tax center for this account' }, U.icon('receipt'), 'Tax'),
         h('a.btn.sm.ghost.explorer', { href: U.explorerAddr(addr), target: '_blank', rel: 'noopener', title: 'Robinhood Chain explorer' }, U.icon('external'), 'Explorer'),
         // Share and Flex: icons only where the topbar is short of room (css .share), never hidden as Explorer is there
         h('button.btn.sm.ghost.share', { 'aria-label': 'Share', title: 'Copy a share link: Discord, X, Telegram and the like show this account\'s card with its PnL', onclick: () => { U.copyText(A.shareUrl('a', addr), 'Share link copied · it shows a preview card'); } }, U.icon('copy'), h('span.lbl', 'Share')),
         h('button.btn.sm.ghost.share', { 'aria-label': 'Flex', title: 'Equity curve flex: this account\'s PnL card, to download, copy or post', onclick: () => openFlex(addr, sa, ref) }, U.icon('trophy'), h('span.lbl', 'Flex')),
-        // the UTC day, like the flex card, the share card and the all-time curve's first day
-        h('span.dim.small.nowrap.since', { title: 'Subaccount created ' + new Date(U.num(sa.createdAt)).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
-          + (sa.createdBlockNumber ? ' · created in Robinhood Chain block ' + sa.createdBlockNumber : '') + (sa.registeredBlockNumber ? ', registered in block ' + sa.registeredBlockNumber : '') }, 'since ' + U.fmtDayUTC(sa.createdAt).replace(' (UTC day)', ' UTC')));
+        h('span.dim.small.nowrap.since', { title: since.title }, 'since ' + since.text));   // (a phone has it in the Overview's first card)
       // up to 900 px the topbar has no room for the header's controls, so the header sits in the page above the tabs instead
       // (at 721 to 900 px the topbar cut it off: Share, Flex and Explorer hidden, the subaccount picker cut short)
       const headSlot = h('div.acct-head-slot');
       const narrow = window.matchMedia('(max-width: 900px)');
-      const placeHead = () => { if (narrow.matches) { headSlot.appendChild(head); MD.setTopbar(h('span.title', 'Account')); } else { MD.setTopbar(head); } };
+      let slotted = null;   // (moved only when its place changes: a phone's keyboard resizes the window, and a part moved loses the focus)
+      const placeHead = () => { if (slotted === narrow.matches) return; slotted = narrow.matches; if (slotted) { headSlot.appendChild(head); MD.setTopbar('Account'); } else { MD.setTopbar(head, 'Account ' + U.shortAddr(addr, 4)); } };
       placeHead(); narrow.addEventListener('change', placeHead); window.addEventListener('resize', placeHead); ctx.onCleanup(() => { narrow.removeEventListener('change', placeHead); window.removeEventListener('resize', placeHead); });
 
       // ---- tabs ----
       let tab = TABS.some((t) => t[0] === route.params.tab) ? route.params.tab : 'overview';
-      const tabsEl = h('div.tabs', { role: 'tablist', 'aria-label': 'Account sections' }, TABS.map(([v, label]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(v === tab), class: v === tab ? 'on' : '', dataset: { v }, onclick: () => show(v) }, label)));
-      const tabBody = h('div', { style: { marginTop: '16px' } });
+      const tabBody = h('div.tab-body');
+      const tabsEl = UI.tabs({ items: TABS, value: tab, onPick: (v) => show(v), label: 'Account sections', panel: tabBody });
       U.replace(page, h('div.stack', headSlot, tabsEl, tabBody));
       let tabCtx = null;
-      const state = { addr, sa, subs, ref, fav };
+      const state = { addr, sa, subs, ref, fav, since };
       function show(v) {
         tab = v; MD.router.setParams({ tab: v }, { silent: true });
-        U.$$('button', tabsEl).forEach((b) => { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+        tabsEl.set(v);
         if (tabCtx) tabCtx.abort();
         const cx = (tabCtx = child(ctx));
         // each tab renders into an element of its own: a tab left while it loads (its reads' failures caught as empty
@@ -346,7 +348,7 @@
   // Overview
   // =====================================================================
   async function mountOverview(el, st, cx) {
-    const { sa, ref } = st;
+    const { sa, ref, since } = st;
     const sid = sa.id;
     const q = MD.router.parse().params;   // a hand-edited link with an unknown range or metric falls back rather than failing the tab
     let range = RANGES.some((r) => r.v === q.range) ? q.range : 'all';
@@ -366,12 +368,17 @@
     // once a balance has moved (reloadSeries)
     const REFRESH = [{ v: 0, label: 'Off' }, { v: 15, label: '15s' }, { v: 30, label: '30s' }, { v: 60, label: '60s' }];
     let refreshSec = U.num(U.storage.get('md.refresh', 30)); let refreshT = null; let lastLoad = 0;
-    const updLbl = h('span.dim.small');
+    const updLbl = h('span.dim.small.nowrap');
     const refreshSeg = UI.seg(REFRESH, refreshSec, (v) => { refreshSec = v; U.storage.set('md.refresh', v); schedule(); }, 'sm');
     const glance = h('div.row.wrap', { style: { gap: '6px', alignItems: 'center' } });   // Predict at a glance (predictGlance)
     // the refresh controls stay together on the right, also when a narrow screen wraps them under the Predict line
-    const refreshRow = h('div.row.wrap', { style: { gap: '8px' } }, glance, h('div.row', { style: { gap: '8px', marginLeft: 'auto' } }, updLbl, h('span.dim.small', 'Auto-refresh'), refreshSeg));
-    U.replace(el, h('div.stack', refreshRow, h('div.overview', stateCard, chartCard), tablesCard));
+    const refreshRow = h('div.row.wrap', { style: { gap: '8px' } }, glance, h('div.row.wrap', { style: { gap: '8px', marginLeft: 'auto', justifyContent: 'flex-end' } }, updLbl, h('span.dim.small.nowrap', 'Auto-refresh'), refreshSeg));
+    const overview = h('div.overview', stateCard, chartCard), stack = h('div.stack', refreshRow, overview, tablesCard);
+    U.replace(el, stack);
+    // on a phone the account's figures come first, that row after them
+    const phone = window.matchMedia('(max-width: 720px)');
+    const placeRefresh = () => { if (phone.matches) overview.insertBefore(refreshRow, chartCard); else stack.insertBefore(refreshRow, overview); };
+    placeRefresh(); phone.addEventListener('change', placeRefresh); cx.onCleanup(() => phone.removeEventListener('change', placeRefresh));
     function schedule() {
       clearTimeout(refreshT);
       if (!refreshSec) return;
@@ -452,7 +459,8 @@
           ...kv('Open orders', base.workingRead ? String(base.working.length) : '—', '', base.workingRead ? null : 'The open orders could not be read'),
           ...kv('Stop orders (TP/SL)', base.pendingRead ? String(base.pending.length) : '—', '', base.pendingRead ? null : 'The stop orders could not be read'),
           h('span.sep'),
-          ...kv('Volume (all time)', base.vol == null ? '—' : U.fmtUsd(base.vol))),
+          ...kv('Volume (all time)', base.vol == null ? '—' : U.fmtUsd(base.vol)),
+          h('span.k.ph-only', { title: since.title }, 'Account since'), h('span.day.ph-only', { title: since.title }, since.text)),
         pools.length ? h('div', { style: { marginTop: '6px' } }, pools) : h('div.empty.small', 'No balances'),
         base.ordersErr ? h('div.small', { style: { color: 'var(--amber)', marginTop: '8px' } }, base.ordersErr.unknown ? 'The orders and stops could not be read: their counts and the TP / SL of the positions are not known. ' : 'The last read of the orders and stops failed: those shown are from ' + U.fmtTime(base.ordersErr.at) + '. ',
           h('a', { href: '#', onclick: (e) => { e.preventDefault(); loadBase(true).catch((er) => { if (!isAbort(er)) U.toast('Read failed: ' + er.message); }); } }, 'Try again')) : null);
@@ -526,7 +534,8 @@
     const ttBody = h('div');
     function renderTables() {
       if (tt == null) tt = base && !base.acct.positions.length ? 'history' : 'positions';
-      const tabs = h('div.tabs', { role: 'tablist', 'aria-label': 'Account tables', style: { padding: '0 8px' } }, TT.map((x) => (x ? h('button', { type: 'button', role: 'tab', 'aria-selected': String(x[0] === tt), class: x[0] === tt ? 'on' : '', dataset: { v: x[0] }, onclick: () => { tt = x[0]; U.$$('button', tabs).forEach((b) => { const on = b.dataset.v === x[0]; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }); renderTT(); } }, x[1], ttCount[x[0]] ? h('span.tab-n') : null) : h('span.tab-sep', { 'aria-hidden': 'true' }))));
+      const tabs = UI.tabs({ items: TT.map((x) => x && [x[0], x[1], ttCount[x[0]] ? h('span.tab-n') : null]), value: tt, onPick: (v) => { tt = v; renderTT(); }, label: 'Account tables', panel: ttBody });
+      tabs.style.padding = '0 8px';
       U.replace(tablesCard, tabs, ttBody);
       ttCounts();
       renderTT();
@@ -571,7 +580,7 @@
             { key: 'fee', label: 'Fee', num: true, render: (r) => U.fmtUsd(r.feeUsd) },
             { key: 'type', label: 'Type', render: (r) => r.type },
             { key: 'maker', label: 'Maker', render: (r) => (r.isMaker ? 'Yes' : 'No') },
-            { key: 'ro', label: '', render: (r) => (r.reduceOnly ? UI.chip('RO') : '') },
+            { key: 'ro', label: '', name: 'Reduce-only', render: (r) => (r.reduceOnly ? UI.chip('RO') : '') },
             { key: 't', label: 'Time', render: (r) => h('span.dim', U.fmtDateTimeS(r.createdAt)) },
           ],
         }));
@@ -586,7 +595,7 @@
             { key: 'cost', label: 'Cost', num: true, title: 'Total notional opened', render: (r) => U.fmtUsd(r.totalIncreaseNotional) },
             { key: 'avg', label: 'Avg entry', num: true, title: 'Average price of all fills that opened or added to the position (Cost ÷ Qty opened). For an open position that was partly closed and then added to, this differs from the Entry price under Open positions, which is the average entry of the size still open', render: (r) => (U.num(r.totalIncreaseQuantity) ? U.fmtPrice(U.num(r.totalIncreaseNotional) / U.num(r.totalIncreaseQuantity), tickOf(ref, r.productId)) : '—') },
             // Meridian's Closed P&L (AN.closedPnl); the site's net figure, position fees taken off too, in the tooltip
-            { key: 'rpnl', label: 'Closed PnL', num: true, title: 'As Meridian\'s app (its Closed P&L): realized PnL less trading fees, plus settled funding (minus if paid); mPerp position fees are not in it. In brackets its P&L %, on the notional opened. An open position shows what its partial closes booked so far. Hover a cell for the site\'s net figure, position fees taken off too', render: (r) => { const c = AN.closedPnl(r); return h('span', { title: `Site's net figure incl. position fees: ${fmtS(c.site)}` }, U.pnlEl(c.pnl), c.pct != null ? h('span.dim.xs', ' (' + U.fmtPct(c.pct, { sign: true, dp: 2 }) + ')') : null); } },
+            { key: 'rpnl', label: 'Closed PnL', num: true, title: 'As Meridian\'s app (its Closed P&L): realized PnL less trading fees, plus settled funding (minus if paid); mPerp position fees are not in it. In brackets its P&L %, on the notional opened. An open position shows what its partial closes booked so far. Hover or tap a cell for the site\'s net figure, position fees taken off too', render: (r) => { const c = AN.closedPnl(r); return h('span', { title: `Site's net figure incl. position fees: ${fmtS(c.site)}` }, U.pnlEl(c.pnl), c.pct != null ? h('span.dim.xs', ' (' + U.fmtPct(c.pct, { sign: true, dp: 2 }) + ')') : null); } },
             { key: 'fund', label: 'Funding', num: true, title: 'Settled funding (negative = paid)', render: (r) => U.pnlEl(-U.num(r.fundingAccruedUsd)) },
             // trading fees alone, as Meridian's app shows Fees; the mPerp position fees in a column of their own
             { key: 'fees', label: 'Fees', num: true, title: 'Trading fees paid on the position\'s fills', render: (r) => U.fmtUsd(r.feesAccruedUsd) },
@@ -1105,7 +1114,7 @@
           return h('div.lvl', { class: (r.side === 'a' ? 'ask' : 'bid') + (mineQ ? ' mine' : ''), title: `From the touch to this level: ${U.fmtQty(r.c, lot)} ${unit}, worth ${U.fmtUsd(r.usd)} (each level at its own price)` + (mineQ ? `\nThis account: ${U.fmtQty(mineQ, lot)} of the ${U.fmtQty(r.q, lot)} at this price` : '') },
             h('i', { style: { width: (r.c / max) * 100 + '%' } }), h('span', U.fmtPrice(r.p, tick)), h('span', U.fmtQty(r.q, lot)), h('span', U.fmtQty(r.c, lot)));
         };
-        head = h('div.hdr', h('span', 'Price'), h('span', 'Size (' + unit + ')'), h('span', { title: 'The size from the touch out to the level, as Meridian\'s order book shows it; hover a level for its USD value' }, 'Total (' + unit + ')'));
+        head = h('div.hdr', h('span', 'Price'), h('span', 'Size (' + unit + ')'), h('span', { title: 'The size from the touch out to the level, as Meridian\'s order book shows it; hover or tap a level for its USD value' }, 'Total (' + unit + ')'));
         upper = rowsA.length ? rowsA.slice().reverse().map(lvl) : [h('div.book-empty', 'No asks')];
         lower = rowsB.length ? rowsB.map(lvl) : [h('div.book-empty', 'No bids')];
       }
@@ -1232,11 +1241,11 @@
     // what a day's bar holds (Meridian's calendar), and the site's figure in its tooltip on the basis the charges allowed
     const posCharged = ser.posNetted || !(Math.abs(is.posFees || 0) > 0.005 || acct.unsettledPositionFee > 0.005);   // (none at all reads the same)
     const dayNote = 'UTC days, as Meridian\'s P&L calendar adds them up: the change in its running total of realized PnL, settled funding and trading fees, plus the change in unrealized PnL at the oracle price; mPerp position fees are not in it, and today\'s bar ends at the live figures. Its calendar labels each UTC day with the local date that day starts on, so west of UTC it shows each a date earlier. '
-      + 'Hover a bar for the site\'s net figure: realized PnL less trading fees, '
+      + 'Hover or tap a bar for the site\'s net figure: realized PnL less trading fees, '
       + (ser.netted && posCharged ? 'funding and mPerp position fees on the day they are charged' : `funding on the day it ${ser.netted ? 'is charged' : 'settles'}, mPerp position fees on the day they ${posCharged ? 'are charged' : 'settle'}`)
       + ', plus the change in unrealized PnL net of what is owed.';
     U.replace(el, h('div.stack', grid, h('div.row', { style: { marginTop: '-8px' } }, h('span.grow'), MD.defsLink()),
-      h('div.grid.cols-2', h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Cumulative PnL'), h('div.chart-box.sm', c1), h('div.chart-note', 'As Meridian\'s P&L chart: its running total since the subaccount was created, ending at Total PnL.')), h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Daily PnL'), h('div.chart-box.sm', c2), h('div.chart-note', dayNote))),
+      h('div.grid.cols-2', h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Cumulative PnL'), h('div.chart-box.sm', c1), h('div.chart-note', 'As Meridian\'s P&L chart: its running total since the subaccount was created, ending at Total PnL.')), h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Daily PnL'), h('div.chart-box.sm', c2), h('div.chart-note', dayNote))),
       h('div.grid.cols-2.wl', UI.card('By market', perMarket), h('div.card.chart-fill', h('h3', { style: { marginBottom: '10px', flex: 'none' } }, 'Net PnL by market (closed)'), h('div.chart-box.sm', c3))),
       positions.truncated ? h('div.notice', `Only the most recent ${positions.length.toLocaleString('en-US')} positions were analysed.`) : null));
     const nowT = U.now();

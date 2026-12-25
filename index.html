@@ -88,6 +88,7 @@
   <script defer src="js/analytics.js"></script>
   <script defer src="js/charts.js"></script>
   <script defer src="js/ui.js"></script>
+  <script defer src="js/tips.js"></script>
   <script defer src="js/router.js"></script>
   <script defer src="js/predict/api.js"></script>
   <script defer src="js/predict/wallets.js"></script>
@@ -102,7 +103,8 @@
   <script defer src="js/app.js"></script>
   <!-- loaded on first need (MD.need in js/router.js): the pages of an account (with the share cards, which the Predict
        pages use too), Chart.js with the first chart, the Dashboard, Copy trading, the Predict pages, the copy simulator, the
-       copy agent's page (the site run locally only: the deploy leaves lazy-copyagent and its script out), the Tax center.
+       copy agent's page (the site run locally only: the deploy leaves lazy-copyagent and its script out), the Tax center,
+       the copy of what a visitor entered (on the Favorites page).
        A page's group has the name of its address (#/account: lazy-account), and once the first page stands the others are
        fetched in this order while the browser is idle. A template's scripts are not fetched; the deploy names them by
        their content like the rest -->
@@ -114,5 +116,6 @@
   <template id="lazy-copytools"><script src="js/copy/sim.js"></script><script src="js/copy/paper.js"></script><script src="js/pages/copysim.js"></script></template>
   <template id="lazy-copyagent"><script src="js/pages/copyagent.js"></script></template>
   <template id="lazy-tax"><script src="js/tax/tz.js"></script><script src="js/tax/periods.js"></script><script src="js/tax/fx.js"></script><script src="js/tax/ledger.js"></script><script src="js/tax/load.js"></script><script src="js/tax/fills.js"></script><script src="js/tax/funding.js"></script><script src="js/tax/predict.js"></script><script src="js/tax/lots.js"></script><script src="js/tax/holdings.js"></script><script src="js/tax/summary.js"></script><script src="js/tax/methodology.js"></script><script src="js/tax/zip.js"></script><script src="js/tax/exports.js"></script><script src="js/tax/ui.js"></script><script src="js/tax/view-perps.js"></script><script src="js/tax/view-predict.js"></script><script src="js/tax/view-lots.js"></script><script src="js/tax/view-holdings.js"></script><script src="js/pages/tax.js"></script></template>
+  <template id="lazy-favorites"><script src="js/backup.js"></script></template>
 </body>
 </html>

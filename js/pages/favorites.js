@@ -3,9 +3,12 @@
   const MD = window.MD; const U = MD.util; const A = MD.api; const AN = MD.analytics; const UI = MD.ui; const h = U.h;
   MD.router.pages.favorites = {
     async mount(root, route, ctx) {
-      const body = h('div'), age = h('span.dim.small');
-      const page = h('div.page', h('div.stack', h('div.row', h('h2', 'Favorites'), age, h('span.grow'), h('button.btn.sm', { onclick: () => render('all') }, U.icon('refresh'), 'Refresh')), body));
+      const body = h('div'), age = h('span.dim.small'), copy = h('div');
+      const page = h('div.page', h('div.stack', h('div.row', h('h2', 'Favorites'), age, h('span.grow'), h('button.btn.sm', { onclick: () => render('all').then(() => { if (!ctx.signal.aborted) UI.say(age.textContent); }) }, U.icon('refresh'), 'Refresh')), route.params.at === 'copy' ? [copy, body] : [body, copy]));   // (at=copy: whoever comes to save a copy finds it first)
       root.appendChild(page);
+      // saving and restoring what is kept in this browser (js/backup.js)
+      const drawCopy = () => MD.need('favorites').then(() => { if (!ctx.signal.aborted && MD.backup) MD.backup.card(copy, ctx); }, (e) => { if (!ctx.signal.aborted) U.replace(copy, UI.error(e, drawCopy)); });
+      drawCopy();
       const off = U.on('favorites', () => render('new'));
       ctx.onCleanup(off);
 
@@ -24,8 +27,7 @@
         if (!favs.length) {
           U.replace(age);
           U.replaceNow(body, h('div.card', h('div.empty', h('div', { style: { marginBottom: '10px' } }, 'No favorites yet. Open an account and press the star to keep it here.'),
-            h('div.row.wrap', { style: { justifyContent: 'center', gap: '6px' } }, h('a.btn.sm', { href: '#/leaderboard' }, U.icon('trophy'), 'Browse the leaderboard'), h('a.btn.sm', { href: '#/copytrade' }, U.icon('users'), 'Copyable leaders'), h('a.btn.sm', { href: '#/account' }, U.icon('search'), 'Open an account')),
-            h('div.xs.dim', { style: { marginTop: '12px' } }, 'Favorites are stored in this browser only.'))));
+            h('div.row.wrap', { style: { justifyContent: 'center', gap: '6px' } }, h('a.btn.sm', { href: '#/leaderboard' }, U.icon('trophy'), 'Browse the leaderboard'), h('a.btn.sm', { href: '#/copytrade' }, U.icon('users'), 'Copyable leaders'), h('a.btn.sm', { href: '#/account' }, U.icon('search'), 'Open an account')))));
           return;
         }
         const need = force ? favs : which === 'minute' ? U.sortBy(favs, tried).slice(0, PER_MINUTE) : favs.filter((f) => !last.has(f.subaccountId));
@@ -67,14 +69,14 @@
         } finally { reading--; }
         if (!ctx.signal.aborted) draw(which === 'minute' ? U.replaceLive : U.replaceNow);
       }
-      // (a removal from the keyboard: the focus goes on to the next row's trash button, else the one before)
+      // (a removal from the keyboard: the focus goes on to the next row's trash button, else the one before, after the last to the page)
       function removeFav(sid, btn) {
         const had = document.activeElement === btn;
         const ids = U.favorites.list().map((f) => f.subaccountId); const i = ids.indexOf(sid); const next = ids[i + 1] || ids[i - 1];
         U.favorites.remove(sid);
-        if (!had || !next || !(window.CSS && CSS.escape)) return;
-        const to = body.querySelector('[data-focus-key="' + CSS.escape('fav:rm:' + next) + '"]');
-        if (to) to.focus({ preventScroll: true });
+        if (!had || !(window.CSS && CSS.escape)) return;
+        const to = next && body.querySelector('[data-focus-key="' + CSS.escape('fav:rm:' + next) + '"]');
+        if (to) to.focus({ preventScroll: true }); else MD.router.focusPage();
       }
       // put: U.replaceNow, or U.replaceLive for the minute's (not under a selection being made)
       function draw(put) {
@@ -91,12 +93,12 @@
             { key: 'acct', label: 'Account', render: (r) => h('div.row', r.f.label ? h('b.fav-label', { title: 'Your name for this wallet' }, r.f.label) : null, U.addrLink(r.f.address, r.f.subaccountId), U.copyBtn(r.f.address)) },
             { key: 'equity', label: 'Equity', num: true, render: (r) => (!r.st ? h('span.neg', { title: why(r.error) }, 'error') : r.error ? h('span', h('span.xs.aged', { style: { color: 'var(--amber)' }, title: 'The last read of this account failed (' + why(r.error) + '): its figures are from ' + U.fmtWhen(r.at) }, U.agoEl(r.at)), ' ', UI.usd(r.st.equity)) : UI.usd(r.st.equity)) },
             // Meridian's Unrealized P&L (gross); the site's net figure, what equity counts, in the cell's tooltip
-            { key: 'upnl', label: 'Unrealized PnL', num: true, title: 'As Meridian\'s app (Unrealized P&L): the open positions\' (oracle price − entry) × size, before funding and fees. Hover a cell for the site\'s net figure, the unsettled funding and mPerp position fees counted too (the amount that counts in equity)', render: (r) => (!r.st ? '—' : h('span', { title: 'Site\'s net figure incl. unsettled funding and position fees: ' + U.fmtUsd(r.st.upnl, { sign: true }) }, U.pnlEl(r.st.grossUpnl))) },
+            { key: 'upnl', label: 'Unrealized PnL', num: true, title: 'As Meridian\'s app (Unrealized P&L): the open positions\' (oracle price − entry) × size, before funding and fees. Hover or hold a cell for the site\'s net figure, the unsettled funding and mPerp position fees counted too (the amount that counts in equity)', render: (r) => (!r.st ? '—' : h('span', { title: 'Site\'s net figure incl. unsettled funding and position fees: ' + U.fmtUsd(r.st.upnl, { sign: true }) }, U.pnlEl(r.st.grossUpnl))) },
             { key: 'pos', label: 'Open positions', num: true, render: (r) => (!r.st ? '—' : String(r.st.positions.length)) },
             { key: 'notional', label: 'Notional', num: true, render: (r) => (!r.st ? '—' : UI.usd(r.st.notional, { compact: true })) },
             { key: 'vol', label: 'Volume (all)', num: true, render: (r) => (r.vol == null ? '—' : UI.usd(r.vol, { compact: true })) },
             // a row the snapshot carried over from an earlier build is marked "older", as on the Leaderboard
-            { key: 'pnl30', label: 'PnL 30d', num: true, title: 'From the leaderboard snapshot, as Meridian\'s Trade Stats 30D: from the end of the UTC day 30 days back. Hover a cell for the site\'s net figure', render: (r) => (r.lb && r.lb.stats && r.lb.stats['30d'] ? h('span', { title: AN.sitePnlTitle(r.lb, '30d') }, U.pnlEl(r.lb.stats['30d'].pnl), r.lb.carried && LB ? [' ', LB.carriedChip(r.lb)] : null) : h('span.dim', '—')) },
+            { key: 'pnl30', label: 'PnL 30d', num: true, title: 'From the leaderboard snapshot, as Meridian\'s Trade Stats 30D: from the end of the UTC day 30 days back. Hover or hold a cell for the site\'s net figure', render: (r) => (r.lb && r.lb.stats && r.lb.stats['30d'] ? h('span', { title: AN.sitePnlTitle(r.lb, '30d') }, U.pnlEl(r.lb.stats['30d'].pnl), r.lb.carried && LB ? [' ', LB.carriedChip(r.lb)] : null) : h('span.dim', '—')) },
             { key: 'added', label: 'Added', render: (r) => h('span.dim', U.fmtAgo(r.f.addedAt)) },
             { key: 'rm', label: '', render: (r) => h('div.row', { style: { gap: '2px', flexWrap: 'nowrap' } },
               h('button.btn.sm.icon.ghost', { title: r.f.label ? 'Rename' : 'Give it a name', 'aria-label': (r.f.label ? 'Rename ' : 'Name ') + (r.f.label || U.shortAddr(r.f.address, 4)), dataset: { focusKey: 'fav:name:' + r.f.subaccountId }, onclick: (e) => { e.stopPropagation(); UI.nameFavorite(r.f.subaccountId); } }, U.icon('pencil')),
@@ -105,7 +107,7 @@
           rows, rowKey: (r) => r.f.subaccountId,
           onRow: (r) => { MD.router.go(U.accountUrl(r.f.address, r.f.subaccountId)); },
         });
-        put(body, h('div.card.tight', tbl), h('div.footer-note', 'Favorites are stored in this browser only.'));
+        put(body, h('div.card.tight', tbl));
       }
       render('new');
       ctx.onCleanup(U.every(60000, () => render('minute')));

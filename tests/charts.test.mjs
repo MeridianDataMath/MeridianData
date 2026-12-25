@@ -128,6 +128,23 @@ test('charts are let go: all of them on a page change, and one whose canvas has 
   } finally { globalThis.Chart = prev; Date.now = now; }
 });
 
+test('a time axis: every label on a wide chart, every second or third on a phone, so that none touches the next; a line stays at each tick', () => {
+  const DAY = 86400000, from = new Date(2026, 9, 3).getTime(), pts = [{ x: 0, y: 1 }];
+  for (const x of [C.timeSeries({}, { points: pts }), C.timeSeries({}, { points: pts, type: 'bar' }), C.linesOverBars({}, { lines: [{ label: 'a', points: pts }], bars: { label: 'b', points: pts } })].map((c) => c.config.options.scales.x)) {
+    assert.equal(x.ticks.autoSkip, false);
+    const at = (days, width) => {
+      const max = from + days * DAY, axis = { min: from, max, width, options: { offset: x.offset }, ticks: [] }; x.afterBuildTicks(axis); const n = axis.ticks.length, room = x.offset ? days * DAY / (n - 1) / 2 : 0;
+      const px = (v) => (v - from + room) / (days * DAY + 2 * room) * width; return { n, labels: axis.ticks.map((t, i) => [px(t.value), x.ticks.callback.call(axis, t.value, i, axis.ticks)]).filter((l) => l[1]) };
+    };
+    // the widths in Chrome at 11 px: "20:00", "Nov 28", "Nov 1 ’26"
+    for (const width of [205, 275, 315, 420, 900]) for (const days of [1, 1.9, 3, 7, 12, 30, 85, 119, 121, 160, 365, 900]) {
+      const { labels } = at(days, width), wide = days <= 2 ? 32.1 : days <= 120 ? 36.2 : 45.3, closest = Math.min(...labels.slice(1).map((l, i) => l[0] - labels[i][0])) - wide;
+      assert.ok(labels.length >= 2, `${days} days on ${width} px: ${labels.length} label`); assert.ok(closest >= 4, `${days} days on ${width} px: ${closest.toFixed(1)} px between two labels`);
+    }
+    assert.equal(at(85, 900).labels.length, 7, 'a wide chart: every two weeks'); assert.equal(at(177, 412).labels.length, at(177, 412).n, 'half a desktop card too: every month'); const phone = at(85, 205); assert.deepEqual(phone.labels.map((l) => l[1]), ['Oct 3', 'Oct 31', 'Nov 28', 'Dec 26']); assert.equal(phone.n, 7);
+  }
+});
+
 test('axis money: the decimals come from the step, so no two ticks read the same; a unit rolls over after rounding', () => {
   const axis = (from, step, n) => Array.from({ length: n }, (_, i) => C.axisUsd(from + i * step, step));
   assert.deepEqual(axis(12000, 50, 5), ['$12.00K', '$12.05K', '$12.10K', '$12.15K', '$12.20K']);

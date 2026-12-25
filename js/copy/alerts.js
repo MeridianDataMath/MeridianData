@@ -8,7 +8,7 @@
   const KEY = 'md.alerts.v1', OWNER = 'md.alerts.owner';
   const TAB = Math.random().toString(36).slice(2, 10);
   const DEF = () => ({ v: 1, leaders: [], events: { open: true, add: false, reduce: false, close: true, reverse: true, liq: true }, minNotional: 0, browser: true, ntfy: { server: 'https://ntfy.sh', topic: '' }, history: [] });
-  AL.MAX_LEADERS = 15;   // each followed account takes two account streams of the socket's fifty
+  AL.DEF = DEF; AL.MAX_LEADERS = 15;   // each followed account takes two account streams of the socket's fifty
   let st = null; const subs = new Map(); const pending = new Map(); const seenFills = new Set(); let owner = false; let started = false; let ref = null;
   const GATHER_MS = 2500;   // the fills of one order arrive in pieces: gathered until none has come for this long
 
@@ -131,9 +131,17 @@
    *  (new Notification throws: they need a service worker), and a browser seen refusing one is remembered */
   AL.pageNotifications = () => typeof window !== 'undefined' && 'Notification' in window && !/Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '') && !AL.state().notifyBroken;
   AL.isFollowed = (sid) => AL.state().leaders.some((l) => l.sid === sid);
-  AL.follow = (l) => { const s = AL.state(); if (s.leaders.some((x) => x.sid === l.sid)) return true; if (s.leaders.length >= AL.MAX_LEADERS) { U.toast(`Up to ${AL.MAX_LEADERS} leaders can be followed`); return false; } forget(l.sid); s.leaders.unshift({ sid: l.sid, address: String(l.address || '').toLowerCase(), name: l.name || '', addedAt: Date.now() }); AL.save(); AL.start(); AL.sync(); return true; };
+  AL.follow = (l) => { const s = AL.state(); if (s.leaders.some((x) => x.sid === l.sid)) return true; if (s.leaders.length >= AL.MAX_LEADERS) { U.toast(`Up to ${AL.MAX_LEADERS} leaders can be followed`); return false; } forget(l.sid); s.leaders.unshift({ sid: l.sid, address: String(l.address || '').toLowerCase(), name: l.name || '', addedAt: Date.now() }); AL.save(); U.keepStorage(); AL.start(); AL.sync(); return true; };
   AL.unfollow = (sid) => { const s = AL.state(); s.leaders = s.leaders.filter((l) => l.sid !== sid); AL.save(); AL.sync(); forget(sid); };
   AL.toggle = (l) => (AL.isFollowed(l.sid) ? (AL.unfollow(l.sid), false) : AL.follow(l));
+  /** The leaders and the settings of a restored copy, all at once (js/backup.js); the ntfy topic and the log stay as they
+   *  are here. False when the browser would not store them */
+  AL.take = ({ leaders, events, minNotional, browser, server }) => {
+    const s = AL.state(), sids = (l) => l.map((x) => x.sid), was = sids(s.leaders), now = sids(leaders);
+    Object.assign(s, { leaders, events, minNotional, browser }); s.ntfy.server = server; AL.save();
+    for (const sid of was.concat(now)) if (!was.includes(sid) || !now.includes(sid)) forget(sid);
+    if (now.length) AL.start(); AL.sync(); return logFits >= 0;
+  };
   AL.isOwner = () => owner;
 
   // ---- one tab does the listening: the owner claims a heartbeat in localStorage and the others follow its history

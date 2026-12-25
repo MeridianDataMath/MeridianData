@@ -1,6 +1,6 @@
 /* MeridianDataHub — Data status (#/status): are the published snapshots fresh, is the exchange answering, and how is it
    set up (its contract, tokens and rate limits)? The perps snapshot is built by GitHub Actions every 30 minutes, the
-   Predict snapshot on a Mac on a home connection (the Predict API refuses datacenter IPs) and pushed to the repository
+   Predict snapshot on the site owner's computer (the Predict API refuses datacenter IPs) and pushed to the repository
    MeridianData-snapshots; each carries its own build time, so their age is read from the files. */
 (function () {
   const MD = window.MD; const U = MD.util; const A = MD.api; const UI = MD.ui; const h = U.h;
@@ -76,7 +76,7 @@
       const conf = h('div.card', UI.loading('Reading the exchange\'s configuration…'));
       U.replace(root, h('div.page', h('div.stack',
         h('div.card', h('h1', { style: { margin: '0 0 6px', fontSize: '20px' } }, 'Is the data current?'),
-          h('p.muted', { style: { margin: 0, maxWidth: '820px' } }, 'Live pages (accounts, dashboard, order books) read the exchange directly. The leaderboard, copyability scores and the Predict section read published snapshots: the perps one is rebuilt by GitHub Actions every 30 minutes, the Predict one every 30 minutes on a Mac on a home connection (the Predict API refuses requests from datacenter addresses), and both are published with the site. This page shows how old each one is right now.')),
+          UI.explain(h('p.muted', { style: { margin: 0, maxWidth: '820px' } }, 'Live pages (accounts, dashboard, order books) read the exchange directly. The leaderboard, copyability scores and the Predict section read published snapshots: the perps one is rebuilt by GitHub Actions every 30 minutes, the Predict one every 30 minutes on the site owner\'s computer (the Predict API refuses requests from datacenter addresses), and both are published with the site. This page shows how old each one is right now.'), 'Where the data comes from')),
         h('div.grid.cols-2', perps, api), predict,
         conf,
         h('div.footer-note', 'Times in your local time zone. "Late" means the last build is older than 45 minutes, "stale" older than two hours. A stale snapshot is also flagged on the Leaderboard, Copy trading, the Predict Overview, Bettors, Questions, Market makers and Vig & edge pages, and on slip pages.'))));
@@ -129,7 +129,7 @@
               ['Built', when(s.builtAt)],
               !failed ? null : failed.length ? ['Failed or carried over', failed.map((t, i) => h('div', { style: { marginTop: i ? '6px' : 0 } }, t))] : ['Parts of it', 'all read, none carried over from an earlier build'],
               check ? ['Compared with Meridian', check, differs ? 'neg' : ''] : null,
-              ['Builder', s.source === 'pc' ? 'a Mac on a home connection' : s.source === 'github-actions' ? 'GitHub Actions' : s.source || '—'],
+              ['Builder', s.source === 'pc' ? 'the site owner\'s computer' : s.source === 'github-actions' ? 'GitHub Actions' : s.source || '—'],
               s.error ? ['Error', s.error, 'neg'] : null,
               s.predictions != null ? ['Predictions', `${U.fmtNum(s.predictions, 0)}` + (s.preLaunch ? ` · ${s.preLaunch} dated before launch (29 Jun 2026) left out` : '') + (s.selfMatched ? ` · ${s.selfMatched} self-matched (one wallet on both sides) left out of the Predict figures` : '') + (missing ? ` · ${U.fmtNum(missing, 0)} more counted by the exchange, not read yet` : ''), short || missing > 10 ? 'neg' : ''] : null,
               short ? ['', 'Fewer predictions than the API counts: some are missing from this snapshot', 'neg'] : null,

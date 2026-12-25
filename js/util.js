@@ -80,6 +80,14 @@
   /** Replace children, keeping the scroll position of the container and of any scrollers inside it (tables scrolled
    *  sideways on a phone, feeds scrolled down): live pages re-render on every tick and must not snap back. */
   const SCROLLERS = '.tbl-wrap, .feed, .scroll-y, .smap, .book';
+  /** Brings an element to the top of the view: gliding there, or at once for someone who asked their system for less motion */
+  U.scrollTo = (el) => el.scrollIntoView({ block: 'start', behavior: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  /** The heading a chart or a scrolling list stands under in its card: the nearest one before it ('' without one) */
+  U.headOf = (el) => {
+    const card = el.closest ? el.closest('.card') : null; let head = '';
+    for (const x of card ? card.querySelectorAll('h2, h3, canvas, ' + SCROLLERS) : []) { if (x === el) break; if (/^H\d$/.test(x.tagName)) head = x.textContent.trim(); }
+    return head;
+  };
   // The keyboard's place across a re-render: the element that had the focus is found again in what replaced it, by its
   // data-focus-key, else by its kind and name (aria-label, title, its label's or its own text) at the same position among
   // its namesakes. Live tables re-render every 30 s and on every event, and a focused row, checkbox or button fell to the
@@ -105,6 +113,8 @@
       if (f.caret && to.value === f.caret.v) try { to.setSelectionRange(f.caret.s, f.caret.e); } catch (_) {}
     }
   };
+  /** The keyboard's place in el, and giving it to what took that place in what was drawn since (the router's keepPlace) */
+  U.focusAt = focusIn; U.focusBack = focusBack;
   U.replace = (el, ...children) => {
     const own = { l: el.scrollLeft, t: el.scrollTop };
     const inner = Array.from(el.querySelectorAll(SCROLLERS)).map((s) => ({ l: s.scrollLeft, t: s.scrollTop }));
@@ -215,6 +225,7 @@
     scale: I('<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>'),
     receipt: I('<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>'),
     download: I('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>'),
+    upload: I('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>'),
     share: I('<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/>'),
     printer: I('<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/>'),
   };
@@ -434,6 +445,15 @@
     get(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (_) { return def; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } },
     del(k) { try { localStorage.removeItem(k); } catch (_) {} },
+    /** The keys kept that begin with this */
+    keys(prefix) { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(prefix)) out.push(k); } } catch (_) {} return out; },
+  };
+  /** Asks the browser not to clear the site's storage by itself, when something worth keeping goes into it: a favorite, a
+   *  followed leader, a paper copy, an opening lot, a restored copy. Chrome and Safari decide on their own, Firefox asks
+   *  the visitor: so once a week at most, and never when a page opens */
+  U.keepStorage = async () => {
+    const s = typeof navigator !== 'undefined' && navigator.storage; if (!s || !s.persist || !s.persisted) return;
+    try { if (Date.now() - U.storage.get('md.keep', 0) < 7 * U.DAY || await s.persisted()) return; U.storage.set('md.keep', Date.now()); await s.persist(); } catch (_) {}
   };
 
   // ---------- Favorites ----------
@@ -442,10 +462,11 @@
   const FAV_KEY = 'md.favorites.v1';
   U.FAV_LABEL_MAX = 32;
   U.favorites = {
+    KEY: FAV_KEY,
     // (never a wallet the site leaves out, U.EXCLUDED: one saved before it was left out showed on Home with live equity)
     list() { const l = U.storage.get(FAV_KEY, []); return Array.isArray(l) ? l.filter((f) => !(f && U.isExcluded(f.address))) : []; },
     has(sid) { return this.list().some((f) => f.subaccountId === sid); },
-    add(f) { const old = this.list().find((x) => x.subaccountId === f.subaccountId); const l = this.list().filter((x) => x.subaccountId !== f.subaccountId); l.unshift(Object.assign({ addedAt: U.now() }, old && old.label ? { label: old.label } : null, f)); const ok = U.storage.set(FAV_KEY, l); U.emit('favorites'); return ok; },
+    add(f) { const old = this.list().find((x) => x.subaccountId === f.subaccountId); const l = this.list().filter((x) => x.subaccountId !== f.subaccountId); l.unshift(Object.assign({ addedAt: U.now() }, old && old.label ? { label: old.label } : null, f)); const ok = U.storage.set(FAV_KEY, l); if (ok) U.keepStorage(); U.emit('favorites'); return ok; },
     remove(sid) { const ok = U.storage.set(FAV_KEY, this.list().filter((f) => f.subaccountId !== sid)); U.emit('favorites'); return ok; },
     /** → whether it is a favorite now, or null when the browser would not save the change (site storage blocked) */
     toggle(f) { const ok = this.has(f.subaccountId) ? this.remove(f.subaccountId) : this.add(f); return ok === false ? null : this.has(f.subaccountId); },

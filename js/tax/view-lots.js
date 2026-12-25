@@ -80,13 +80,17 @@
       const x = LO.cleanLot({ at: atIn.value, date: dateIn.value, units: unitsIn.value, cost: costIn.value, ccy });
       if (!x) { U.toast('Enter the date, the units (above 0) and what they cost (0 or more)'); return; }
       opening = opening.concat([x]).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-      VL.saveOpening(addr, opening); unitsIn.value = ''; costIn.value = '';
+      if (VL.saveOpening(addr, opening)) U.keepStorage(); else U.toast('This browser would not store the lot (its storage for the site is full or blocked): it is kept for this tab only', 6000);
+      unitsIn.value = ''; costIn.value = '';
       drawLots(); go();
     };
     const lotsEd = h('details', { style: { margin: '8px 0' }, open: opening.length ? true : null }, lotsSum,
-      h('div.small.dim', { style: { margin: '8px 0' } }, 'Deposits and transfers into the Predict wallet (and its spending beyond what it received) draw on these first, by the method chosen, with their dates and cost; without them, USDe enters at its value at the moment it arrives, and what it cost you before is not in these figures. The cost is in the report currency (' + ccy + ') or in USD. Saved in this browser for this wallet only; nothing is sent anywhere.'),
+      h('div.small.dim', { style: { margin: '8px 0' } }, 'Deposits and transfers into the Predict wallet (and its spending beyond what it received) draw on these first, by the method chosen, with their dates and cost; without them, USDe enters at its value at the moment it arrives, and what it cost you before is not in these figures. The cost is in the report currency (' + ccy + ') or in USD. Saved in this browser for this wallet only; nothing is sent anywhere. The browser may delete them (Safari does after seven days without a visit): ', UI.copyLink(), '.'),
       lotsBody, h('div.row.wrap.no-print', { style: { rowGap: '8px', marginTop: '8px' } }, atIn, dateIn, unitsIn, costIn, h('button.btn.sm', { onclick: addLot }, 'Add')));
     drawLots();
+    // added or removed in another tab, or restored there from a copy: the next lot added here would have undone it
+    const onStorage = (e) => { if (e.key !== VL.storeKey(addr)) return; opening = VL.opening(addr); drawLots(); go(); };
+    window.addEventListener('storage', onStorage); ctx.onCleanup(() => window.removeEventListener('storage', onStorage));
 
     // ---- loading: the whole history once (cached for the tab), the Predict card's record, the price on request ----
     const statusEl = h('div'), resultEl = h('div');

@@ -7,7 +7,7 @@
     const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
     return m ? `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})` : hex;
   };
-  C.colors = () => ({ accent: css('--accent') || '#23d4bc', green: css('--green') || '#34d487', red: css('--red') || '#ef454a', blue: css('--accent-2') || '#6895ff', amber: css('--amber') || '#f5b64a', text: css('--text-3') || '#6b6b72', grid: '#1c1c1e' });
+  C.colors = () => ({ accent: css('--accent') || '#23d4bc', green: css('--green') || '#34d487', red: css('--red') || '#ef454a', blue: css('--accent-2') || '#6895ff', amber: css('--amber') || '#f5b64a', text: css('--text-3') || '#85858d', grid: '#1c1c1e' });
 
   // Chart.js (200 KB) is loaded the first time a chart is drawn (MD.need('charts')), not with every first visit; a draw
   // asked for before it is in runs once it is, on the same canvas
@@ -16,7 +16,7 @@
     if (ready || !window.Chart) return; ready = true;
     Chart.defaults.font.family = css('--font') || 'Geist, sans-serif';
     Chart.defaults.font.size = 11;
-    Chart.defaults.color = '#6b6b72';
+    Chart.defaults.color = css('--text-3') || '#85858d';   // (the axes' figures too: 5.1:1 on a card, WCAG AA for small text)
     Chart.defaults.animation = false;
     Chart.defaults.plugins.legend.display = false;
   };
@@ -75,6 +75,14 @@
   /** A value-axis formatter as Chart.js calls it (value, index, ticks), handed (value, step) */
   const axisCb = (fmt) => (v, i, ticks) => fmt(v, stepOf(ticks));
   const alignTicks = (axis) => { const t = C.timeTicks(axis.min, axis.max, 8); if (t.length >= 2) axis.ticks = t.map((value) => ({ value })); };
+  /** The label of a time axis's tick: "14:00", "Oct 17" or "Jul 1 ’26". On a chart too narrow for all of them every second or
+   *  third has one, so that none touches the next, and the others keep their line. (Chart.js's own skipping, off here,
+   *  takes the ticks to reach from end to end, and it lets a bar chart shrink with every tick it drops.) */
+  const timeLabel = function (v, i, ticks) {
+    const range = this.max - this.min, n = ticks.length, wide = range <= 2 * U.DAY ? 32 : range <= 120 * U.DAY ? 37 : 46;   // px of the widest label, at 11 px
+    const gap = Math.min(...ticks.slice(1).map((t, k) => t.value - ticks[k].value)) / (range * (this.options.offset ? n / (n - 1) : 1)) * this.width;   // px from one tick to the next (offset: half a step of room at both ends)
+    return n > 1 && i % Math.min(n - 1, Math.max(1, Math.ceil((wide + 5) / gap))) ? '' : xTick(range)(v);
+  };
 
   // Chart.js keeps every chart in its registry until destroy(), and with it the canvas and whatever page that canvas
   // was on; a responsive chart whose canvas has left the page also keeps observers on the whole document. So every
@@ -91,11 +99,37 @@
   const keep = (canvas, chart) => { C.sweep(); canvas.__chart = chart; live.add(chart); return chart; };
   if (typeof setInterval === 'function' && typeof document !== 'undefined') { const t = setInterval(C.sweep, 20000); if (t && t.unref) t.unref(); }   // (unref: a Node test run is not kept alive by it)
 
+  // ---- a chart in words: to a screen reader its canvas is a picture, named by what it shows (opts.name, else its card's
+  // heading, else opts.label), from when to when, and the last, highest and lowest of its values. Written at every draw,
+  // so the name keeps up with the data, and before Chart.js is there ----
+  const inWords = (canvas, opts, parts) => {
+    if (!canvas || !canvas.setAttribute) return;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', [opts.name || U.headOf(canvas) || opts.label || 'Chart'].concat(parts.length ? parts : ['No data yet']).join('. '));
+  };
+  const known = (values) => values.filter((v) => v != null && Number.isFinite(Number(v)));
+  const ends = (values, fmt) => { const v = known(values); return v.length ? `last ${fmt(v[v.length - 1])}, highest ${fmt(v.reduce((a, b) => (b > a ? b : a)))}, lowest ${fmt(v.reduce((a, b) => (b < a ? b : a)))}` : 'no data yet'; };
+  const fromTo = (xs, fmt) => { const day = ' (UTC day)', a = String(fmt(Math.min(...xs))), b = String(fmt(Math.max(...xs))); return a === b ? a : `From ${a.replace(day, '')} to ${b.replace(day, '')}` + (b.endsWith(day) ? ' (UTC days)' : ''); };
+  /** Lines or bars over time: [{ label, points: [{x, y}], fmt }] */
+  const timeInWords = (canvas, opts, series) => {
+    const some = series.filter((s) => s.points && s.points.length), xs = some.flatMap((s) => [s.points[0].x, s.points[s.points.length - 1].x]);
+    inWords(canvas, opts, some.length ? [fromTo(xs, opts.titleFmt || U.fmtDateTime)].concat(some.map((s) => U.capitalize((some.length > 1 && s.label ? s.label + ': ' : '') + ends(s.points.map((p) => p.y), s.fmt)))) : []);
+  };
+  /** A value per label: each of them when they are few (`text`: i → the value as the chart says it) */
+  const LISTED = 12;
+  const labelsInWords = (canvas, opts, labels, values, text) => {
+    const at = (i) => labels[i] + ': ' + text(i), is = values.map((v, i) => i).filter((i) => known([values[i]]).length);
+    const best = (up) => is.reduce((a, i) => ((up ? values[i] > values[a] : values[i] < values[a]) ? i : a), is[0]);
+    inWords(canvas, opts, !is.length ? [] : [(opts.catTitle ? opts.catTitle + '. ' : '') + (is.length <= LISTED ? is.map(at).join('; ') : `${is.length} bars. Highest ${at(best(true))}; lowest ${at(best(false))}`)]);
+  };
+
   /**
    * line/bar chart of time series. opts: {points:[{x,y}], color, type:'line'|'bar', yFmt, tooltipLabel, zero:true,
-   * titleFmt (the tooltip's title from x; a local date and time unless given, U.fmtDayUTC for per-UTC-day buckets)}
+   * titleFmt (the tooltip's title from x; a local date and time unless given, U.fmtDayUTC for per-UTC-day buckets),
+   * name (what it shows, for a screen reader; its card's heading unless given)}
    */
   C.timeSeries = function (canvas, opts) {
+    timeInWords(canvas, opts, (opts.series || [opts]).map((s) => ({ label: s.label, points: s.points, fmt: opts.tipFmt || U.fmtUsd })));
     if (!window.Chart) return later(C.timeSeries, [canvas, opts]);
     const col = C.colors();
     const pts = opts.points || [];
@@ -124,7 +158,7 @@
           // bounds 'data': the axis ends at the data (or xMin / xMax), not at the next round number of milliseconds, which
           // left up to a week of empty chart after the last point; bars get a half-bar margin at each end instead. Labels
           // take their format from the axis span, as the ticks do (a plain function: Chart.js calls it with the scale as this)
-          x: { type: 'linear', min: opts.xMin, max: opts.xMax, bounds: 'data', offset: type === 'bar', afterBuildTicks: alignTicks, grid: { color: col.grid, drawTicks: false }, border: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0, callback: function (v) { return xTick(this.max - this.min)(v); }, padding: 8 } },
+          x: { type: 'linear', min: opts.xMin, max: opts.xMax, bounds: 'data', offset: type === 'bar', afterBuildTicks: alignTicks, grid: { color: col.grid, drawTicks: false }, border: { display: false }, ticks: { maxTicksLimit: 8, autoSkip: false, maxRotation: 0, callback: timeLabel, padding: 8 } },
           y: { position: 'right', grid: { color: (c) => (c.tick.value === 0 && opts.zero !== false ? '#3a3a3d' : col.grid), drawTicks: false }, border: { display: false }, ticks: { maxTicksLimit: 6, callback: axisCb(yFmt), padding: 8 }, beginAtZero: opts.beginAtZero || false },
         },
         plugins: {
@@ -147,7 +181,9 @@
     return keep(canvas, new Chart(canvas, config));
   };
 
+  /** opts: {name (what it shows, for a screen reader), fmt (its values there), color} */
   C.sparkline = function (canvas, values, opts = {}) {
+    if (opts.name) inWords(canvas, opts, known(values || []).length ? ['First ' + (opts.fmt || U.fmtUsd)(known(values)[0]) + ', ' + ends(values, opts.fmt || U.fmtUsd)] : []);
     if (!values || values.length < 2) return null;
     if (!window.Chart) return later(C.sparkline, [canvas, values, opts]);
     C.destroy(canvas);
@@ -192,6 +228,7 @@
    *  (i → its title), catTitle (the category axis's title), everyLabel (no category label is left out: they slant when
    *  they do not fit)} */
   C.bars = function (canvas, labels, values, opts = {}) {
+    labelsInWords(canvas, opts, labels, values, (i) => (opts.valueLabels && opts.valueLabels(i)) || (opts.fmt || U.fmtUsd)(values[i]));
     if (!window.Chart) return later(C.bars, [canvas, labels, values, opts]);
     C.destroy(canvas);
     const col = C.colors();
@@ -225,10 +262,11 @@
   /** Bars stacked per label from several series [{label, values, color}], with a legend (e.g. trading and referral points
    *  per epoch). opts: {fmt (tooltip values; U.fmtNum at 0 dp unless given), axisFmt (value-axis ticks)} */
   C.stackedBars = function (canvas, labels, series, opts = {}) {
+    const fmt = opts.fmt || ((v) => U.fmtNum(v, 0));
+    inWords(canvas, opts, labels.length ? [labels.length > 1 ? `${labels[0]} to ${labels[labels.length - 1]}` : labels[0]].concat(series.map((s) => s.label + ': ' + ends(s.values, fmt))) : []);
     if (!window.Chart) return later(C.stackedBars, [canvas, labels, series, opts]);
     C.destroy(canvas);
     const col = C.colors();
-    const fmt = opts.fmt || ((v) => U.fmtNum(v, 0));
     const chart = new Chart(canvas, {
       type: 'bar',
       data: { labels, datasets: series.map((s) => ({ label: s.label, data: s.values, stack: 'all', backgroundColor: hexA(s.color, 0.6), borderColor: s.color, borderWidth: 1, borderRadius: 3, maxBarThickness: 26 })) },
@@ -247,6 +285,7 @@
    *  {points, color, label, fmt}, yFmt (the lines' axis), barAxisFmt (the bars' axis), titleFmt ((x, index) → the
    *  tooltip's title)} */
   C.linesOverBars = function (canvas, opts) {
+    timeInWords(canvas, opts, opts.lines.concat([opts.bars]).map((s) => ({ label: s.label, points: s.points, fmt: s.fmt || String })));
     if (!window.Chart) return later(C.linesOverBars, [canvas, opts]);
     C.destroy(canvas);
     const col = C.colors();
@@ -263,7 +302,7 @@
         interaction: { mode: 'index', intersect: false },
         scales: {
           // offset: half a bar's room at each end, for the lines' points as well (one axis for both panels)
-          x: { type: 'linear', bounds: 'data', offset: true, afterBuildTicks: alignTicks, grid, border: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0, callback: function (v) { return xTick(this.max - this.min)(v); }, padding: 8 } },
+          x: { type: 'linear', bounds: 'data', offset: true, afterBuildTicks: alignTicks, grid, border: { display: false }, ticks: { maxTicksLimit: 8, autoSkip: false, maxRotation: 0, callback: timeLabel, padding: 8 } },
           // the two value axes share the right side, one above the other (in the order given: the lines' on top)
           y: { position: 'right', stack: 'panels', stackWeight: 3, beginAtZero: true, grid, border: { display: false }, ticks: { maxTicksLimit: 5, callback: axisCb(opts.yFmt || C.axisUsd), padding: 8 } },
           // (its top tick goes unnamed: it sits on the lines' zero, and the two labels ran into each other)
@@ -290,6 +329,7 @@
    *  its title), axisFmt (value-axis ticks), catTitle (the category axis's title), min, max (the value axis; else the
    *  tens around the intervals and the reference)} */
   C.dotRange = function (canvas, labels, values, lo, hi, opts = {}) {
+    labelsInWords(canvas, opts, labels, values, (i) => (opts.valueLabels && opts.valueLabels(i)) || String(values[i]));
     if (!window.Chart) return later(C.dotRange, [canvas, labels, values, lo, hi, opts]);
     C.destroy(canvas);
     const col = C.colors();

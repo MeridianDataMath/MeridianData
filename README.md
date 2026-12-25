@@ -79,7 +79,7 @@ but a browser's developer tools) shows the file there as it is in the repository
 
 **Loaded when needed.** `index.html` loads what every page uses, with Home, Favorites, the Leaderboard and Data status. The
 pages for an account, the dashboard, copy trading, Predict and the Tax center come as groups of their own (`<template
-id="lazy-…">`, `MD.need` in `js/router.js`), as does Chart.js: the group of the page in the address right along with the
+id="lazy-…">`, `MD.need` in `js/router.js`), as do Chart.js and the Favorites page's copy (`js/backup.js`): the group of the page in the address right along with the
 other scripts (the third inline script in `index.html`), the rest two seconds after the first page stands, one file after
 the other, so the next page opens at once. A browser set to save data, or on a 2g line, loads a group only when it is needed.
 
@@ -232,11 +232,16 @@ WebSocket client against a stand-in server (`stream`: subscribing again after a 
 when a server accepts and closes, a connection whose other end is gone, closing for good), the leader alerts (`alerts`, `alerts-gap`: what
 changed while nothing was listening), the clock's measurement and what the search box makes of its
 input (`app`), the pages' addresses in both forms, with old links, clicks, Back and Forward (`addresses`), Home and Favorites on a stand-in page (`pages`, with `tests/_dom.mjs`: failed reads, the
-minute's refresh, a star changed in another tab), every page of the site opened there with reads that fail in each
-way or answer with nothing (`smoke`: no page throws, each says so, no figure stands where none was read), every member of the global `MD` that a script uses
+minute's refresh, a star changed in another tab), the copy of what a visitor entered (`backup`: what is in the file and
+what never is, each field refused, adding and replacing, a browser without room), every page of the site opened there with reads that fail in each
+way or answer with nothing (`smoke`: no page throws, each says so, no figure stands where none was read, and the
+Dashboard's minute figures say of when they are while only its stream goes on), the site's
+frame around its pages, as wide as a desktop and as a phone (`shell`: each page's one heading, the bars, the search, what
+folds, the keyboard's place when a page is drawn again or the window changes its size), the shared parts for a keyboard and a
+screen reader (`a11y`: charts in words, what is said and what is not, tabs, rows, boxes that scroll, contrast, less motion), every member of the global `MD` that a script uses
 against what the scripts define (`names`: a mistyped or half-renamed function stops the deploy, and so does the use of
 a part loaded on demand where nothing has asked for it), the groups loaded on demand (`loader`), what keeps a page
-still while it loads (`steady`), the deploy's smaller files and its look at every page (`pages-check`), formatting and routing (`util`), the bar chart's value-axis
+still while it loads (`steady`), the explanations at a tap, a hold and the keyboard's focus (`tips`), the deploy's smaller files and its look at every page (`pages-check`), formatting and routing (`util`), the bar chart's value-axis
 formatter (`charts`), the Tax center's time zones, periods and archive ledger (`tax-tz`,
 `tax-periods`, `tax-ledger`: also each pool's level at the period's instants, the part of a split
 day after the end left out), its exchange rates (`tax-fx`: each currency's source and
@@ -416,7 +421,7 @@ route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a s
 ### Privacy notes
 
 * Fonts are self-hosted (`css/fonts.css`, `assets/fonts/`); no request goes to Google.
-* The site sets no cookies and runs no analytics; favorites, paper accounts, alerts and preferences live in `localStorage`. Leader alerts post to an ntfy topic only if one is entered.
+* The site sets no cookies and runs no analytics; favorites, paper accounts, alerts and preferences live in `localStorage`, which the browser is asked to keep (`U.keepStorage`: when something worth it is saved, once a week at most). A copy of them (*Save a copy*) is written on the visitor's own device. Leader alerts post to an ntfy topic only if one is entered.
 * Visitors' browsers call Meridian's public APIs directly, so Meridian sees their IP addresses.
 * An account's address in a page's address (`/account?address=0x…`) is part of the request to the site's host, Cloudflare,
   when the page is loaded; behind the `#` of the old links it stayed in the browser. No other site is told where a visitor
@@ -501,6 +506,19 @@ Their addresses: `/`, `/dashboard`, `/account?address=0x…`, `/favorites`, `/le
   last figures, marked with their age. When the exchange refuses more for now or does not answer, the
   round ends there: the rest are marked too, and come first a minute later. A star set or removed in
   another tab shows at once.
+  - **A copy of what a visitor entered** (`js/backup.js`): a browser may delete what the site keeps in it (Safari does
+    after seven days without a visit). The card *Kept in this browser only* under the list counts what there is: favorites,
+    followed leaders with the alert settings, paper copies and USDe opening lots. The lots form, the alerts card and the
+    paper copy lead to it (`#/favorites?at=copy`, where it comes first).
+  - *Save a copy* writes one JSON file with a version number and a line for each entry. The ntfy topic and the copy
+    agent's access are never in it.
+  - *Restore from a copy* checks every field (`B.fit`). An entry with one that is not what it must be is left out and named;
+    a file that is no copy, is damaged or comes from a newer site is refused. Then a dialog shows for each part what the
+    copy has, what is here and what would change, in one of two ways: *Add what is missing* leaves what is here as it
+    is (the alert settings come from the copy only where nobody changed them); *Replace what is here* keeps what the
+    copy holds and no more, but for the ntfy topic entered here. All of it is written, or nothing when the browser has no room.
+  - A field added to the paper account goes into `B.PAPER` as well (a test compares the two), and one added to the
+    file raises `B.VERSION` when an older page would misread it.
 * **Leaderboard** – every subaccount on the exchange, ranked; sortable columns and filters for
   interval (24h/7d/30d/all; it opens on all time, by PnL: on 30d until 2026-11-10), equity,
   volume, PnL, ROI, win rate, Sharpe, max drawdown, trading
@@ -524,7 +542,9 @@ Their addresses: `/`, `/dashboard`, `/account?address=0x…`, `/favorites`, `/le
   interest identical on all 13 markets, so the tiles equal the sums of its figures; its
   projected funding is the same `/v1/funding/projected-rate`, which it re-reads only every 5
   minutes (`refetchInterval`), so the two can differ in the last digit while the hour's samples
-  move it; the columns' tooltips say so); a **stop map** (every account's take-profit,
+  move it; the columns' tooltips say so; a minute's read that brings nothing for 20 seconds while the
+  stream goes on leaves the prices live, and open interest, funding and a volume the stream has not
+  brought say *as of 12:34*, in the tiles and beside the tables' titles); a **stop map** (every account's take-profit,
   stop-loss and entry-stop orders per market as a ladder around the mark price, sized by
   notional, with the accounts behind each level; bands sum the stops within 1, 2 and 5 % of the
   mark that would sell or buy into the order book, each position once, at the exit the price
@@ -972,7 +992,8 @@ Their addresses: `/`, `/dashboard`, `/account?address=0x…`, `/favorites`, `/le
       lots' methodology (`Conversions between pools`) state this as the page's reading.
     * **Opening lots**: USDe acquired before it reached Meridian (where held: outside Meridian or in the Predict
       wallet; date; units; total cost in the report currency or USD), entered in the card and kept in this browser
-      only (`localStorage` `md.tax.lots.<address>`, never sent anywhere). One entered as in the Predict wallet waits outside
+      only (`localStorage` `md.tax.lots.<address>`, never sent anywhere); the form says that a browser may delete them, and
+      leads to *Save a copy* on the Favorites page. One entered as in the Predict wallet waits outside
       Meridian for the transfer that brings it in, where all of that wallet's transfers are known (it would count twice).
       What they do not cover enters at its value
       and is said so.
@@ -2190,7 +2211,7 @@ Their addresses: `/`, `/dashboard`, `/account?address=0x…`, `/favorites`, `/le
   <style>` runs the engine on a synthetic leader and checks the arithmetic against the style's
   known parameters (the leader's cash flows are conserved exactly).
 * **Paper copy** (the card under the simulator) – the same copier, live: a virtual account in
-  the browser's localStorage (`js/copy/paper.js`, `md.paper.<sid>`, version 3).
+  the browser's localStorage (`js/copy/paper.js`, `md.paper.<sid>`, version 4).
   - **Source of truth:** the exchange's fill history (`/v1/order/fill`). An `OrderFill` stream
     message only schedules a sync `delay` seconds after the fill. Each fill is applied once,
     under its own id, with the leader's real quantity.
@@ -2477,7 +2498,11 @@ Their addresses: `/`, `/dashboard`, `/account?address=0x…`, `/favorites`, `/le
 The sidebar opens with labels on desktop and collapses to icons with the button at its bottom
 (remembered per browser). Press `/` anywhere to jump to the search box. A thin progress line
 under the top bar shows every page load; "How are these calculated?" (leaderboard, copy trading,
-performance tab, tax center) opens the metric definitions below in a panel. Published snapshots
+performance tab, tax center) opens the metric definitions below in a panel, and so does *What the figures mean* on
+every page (the question mark in the top bar, on a phone an entry of More). The panel begins with *On this page*: the
+labels, column headers and groups of choices of the page it was opened from with their explanations, each once, by card,
+a tile's label also for a text on its figure (`MD.tips.onPage`).
+Published snapshots
 that are more than two hours old are flagged as stale wherever they are shown. Subaccounts that
 never traded (the exchange's fee-collector account "earns" PnL from fees received) are tagged
 *no trades* on the leaderboard, and the exchange's own subaccount 0x1598… (it took over a
@@ -2485,6 +2510,43 @@ liquidated trader's position and is credited the mPerps position fees) is tagged
 account*; both are left out of the home ticker and the copy-trading leaders. The latter's row in
 the snapshot carries `exchange: true` for the share cards, which call it an exchange account
 rather than a trader of its style.
+
+**Explanations without a mouse** (`js/tips.js`). The explanations are tooltips (`title`), which only a mouse finds. A finger
+taps a label or a figure that does nothing by itself and reads the same text in a small box beside it (on a touch screen
+such labels are dotted); where a tap does something (a link, a button, a field, a row that opens) it holds the place for half a
+second instead, and the browser's own menu and text selection stay away then, but for a link whose tooltip is only its
+address or id (open in a new tab, copy the link) and for a field to paste into. A button that is switched off says why at a tap. A
+tap is answered as the finger lifts and needs no click, which a browser may not make of a tap on plain words. The
+keyboard's focus shows the text of what it comes to. The next tap, scrolling, Escape and a page change close the box; a
+screen reader is told its text. A phone's rows have no header, so a cell's label there answers with its column's text. A
+new element needs nothing but a `title`; one with a hold of its own says so with `data-hold`.
+
+**On a phone** (up to 720 px wide) the sidebar is a bar at the bottom with seven pages and *More*, each with a short name
+under its icon (`bar` in `SECTIONS`, `js/app.js`; cut where the phone's own text size makes them too large), and the top bar holds the site's name over "unofficial", the page's name in
+full and a magnifier that lays the search over it. `MD.setTopbar(text)` writes the page's name, which is its one `h1`: of
+"Section · Page" a phone shows the page (`.wide-only` is for a wide screen, `.ph-only` for a phone); an account's or a bettor's head in the
+bar takes the name as its second argument, for a screen reader, and a page with an `h1` of its own hands over an element.
+The result comes first: a long explanation goes into `UI.explain(text, label)`, which shows it as it is on a wide screen and on
+paper and behind one line on a phone ("How this is worked out"); what a reader must know (nothing here places orders, mostly older
+bets) stays outside. An account's head takes two lines there, and since when it exists is among the Overview's first figures. A time axis too
+narrow for all its dates has every second or third (`timeLabel` in `js/charts.js`), so that none touches the next. Controls answer
+to a thumb over 40 px where there is room, small ones through an `::after` that reaches into the space around them.
+
+**With a keyboard and a screen reader.** The shared parts do it, so a new page gets it by using them:
+
+* A chart is a picture with a name made from its data (`js/charts.js`): what it shows (`opts.name`, else its card's heading,
+  else `opts.label`), from when to when, the last, highest and lowest value; up to 12 bars one by one. It is written at every
+  draw, also before Chart.js is there.
+* `UI.error` is announced at once (`role="alert"`), the same failure drawn again only after a Retry; `UI.loading` after 0.8 s,
+  and that it is there; an age that ticks never, but "updated" after a Refresh the reader pressed. `UI.say(text)` says anything else.
+* `UI.tabs` is a bar of tabs: one stop for the Tab key, the arrow keys, Home and End move along it, Enter opens. A row or a line
+  that opens something goes through `UI.opens` (`UI.table` does it for `onRow`): Tab reaches it, Enter opens it. A table's
+  column without a heading gives its `name`. A box that scrolls and holds nothing to Tab to becomes a stop by itself.
+* Dialogs keep the focus and give it back; a setting that draws the same page again leaves it on that setting (`js/router.js`),
+  and so does a live re-render (`U.replace`, by `data-focus-key` or name). The focus ring shows on every control.
+* Every page has one `h1`, and its headings go down in steps of one. Text is at least 4.5:1 on its ground (`--text-3` is the
+  palest there is for words; red words on a red ground are `--red-ink`). Who asks their system for less motion gets none, scrolling
+  to a place on the page included (`U.scrollTo`).
 
 ## Metric definitions
 
@@ -2579,7 +2641,7 @@ difference explained (the owner's call, 2026-10-06; the in-app definitions, `MD.
 
 ```
 index.html              shell + script order; the pages for an account, the dashboard, copy trading, its simulator and agent,
-                        Predict and the Tax center, and Chart.js, in <template id="lazy-…"> groups: loaded on first need
+                        Predict and the Tax center, Chart.js and js/backup.js, in <template id="lazy-…"> groups: loaded on first need
                         (MD.need in js/router.js), or ahead of it once the first page stands
 css/app.css             theme (Meridian palette, Geist font)
 js/util.js              DOM/format/storage helpers (a figure that is not known prints "—", never $0.00), favorites, and
@@ -2598,9 +2660,11 @@ js/api.js               REST + Archive + candles + WebSocket client; every GET h
                         is back online; one that no longer answers a ping is given up
 js/analytics.js         series building, interval stats, position stats, margin state
 js/charts.js            Chart.js wrappers
-js/ui.js                tables, pagers, tiles, segmented controls
+js/ui.js                tables, pagers, tiles, segmented controls, tabs, and what is said to a screen reader
+js/tips.js              explanations without a mouse: a tooltip's text at a tap, a hold or the keyboard's focus
 js/router.js            hash router; loads the groups of index.html (MD.need) and tells which page needs which (R.LAZY)
                         on the published site it goes by the real addresses, /leaderboard for what the code writes #/leaderboard
+js/backup.js            the Favorites page's copy of what a visitor entered: saved to a file, checked, restored
 js/pages/*.js           home, account, favorites, leaderboard, dashboard, tax, copytrade, copysim, copyagent, predict, status
 js/tax/*.js             tax center modules (MD.tax): core (presets, currencies, CSV, the disclaimer), tz (local time),
                         periods, fx (exchange rates: sources, conventions, fallbacks, money formatting), ledger (the

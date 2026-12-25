@@ -291,7 +291,7 @@
           { key: 'n', label: 'Net', num: true, title: 'gross − fees; funding and position fees as separate items, on their settlement dates', render: (r) => pnlEl(r.netC, r.net) },
           { key: 'in', label: 'Funding & fees inside', num: true, title: 'funding minus position fees settled since the position opened, shared by quantity closed (the inside-the-result reading)' + (rates ? '; each settlement at its own date' : ''), render: (r) => (Math.abs(r.fundingIn - r.posFeeIn) < 0.005 ? h('span.dim', '—') : pnlEl(r.fundingInC - r.posFeeInC, r.fundingIn - r.posFeeIn)) },
           { key: 'na', label: 'Net, inside', num: true, render: (r) => pnlEl(r.netAllC, r.netAll) },
-          { key: 'fl', label: '', render: flags },
+          { key: 'fl', label: '', name: 'Notes', render: flags },
         ], rows: slice, empty: 'No disposals in this period', phone: { title: 'm', aside: 'n' } }),
         !printAll && all.length > PAGE ? UI.pager({ page: dPage, pageSize: PAGE, total: all.length, onPage: (p) => { dPage = p; renderDisp(); } }) : null);
     };
@@ -321,7 +321,7 @@
         { key: 'fund', label: 'Funding', num: true, render: (c) => fmtC(c.funding * c.rate, { sign: true }) },
         { key: 'net', label: 'Net', num: true, render: (c) => pnlEl(c.netC, c.net) },
         { key: 'hold', label: 'Held', num: true, render: (c) => h('span', U.fmtDuration(c.hold), overYearChip(c.longTerm, { marginLeft: '6px' })) },
-        { key: 'flag', label: '', render: (c) => (c.liq ? UI.chip('LIQ', 'red') : c.adl ? UI.chip('ADL', 'amber') : '') },
+        { key: 'flag', label: '', name: 'Notes', render: (c) => (c.liq ? UI.chip('LIQ', 'red') : c.adl ? UI.chip('ADL', 'amber') : '') },
       ], rows: slice, empty: 'No positions closed in this period', phone: { title: 'm', aside: 'net' } }), !printAll && closed.length > PAGE ? UI.pager({ page: lpage, pageSize: PAGE, total: closed.length, onPage: (p) => { lpage = p; renderLedger(); } }) : null);
     };
 
@@ -351,7 +351,7 @@
         { key: 'a', label: 'Cash effect', num: true, title: 'Money in (+) or out (−) of the account from this event: a fill\'s realized PnL (on a reduction) less its fee, a funding or position-fee settlement, a transfer net of its fee; a position close is a marker with no cash effect. Together they equal the balance change, as the line above the table checks.', render: (e) => (e.amount ? pnlEl(money.fx(e.amount, e.t), e.amount) : h('span.dim', '—')) },
         { key: 'f', label: 'Fee', num: true, title: 'the fee part of the cash effect', render: (e) => (e.fee ? fmtC(money.fx(e.fee, e.t)) : h('span.dim', '—')) },
         { key: 'n', label: 'Notional', num: true, render: (e) => (e.notional ? fmtC(money.fx(e.notional, e.t)) : h('span.dim', '—')) },
-        { key: 'd', label: '', render: (e) => h('span.dim.small', e.detail, e.tx ? [' · ', h('a', { href: U.explorerTx(e.tx), target: '_blank', rel: 'noopener' }, 'tx')] : null) },
+        { key: 'd', label: '', name: 'Details', render: (e) => h('span.dim.small', e.detail, e.tx ? [' · ', h('a', { href: U.explorerTx(e.tx), target: '_blank', rel: 'noopener' }, 'tx')] : null) },
       ], rows: slice, empty: 'No events of this type in the period', phone: { title: 'w', aside: 'a' } }), !printAll && rows.length > PAGE ? UI.pager({ page: txPage, pageSize: PAGE, total: rows.length, onPage: (p) => { txPage = p; renderTx(); } }) : null,
         printAll && rows.length > PRINT_MAX ? h('div.small.dim', { style: { padding: '8px 14px' } }, `The first ${U.fmtNum(PRINT_MAX, 0)} of ${U.fmtNum(rows.length, 0)} events are printed; the All transactions file has every one.`) : null);
     };
@@ -450,7 +450,7 @@
     const fxLine = ctx.fxLine || null;
     renderAll();
     const cards = [
-      h('div.card', h('div.row', { style: { marginBottom: '6px' } }, h('h2', label), UI.chip('perps', 'accent'), h('span.grow'), h('span.dim.small', (created > start ? `account since ${TZ.fmt(created, tz, 'short')} · ` : '') + `${activeDays} day${activeDays === 1 ? '' : 's'} with activity · ${positions.length}${positions.truncated ? '+' : ''} position${positions.length === 1 && !positions.truncated ? '' : 's'} on record`)), periodLine, tilesWrap, fxLine, evLine, checksEl, reconCard),
+      h('div.card', h('div.row.wrap', { style: { marginBottom: '6px' } }, h('h2', label), UI.chip('perps', 'accent'), h('span.grow'), h('span.dim.small', (created > start ? `account since ${TZ.fmt(created, tz, 'short')} · ` : '') + `${activeDays} day${activeDays === 1 ? '' : 's'} with activity · ${positions.length}${positions.truncated ? '+' : ''} position${positions.length === 1 && !positions.truncated ? '' : 's'} on record`)), periodLine, tilesWrap, fxLine, evLine, checksEl, reconCard),
       UI.card('Results, costs and transfers', h('div', catWrap, catInfo), h('span.dim.small', 'by type: what each line is')),
       UI.card('Gains and losses by class', classWrap, h('span.dim.small', 'each disposal on its own cash flows · both readings')),
       ctx.holdingsCard || null,   // Holdings at period start and end (js/tax/view-holdings.js)

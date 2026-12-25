@@ -27,13 +27,14 @@ const lifetime = (o = {}) => {
   const D = T.fills.disposals(ev, { ledger: { days: [], totals: { realized: 0, C: { realized: 0 } } }, period: { start, end, tz: 'UTC' }, ref: d.ref, tz: 'UTC' });
   return { ev, D, dayRows: d.balance.filter((r) => Number(r.time) < end) };
 };
-/** the card for September 2026, FIFO per pool; o: {perps (lifetime's options), predict (the Predict card's data), others} */
+/** the card for September 2026, FIFO per pool; o: {perps (lifetime's options), predict (the Predict card's data), others,
+ *  act (what the reader does with it)} */
 async function card(o = {}) {
   T.load.lifetime = async () => lifetime(o.perps); MD.util.clockSkew = end + 15 * 60000 - Date.now();   // a quarter past midnight on 1 October by the exchange's clock
   const el = tab.document.createElement('div'), left = new AbortController(), ends = []; tab.document.body.appendChild(el); let L = null;
   T.viewLots.render(el, { addr: ADDR, sa: { id: d.sid, createdAt: d.createdAt }, others: o.others || [], ref: d.ref, period: { start: Date.UTC(2026, 8, 1), end, tz: 'UTC', preset: 'cal', startText: 'a', endText: 'b' }, money: T.fx.money(null, 'UTC'), fname: (k) => k + '.csv',
     params: { lot: 'fifo', lscope: 'pool' }, predict: async () => o.predict || { missing: true }, signal: left.signal, onCleanup: (f) => ends.push(f), onResult: (x) => { L = x; } });
-  await settle(); left.abort(); for (const f of ends) f(); el.remove();
+  await settle(); if (o.act) await o.act(el); left.abort(); for (const f of ends) f(); el.remove();
   const files = L.files(), f = T.exports.build('lots-disposals', files.ectx);
   return { text: el.textContent, L, warnings: L.warnings, file: f, rows: Object.fromEntries(files.extra), completeness: files.extra.filter((r) => r[0] === 'Completeness').map((r) => r[1]) };
 }
@@ -43,6 +44,20 @@ test('the USDe lots of a whole account: the flows add up to the exchange\'s bala
   assert.match(c.text, /The perps flows add up to the exchange's balance in every pool\./);
   assert.deepEqual(c.warnings, []); assert.deepEqual(c.file.warnings, []); assert.deepEqual(c.completeness, []);
   assert.doesNotMatch(c.text, /Incomplete:/); assert.doesNotMatch(c.text, /other subaccount/);
+});
+
+test('opening lots: the browser is asked to keep them, one it would not store is said, and one added or restored in another tab stays when the next is typed in', async () => {
+  const KEY = 'md.tax.lots.' + ADDR, stored = () => JSON.parse(tab.store.get(KEY) || '[]').map((x) => x.date), said = () => (tab.document.querySelector('.toast') || {}).textContent, { setItem } = localStorage; let asked = 0;
+  Object.defineProperty(globalThis.navigator, 'storage', { configurable: true, value: { persisted: async () => false, persist: async () => { asked++; } } });
+  try {
+    await card({ act: async (el) => {
+      assert.match(el.textContent, /Saved in this browser for this wallet only; nothing is sent anywhere\. The browser may delete them \(Safari does after seven days without a visit\): save a copy\./); assert.ok(el.querySelector('a[href="#/favorites?at=copy"]'));
+      const [date, units, cost] = el.querySelectorAll('input'), add = async (d) => { date.value = d; units.value = '10'; cost.value = '9'; el.querySelectorAll('button').find((b) => b.textContent === 'Add').click(); await settle(); };
+      localStorage.setItem = () => { throw new Error('QuotaExceededError'); }; await add('2026-07-01'); assert.match(said(), /would not store the lot .*kept for this tab only/); assert.equal(asked, 0); assert.match(el.textContent, /Opening lots \(1\)/); localStorage.setItem = setItem;
+      await add('2026-07-02'); assert.deepEqual(stored(), ['2026-07-01', '2026-07-02']); assert.equal(asked, 1);
+      tab.otherTab(KEY, [{ at: 'out', date: '2026-06-01', units: 5, cost: 5, ccy: 'USD' }]); await settle(); assert.match(el.textContent, /Opening lots \(1\).*2026-06-01/); await add('2026-07-03'); assert.deepEqual(stored(), ['2026-06-01', '2026-07-03']);
+    } });
+  } finally { localStorage.setItem = setItem; delete globalThis.navigator.storage; tab.store.delete(KEY); }
 });
 
 test('a fill that could not be read: the lots\' own files name the position and the pool it leaves off, as the card does', async () => {

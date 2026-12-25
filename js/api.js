@@ -127,7 +127,7 @@
     let entry = inflight.get(url);
     if (!entry) {
       const e = entry = { ctl: new AbortController(), readers: 0, drop: () => { if (inflight.get(url) === e) inflight.delete(url); }, p: null };
-      e.p = rawGet(url, e.ctl.signal, opts.want).then((v) => { if (ttl && !A.NO_TTL) { cache.set(url, { exp: Date.now() + ttl, value: v }); if (cache.size > 400) prune(); } e.drop(); return v; }, (err) => { e.drop(); throw err; });
+      e.p = rawGet(url, e.ctl.signal, opts.want).then((v) => { if (ttl && !A.NO_TTL) { cache.set(url, { exp: Date.now() + ttl, value: v, at: Date.now() }); if (cache.size > 400) prune(); } e.drop(); return v; }, (err) => { e.drop(); throw err; });
       inflight.set(url, e);
     }
     entry.readers++;
@@ -179,7 +179,10 @@
 
   // ---------- Reference data (products, tokens) ----------
   const REF_TTL = 5 * 60 * 1000;
-  A.products = (o) => A.get(A.BASE + '/v1/product?limit=200', { ttl: REF_TTL, signal: o && o.signal, want: SOME(A.BASE + '/v1/product') }).then((r) => r.data);
+  /** When the answer of this address that is kept was read; 0: none is kept */
+  A.readAt = (url) => (cache.get(url) || { at: 0 }).at;
+  A.PRODUCTS = A.BASE + '/v1/product?limit=200';
+  A.products = (o) => A.get(A.PRODUCTS, { ttl: REF_TTL, signal: o && o.signal, want: SOME(A.BASE + '/v1/product') }).then((r) => r.data);
   A.tokens = (o) => A.get(A.BASE + '/v1/token?limit=200', { ttl: REF_TTL, signal: o && o.signal, want: SOME(A.BASE + '/v1/token') }).then((r) => r.data);
   /** Products + tokens with lookup maps. o.needs: the further fields of a market that the asking page makes figures of (its
    *  volume, on Home and the Dashboard): without one of them that page's read fails, and no other's */

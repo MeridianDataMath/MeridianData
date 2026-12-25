@@ -182,6 +182,13 @@
   // take an id in their address say themselves what is wrong with it (a slip's link cut short in a chat: with a form for it)
   let nowhere = null;
 
+  // the same page drawn again, by a setting (a report's year, another subaccount) or a Retry: the keyboard stays on the
+  // control that took the place of the one it was on, in the page or the top bar; without one it goes to the page
+  const keepPlace = (was, place, ctx) => {
+    const app = (R.root.closest && R.root.closest('.app')) || R.root, t0 = Date.now(), lost = () => document.activeElement === document.body;
+    const tick = () => { if (ctx.signal.aborted || !(lost() || document.activeElement === was)) return; U.focusBack(app, place); if (Date.now() - t0 < 2500) setTimeout(tick, 100); else if (lost()) R.focusPage(); };
+    tick();
+  };
   R.start = function (rootEl, onRoute) {
     R.root = rootEl; R.onRoute = onRoute;
     window.addEventListener('hashchange', () => { settle(); R.dispatch(); });
@@ -213,6 +220,7 @@
     const ctx = { abort, signal: abort.signal, cleanup: [], route, onCleanup(fn) { if (this.done) { try { fn(); } catch (_) {} } else this.cleanup.push(fn); } };
     R.ctx = ctx; R.current = route;
     R.root.scrollTop = 0;
+    const at = document.activeElement, place = byKeyboard && !fromHistory && (!prev || prev.path === route.path) ? U.focusAt(document.body) : null;
     // Chart.js keeps every chart, and through it its canvas and the page around it, until destroy()
     if (window.MD.charts && window.MD.charts.destroyAll) window.MD.charts.destroyAll();
     U.clear(R.root);
@@ -237,6 +245,7 @@
       U.clear(host);
     }
     const page = own(R.pages, route.name) || R.pages.notfound;
+    if (place) keepPlace(at, place, ctx);
     try { await page.mount(host, route, ctx); }
     catch (e) {
       if (R.ctx !== ctx || (e && e.name === 'AbortError')) return;   // a page already left: its failure is nobody's business

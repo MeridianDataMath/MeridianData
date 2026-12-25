@@ -62,7 +62,7 @@
       return r && r.carried ? h('span.chip.amber', { title: `This account could not be rebuilt for the latest snapshot: its figures are from the build of ${U.fmtWhen(r.builtAt)} (${U.fmtAgo(r.builtAt)})` }, 'older') : null;
     },
     async mount(root, route, ctx) {
-      MD.setTopbar(h('span.title.with-ic', h('span.ic-gold', U.icon('trophyFill')), h('span.t', 'Leaderboard')));
+      MD.setTopbar(h('h1.title.with-ic', h('span.ic-gold', U.icon('trophyFill')), h('span.t', 'Leaderboard')));
       // the published snapshot is close to a megabyte: say so while it comes, rather than a blank page
       if (P._remote === undefined) U.replace(root, h('div.page', h('div.card', UI.loading('Loading the leaderboard…'))));
       await P.loadRemote();
@@ -95,7 +95,8 @@
       U.replace(root, h('div.page', U.append(lbEl, [h('div.stack', headRow, progress, h('div.card.tight', tableWrap)), filtersCard])));
       // narrow screens: the filters sit right under the header row that toggles them; wide screens: the side column
       const narrow = window.matchMedia('(max-width: 1500px)');
-      const placeFilters = () => { if (narrow.matches) headRow.after(filtersCard); else lbEl.appendChild(filtersCard); };
+      let under = null;   // (moved only when their place changes: a phone's keyboard resizes the window, and a field moved loses the focus while it is typed in)
+      const placeFilters = () => { if (under === narrow.matches) return; under = narrow.matches; if (under) headRow.after(filtersCard); else lbEl.appendChild(filtersCard); };
       placeFilters(); narrow.addEventListener('change', placeFilters); window.addEventListener('resize', placeFilters); ctx.onCleanup(() => { narrow.removeEventListener('change', placeFilters); window.removeEventListener('resize', placeFilters); });
       ctx.onCleanup(U.on('favorites', () => renderTable()));
 
@@ -153,7 +154,7 @@
             { key: 'account', label: 'Account', sortVal: 1, render: (r) => h('div.row.cell-chips', h('span.row', { style: { gap: '6px', flexWrap: 'nowrap' } }, UI.starBtn({ address: r.account, subaccountId: r.sid, name: r.name }), U.addrLink(r.account, r.sid), U.copyBtn(r.account)), AN.known(r) ? h('span.chip.amber', { title: AN.known(r).title }, AN.known(r).label) : r.inactive ? h('span.xs.dim', 'inactive') : AN.exchangeAccount(r) ? h('span.chip.amber', { title: AN.exchangeAccount(r) }, 'exchange account') : AN.noTrades(r) && r.stats && r.stats.all && r.stats.all.pnl ? h('span.chip.amber', { title: 'No trades on record: this PnL is fees or funding received, not trading. Meridian\'s fee-collector subaccount looks like this.' }, 'no trades') : null, P.carriedChip(r)) },
             { key: 'equity', label: 'Equity', num: true, sortVal: 1, render: (r) => UI.money2(r.equity) },
             // PnL, volume and ROI as Meridian's Trade Stats (row basis 'app'); the site's net figures in a cell's tooltip
-            { key: 'pnl', label: 'PnL', num: true, sortVal: 1, title: 'As Meridian\'s Trade Stats: the change in its running total of realized PnL, settled funding and trading fees, plus unrealized PnL, over its window (24h from the end of the hour a day ago, 7d and 30d from the end of the UTC day 7 or 30 days back); mPerp position fees are not in it. Hover a cell for the site\'s net figure', render: (r) => (s(r) ? h('span', { title: AN.sitePnlTitle(r, iv) }, U.pnlEl(s(r).pnl)) : '—') },
+            { key: 'pnl', label: 'PnL', num: true, sortVal: 1, title: 'As Meridian\'s Trade Stats: the change in its running total of realized PnL, settled funding and trading fees, plus unrealized PnL, over its window (24h from the end of the hour a day ago, 7d and 30d from the end of the UTC day 7 or 30 days back); mPerp position fees are not in it. Hover or hold a cell for the site\'s net figure', render: (r) => (s(r) ? h('span', { title: AN.sitePnlTitle(r, iv) }, U.pnlEl(s(r).pnl)) : '—') },
             { key: 'volume', label: 'Volume', num: true, sortVal: 1, title: 'As Meridian\'s Trade Stats: its window\'s volume, the first hour or UTC day whole (24h from the start of the hour a day ago, 7d and 30d from the start of the UTC day 7 or 30 days back), all time its archive\'s total', render: (r) => (s(r) ? h('span', { title: AN.isAppBasis(r) && s(r).siteVolume != null ? (iv === 'all' ? 'Site\'s figure, its daily buckets summed: ' : 'Site\'s figure over a rolling window: ') + U.fmtUsd(s(r).siteVolume) : AN.siteRowNote(r, iv) }, UI.money2(s(r).volume)) : '—') },
             { key: 'roi', label: 'ROI', num: true, sortVal: 1, title: 'PnL (as Meridian\'s app) ÷ (equity at the start of its window + deposits since)', render: (r) => h('span', { title: AN.isAppBasis(r) && s(r) ? 'On the site\'s net figure: ' + (s(r).siteRoi != null ? U.fmtPct(s(r).siteRoi, { sign: true, dp: 1 }) : '—') : AN.siteRowNote(r, iv) }, UI.pct(s(r) ? s(r).roi : null)) },
             { key: 'positions', label: 'Positions', num: true, sortVal: 1, title: 'Total positions (open in brackets)', render: (r) => h('span', r.posTrunc ? { title: `The newest ${r.positionsCount.toLocaleString('en-US')} positions were read; the account has more, and its win rate is over these` } : {}, String(r.positionsCount) + (r.posTrunc ? '+' : ''), r.openCount ? h('span.dim.xs', ' (' + r.openCount + ')') : null) },
@@ -222,7 +223,7 @@
           if (!U.storage.set(KEY, snapshot)) U.toast('Snapshot too large for local storage; shown for this session only');
           P._mem = snapshot;
           U.replace(progress);
-          renderTable();
+          renderTable(); UI.say('Leaderboard updated');
         } catch (e) {
           if (e.name !== 'AbortError') U.replace(progress, UI.error(e, () => build(true)));
         } finally { building = false; updateBtn.disabled = false; }

@@ -88,6 +88,25 @@ test('an account whose funding charges cannot be read: its drawdown and Sharpe s
   }
 });
 
+test('the Dashboard while its stream goes on and the minute\'s read does not: open interest, funding and a volume the stream has not brought say of when they are, until it answers again', async () => {
+  const fine = (path) => [200, CORE[path] ? text(CORE[path]) : '{"data":[],"hasNext":false}'], ws = MD.api.ws, { subscribe } = ws, now = () => MD.util.fmtHM(Date.now()); let tick = null, live = { markPx: '100', vol24h: '7' };
+  const starts = (sel, k) => root.querySelectorAll(sel).find((x) => x.textContent.startsWith(k)), tile = (k) => starts('.stat', k), pass = async (s) => { for (let i = 0; i < s; i++) { tick({ data: live }); mock.timers.tick(1000); await settle(3); } };
+  const old = () => [tile('24h volume'), tile('Trading fees'), tile('Open interest'), starts('.card-head', 'Markets'), starts('.card-head', 'Funding')].map((el) => (el.querySelectorAll('span').find((x) => /reads since then have failed/.test(x.title)) || { textContent: '' }).textContent);
+  ws.subscribe = (type, key, f) => { if (type === 'Ticker') tick = f; return () => {}; };
+  try {
+    answer = (path) => (/projected-rate/.test(path) ? [200, text({ data: [{ productId: 'p1', fundingRateProjected1h: '0.00002' }], hasNext: false })] : fine(path)); const good = answer; await visit('#/dashboard'); await pass(5); assert.deepEqual(errors, []); assert.deepEqual(old(), ['', '', '', '', '']);
+    // both reads fail: what they brought is from the last one that worked; the volume comes with the stream
+    let t = ''; const { get } = MD.api; MD.api.get = (url, o) => get(url, o).then((r) => { if (/product\?limit/.test(url)) t = now(); return r; }); await pass(60); assert.match(t, /^\d\d:\d\d$/); MD.api.get = get;
+    answer = (path) => (path === '/v1/product' || /projected-rate/.test(path) ? [503, ''] : fine(path)); await pass(150); assert.deepEqual(old(), ['', '', 'as of ' + t, 'open interest and funding as of ' + t, 'last charges and projected rates as of ' + t]); assert.match(tile('Open interest').textContent, /\$\d/, 'the figure stays');
+    live = { markPx: '100' }; await pass(3); assert.deepEqual(old().slice(0, 4), ['as of ' + t, 'as of ' + t, 'as of ' + t, 'open interest, volume and funding as of ' + t], 'a stream that brings no volume');
+    answer = good; await pass(62); assert.deepEqual(old(), ['', '', '', '', ''], 'answered again');
+    // one of the two
+    answer = (path) => (/projected-rate/.test(path) ? [503, ''] : fine(path)); await pass(150); const [, , oi, markets, funding] = old(); assert.equal(oi, ''); assert.match(markets, /^funding as of \d\d:\d\d$/); assert.match(funding, /^projected rates as of \d\d:\d\d$/);
+    // no answer at all, neither a failure: said after 20 seconds, not a minute later
+    answer = good; await pass(62); assert.deepEqual(old(), ['', '', '', '', '']); const { fetch } = globalThis; globalThis.fetch = (url, o) => (/product\?limit/.test(url) ? new Promise(() => {}) : fetch(url, o)); try { await pass(85); assert.match(old()[2], /^as of \d\d:\d\d$/); } finally { globalThis.fetch = fetch; }
+  } finally { ws.subscribe = subscribe; await visit('#/notfound'); }
+});
+
 test('the copy agent stopped a minute ago: its page says so by the exchange\'s clock, with the device\'s own right or two hours off', async () => {
   try {
     for (const hours of [0, 2, -2]) {

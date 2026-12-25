@@ -113,3 +113,17 @@ test('Vig & edge: without ranges no return has a colour, and the page says why',
     assert.ok(drawn.some((x) => x.kind === 'bars' && x.o.color === '#a1a1a8' && /%$/.test(x.o.valueLabels(0)))); assert.match(p.text(), /This snapshot has no 95% range for the Bettor ROI, so none is coloured/);
   });
 });
+
+test('on a phone Vig & edge shows its figures first: its explanations wait behind a line each, the warning about older bets does not', async () => {
+  snapshot(thin);
+  await on('/predict/vig', (p) => {
+    const folds = p.root.querySelectorAll('.ph-fold').map((f) => [f.querySelector('button').textContent, f.querySelector('.ph-fold-body').textContent]);
+    assert.deepEqual(folds.map((f) => f[0]), ['How this is worked out', 'How to read this if you bet', 'Why a vig can be negative', 'How this is worked out']);
+    for (const [i, text] of [/The difference is the vig[\s\S]*For combos[\s\S]*One cost the vig cannot show/, /Look at Bettor ROI, not the hit-rate gap/, /A negative vig means/, /The other way to measure the edge/].entries()) assert.match(folds[i][1], text);
+    assert.ok(folds.every((f) => !/Mostly older bets/.test(f[1]))); assert.match(p.text(), /Mostly older bets/); assert.ok(!p.tile('Avg vig').el.closest('.ph-fold'));
+    // the card whose title is the line itself: its heading is for a wide screen, never both
+    const h3 = p.root.querySelectorAll('h3').find((x) => x.textContent === 'How to read this if you bet'); assert.ok(h3.classList.contains('wide-only'));
+  });
+  await on('/predict', (p) => { const f = p.root.querySelector('.ph-fold'); assert.equal(f.querySelector('button').textContent, 'About'); assert.match(f.textContent, /questions mirror Polymarket markets/); });
+  await on('/predict/makers', (p) => assert.match(p.root.querySelector('.ph-fold').textContent, /Every Meridian prediction is an RFQ auction/));
+});

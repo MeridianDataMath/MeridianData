@@ -14,7 +14,7 @@
 
   MD.router.pages.tax = {
     async mount(root, route, ctx) {
-      MD.setTopbar(h('span.title', 'Tax center'));
+      MD.setTopbar('Tax center');
       const last0 = U.storage.get('md.lastAccount', null) || {};
       const last = U.isExcluded(last0.address) ? {} : last0;   // (one stored before the account page refused it)
       let addr = String(route.params.address || last.address || '').trim().toLowerCase();
@@ -38,7 +38,7 @@
       const idLine = h('div.small.print-only', { style: { margin: '0 0 6px', overflowWrap: 'anywhere' } });
       const head = h('div.card',
         h('div.row.wrap', { style: { marginBottom: '6px' } }, h('h2', 'Tax center'), UI.chip('records · not advice', ''), h('span.grow'), MD.defsLink(), h('button.btn.sm.ghost.no-print', { onclick: () => window.print() }, U.icon('printer'), 'Print / PDF')),
-        h('p.muted', { style: { margin: '0 0 12px', maxWidth: '900px' } }, 'Tax records for a Meridian wallet (its perps subaccount and its Meridian Predict activity): gains and losses, results, costs and transfers by type, monthly, quarterly and per-market breakdowns, every transaction, and exports for accountants and tax tools, for any fiscal year and in your reporting currency. Periods, dates and times follow the time zone chosen below (every export also carries UTC). Perps balances are MeridianUSD, minted 1:1 when USDe is deposited and burned when it is withdrawn; Meridian Predict settles in USDe; amounts are shown at 1 USDe = 1 USD (USDe lots, further down, value it otherwise on request).'),
+        UI.explain(h('p.muted', { style: { margin: '0 0 12px', maxWidth: '900px' } }, 'Tax records for a Meridian wallet (its perps subaccount and its Meridian Predict activity): gains and losses, results, costs and transfers by type, monthly, quarterly and per-market breakdowns, every transaction, and exports for accountants and tax tools, for any fiscal year and in your reporting currency. Periods, dates and times follow the time zone chosen below (every export also carries UTC). Perps balances are MeridianUSD, minted 1:1 when USDe is deposited and burned when it is withdrawn; Meridian Predict settles in USDe; amounts are shown at 1 USDe = 1 USD (USDe lots, further down, value it otherwise on request).'), 'What these records cover'),
         idLine, picker, pickErr);
       const body = h('div.stack');
       U.replace(root, h('div.page', h('div.stack', head, body)));
@@ -93,10 +93,11 @@
       const CSV_LBL = 'CSV style of the report files: commas and decimal points, or semicolons and decimal commas for Excel where the list separator is a semicolon (Germany, Poland, France…). The tax-tool files keep commas.';
       const csvSel = h('select.input.sm', { style: { width: 'auto' }, 'aria-label': 'CSV style', title: CSV_LBL, onchange: (e) => { U.storage.set(TX.CSV_KEY, e.target.value); U.toast(e.target.value === ';' ? 'Report files: semicolons, decimal commas' : 'Report files: commas, decimal points'); } },
         h('option', { value: ',', selected: TX.csvSep() === ',' }, 'CSV  ,  1.5'), h('option', { value: ';', selected: TX.csvSep() === ';' }, 'CSV  ;  1,5'));
+      const set = (label, field) => h('span.row', h('span.dim.small.nowrap', label), field);   // (a name stays with its field where the line breaks)
       const controls = h('div.card.no-print', h('div.row.wrap', { style: { rowGap: '10px' } },
-        h('span.dim.small', FY_LBL), fySel, h('span.dim.small', TZ_LBL), tzSel, yearSeg, h('span.dim.small', `or custom (${tz})`), fromIn, h('span.dim', '→'), toIn,
+        h('span.dim.small', FY_LBL), fySel, set(TZ_LBL, tzSel), yearSeg, h('span.dim.small', `or custom (${tz})`), fromIn, h('span.dim', '→'), toIn,
         h('button.btn.sm', { onclick: apply }, 'Apply'),
-        h('span.grow'), h('span.dim.small', CCY_LBL), ccySel, srcSel ? h('span.dim.small', SRC_LBL) : null, srcSel, csvSel),
+        h('span.grow'), set(CCY_LBL, ccySel), srcSel ? set(SRC_LBL, srcSel) : null, csvSel),
         h('div.dim.xs', { style: { marginTop: '8px', textAlign: 'right' } }, FX.ONLY_TEXT));
       const notices = [
         period.badRange ? TUI.notice(`The custom range in this link (${period.from || '?'} → ${period.to || '?'}) is not a valid period; showing ${label}.`) : null,

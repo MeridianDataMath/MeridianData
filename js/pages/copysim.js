@@ -56,7 +56,7 @@
   MD.copysimPage = {
     closedSize, sizeTitle, pnlTitle,
     async mount(root, route, ctx) {
-      MD.setTopbar(h('span.title', 'Copy trading · Simulator'));
+      MD.setTopbar('Copy trading · Simulator');
       const addr = String(route.params.address || '').toLowerCase();
       let sid = route.params.sub || null;
       const st = {
@@ -90,7 +90,7 @@
         UI.starBtn({ address: sa.account, subaccountId: sid }), MD.bellBtn({ sid, address: sa.account }), h('h2', U.shortAddr(sa.account, 6)), U.copyBtn(sa.account),
         sc ? h('span.chip', { class: { 'Copyable': 'green', 'Copy with care': 'amber' }[sc.verdict] || 'red' }, `copyability ${sc.total} · ${sc.verdict}`) : null,
         h('span.grow'), h('a.btn.sm', { href: U.accountUrl(sa.account, sid) }, 'Account page')),
-        h('p.muted', { style: { margin: '8px 0 0', maxWidth: '900px' } }, 'What a follower would have kept copying this account: every position it opened since the start date is replayed with your size, entered and exited a set number of seconds after each of its fills at the oracle price of that moment, at taker fees, with slippage from today\'s order books at your size (' + usd0(AN.COPY_SIZE) + ' in % of leader mode). Funding and mPerp position fees follow the leader\'s, scaled to your size.'));
+        UI.explain(h('p.muted', { style: { margin: '8px 0 0', maxWidth: '900px' } }, 'What a follower would have kept copying this account: every position it opened since the start date is replayed with your size, entered and exited a set number of seconds after each of its fills at the oracle price of that moment, at taker fees, with slippage from today\'s order books at your size (' + usd0(AN.COPY_SIZE) + ' in % of leader mode). Funding and mPerp position fees follow the leader\'s, scaled to your size.')));
       const status = h('div.card', UI.loading('Loading fills, positions and books…'));
       U.replace(body, head, status);
 
@@ -118,8 +118,9 @@
       const renderMarkets = () => U.replace(mkWrap, traded.map((p) => { const on = !st.markets || st.markets.has(p.id); return h('button.chip', { class: on ? 'green' : '', 'aria-pressed': String(on), style: { cursor: 'pointer' }, onclick: () => { if (!st.markets) st.markets = new Set(traded.map((x) => x.id)); if (st.markets.has(p.id)) st.markets.delete(p.id); else st.markets.add(p.id); if (st.markets.size === traded.length) st.markets = null; renderMarkets(); } }, p.displayTicker); }));
       renderMarkets();
       const runBtn = h('button.btn.primary.sm', { onclick: () => run() }, 'Run');
+      const set = (label, ...fields) => h('span.row.wrap', { style: { gap: '10px' } }, h('span.dim.small', label), fields);   // (a name stays with its field where the line breaks)
       const settings = h('div.card.no-print', h('div.stack', { style: { gap: '10px' } },
-        h('div.row.wrap', { style: { gap: '10px', rowGap: '10px' } }, h('span.dim.small', 'Copy since (UTC)'), sinceIn, h('span.dim.small', 'Size'), modeSeg, sizeIn, maxWrap, ratioWrap, h('span.dim.small', 'Delay'), delaySeg),
+        h('div.row.wrap', { style: { gap: '10px', rowGap: '10px' } }, set('Copy since (UTC)', sinceIn), set('Size', modeSeg, sizeIn, maxWrap, ratioWrap), set('Delay', delaySeg)),
         h('div.row.wrap', { style: { gap: '10px', rowGap: '10px' } }, h('span.dim.small', 'Slippage'), slipIn, h('span.dim.small', 'bps each way (empty = from today\'s books at your size; ' + usd0(AN.COPY_SIZE) + ' in % of leader mode)'), h('span.dim.small', { style: { marginLeft: '8px' } }, 'Markets'), mkWrap, h('span.grow'), runBtn)));
       const results = h('div.stack');
       U.replace(body, head, settings, results);
@@ -197,9 +198,9 @@
             { key: 's', label: 'Side', render: (r) => U.sideEl(r.long, true) },
             { key: 'h', label: 'Held', num: true, render: (r) => h('span', U.fmtDuration(r.hold), r.open ? UI.chip('open', 'blue') : r.liq ? UI.chip('LIQ', 'red') : null) },
             // entry notional, not Meridian's Size (quantity opened × the exit price): each cell's tooltip gives that one too
-            { key: 'ls', label: 'Leader entry notional', num: true, title: 'Everything the leader put into the position: the opening order plus every add, each at its own fill price. Meridian\'s Closed P&L "Size" is the quantity opened, valued at the exit price instead: hover a row for it', render: (r) => h('span', { title: sizeTitle(r.e, r.L.entryNotional, ref.byId[r.e.pid]) }, usd0(r.L.entryNotional)) },
+            { key: 'ls', label: 'Leader entry notional', num: true, title: 'Everything the leader put into the position: the opening order plus every add, each at its own fill price. Meridian\'s Closed P&L "Size" is the quantity opened, valued at the exit price instead: hover or tap a row for it', render: (r) => h('span', { title: sizeTitle(r.e, r.L.entryNotional, ref.byId[r.e.pid]) }, usd0(r.L.entryNotional)) },
             // Meridian's figure for the leader's position; the site's net, the copier's basis, in each cell's tooltip
-            { key: 'ln', label: 'Leader P&L', num: true, title: 'As Meridian shows the leader\'s position: Closed P&L (realized − trading fees + settled funding, without position fees) with its Closed P&L % in bps, or for an open position the P&L at the mark before fees and funding, with its price move in bps. Hover a cell for the site\'s net (position fees and unsettled funding), the basis the copier is modelled on', render: (r) => h('span', { title: pnlTitle(r.L) }, U.pnlEl(r.L.app, { dp: 2 }), bpsEl(r.leaderAppBps)) },
+            { key: 'ln', label: 'Leader P&L', num: true, title: 'As Meridian shows the leader\'s position: Closed P&L (realized − trading fees + settled funding, without position fees) with its Closed P&L % in bps, or for an open position the P&L at the mark before fees and funding, with its price move in bps. Hover or tap a cell for the site\'s net (position fees and unsettled funding), the basis the copier is modelled on', render: (r) => h('span', { title: pnlTitle(r.L) }, U.pnlEl(r.L.app, { dp: 2 }), bpsEl(r.leaderAppBps)) },
             { key: 'cs', label: 'Copier entry notional', num: true, title: 'Everything the copier would have put in: the opening order plus every add, each at its own price. The maximum per position limits what is held at once, so a position trimmed and added to again can total more than it', render: (r) => h('span', usd0(r.C.entryNotional), r.C.capped ? h('span.dim.xs', { title: 'the leader added beyond the maximum per position; the copier stopped adding' }, ' capped') : null) },
             { key: 'cn', label: 'Copier net', num: true, title: COPIER_NET + ' Beside it: that net on the copier\'s entry notional, in bps', render: (r) => h('span', U.pnlEl(r.C.net, { dp: 2 }), bpsEl(r.copierBps)) },
             { key: 'dr', label: 'Drift cost', num: true, title: 'What the price move between each of the leader\'s fills and the copier\'s fill cost the copier (+ = a worse price, − = a better one)', render: (r) => (Math.abs(r.C.driftCost) < 0.005 ? h('span.dim', '—') : h('span', { class: r.C.driftCost > 0 ? 'neg' : 'pos' }, U.fmtUsd(r.C.driftCost, { sign: true, dp: 2 }))) },
@@ -276,11 +277,15 @@
         try { const o = await A.order(id, { signal: ctx.signal, ttl: 0 }); if (!o) return null; const done = /^(FILLED|CANCELED|CANCELLED|EXPIRED|REJECTED)$/i.test(String(o.status || '')); return (done ? U.num(o.filled) : U.num(o.quantity)) || null; }
         catch (e) { if (isAbort(e)) throw e; return null; }
       }
-      // another tab of this page may be following too: the newer copy of the same account wins (paper.rev counts writes)
+      // another tab of this page may be following too: the newer copy of the same account wins (paper.rev counts writes).
+      // Another account, or none, where this one was kept: discarded, started anew or restored from a copy in another
+      // tab, and word of it (onStorage) is on its way here. No word within a second: the browser cleared it, and it is
+      // kept again
       const sameAcct = (a, b) => a && b && a.startedAt === b.startedAt;
-      const savePaper = (acct = paper) => { if (!acct || paper !== acct) return false; const cur = PP.load(sid); if (sameAcct(cur, acct) && (cur.rev || 0) > (acct.rev || 0)) { paper = cur; return false; } if (!PP.save(acct) && !saveWarned) { saveWarned = true; U.toast('This browser would not store the paper account (its storage for the site is full or blocked): it is kept for this tab only', 6000); } return true; };
+      let kept = paper && paper.startedAt;
+      const savePaper = (acct = paper) => { if (!acct || paper !== acct || ctx.signal.aborted) return false; const cur = PP.load(sid); if (kept === acct.startedAt && !sameAcct(cur, acct)) { kept = null; setTimeout(() => savePaper(acct), 1000); return false; } if (sameAcct(cur, acct) && (cur.rev || 0) > (acct.rev || 0)) { paper = cur; return false; } if (PP.save(acct)) kept = acct.startedAt; else if (!saveWarned) { saveWarned = true; U.toast('This browser would not store the paper account (its storage for the site is full or blocked): it is kept for this tab only', 6000); } return true; };
       let saveWarned = false;
-      const onStorage = (e) => { if (e.key !== PP.key(sid)) return; const cur = PP.load(sid); if (!cur) { stopAll(); paper = null; renderPaper(); return; } if (!paper || !sameAcct(cur, paper) || (cur.rev || 0) > (paper.rev || 0)) { paper = cur; if (!unsubs.length) attach(); renderPaper(); } };
+      const onStorage = (e) => { if (e.key !== PP.key(sid)) return; const cur = PP.load(sid); if (!cur) { stopAll(); paper = null; renderPaper(); return; } if (!paper || !sameAcct(cur, paper) || (cur.rev || 0) > (paper.rev || 0)) { paper = cur; kept = cur.startedAt; if (!unsubs.length) attach(); renderPaper(); } };
       window.addEventListener('storage', onStorage); ctx.onCleanup(() => window.removeEventListener('storage', onStorage));
       /** Apply the leader's fills from the history that are due (their delay has passed), then line the copy up with the
        *  leader's positions. On time (within 20 s of when the copier would act) a fill is priced at the live mark, measured;
@@ -420,12 +425,12 @@
         try { await syncClock(); book = PP.leaderBook(await A.openPositions(sid, { signal: ctx.signal })); }
         catch (e) { if (isAbort(e)) return; U.toast('Could not read the leader\'s open positions, so following did not start: ' + (e.message || e)); return; }
         readInputs();   // exactly what the form shows, Run pressed or not
-        paper = PP.start(sid, sa.account, paperSettings(), book, serverNow()); attach(); renderPaper();
+        paper = PP.start(sid, sa.account, paperSettings(), book, serverNow()); U.keepStorage(); attach(); renderPaper();
       }
       function renderPaper() {
         if (!paper) {
           U.replace(paperCard, h('div.row', { style: { marginBottom: '8px' } }, h('h2', 'Paper copy'), UI.chip('live', 'blue'), h('span.grow'), h('button.btn.primary.sm', { onclick: startPaper }, 'Start following')),
-            h('p.muted', { style: { margin: 0, maxWidth: '900px' } }, 'Follow this account in a virtual account with the settings above (size, delay, slippage and markets as set when you start). Each of its fills is mirrored ' + (st.delay ? st.delay + ' seconds later' : 'as soon as the page sees it') + ' at the mark price of that moment, so the delay cost is measured on the real tape rather than modelled. The account lives in this browser: it follows while a tab with this page is open, and fills that happen while it is closed are caught up from the exchange\'s fill history at candle prices when you come back.'));
+            h('p.muted', { style: { margin: 0, maxWidth: '900px' } }, 'Follow this account in a virtual account with the settings above (size, delay, slippage and markets as set when you start). Each of its fills is mirrored ' + (st.delay ? st.delay + ' seconds later' : 'as soon as the page sees it') + ' at the mark price of that moment, so the delay cost is measured on the real tape rather than modelled. The account lives in this browser: it follows while a tab with this page is open, and fills that happen while it is closed are caught up from the exchange\'s fill history at candle prices when you come back. The browser may delete it (Safari does after seven days without a visit): ', UI.copyLink(), '.'));
           return;
         }
         const mk = marksNow(); const unreal = PP.unrealized(paper, mk); const T = paper.totals;
@@ -462,7 +467,7 @@
           { key: 'cp', label: 'Copier px', num: true, render: (r) => U.fmtPrice(r.px, tickOfT(r.ticker)) },
           { key: 'd', label: 'Wait cost', num: true, title: 'What the price move between the leader\'s fill and the copy cost the copier (+ = a worse price, − = a better one)', render: (r) => (Math.abs(r.drift) < 0.005 ? h('span.dim', '—') : h('span', { class: r.drift > 0 ? 'neg' : 'pos' }, U.fmtUsd(r.drift, { sign: true, dp: 2 }))) },
           { key: 'f', label: 'Fee', num: true, render: (r) => U.fmtUsd(r.fee, { dp: 2 }) },
-          { key: 'k', label: '', render: (r) => h('span', r.why ? UI.chip(r.closed ? 'closed at mark' : 'cut at mark', 'amber') : r.live ? UI.chip('live', 'blue') : UI.chip('caught up', ''), r.closed ? h('span.dim.xs', ' closed ' + U.fmtUsd(r.closed.net, { sign: true, dp: 2 })) : null, r.why ? h('span.dim.xs', { title: r.why }, ' ⓘ') : null) },
+          { key: 'k', label: '', name: 'State', render: (r) => h('span', r.why ? UI.chip(r.closed ? 'closed at mark' : 'cut at mark', 'amber') : r.live ? UI.chip('live', 'blue') : UI.chip('caught up', ''), r.closed ? h('span.dim.xs', ' closed ' + U.fmtUsd(r.closed.net, { sign: true, dp: 2 })) : null, r.why ? h('span.dim.xs', { title: r.why }, ' ⓘ') : null) },
         ], rows: paper.log.slice(0, 30), empty: 'No fills mirrored yet' });
         const rebuildBtn = h('button.btn.sm.ghost', { dataset: { focusKey: 'paper:rebuild' }, title: 'Recompute this account from the exchange\'s fills since it started, at candle prices, from the leader\'s positions at that moment', onclick: async () => {
           if (rebuilding || !confirm('Recompute this paper account from the exchange\'s fills since ' + U.fmtUTC(paper.startedAt) + '? Fills mirrored live are recomputed at candle prices, and funding is kept only for positions still open.')) return;
@@ -484,7 +489,7 @@
           oldNote,
           tiles,
           h('div.grid.cols-2', { style: { marginTop: '12px' } }, UI.card('Open virtual positions', openTbl), UI.card('Mirrored fills', logTbl, h('span.dim.small', 'newest first'))),
-          h('div.footer-note', { style: { textAlign: 'left', paddingBottom: 0 } }, 'A paper account shows what following would have done from the moment it started, by this page\'s rules; it is not the exchange, so partial fills, rejections and your own market impact are not in it. Funding is accrued only while a tab follows.')));
+          h('div.footer-note', { style: { textAlign: 'left', paddingBottom: 0 } }, 'A paper account shows what following would have done from the moment it started, by this page\'s rules; it is not the exchange, so partial fills, rejections and your own market impact are not in it. Funding is accrued only while a tab follows. The account is in this browser only: ', UI.copyLink(), '.')));
       }
       // the exchange's clock and the stream first, then the catch-up: a fill during the catch-up is announced, not lost
       // the replay's results do not wait for it (the catch-up reads every leader order since the last visit)
