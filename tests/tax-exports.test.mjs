@@ -455,13 +455,13 @@ test('Form 8949: labelled as one reading (no IRS guidance on perps), Part by Rev
   assert.deepEqual(st.rows.map((r) => [cell(r, '(c) Date sold or disposed of (UTC)'), cell(r, 'Part')]), [['02/29/2028', 'I (short-term)'], ['03/01/2028', 'II (long-term)']], 'held over a year from 1 Mar 2028 only');
   const disp = EX.build('perps-disposals', c);
   assert.deepEqual(disp.rows.map((r) => col(disp, 'Held over a year (calendar dates, UTC)')(r)), ['yes', 'yes'], 'the Disposals file keeps the anniversary rule');
-  // the reading, on the button, in the file's methodology row, and in the README row; the convention said in the file
+  // the reading, on the button, in the file's methodology row, and in the row of docs/tax.md; the convention said in the file
   const READING = /for the reading that reports each perp disposal as a capital gain or loss on Form 8949 and Schedule D; the IRS has issued no guidance on perpetual futures, and other readings \(a swap \/ notional principal contract, a trader's mark-to-market election\) report them elsewhere/;
   const row = f.extra.find(([k]) => k === 'Form 8949')[1];
   assert.match(row, READING); assert.match(row, /Rev\. Rul\. 66-7/);
   assert.match(row, /Part II only when the last increase the disposal is averaged over is more than a year old/);
   assert.match(EX.text(EX.get('perps-8949').sub, c), /^For the reading that reports each perp disposal as a capital gain or loss on Form 8949 and Schedule D; the IRS has issued no guidance on perpetual futures/);
-  assert.match(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), /\| Form 8949 statement \| report \| disposal \| for the reading that reports each perp disposal as a capital gain or loss on Form 8949 and Schedule D \(the IRS has issued no guidance on perpetual futures, and other readings, a swap \/ notional principal contract or a trader's mark-to-market election, report them elsewhere\)/);
+  assert.match(fs.readFileSync(path.join(root, 'docs/tax.md'), 'utf8'), /\| Form 8949 statement \| report \| disposal \| for the reading that reports each perp disposal as a capital gain or loss on Form 8949 and Schedule D \(the IRS has issued no guidance on perpetual futures, and other readings, a swap \/ notional principal contract or a trader's mark-to-market election, report them elsewhere\)/);
 });
 
 test('closed positions say in their own methodology that a row is a whole-life result, not the period\'s figure (B01)', () => {

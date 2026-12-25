@@ -85,11 +85,11 @@ test('the printed report names the wallet, subaccount, Predict wallet and period
   assert.match(M.identity(Object.assign({}, ctx, { pw: '0x2222222222222222222222222222222222222222' })), /Predict wallet 0x2{40} /);
 });
 
-test('no page text, comment or README line states a treatment; the disclaimer is in every card that prints on its own (B23, B24)', () => {
+test('no page text, comment or line of the documentation states a treatment; the disclaimer is in every card that prints on its own (B23, B24)', () => {
   const files = ['js/pages/tax.js', 'js/app.js', ...fs.readdirSync(path.join(root, 'js/tax')).map((f) => 'js/tax/' + f)];
   const hits = [];
   for (const f of files) read(f).split('\n').forEach((l, i) => { if (TREATMENT.test(l)) hits.push(`${f}:${i + 1}: ${l.trim().slice(0, 100)}`); });
-  read('README.md').split('\n').forEach((l, i) => { if (TREATMENT.test(l)) hits.push(`README.md:${i + 1}: ${l.trim().slice(0, 100)}`); });
+  for (const f of ['README.md', ...fs.readdirSync(path.join(root, 'docs')).map((d) => 'docs/' + d)]) read(f).split('\n').forEach((l, i) => { if (TREATMENT.test(l)) hits.push(`${f}:${i + 1}: ${l.trim().slice(0, 100)}`); });
   assert.deepEqual(hits, []);
   const keep = (src) => (src.match(/footer-note\.print-keep[^\n]*DISCLAIMER\)/g) || []).length;
   assert.equal(keep(read('js/pages/tax.js')), 2, 'the perps notes card and the Predict-only page');
@@ -221,9 +221,9 @@ test('the held-over-a-year chip is neutral (not one country\'s term) and left ou
   assert.match(read('js/tax/exports.js'), /\[`Held more than one year \(calendar dates, \$\{tz\}\)`, \(x\) => yn\(x\.longTerm\)\]/);
 });
 
-test('the README names what the Tax center leaves out on purpose and what the plan deferred, each with its reason', () => {
-  const md = read('README.md'), at = md.indexOf('  * *Not built*, deferred by the plan with its reasons:'), end = md.indexOf('  * *Not a tax adviser*');
-  assert.ok(at > md.indexOf('  * *Out of scope*, on purpose:') && end > at, 'a Not built list after Out of scope');
+test('docs/tax.md names what the Tax center leaves out on purpose and what the plan deferred, each with its reason', () => {
+  const md = read('docs/tax.md'), at = md.indexOf('\n* *Not built*, deferred by the plan with its reasons:'), end = md.indexOf('\n* *Not a tax adviser*');
+  assert.ok(at > md.indexOf('\n* *Out of scope*, on purpose:') && end > at, 'a Not built list after Out of scope');
   const list = md.slice(at, end);
   for (const re of [/specific identification of USDe lots: it needs an identification made at the time of each disposal/, /XUDLUSS/, /monthly-average and year-end conventions: no rule checked requires them/, /India Schedule VDA file: the Disposals file already has/, /Hong Kong fiscal-year preset: a custom range covers it/, /Australian 12-month CGT flag: \*held over a year\*/]) assert.match(list, re);
 });

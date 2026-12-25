@@ -91,8 +91,8 @@
         h('p.small.muted', { style: { margin: '0 0 8px' } }, 'Needs Node.js 22 or newer. Put these files in a folder of their own:'),
         h('div.row.wrap', { style: { gap: '6px', marginBottom: '8px' } }, files.map((f) => h('a.btn.sm', { href: 'agent/' + f, download: f }, f))),
         code('npm ci --ignore-scripts\nnode copy-agent.mjs keygen'),
-        // a second channel for the check: the README on GitHub, not this site, which also serves the file
-        h('p.small.dim', { style: { margin: '8px 0 0' } }, 'To check the download: ', h('code', 'certutil -hashfile copy-agent.mjs SHA256'), ' (Windows) or ', h('code', 'shasum -a 256 copy-agent.mjs'), ' (macOS, Linux) must print the SHA-256 listed under "Copy agent" in the ', h('a.ext', { href: 'https://github.com/MeridianDataMath/MeridianData#readme', target: '_blank', rel: 'noopener' }, 'project\'s README on GitHub'), '.'),
+        // a second channel for the check: the documentation on GitHub, not this site, which also serves the file
+        h('p.small.dim', { style: { margin: '8px 0 0' } }, 'To check the download: ', h('code', 'certutil -hashfile copy-agent.mjs SHA256'), ' (Windows) or ', h('code', 'shasum -a 256 copy-agent.mjs'), ' (macOS, Linux) must print the SHA-256 listed under "Copy agent" in the ', h('a.ext', { href: 'https://github.com/MeridianDataMath/MeridianData/blob/main/docs/copy-trading.md#copy-agent', target: '_blank', rel: 'noopener' }, 'project\'s documentation on GitHub'), '.'),
         h('p.small.dim', { style: { margin: '8px 0 0' } }, 'npm ci installs exactly the versions package-lock.json pins, checked against their hashes, and --ignore-scripts runs none of their install scripts. keygen writes signer.key next to the script, readable by your user account only, and prints the signer address. Once linked the key can only place and cancel orders, but that is enough to lose the account\'s margin: keep the folder in your own user profile, not on a shared drive.')));
 
       // ---- step 2: link the signer with the wallet

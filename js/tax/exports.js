@@ -326,7 +326,7 @@
     ['Date', (r) => r.date], ['Sent Amount', (r) => amt(r.sent)], ['Sent Currency', (r) => (r.sent >= DUST ? 'USDe' : '')], ['Received Amount', (r) => amt(r.received)], ['Received Currency', (r) => (r.received >= DUST ? 'USDe' : '')],
     ['Fee Amount', (r) => amt(r.fee)], ['Fee Currency', (r) => (r.fee >= DUST ? 'USDe' : '')], ['Net Worth Amount', () => ''], ['Net Worth Currency', () => ''], ['Tag', (r) => r.tag], ['Description', (r) => r.what], ['TxHash', (r) => r.tx],
   ];
-  /** CoinTracking's CSV import columns, as this site has written them (Type … Date); the README asks the owner to
+  /** CoinTracking's CSV import columns, as this site has written them (Type … Date); docs/tax.md asks the owner to
    *  test-import one file. Types and the Funding Rate group from cointracking.freshdesk.com 29000042783 and 29000051068. */
   EX.COINTRACKING = ['Type', 'Buy Amount', 'Buy Cur.', 'Sell Amount', 'Sell Cur.', 'Fee', 'Fee Cur.', 'Exchange', 'Trade-Group', 'Comment', 'Date'];
   /** Tax-tool events as CoinTracking rows: amounts in USDe, Buy (in) or Sell (out). */
@@ -353,7 +353,7 @@
   ];
 
   // ---------- Form 8949 ----------
-  /** What the Form 8949 statement assumes, said on its button, in its methodology row and in the README: a reading,
+  /** What the Form 8949 statement assumes, said on its button, in its methodology row and in docs/tax.md: a reading,
    *  not the law (no IRS guidance names how a perpetual future is reported). */
   EX.F8949_READING = 'for the reading that reports each perp disposal as a capital gain or loss on Form 8949 and Schedule D; the IRS has issued no guidance on perpetual futures, and other readings (a swap / notional principal contract, a trader\'s mark-to-market election) report them elsewhere';
   // 'YYYY-MM-DD' (or VARIOUS) as MM/DD/YYYY, the form's own convention

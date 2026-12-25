@@ -8,7 +8,7 @@
 # updating (scripts/deploy-health.mjs).
 #
 # Going back after a bad release: revert the commit and push. In an emergency the repository variable DEPLOY_REF, a full
-# commit id or a tag, names the version the deploy job publishes (README, "Going back"). This file itself always runs as it
+# commit id or a tag, names the version the deploy job publishes (docs/publishing.md, "Going back"). This file itself always runs as it
 # is on main, so a step must also work with an older version's scripts: new arguments they ignore, no script they lack.
 #
 # The Cloudflare token reaches the deploy step only, never the tests, the builders, npm or git. Third-party actions are

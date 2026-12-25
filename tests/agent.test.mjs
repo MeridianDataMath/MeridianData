@@ -235,10 +235,10 @@ test('a read of a leader older than a fill already handled is not believed there
   assert.deepEqual(plain(A.lateIn(read, { a: 5000, b: 9001, c: 7000 }, now)), ['a', 'c']); assert.deepEqual(plain(A.lateIn(read, { a: 5000 }, now + 60000)), []); assert.deepEqual(plain(A.lateIn(read, undefined, now)), []);
 });
 
-test('the README carries the published agent\'s SHA-256', () => {
+test('docs/copy-trading.md carries the published agent\'s SHA-256', () => {
   // the deploy publishes the file as committed (LF): a CRLF checkout on Windows must not change the answer
   const sha = createHash('sha256').update(fs.readFileSync(path.join(root, 'agent/copy-agent.mjs'), 'utf8').replace(/\r\n/g, '\n'), 'utf8').digest('hex');
-  assert.ok(fs.readFileSync(path.join(root, 'README.md'), 'utf8').includes('`' + sha + '`'), `README.md must list agent/copy-agent.mjs's SHA-256 ${sha} (it changed: put the new one in)`);
+  assert.ok(fs.readFileSync(path.join(root, 'docs/copy-trading.md'), 'utf8').includes('`' + sha + '`'), `docs/copy-trading.md must list agent/copy-agent.mjs's SHA-256 ${sha} (it changed: put the new one in)`);
 });
 
 test('the command line: an unknown argument stops the agent; dry comes from the flag, the environment or npm', () => {
