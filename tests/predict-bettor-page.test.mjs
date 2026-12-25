@@ -35,10 +35,13 @@ test('the line that names the owner keeps its place until the lookup answers, an
       const asked = []; P.wallets.ownerOf = () => new Promise((yes, no) => asked.push(() => (owner === 'fails' ? no(new Error('RPC')) : yes(owner))));
       await page(file(), async (p) => {
         assert.equal(p.root.querySelector('.soon').textContent, line(ME), 'as long as the line to come'); assert.ok(p.root.querySelector('.stats .stat'), 'the page stands meanwhile');
-        for (const answer of asked) answer(); await settle(); assert.equal(p.root.querySelector('.soon'), null);
-        assert.deepEqual(p.root.querySelectorAll('.row.wrap a.addr').filter((a) => /^Owner /.test(a.title || a.getAttribute('title') || '')).map((a) => a.parentNode.textContent), owner === OTHER ? [line(OTHER)] : []);
+        for (const answer of asked) answer(); await settle();
+        if (owner === 'fails') assert.equal(p.root.querySelector('.soon').textContent, line(ME), 'closing the place would move the page after all'); else assert.equal(p.root.querySelector('.soon'), null);
+        assert.deepEqual(p.root.querySelectorAll('.row.wrap a.addr').filter((a) => /^Owner /.test(a.title || a.getAttribute('title') || '') && !a.parentNode.classList.contains('soon')).map((a) => a.parentNode.textContent), owner === OTHER ? [line(OTHER)] : [], 'what is shown');
       });
     }
+    // the visitor has left before the answer: nothing is written any more
+    let answer; P.wallets.ownerOf = () => new Promise((yes) => { answer = () => yes(OTHER); }); const left = await page(file(), async (p) => p.root); answer(); await settle(); assert.equal(left.querySelector('.soon').textContent, line(ME));
   } finally { P.wallets.ownerOf = was; }
 });
 

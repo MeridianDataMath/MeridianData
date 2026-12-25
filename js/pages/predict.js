@@ -2205,8 +2205,8 @@
     // is kept until the lookup answers: coming later, it wrapped the line it stands in, and the page below jumped
     const ownerEl = h('span.small'), ownerLine = (o) => [h('span.dim', 'Predict wallet of '), h('a.addr', { href: U.accountUrl(o, null, 'predict'), title: 'Owner ' + o + ' · its account page (its perps account, if it has one)' }, U.shortAddr(o, 4)), U.copyBtn(o)];
     if (!opts.embedded) {
-      U.replace(ownerEl, h('span.soon', ownerLine(addr)));
-      P.wallets.ownerOf(addr).catch(() => null).then((o) => { if (!ctx.signal.aborted) U.replace(ownerEl, o ? ownerLine(o) : null); });
+      if (!marketMaker) U.replace(ownerEl, h('span.soon', ownerLine(addr)));   // (a market maker has none)
+    if (U.isAddress(addr)) P.wallets.ownerOf(addr).then((o) => { if (o) { perpsBtn.href = U.href(U.accountUrl(o)); perpsBtn.title = 'Account page of the owner ' + o + ' (its perps account, if it has one)'; } }).catch(() => {});
     }
     const nPred = (k) => `${U.fmtNum(k, 0)} prediction${k === 1 ? '' : 's'}`;
     // the wallet's cash on Meridian's chain as the snapshot last read it (m.cash): its USDe balance day by day, then what it
