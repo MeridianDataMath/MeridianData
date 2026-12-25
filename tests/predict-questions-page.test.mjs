@@ -17,7 +17,7 @@ globalThis.fetch = async (url) => {
   const ids = Array.from(String(url).matchAll(/condition_ids=([^&]+)/g), (m) => m[1]), closed = /closed=true/.test(url); if (!closed) asked.push(ids); const no = refuse(ids);
   if (no && no.hangs) return new Promise(() => {}); if (no && no.body) return { ok: true, status: 200, headers: { get: () => null }, json: async () => no.body };
   if (no) return { ok: false, status: no.status, headers: { get: (k) => (/retry-after/i.test(k) && no.after ? String(no.after) : null) }, json: async () => ({}) };
-  return { ok: true, status: 200, headers: { get: () => null }, json: async () => ids.map((x) => GAMMA.get(x)).filter((m) => m && m.closed === closed) };
+  return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ markets: ids.map((x) => GAMMA.get(x)).filter((m) => m && m.closed === closed) }) };
 };
 const rounds = () => asked.filter((x) => x.length > 30);   // (the page's own question: the rows on screen are at most 25)
 const visit = async (list, params, fn) => {

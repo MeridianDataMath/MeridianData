@@ -23,7 +23,7 @@ const within = (list, q) => (list || []).filter((c) => c.end_period_ts >= Number
 globalThis.fetch = async (url, opts) => {
   const u = new URL(url), q = u.searchParams;
   if (url.startsWith(SITE)) { const f = url.slice(SITE.length); asked.site.push(f); return world.refuse.has(f) ? json({}, 503) : world.site[f] ? json(world.site[f]) : new Response('<h1>404</h1>', { status: 404 }); }
-  if (u.host.startsWith('gamma')) { asked.gamma++; return world.refuse.has('gamma') ? refused() : json(q.getAll('condition_ids').filter((id) => world.gamma[id]).map((id) => ({ conditionId: id, clobTokenIds: JSON.stringify([world.gamma[id].token, 'no']), events: [Object.assign({ id: 1 }, world.gamma[id].event)] }))); }
+  if (u.host.startsWith('gamma')) { asked.gamma++; return world.refuse.has('gamma') ? refused() : u.pathname !== '/markets/keyset' ? json([]) : json({ markets: q.getAll('condition_ids').filter((id) => world.gamma[id]).map((id) => ({ conditionId: id, clobTokenIds: JSON.stringify([world.gamma[id].token, 'no']), events: [Object.assign({ id: 1 }, world.gamma[id].event)] })) }); }
   if (u.host.startsWith('data-api')) {
     asked.pm++; if (world.refuse.has('pm') || world.refuse.has(q.get('token_id'))) return refused();
     const all = (world.pm[q.get('token_id')] || []).map(([timestamp, price, resolution_seconds = 300]) => ({ timestamp, price: String(price), resolution_seconds }));

@@ -801,7 +801,7 @@ automatically on an allowed origin such as localhost. Without any snapshot the b
 builds the last 14 days itself.
 **Resolution data** does not depend on the Predict API at all: a Meridian question's
 `conditionId` is the Polymarket condition id, so the browser asks Polymarket's public Gamma
-API (`gamma-api.polymarket.com`, CORS-open) for the market and, for anything past its end or
+API (`gamma-api.polymarket.com/markets/keyset`, CORS-open) for the market and, for anything past its end or
 in resolution, reads the UMA CTF adapter (`getQuestion`) and the optimistic oracle
 (`getRequest`) on Polygon through a public RPC (`polygon-bor-rpc.publicnode.com`, fallback
 `1rpc.io`). That gives the proposer, the proposed outcome, the exact end of the challenge

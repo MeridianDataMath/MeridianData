@@ -38,7 +38,7 @@ function build(nodes, extra, { site = {}, code = 0, cache = null, kalshi = false
       if (kind === 'meridian.thedatahub.xyz') { const f = w.site[new URL(url).pathname.slice(6)]; return new Response(JSON.stringify(f || ''), { status: f === 503 ? 503 : f ? 200 : 404 }); }
       if (kind === 'C') return say({ predictions: { totalCount: v.filter ? 0 : w.total } });
       if (kind === 'Preds') { const c = v.filter.createdAt; windows.add(c.gte); const nodes = w.nodes.filter((n) => { const t = Date.parse(n.createdAt) / 1000; return t >= c.gte && t <= c.lte; }); return say({ predictions: Object.assign({}, none, { totalCount: nodes.length, nodes }) }); }
-      if (kind.startsWith('gamma')) return new Response(JSON.stringify(new URL(url).searchParams.getAll('condition_ids').filter((id) => !w.kalshi && parseInt(id.slice(-4), 16) % 2).map((conditionId) => ({ conditionId, clobTokenIds: '["7"]' }))));
+      if (kind.startsWith('gamma')) return new Response(JSON.stringify({ markets: new URL(url).searchParams.getAll('condition_ids').filter((id) => !w.kalshi && parseInt(id.slice(-4), 16) % 2).map((conditionId) => ({ conditionId, clobTokenIds: '["7"]' })) }));
       if (w.kalshi && v.filter && v.filter.conditionIds) return say({ conditions: Object.assign({}, none, { nodes: v.filter.conditionIds.map((id) => ({ conditionId: id, similarMarket: { markets: ['https://kalshi.example/x?op_market_ticker=kxa-26sep25aa' + id.slice(-5) + '-x&op_order_side=yes'] } })) }) });
       const list = query.match(/\\b(trades|secondaryTrades)\\(/); if (list) return say({ [list[1]]: none });
       return new Response('{"errors":[{"message":"refused"}]}', { status: 400 });

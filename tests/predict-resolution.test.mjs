@@ -10,15 +10,16 @@ const R = MD.predict.res;
 
 // Gamma records served by a stubbed fetch, keyed by condition id; price histories (Polymarket's Data API: the CLOB's own
 // address answers 410 to everyone since 11 December 2026) keyed by token id, paid: the payout a settled one ends with
-const GAMMA = {}, PRICES = {};
+const GAMMA = {}, PRICES = {}; let bare = false;
 globalThis.fetch = async (url) => {
   if (/prices-history/.test(url)) {
     if (!String(url).startsWith('https://data-api.polymarket.com/v2/prices-history?')) return { ok: false, status: 410, json: async () => ({}) };
     const p = new URL(url).searchParams, all = PRICES[p.get('token_id')] || []; return { ok: true, json: async () => ({ data: all.filter((x) => x.t >= Number(p.get('start')) && x.t < Number(p.get('end'))).map((x) => ({ timestamp: x.t, price: x.p, resolution_seconds: x.paid ? 0 : 3600 })) }) };
   }
-  const ids = Array.from(String(url).matchAll(/condition_ids=([^&]+)/g)).map((x) => x[1]);
+  // Polymarket's markets come from the address that stays, in its wrapper; the old one's bare list is no answer any more
+  assert.ok(String(url).startsWith('https://gamma-api.polymarket.com/markets/keyset?'), url); const ids = Array.from(String(url).matchAll(/condition_ids=([^&]+)/g)).map((x) => x[1]); if (bare) return { ok: true, json: async () => ids.map((id) => GAMMA[id]).filter(Boolean) };
   const closedPass = /closed=true/.test(url);
-  return { ok: true, json: async () => ids.map((id) => GAMMA[id]).filter((m) => m && !!m.closed === closedPass) };
+  return { ok: true, json: async () => ({ markets: ids.map((id) => GAMMA[id]).filter((m) => m && !!m.closed === closedPass) }) };
 };
 const market = (id, o) => (GAMMA[id] = Object.assign({ conditionId: id, question: 'Q', outcomes: '["Yes", "No"]', outcomePrices: '["0.5", "0.5"]', closed: false, acceptingOrders: true, umaResolutionStatuses: '[]' }, o));
 
@@ -35,6 +36,12 @@ test('a deadline stated in the question: 11:59 PM US Eastern that day', () => {
   // listed to end at 11:59 PM ET on Dec 31, 2026: the nearest Dec 31 is that one, not 2027's
   const hormuz = Date.parse('2027-01-01T04:59:00Z');
   assert.equal(R.titleDeadline('Strait of Hormuz traffic returns to normal by December 31?', hormuz), hormuz, 'the year nearest the listing');
+});
+
+test('Polymarket\'s markets: a list outside its wrapper is a failed read, asked again, never "no such question"', async () => {
+  const id = '0x' + 'ab12'.repeat(16); market(id, { question: 'Wrapped?' });
+  bare = true; try { assert.deepEqual((await R.markets([id])).failed, [id]); } finally { bare = false; }
+  assert.deepEqual((await R.markets([id])).failed, []);
 });
 
 test('neg-risk markets are read through negRiskRequestID; a proposal without the oracle states no time', async () => {

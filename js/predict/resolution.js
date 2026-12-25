@@ -9,7 +9,7 @@
   const MD = window.MD; const U = MD.util; const P = MD.predict; const h = U.h;
   const R = (P.res = {});
 
-  R.GAMMA = 'https://gamma-api.polymarket.com/markets';
+  R.GAMMA = 'https://gamma-api.polymarket.com/markets/keyset';   // (/markets itself is announced to end: "sunset: 1 May 2026")
   R.RPCS = ['https://polygon-bor-rpc.publicnode.com', 'https://1rpc.io/matic'];
   R.LIVENESS = 7200;                 // UMA default challenge window (s); many sports, price and weather markets set a shorter customLiveness
   R.TTL_MARKET = 5 * 60000; R.TTL_ORACLE = 60000;
@@ -188,7 +188,7 @@
     const fetchChunk = (chunk, closed) => within(signal, async (signal) => {
       const r = await fetch(R.GAMMA + '?limit=' + chunk.length + (closed ? '&closed=true' : '') + '&' + chunk.map((id) => 'condition_ids=' + id).join('&'), { signal });
       if (!r.ok) { const s = Number(r.headers && r.headers.get && r.headers.get('retry-after')); throw Object.assign(new Error('Gamma ' + r.status), { status: r.status, wait: s > 0 ? Math.min(s, 300) * 1000 : 0 }); }
-      const arr = await r.json(); const seen = new Set(); if (!Array.isArray(arr)) throw new Error('Gamma: bad response');   // (not "no record")
+      const arr = ((await r.json()) || {}).markets; const seen = new Set(); if (!Array.isArray(arr)) throw new Error('Gamma: bad response');   // (not "no record")
       for (const m of arr) { const c = compact(m); markets.set(c.id, { at: now, m: c }); seen.add(c.id); }
       return chunk.filter((id) => !seen.has(id));
     });

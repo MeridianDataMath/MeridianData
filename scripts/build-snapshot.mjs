@@ -58,7 +58,9 @@ const keepCond = (id) => isCond(id) || (badConds.add(id), false);
 // the YES outcome's token → the price history of Polymarket's Data API (polymarketAt). For one of Kalshi's (most of them
 // since 13 October 2026): the market's ticker in the question's source link → Kalshi's candles (kalshiMid).
 // Results persist in a cache file (data/cache/polymarket-prices.json, gitignored) so a run only fetches new predictions.
-const GAMMA = 'https://gamma-api.polymarket.com/markets';
+const GAMMA = 'https://gamma-api.polymarket.com/markets/keyset';   // (/markets itself is announced to end: "sunset: 1 May 2026")
+/** Polymarket's markets of these conditions: { markets: [...] }; anything else is a refusal, not "it has none". */
+const gammaMarkets = async (ids, closed) => { const j = await getJson(GAMMA + '?limit=' + ids.length + (closed ? '&closed=true' : '') + '&' + ids.map((id) => 'condition_ids=' + id).join('&')); if (!j || !Array.isArray(j.markets)) throw new Error('refused'); return j.markets; };
 const PM_HISTORY = 'https://data-api.polymarket.com/v2/prices-history';   // the CLOB's own /prices-history is gone since 11 December 2026 (HTTP 410)
 const cacheFile = args.includes('--cache') ? path.resolve(args[args.indexOf('--cache') + 1]) : path.join(root, 'data', 'cache', 'polymarket-prices.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -293,7 +295,7 @@ export async function attachPricesAtBet(norms, apiOrder, { kalshiMs = KALSHI_MS,
     for (const closed of [false, true]) {
       const rest = chunk.filter((id) => !seen.has(id)); if (!rest.length) break;
       let arr = null;   // (a refusal, null, is not "Polymarket does not have them": that would leave them without a price for a week)
-      try { arr = await getJson(GAMMA + '?limit=' + rest.length + (closed ? '&closed=true' : '') + '&' + rest.map((id) => 'condition_ids=' + id).join('&')); if (!Array.isArray(arr)) throw new Error('refused'); }
+      try { arr = await gammaMarkets(rest, closed); }
       catch (e) { console.warn('  predict: Gamma market lookup failed, the rest is asked again next run:', e.message); tokFailed = e; break; }
       for (const m of arr) {
         let toks = []; try { toks = JSON.parse(m.clobTokenIds || '[]'); } catch (_) {}
@@ -390,9 +392,9 @@ async function attachDecidedAt(norms) {
     for (const closed of [true, false]) {
       const rest = chunk.filter((id) => !seen.has(id)); if (!rest.length) break;
       let arr = null; requests++;
-      try { arr = await getJson(GAMMA + '?limit=' + rest.length + (closed ? '&closed=true' : '') + '&' + rest.map((id) => 'condition_ids=' + id).join('&')); }
+      try { arr = await gammaMarkets(rest, closed); }
       catch (e) { console.warn('  predict: resolution times failed, the page dates these big wins itself for now:', e.message); failed = true; break; }
-      for (const m of Array.isArray(arr) ? arr : []) { const id = lc(m.conditionId); if (!isCond(id)) continue; const t = gammaTime(m.umaEndDate) || (m.closed ? gammaTime(m.closedTime) : null); if (t) { seen.add(id); resolved[id] = { t, at: now }; } }
+      for (const m of arr) { const id = lc(m.conditionId); if (!isCond(id)) continue; const t = gammaTime(m.umaEndDate) || (m.closed ? gammaTime(m.closedTime) : null); if (t) { seen.add(id); resolved[id] = { t, at: now }; } }
       await sleep(150);
     }
     if (!failed) for (const id of chunk) if (!seen.has(id)) resolved[id] = { t: null, at: now };
