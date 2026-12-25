@@ -37,12 +37,13 @@
   HO.archiveRow = (t, o = {}) => {
     const now = o.now != null ? o.now : U.now();
     const live = { res: 'hour1', rowT: Math.floor(now / HOUR) * HOUR, at: now, now: true };
-    if (t >= now - LIVE) return live;
+    const past = t % HOUR === 0 && t <= now;   // a whole hour that has passed is a closed bucket, however recent
+    if (t >= now - LIVE && !past) return live;
     if (t % DAY === 0) return { res: 'day1', rowT: t - DAY, at: t, now: false };
     const D = Math.floor(t / DAY) * DAY;
     if ((o.fallbackDays || []).includes(D)) { const after = D + DAY / 2 >= t; return { res: 'day1', rowT: after ? D - DAY : D, at: after ? D : D + DAY, now: false }; }
     const at = Math.ceil(t / HOUR) * HOUR;
-    return at >= now - LIVE ? live : { res: 'hour1', rowT: at - HOUR, at, now: false };
+    return at >= now - LIVE && !past ? live : { res: 'hour1', rowT: at - HOUR, at, now: false };
   };
 
   /** One T.load.upnl read as the unrealized PnL per pool: {byTok: {tokenId: value}, total, found (the archive had rows

@@ -163,6 +163,14 @@ test('kid(): a value passed on as h()\'s second argument is text unless it is a 
   const el = U.h('div.tick', U.kid(obj)); assert.equal(el.innerHTML, ''); assert.equal(el.kids[0].data, '[object Object]');
 }));
 
+test('throttle(): a device clock set back meanwhile does not hold the calls until the old time comes round again', () => {
+  const now0 = Date.now, timer0 = globalThis.setTimeout; let now = 1e12, waits = [], n = 0; Date.now = () => now; globalThis.setTimeout = (fn, ms) => { waits.push(ms); return 0; };
+  try {
+    const f = U.throttle(() => n++, 3000); f(); assert.equal(n, 1); now += 1000; f(); assert.deepEqual([n, waits], [1, [2000]], 'inside its span the last call waits for the rest of it');
+    now -= 3600000; f(); assert.equal(n, 2, 'an hour back: it runs at once'); now += 1000; f(); assert.deepEqual([n, waits], [2, [2000, 2000]]);
+  } finally { Date.now = now0; globalThis.setTimeout = timer0; }
+});
+
 test('csvCell(): quoting, and text that a spreadsheet would run as a formula is defused; numbers are left alone', () => {
   assert.equal(U.csvCell('=HYPERLINK("https://evil.example/?"&A2,"details")'), '"\'=HYPERLINK(""https://evil.example/?""&A2,""details"")"');
   assert.equal(U.csvCell('+1 555'), "'+1 555");

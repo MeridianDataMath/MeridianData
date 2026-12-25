@@ -1662,6 +1662,11 @@ export const PERPS_FIELDS = {
   '/v1/product/market-price': { what: 'market prices', any: ['productId'], num: ['oraclePrice'] },
   '/v1/subaccount/balance': { what: 'balances', any: ['tokenAddress'], num: ['amount'] },
   '/v1/position': { what: 'positions', any: ['productId', 'side', 'isLiquidated'], num: ['size', 'cost', 'realizedPnl', 'unrealizedPnl', 'feesAccruedUsd', 'fundingUsd', 'fundingAccruedUsd', 'positionFeeUsd', 'positionFeeAccruedUsd', 'totalIncreaseNotional', 'totalDecreaseNotional', 'totalDecreaseQuantity', 'createdAt', 'updatedAt'] },
+  [A.ARCHIVE + '/v1/subaccount/balance']: { what: 'daily ledger', any: ['tokenId'], num: ['time', 'balance', 'realizedPnl', 'realizedFunding', 'tradingFee', 'deposit', 'withdrawal'] },
+  [A.ARCHIVE + '/v1/subaccount/volume']: { what: 'volume history', any: [], num: ['time', 'volumeUsd'] },
+  [A.ARCHIVE + '/v1/subaccount/unrealized-pnl']: { what: 'unrealized PnL history', any: [], num: ['time', 'unrealizedPnl'] },
+  [A.ARCHIVE + '/v1/subaccount/funding']: { what: 'funding charges', any: ['positionId'], num: ['time', 'fundingCharge'] },
+  [A.ARCHIVE + '/v1/subaccount/position-fee']: { what: 'position-fee charges', any: ['positionId'], num: ['time', 'positionFeeCharge'] },
 };
 /** The needed fields that a row of the exchange's answer lacks */
 export const lacking = (path, row) => { const f = PERPS_FIELDS[path]; return f ? f.any.filter((k) => row[k] == null || row[k] === '').concat(f.num.filter((k) => U.known(row[k]) == null)) : []; };
@@ -1707,7 +1712,7 @@ async function buildPerps() {
   check('/v1/product', ref.products);
   if (!ref.active.length) throw new Error('the exchange lists no active market');
   // (the exchange's own rows: the archive serves an account's balance over time at the same address as its balances)
-  A.page = async (base, path, ...rest) => { const rows = await page(base, path, ...rest); try { return base === A.BASE ? watch.see(path, rows) : rows; } finally { if (watch.gone(5)) stop.abort(); } };
+  A.page = async (base, path, ...rest) => { const rows = await page(base, path, ...rest); try { return watch.see(base === A.BASE ? path : base + path, rows); } finally { if (watch.gone(5)) stop.abort(); } };
   // the left-out wallets' accounts (U.EXCLUDED) are not built at all, nor counted
   const all = await twice('account list', () => A.allSubaccounts({ signal: ctx.signal, ttl: 0 }));
   if (all.truncated) console.warn(`::warning::the account list stopped at ${all.length} accounts (A.allSubaccounts reads 100 pages): raise its maxPages`);

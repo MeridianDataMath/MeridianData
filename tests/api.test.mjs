@@ -90,6 +90,15 @@ test('a shared request: a reader that leaves takes nothing from the others, and 
   } finally { globalThis.fetch = f0; }
 });
 
+test('a kept answer from the future (this device\'s clock was set back) is read again, not shown for an hour', () => withFetch([answer(200, { n: 1 }), answer(200, { n: 2 }), answer(200, { n: 3 })], async (calls) => {
+  const now0 = Date.now, url = 'https://api.test/clock-back', at = now0(); let now = at; Date.now = () => now;
+  try {
+    assert.deepEqual([await A.get(url, { ttl: 5000 }), await A.get(url, { ttl: 5000 })], [{ n: 1 }, { n: 1 }]);
+    now = at - 3600000; assert.deepEqual(await A.get(url, { ttl: 5000 }), { n: 2 }); assert.deepEqual(await A.get(url, { ttl: 5000 }), { n: 2 }); assert.equal(calls.length, 2);
+    now += 6000; assert.deepEqual(await A.get(url, { ttl: 5000 }), { n: 3 });
+  } finally { Date.now = now0; }
+}));
+
 test('a 429 waits what Retry-After asks (1 to 10 s, 3 s when it says nothing); a 404 is final at once', async () => {
   await withFetch([answer(429, null, { 'retry-after': '4' }), answer(200, { ok: 1 })], async (calls, waits) => { await A.get('https://api.test/d'); assert.deepEqual(waits, [4000]); });
   await withFetch([answer(429), answer(429, null, { 'retry-after': '120' }), answer(200, { ok: 1 })], async (calls, waits) => { await A.get('https://api.test/e'); assert.deepEqual(waits, [3000, 10000]); });
@@ -213,6 +222,15 @@ test('history: no chunk under a bucket, however the range divides into chunks (t
         assert.deepEqual(rows.map((r) => r.time), buckets(start, closed ? end : end - lag, res.ms), resolution + ', ' + tail + ' ms past a chunk' + (closed ? '' : ', to now') + ': every bucket once');
       }
     }
+  } finally { Date.now = now0; globalThis.fetch = f0; }
+});
+
+test('position fees up to an hour that has just passed: the open window stays under the archive\'s five hours', async () => {
+  const now0 = Date.now, f0 = globalThis.fetch, H = U.HOUR, top = Math.floor(now0() / H) * H; let now = top;
+  globalThis.fetch = async (url) => { const u = new URL(url), from = Number(u.searchParams.get('startTime')), to = u.searchParams.get('endTime'), span = (to ? Number(to) : now) - from; if (span > 5 * H) return answer(400, { error: 'range too large' }); const rows = []; for (let t = Math.ceil(from / H) * H; t <= (to ? Number(to) : now); t += H) rows.push({ positionId: 'p', time: t, positionFeeCharge: '1' }); return answer(200, { data: rows }); };
+  try {
+    Date.now = () => now;
+    for (const late of [0, 1, 60000, 119000, 121000]) { now = top + late; const rows = await A.positionFeeCharges('late' + late, top - 12 * H, { end: top }); assert.deepEqual(rows.map((r) => r.time).filter((t) => t >= top - 12 * H), Array.from({ length: 12 }, (_, i) => top - (12 - i) * H), late + ' ms past the hour'); }
   } finally { Date.now = now0; globalThis.fetch = f0; }
 });
 

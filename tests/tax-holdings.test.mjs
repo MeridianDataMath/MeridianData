@@ -39,6 +39,11 @@ test('the archive bucket at an instant: the day before a UTC midnight, the hour 
   assert.deepEqual(HO.archiveRow(at('2026-04-05T03:00:00Z'), { now, fallbackDays: [D] }), { res: 'day1', rowT: D - DAY, at: D, now: false }, 'the day is after the instant');
   for (const t of [now, now - 60000, now + DAY, at('2026-10-03T07:01:00Z')]) assert.deepEqual(HO.archiveRow(t, { now }), { res: 'hour1', rowT: at('2026-10-03T07:00:00Z'), at: now, now: true }, 'now (or an hour that ends after it): the newest hour');
   assert.deepEqual(HO.archiveRow(at('2026-10-03T07:00:00Z'), { now }), { res: 'hour1', rowT: at('2026-10-03T06:00:00Z'), at: at('2026-10-03T07:00:00Z'), now: false }, 'a whole hour just before now');
+  // …and one that passed a minute ago is a closed bucket too: read as "now", the card said the ledger could not be read
+  const soon = at('2026-10-03T07:01:00Z');
+  assert.deepEqual(HO.archiveRow(at('2026-10-03T07:00:00Z'), { now: soon }), { res: 'hour1', rowT: at('2026-10-03T06:00:00Z'), at: at('2026-10-03T07:00:00Z'), now: false });
+  assert.deepEqual(HO.archiveRow(at('2027-01-01T00:00:00Z'), { now: at('2027-01-01T00:00:30Z') }), { res: 'day1', rowT: at('2026-12-31T00:00:00Z'), at: at('2027-01-01T00:00:00Z'), now: false }, 'the year, half a minute after it ended');
+  assert.equal(HO.archiveRow(soon - 30000, { now: soon }).now, true, 'half past the last minute is still now');
   // the instants: a period that has ended, one still running (its end is the last whole hour, where every read ends),
   // and one that ends now (a year within its first hour)
   const done = period('2026-09-20', '2026-09-28');

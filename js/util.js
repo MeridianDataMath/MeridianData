@@ -513,7 +513,7 @@
     return () => { clearInterval(t); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis); };
   };
   U.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-  U.throttle = (fn, ms) => { let last = 0, t; return (...a) => { const n = Date.now(); if (n - last >= ms) { last = n; fn(...a); } else { clearTimeout(t); t = setTimeout(() => { last = Date.now(); fn(...a); }, ms - (n - last)); } }; };
+  U.throttle = (fn, ms) => { let last = 0, t; return (...a) => { const n = Date.now(); if (n - last >= ms || n < last) { last = n; fn(...a); } else { clearTimeout(t); t = setTimeout(() => { last = Date.now(); fn(...a); }, ms - (n - last)); } }; };
   /** run tasks with limited concurrency; tasks: array of () => Promise */
   U.pLimit = async (tasks, limit, onProgress) => {
     const results = new Array(tasks.length); let i = 0, done = 0;

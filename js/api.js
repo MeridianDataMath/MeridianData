@@ -121,7 +121,7 @@
     const ttl = opts.ttl || 0, signal = opts.signal || null, fits = (v) => !opts.want || opts.want(v);
     if (ttl) {
       const c = cache.get(url);
-      if (c && c.exp > Date.now() && fits(c.value)) return Promise.resolve(c.value);
+      if (c && c.exp > Date.now() && c.at <= Date.now() && fits(c.value)) return Promise.resolve(c.value);
     }
     if (signal && signal.aborted) return Promise.reject(abortErr());
     let entry = inflight.get(url);
@@ -350,7 +350,7 @@
    *  requests a build). */
   A.positionFeeCharges = async function (sid, start, o) {
     await U.clockSoon; const now = U.now(), end = o && o.end != null ? Math.min(U.num(o.end), now) : null;
-    const W = 5 * U.HOUR, top = Math.ceil((end != null ? end : now) / U.HOUR) * U.HOUR;
+    const W = 5 * U.HOUR; let top = Math.ceil((end != null ? end : now) / U.HOUR) * U.HOUR; if (top <= now && top >= now - 2 * 60000) top += U.HOUR;   // (the open window's span stays under 5 hours)
     const cache = end == null && o && o.cache ? o.cache : null;
     const kept0 = cache ? cache.get(sid) : null, kept = kept0 && kept0.from <= start && kept0.until > start && Array.isArray(kept0.rows) ? kept0 : null;
     const readFrom = kept ? kept.until : start;
@@ -436,7 +436,7 @@
         // the wait (500 ms, doubling to 15 s) goes back to its start only after a socket that did its work: data came, or it
         // stayed open for 30 s. Reset on opening, a server that accepted and then closed was asked again twice a second, all
         // subscriptions each time. Up to half as long again at random, so that the open pages do not all return at once
-        if (data || (openAt && Date.now() - openAt >= 30000)) this.retry = 0;
+        if (openAt && Date.now() - openAt >= 30000) this.retry = 0;
         if (this.subs.size) { const d = Math.min(15000, 500 * Math.pow(2, this.retry++)) * (1 + Math.random() / 2); clearTimeout(this.retryT); this.retryT = setTimeout(() => { if (this.subs.size) this.ensure(); }, d); }   // (one wait at a time: a page that subscribed in between connected by itself, and each such attempt began another round of its own)
       };
       sock.onerror = () => {};

@@ -60,10 +60,10 @@ test('a server that accepts and then closes is asked no more often than one that
   assert.ok(connects('drop', 0.99).length < drop.length, 'chance makes a wait longer, never shorter');
 });
 
-test('the short wait returns after 30 s open or after data, and a pong is not data', () => {
+test('the short wait returns after 30 s open, not after a first message: a server that sends one and closes was asked every second, for good', () => {
   const waitAfter = (life) => { let w; stream((ws, tick) => { ws.subscribe('Ticker', 'BTCUSD', () => {}); ws.retry = 5; tick(20); life(last(), tick); const n = server.socks.length, t0 = Date.now(); last().drop(); while (server.socks.length === n) tick(5); w = Date.now() - t0; }); return w; };
   assert.ok(waitAfter((s, tick) => tick(1000)) >= 15000); assert.ok(waitAfter((s) => s.say({ e: 'pong' })) >= 15000);
-  assert.ok(waitAfter((s) => s.say({ e: 'Ticker', data: { s: 'BTCUSD' } })) <= 600);
+  assert.ok(waitAfter((s) => s.say({ e: 'Ticker', data: { s: 'BTCUSD' } })) >= 15000);
   assert.ok(waitAfter((s, tick) => { for (let i = 0; i < 7; i++) { tick(5000); s.say({ e: 'pong' }); } }) <= 600);
 });
 

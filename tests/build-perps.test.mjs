@@ -49,6 +49,9 @@ test('a field of the balances, positions, products or prices missing or renamed:
 
 test('the fields a row needs: every one is asked for, text that is no number is missing, 0 is not; a few odd rows cost their accounts only', () => {
   const real = { '/v1/product': product(), '/v1/product/market-price': { productId: 'p1', oraclePrice: '1' }, '/v1/subaccount/balance': balance(), '/v1/position': position() };
+  // the archive's lists too, where PnL, volume, drawdown and Sharpe come from, by their whole address (the balance's path is the same on both)
+  const lists = Object.keys(PERPS_FIELDS).filter((at) => !(at in real)); assert.deepEqual(lists.map((at) => at.replace(/^https:\/\/[^/]+/, '@')).sort(), ['balance', 'funding', 'position-fee', 'unrealized-pnl', 'volume'].map((x) => '@/v1/subaccount/' + x));
+  for (const at of lists) real[at] = Object.fromEntries(PERPS_FIELDS[at].any.concat(PERPS_FIELDS[at].num).map((k) => [k, '1']));
   for (const [at, f] of Object.entries(PERPS_FIELDS)) {
     assert.deepEqual(lacking(at, real[at]), [], at);
     for (const k of f.any.concat(f.num)) assert.deepEqual(lacking(at, { ...real[at], [k]: undefined }), [k]);
