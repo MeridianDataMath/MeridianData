@@ -563,7 +563,7 @@ async function run() {
   let grossBasis = !saved.equityNet && (S.equityDayStart != null || S.equityPeak != null);
   const persist = () => {
     try {
-      fs.writeFileSync(statePath + '.tmp', JSON.stringify({ mode: DRY ? 'dry' : 'live', subaccountId: SID, ...(DRY ? { virtual: S.own, virtualCash: S.virtualCash } : {}), owedAt: S.owedAt, cuts: S.cuts, paused: S.paused, tripped: S.tripped, books: S.books, marketOwner: S.marketOwner, carry: S.carry, equityDayStart: S.equityDayStart, dayKey: S.dayKey, dayBaseAt: S.dayBaseAt, equityPeak: S.equityPeak, peakSince: S.peakSince, equityNet: !grossBasis, closing: S.closing, flowsLast: S.flowsLast, leaderPos: S.leaderPos, leaderPosAt: S.leaderPosAt, orders: S.orders.slice(0, 1000), savedAt: Date.now() }));
+      fs.writeFileSync(statePath + '.tmp', JSON.stringify({ mode: DRY ? 'dry' : 'live', subaccountId: SID, ...(DRY ? { virtual: S.own, virtualCash: S.virtualCash } : {}), owedAt: S.owedAt, cuts: S.cuts, paused: S.paused, tripped: S.tripped, books: S.books, marketOwner: S.marketOwner, carry: S.carry, equityDayStart: S.equityDayStart, dayKey: S.dayKey, dayBaseAt: S.dayBaseAt, equityPeak: S.equityPeak, peakSince: S.peakSince, equityNet: !grossBasis, closing: S.closing, flowsLast: S.flowsLast, leaderPos: S.leaderPos, leaderPosAt: S.leaderPosAt, held: Object.fromEntries(Object.entries(S.own).map(([pid, o]) => [pid, o.size])), orders: S.orders.slice(0, 1000), savedAt: Date.now() }));
       // written whole beside it and swapped in: a crash or a full disk mid-write leaves the last good file, never half of one
       if (onDiskGood && fs.existsSync(statePath)) fs.copyFileSync(statePath, statePath + '.bak');
       fs.renameSync(statePath + '.tmp', statePath); persistErr = null; onDiskGood = true;
@@ -731,7 +731,7 @@ async function run() {
     };
     const submit = (o) => (DRY ? api('/v1/order/dry-run', { method: 'POST', body: { data: Object.assign({}, o.data, { sender: sa.account }) } }) : api('/v1/order', { method: 'POST', body: { data: o.data, signature: o.signature } }));
     let ord = await signed();
-    const rec = { t: Date.now(), leader, leaderSid: leaderSid || null, leaderPx: leaderPx || null, leaderT: leaderT || null, kind: kind || (close ? 'close' : reduceOnly ? 'reduce' : 'open'), cid: ord.data.clientOrderId, pid: prod.id, ticker: prod.displayTicker, side: side === 0 ? 'BUY' : 'SELL', qty: q, close, dust: dust || undefined, reduceOnly: ro, type, px: px || null, capBps: dust ? undefined : bps, mark, why, status: 'sent', before, fills: [], resync: !!resync, ref: cr.from === 'book' ? 'book' : undefined, gapPct: cr.gapPct != null ? Math.round(cr.gapPct * 100) / 100 : undefined, blocked: cr.blocked || undefined };
+    const rec = { t: Date.now(), leader, leaderSid: leaderSid || null, leaderPx: leaderPx || null, leaderT: leaderT || null, leaderNow: (S.leaderPos[leaderSid] || {})[prod.id] || 0, kind: kind || (close ? 'close' : reduceOnly ? 'reduce' : 'open'), cid: ord.data.clientOrderId, pid: prod.id, ticker: prod.displayTicker, side: side === 0 ? 'BUY' : 'SELL', qty: q, close, dust: dust || undefined, reduceOnly: ro, type, px: px || null, capBps: dust ? undefined : bps, mark, why, status: 'sent', before, fills: [], resync: !!resync, ref: cr.from === 'book' ? 'book' : undefined, gapPct: cr.gapPct != null ? Math.round(cr.gapPct * 100) / 100 : undefined, blocked: cr.blocked || undefined };
     S.orders.unshift(rec); if (S.orders.length > 1000) S.orders.length = 1000;
     // the exchange refused the order's time: the clock is measured again and the order signed afresh and sent once more
     const send = async () => {
@@ -772,11 +772,15 @@ async function run() {
         rec.after = await settle(prod.id, before, expected, prod.lotSize);
         if (final && Math.abs(rec.after - expected) >= Math.max(1e-12, num(prod.lotSize) / 2)) { note('warn', `${prod.displayTicker}: the positions read ${rec.after} while the order reports ${rec.filled} filled; the order's figure counts until a read catches up`); patchOwn(prod.id, expected, px || mark); rec.after = expected; }
         const { got, status } = orderOutcome({ orderStatus: rec.orderStatus, filled: rec.filled, final, before, after: rec.after, want: dust ? Math.abs(before) : q, lot: prod.lotSize });
-        // an order that got no answer and is not on the exchange went in only if the position moved
-        if (r) rec.status = status; else if (got > 1e-12) rec.status = 'unconfirmed'; else { rec.status = 'rejected'; rec.error = `${rec.lost} (not on the exchange afterwards, and the position did not change)`; S.errors++; S.lastError = { t: Date.now(), msg: rec.error }; push('Copy agent order lost', `${prod.displayTicker} ${rec.side}: ${rec.error}; looked up again for 5 minutes`); lateLook(rec, prod, leaderSid, side); }
+        // an opening taken in and not matched yet is looked up again: filled later, it had no owner, and the leader's close
+        // left it open. An order that got no answer and is not on the exchange went in only if the position moved
+        if (r) { rec.status = status; if (!final && !(got > 1e-12) && !ro) lateLook(rec, prod, leaderSid, side); }
+        else if (got > 1e-12) rec.status = 'unconfirmed'; else { rec.status = 'rejected'; rec.error = `${rec.lost} (not on the exchange afterwards, and the position did not change)`; S.errors++; S.lastError = { t: Date.now(), msg: rec.error }; push('Copy agent order lost', `${prod.displayTicker} ${rec.side}: ${rec.error}; looked up again for 5 minutes`); lateLook(rec, prod, leaderSid, side); }
         note(rec.status === 'filled' ? 'order' : 'warn', `${rec.side} ${close ? 'close ' + (dust ? 'dust' : q) : q} ${prod.displayTicker} ${type}${px ? ' @ ' + px : ''} · ${why} · ${rec.status}${rec.filled != null ? ' ' + rec.filled : ''}${rec.reason ? ' · ' + rec.reason : ''}${rec.error ? ' · ' + rec.error : ''}`, { id: rec.id });
         if (/signer|expired/i.test(String(rec.reason || '') + ' ' + String(rec.code || ''))) signerLost(`the exchange refused the signer (${rec.reason || rec.code})`);
         else if (r && rec.status === 'rejected' && !again) push('Copy agent order rejected', `${prod.displayTicker} ${rec.side}: ${rec.reason || 'rejected by the exchange'}`, prod.displayTicker);
+        // a reduction taken in and not matched yet may still go in: not sent again before the last look for it
+        if (r && !final && reduceOnly && !close) (S.cuts[prod.id] || (S.cuts[prod.id] = { since: Date.now(), tries: 0 })).next = Date.now() + 330000;
         if (!close && got < q - 1e-12) carry(q - got, rec.status === 'rejected' ? 'was rejected' : 'did not fill inside the slippage cap');   // an opening is never chased; a reduction is owed
       }
     } catch (e) {
@@ -789,14 +793,14 @@ async function run() {
     persist();
     return rec;
   }
-  /** An order that got no answer and was not found at once may still go in (the engine took one 12 s later): it is looked
-   *  up again 30 s, 2 and 5 minutes on, and one that filled is owned as the copy it was meant to be (it was left unmanaged,
-   *  so the leader's close left it open) */
+  /** An order that got no answer and was not found at once, or an opening taken in and not matched yet, may still go in (the
+   *  engine took one 12 s later): it is looked up again 30 s, 2 and 5 minutes on (a look that could not read is made again),
+   *  and one that filled is owned as the copy it was meant to be (it was left unmanaged, so the leader's close left it open),
+   *  cut by what the leader sold there meanwhile */
   const lateLook = (rec, prod, leaderSid, side) => {
-    [30000, 120000, 300000].forEach((ms, i, all) => setTimeout(() => serial(async () => {
-      if (rec.lateFound) return;
-      let o = null; try { o = ((await api('/v1/order', { params: { subaccountId: SID, limit: 50 } })).data || []).find((x) => x.clientOrderId === rec.cid); } catch (_) { return; }
-      if (!o) { if (i === all.length - 1) note('order', `${prod.displayTicker} ${rec.side}: still not on the exchange after 5 minutes: lost`); return; }
+    const waits = [30000, 90000, 180000], look = (i) => setTimeout(() => serial(async () => {
+      let o = null; try { o = ((await api('/v1/order', { params: { subaccountId: SID, limit: 50 } })).data || []).find((x) => x.clientOrderId === rec.cid); } catch (_) { look(i); return; }
+      if (!o || !FINAL.has(o.status)) { if (i < waits.length - 1) look(i + 1); else note('order', `${prod.displayTicker} ${rec.side}: still not on the exchange after 5 minutes: lost`); return; }
       rec.lateFound = true; rec.id = o.id; rec.orderStatus = o.status; rec.filled = num(o.filled);
       if (!(rec.filled > 0)) { note('order', `${prod.displayTicker} ${rec.side}: on the exchange after all, unfilled (${o.status})`); persist(); return; }
       rec.status = 'late'; await refreshOwn().catch(() => {});
@@ -805,10 +809,12 @@ async function run() {
       if (!rec.reduceOnly && leaderSid && own && Math.sign(own.size) === (side === 0 ? 1 : -1) && !S.marketOwner[prod.id]) {
         S.marketOwner[prod.id] = leaderSid; const lp = (S.leaderPos[leaderSid] || {})[prod.id]; const b = S.books[leaderSid] || (S.books[leaderSid] = {});
         if (!b[prod.id]) b[prod.id] = { k: lp ? Math.abs(own.size / lp) : null, openedAt: Date.now(), late: true };
+        if (lp && rec.leaderNow && Math.sign(lp) === Math.sign(rec.leaderNow) && Math.abs(lp) < Math.abs(rec.leaderNow)) await reduceBy(prod.id, 1 - lp / rec.leaderNow, { why: 'the leader reduced meanwhile', leader: rec.leader, leaderSid, kind: 'reduce', resync: true });
       }
       const msg = `${prod.displayTicker} ${rec.side} ${rec.filled}: the order reported lost went in late; ${unowed ? 'the reduction it owed is no longer carried' : S.marketOwner[prod.id] && S.marketOwner[prod.id] === leaderSid ? 'the position is followed as its copy' : 'check the position'}`;
       note('warn', msg); push('Copy agent order filled late', msg); persist();
-    }), ms));
+    }), waits[i]);
+    look(0);
   };
   /** Any sign that the exchange no longer takes this signer (revoked, expired, refused): new and larger positions stop
    *  (paused) and the owner hears of it once */
@@ -1075,7 +1081,11 @@ async function run() {
         else if (rf.unfollow) { delete S.marketOwner[pid]; unowe(pid); delete S.more[pid]; if (S.books[l.sid]) delete S.books[l.sid][pid]; if (!S.orphans.includes(pid)) S.orphans.push(pid); note('leader', `${who(l)} was liquidated in ${prod.displayTicker}: holding ours (onLeaderLiquidation hold); it is no longer followed`); }
       }
       else if (Math.sign(a) !== Math.sign(ownQty)) { note('leader', `${who(l)} is on the other side in ${prod.displayTicker} (${why}); closing ours, not chasing`); acted(); await closeMarket(pid, `leader reversed (${why})`, who(l), Object.assign({ resync: true }, ctxL)); }
-      else if (b && Math.abs(a) < Math.abs(b) - 1e-12) { const share = 1 - Math.abs(a) / Math.abs(b); note('leader', `${who(l)} reduced ${prod.displayTicker} by ${(share * 100).toFixed(0)}% while the socket was quiet`); acted(); await reduceBy(pid, share, Object.assign({ why: `${who(l)} reduced (${why})`, leader: who(l), kind: 'reduce', resync: true }, ctxL)); }
+      else if (b && Math.abs(a) < Math.abs(b) - 1e-12) { 
+        // at start only what is above our own size as last saved: killed right after a cut went in, the agent cut it once more
+        let share = 1 - Math.abs(a) / Math.abs(b); const was = prior && saved.held && Math.abs(saved.held[pid]); if (was > 0) share = Math.max(0, 1 - was * (1 - share) / Math.abs(ownQty));
+        if (!(share > 1e-9)) continue;
+        note('leader', `${who(l)} reduced ${prod.displayTicker} by ${(share * 100).toFixed(0)}% while the socket was quiet`); acted(); await reduceBy(pid, share, Object.assign({ why: `${who(l)} reduced (${why})`, leader: who(l), kind: 'reduce', resync: true }, ctxL)); }
     }
     persist();
   }

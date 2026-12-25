@@ -92,7 +92,8 @@
   const probBar = (p, label, dp = 1) => { const v = p == null ? null : U.clamp(Number(p), 0, 1); return h('div.prob', { title: v == null ? '' : (label || 'YES: ') + pct(v) }, h('i', { style: { width: (v == null ? 0 : v * 100) + '%' } }), h('span', v == null ? '—' : pct(v, dp))); };
   // a question's source market is a link the API hands over: only a web address becomes a button
   const webUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
-  const srcBtn = (u) => h('a.btn.sm.ghost', { href: u, target: '_blank', rel: 'noopener', title: u }, U.icon('external'), /polymarket/i.test(u) ? 'Polymarket' : 'Source');
+  const onHost = (u, host) => { try { const at = new URL(u).hostname; return at === host || at.endsWith('.' + host); } catch (_) { return false; } };   // by the host, not by a word anywhere in the address
+  const srcBtn = (u) => h('a.btn.sm.ghost', { href: u, target: '_blank', rel: 'noopener', title: u }, U.icon('external'), onHost(u, 'polymarket.com') ? 'Polymarket' : 'Source');
   const sourceLink = (c) => { const m = webUrl(c.similarMarket && c.similarMarket.markets && c.similarMarket.markets[0]); return m ? srcBtn(m) : null; };
   /** The market-maker columns the Overview and the Market makers page share (written twice, they drifted apart). T: totals; a: the aggregate. */
   const makerCols = (T, a) => ({   // (share: of what all of them took, as their rows count it)
@@ -638,7 +639,7 @@
   };
   const winText = (win) => (win === '24h' ? '24 hours' : '7 days');
   /** The market a question mirrors: Kalshi for the ones Meridian links to kalshi.com (since 13 Oct), else Polymarket. */
-  const srcName = (c) => (/kalshi\.com/i.test(String((c && (c.src || (c.similarMarket && c.similarMarket.markets && c.similarMarket.markets[0]))) || '')) ? 'Kalshi' : 'Polymarket');
+  const srcName = (c) => (onHost(String((c && (c.src || (c.similarMarket && c.similarMarket.markets && c.similarMarket.markets[0]))) || ''), 'kalshi.com') ? 'Kalshi' : 'Polymarket');
   /** The match a question belongs to (snap.matches, by its group's event id): its name and start, the match's volume
    *  windows in the tooltip; null without one. */
   const matchEl = (snap, c) => {

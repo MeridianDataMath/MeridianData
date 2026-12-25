@@ -32,8 +32,9 @@ export const clock = () => now;
 export const OWN = '11111111-1111-1111-1111-111111111111', LEADER = '22222222-2222-2222-2222-222222222222', SOL = 'p-sol';
 /** The exchange's side of things, for a test to turn: the market, our account, the leader's positions; `down(path)`: this
  *  request gets no answer; `lag`: ms by which its positions run behind its fills; `pieces`: fills per order of ours;
- *  `lose`: our next order gets no answer and goes in that many ms later; `still`: the mark does not move at all (its market is shut) */
-export const X = { mark: 100, bid: 99.99, ask: 100.01, balance: 1000, own: { size: 0, cost: 0 }, leader: { size: 0, at: 0, liquidated: false }, orders: [], pushes: [], sent: [], requests: 0, markets: 1, down: null, lag: 0, pieces: 1, lose: 0, still: false, refuse: false };
+ *  `lose`: our next order gets no answer and goes in that many ms later; `slow`: it is taken in at once and matched that
+ *  many ms later; `after`: called once it is in; `still`: the mark does not move at all (its market is shut) */
+export const X = { mark: 100, bid: 99.99, ask: 100.01, balance: 1000, own: { size: 0, cost: 0 }, leader: { size: 0, at: 0, liquidated: false }, orders: [], pushes: [], sent: [], requests: 0, markets: 1, down: null, lag: 0, pieces: 1, lose: 0, slow: 0, after: null, still: false, refuse: false };
 const known = {}, before = []; let ids = 0; const socks = [];
 const product = (i) => ({ id: i ? 'p-' + i : SOL, ticker: i ? 'M' + i + 'USD' : 'SOLUSD', displayTicker: i ? 'M' + i + '-USD' : 'SOL-USD', onchainId: 3 + i, status: 'ACTIVE', lotSize: '0.001', tickSize: '0.01', minQuantity: '0.1', maxQuantity: '2000', maxPositionNotionalUsd: '2000000', takerFee: '0.000175' });
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
@@ -86,7 +87,12 @@ globalThis.fetch = async (u, o = {}) => {
     return json({ data: q.get('open') && !s.size ? [] : [{ productId: SOL, size: String(s.size), updatedAt: s.at, createdAt: 1, isLiquidated: !!s.liquidated }] });
   }
   if (p === '/v1/order' && o.method === 'POST') {
-    const body = JSON.parse(o.body); if (!X.lose) return json(order(body));
+    const body = JSON.parse(o.body), then = X.after; X.after = null; if (then) setTimeout(then, 0);
+    if (X.slow) {   // (its id answers from now on: NEW, then the order as it went in)
+      const id = 's' + (++ids), wait = X.slow; X.slow = 0; known[id] = { id, clientOrderId: body.data.clientOrderId, subaccountId: OWN, status: 'NEW', filled: '0', quantity: body.data.quantity };
+      setTimeout(() => { const got = known[order(body).id]; delete known[got.id]; known[id] = { ...got, id }; }, wait); return json({ id, result: 'Ok' });
+    }
+    if (!X.lose) return json(order(body));
     setTimeout(() => order(body), X.lose); X.lose = 0; throw new Error('socket hang up');
   }
   if (p === '/v1/order/dry-run') return json({ code: 'Ok', marginRequired: '1' });

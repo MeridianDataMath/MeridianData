@@ -64,6 +64,25 @@ agent('a cut done by hand, or by an order that seemed lost and went in late, is 
   E.leaderTrades(5); await E.wait(60000); const held = X.own.size; X.lose = 1e9; E.leaderTrades(-5); await E.wait(5 * 60000); near(X.own.size, held, 1e-9, 'not tried again while it may go in'); await E.wait(60000); near(X.own.size, held / 2, 0.002, 'really lost: done after that');
 });
 
+agent('an opening matched late, or followed by reads that fail, belongs to its leader all the same', async (E) => {
+  const { X } = E, A = await E.start(dir, await E.folder(dir, AGENT)), flat = async (what) => { E.leaderTrades(-X.leader.size); await E.wait(5 * 60000); near(X.own.size, 0, 1e-9, what + ': closed with the leader'); };
+  for (const slow of [20000, 100000]) { X.slow = slow; E.leaderTrades(10); await E.wait(4 * 60000); near(X.own.size, 2, 1e-9, 'matched ' + slow + ' ms late'); assert.equal(Object.keys((await A.status()).marketOwner).length, 1); await flat('matched late'); }
+  X.after = () => { X.down = (p) => p !== 'socket'; setTimeout(() => { X.down = null; }, 100000); }; E.leaderTrades(10); await E.wait(8 * 60000); near(X.own.size, 2, 1e-9, 'nothing could be read'); await flat('blind after the order');
+  // a cut taken in and matched late is made once, and what the leader sold while an opening was on its way comes off it
+  E.leaderTrades(10); await E.wait(60000); X.slow = 45000; E.leaderTrades(-5); await E.wait(12 * 60000); near(X.own.size, 1, 0.002, 'the cut matched late'); await flat('cut late');
+  X.lose = 45000; E.leaderTrades(10); await E.wait(10000); E.leaderTrades(-8); await E.wait(12 * 60000); near(X.own.size, 0.4, 0.002, 'the leader sold meanwhile'); await flat('sold meanwhile');
+});
+
+agent('killed right after a cut went in, before it was saved: the next start does not cut again', async (E) => {
+  const { X } = E; await E.start(dir, await E.folder(dir, AGENT)); E.leaderTrades(10); await E.wait(60000); near(X.own.size, 2, 1e-9);
+  X.after = () => { fs.writeFileSync(path.join(dir, 'exchange.json'), JSON.stringify({ own: X.own, leader: X.leader, balance: X.balance })); fs.writeSync(1, '@@done'); process.reallyExit(0); };   // (no handler of the agent runs)
+  E.leaderTrades(-5); await E.wait(60000); assert.fail('still running');
+}, async (E) => {
+  const { X } = E; Object.assign(X, JSON.parse(fs.readFileSync(path.join(dir, 'exchange.json'), 'utf8'))); X.leader.at = E.clock() - 60000; near(X.own.size, 1, 1e-9, 'as the exchange has it');
+  for (const f of fs.readdirSync(dir)) if (f.endsWith('.lock')) fs.unlinkSync(path.join(dir, f));
+  await E.start(dir, JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'))); await E.wait(10 * 60000); near(X.own.size, 1, 0.002, 'half of the leader\'s, once'); E.leaderTrades(-X.leader.size); await E.wait(5 * 60000); near(X.own.size, 0, 1e-9);
+});
+
 agent('adds too small to copy count for their own leader only', async (E) => {
   const { X } = E, B = '44444444-0000-0000-0000-000000000000'; await E.start(dir, await E.folder(dir, AGENT, (c) => { c.leaders.push({ sid: B, address: '0x' + 'd'.repeat(40), name: '' }); }));
   E.leaderTrades(1, 'small', 40); await E.wait(5000); assert.equal(X.orders.length, 0, '$5 of its $200');
