@@ -23,7 +23,7 @@ test('the glossary says what the Predict figures do: records at the verdict, cla
 
 test('an error of hours is corrected, one of seconds is left alone, and a clock set right meanwhile is measured again', async () => {
   off = 2 * H; await check(); near(assert, U.clockSkew, -2 * H, 5000); near(assert, U.now(), real(), 5000); assert.equal(asked, 1);
-  near(assert, AN.startFor('24h'), real() - U.DAY, 5000, 'the 24h window'); assert.equal(AN.appWindow('24h').from, Math.floor(real() / H) * H - U.DAY);
+  assert.equal(AN.startFor('24h'), Math.floor(real() / H) * H - U.DAY, 'the 24h window'); assert.equal(AN.appWindow('24h').from, Math.floor(real() / H) * H - U.DAY);
   assert.equal(U.fmtAgo(real() - 5.5 * 60000), '5m ago');   // (not at the edge of a minute: the measured error may be half a millisecond off)
   await check(); assert.equal(asked, 1, 'nothing changed: not asked again');
   off = 0; await check(); assert.equal(U.clockSkew, 0, 'the old correction would now be wrong by two hours'); assert.equal(asked, 2);

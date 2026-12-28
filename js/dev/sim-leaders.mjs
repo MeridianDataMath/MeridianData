@@ -147,9 +147,9 @@ for (const st of STYLES) {
   const ps = AN.positionStats(sim.positions, ref);
   const decays = await AN.fillDrift(sim.fills, ref, sim.candles, 400);
   const copy = AN.buildCopyProfile({ positions: sim.positions, daily: sim.daily, equity: sim.equity, createdAt: sim.createdAt, ref, depth: copyCtx.depth, decays });
-  const all = AN.intervalStats(sim.daily, sim.createdAt, { upnl: 0, equity: sim.equity }, DAY);
+  const all = Object.assign(AN.periodStats(null, sim.daily, { iv: 'all', createdAt: sim.createdAt, now }), { volume: U.sum(sim.daily, (b) => b.volume) });
   const row = { sid: 'sim-' + st.id, account: '0x' + st.id.replace(/[^a-z0-9]/g, '').padEnd(40, '0').slice(0, 40), name: st.id, createdAt: sim.createdAt, equity: sim.equity, openCount: 0, volumeAll: all.volume, positionsCount: sim.positions.length, closedCount: ps.closed.length, liquidated: ps.liquidated, winRate: ps.winRate, style: ps.style, inactive: false,
-    stats: { all: { pnl: all.pnl, volume: all.volume, roi: all.roi, sharpe: all.sharpe, ddPct: all.ddPct, fees: all.fees, funding: all.funding } }, copy, expect: st.expect };
+    stats: { all: { pnl: all.pnl, volume: all.volume, roi: all.roi, sharpe: all.sharpe, ddPct: all.ddPct } }, copy, expect: st.expect };
   row.stats['30d'] = row.stats['7d'] = row.stats['24h'] = row.stats.all;
   row.score = AN.copyScore(row);
   rows.push(row);

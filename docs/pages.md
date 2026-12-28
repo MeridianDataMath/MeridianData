@@ -80,18 +80,15 @@ the sections follow (Markets dashboard, Favorites, Leaderboard, …).
   mPerp), estimated liquidation prices, chart of PnL · Volume · Balance · Equity · Funding ·
   Fees (cumulative or per bucket, 24h / 7d / 30d / all time), interval stats, and tables for
   open positions, orders & stops, fills, position history and deposits/withdrawals/conversions.
-  PnL, volume, the PnL and equity charts, unrealized PnL with its P&L %, Closed PnL, TP / SL and
-  the pool figures are Meridian's own (see [metrics.md](metrics.md)), each with the site's figure in
-  its tooltip. The Funding, Fees, drawdown and Sharpe tiles are the site's, on its rolling
-  windows: they count funding when it is charged (open positions' unsettled funding included;
-  "Funding settled" when the archive's funding history cannot be read), and their fees include
-  mPerp position fees. Line charts plot each archive bucket at its end and end on the live
-  figures (the PnL line, the app's running total, at the PnL tile's end); the all-time bars
-  are UTC days. Auto-refresh reloads the archive series whenever a balance moves
-  (a close, funding settlement, fee or transfer) and once an hour, since an account that only
-  holds a position is charged funding without its balance moving. The chart, PnL and volume are
-  drawn first; the Funding, drawdown and Sharpe tiles follow once the funding charges are read (a
-  request per three days of the account's life, kept for the visit; only the newest are read again). The tables under it come in the order an
+  PnL, trading return, win rate, drawdown and volume, the PnL and equity charts, unrealized PnL
+  with its P&L %, Closed PnL, TP / SL and the pool figures are Meridian's own (see
+  [metrics.md](metrics.md)); the line over the tiles says since when they count. The tiles are read
+  again with every auto-refresh. The Funding tile counts funding when it is charged (what the open
+  positions owe included; "Funding settled" when the hourly charges cannot be read: they are read
+  only where there can be any, and for all time only for the Funding chart), Fees include the mPerp
+  position fees, Sharpe is the site's. Line charts plot each archive bucket at its end and end on the
+  live figures; the all-time bars are UTC days. Auto-refresh reloads the history whenever a balance
+  moves (a close, funding settlement, fee or transfer) and once an hour. The tables under it come in the order an
   account is read: what it holds now (*Open positions*, their stops in the TP / SL column), how
   its positions ended (*Positions history*), what it has waiting (*Orders & stops*); then each
   fill and each order; then funding and position fees; then the money in and out, the groups
@@ -113,9 +110,9 @@ the sections follow (Markets dashboard, Favorites, Leaderboard, …).
   *Transfers & liquidations* feed: the last transfers, then the WebSocket's `TokenTransfer`
   (a deposit, withdrawal or conversion as its status changes) and `SubaccountLiquidation` (the
   positions a liquidation closed, at the mark) events.
-* *Performance* – win rate, profit factor, expectancy, Sharpe, max drawdown, trading style,
-  per-market breakdown, cumulative and daily PnL charts (both end on the all-time total, live
-  unrealized PnL included); funding includes the open positions' unsettled funding, fees the
+* *Performance* – PnL, ROI, trading return, win rate, profit factor, expectancy, max drawdown,
+  Sharpe, trading style, per-market breakdown, cumulative and daily PnL charts (the line ends on the
+  all-time total and the days add up to it, live unrealized PnL included); funding includes the open positions' unsettled funding, fees the
   mPerp position fees.
 * *Rewards* – points per season (rank, tier, referral points and their share of its points,
   trading and referral points per epoch stacked), a *Referral program* card (Meridian's terms as
@@ -159,12 +156,11 @@ another tab shows at once.
 Every subaccount on the exchange, ranked; sortable columns and filters for
 interval (24h/7d/30d/all; it opens on all time, by PnL: on 30d until 2026-11-10), equity,
 volume, PnL, ROI, win rate, Sharpe, max drawdown, trading
-style. PnL, volume and ROI follow the interval on Meridian's windows and are its figures (the
-site's in each cell's tooltip), Sharpe and drawdown on the site's rolling windows; equity,
-positions, win rate and trading style do not follow it. **#** is the account's rank on the whole leaderboard in the current
+style. Every figure but equity, positions and trading style follows the interval; all but Sharpe are
+Meridian's own (see [metrics.md](metrics.md)). **#** is the account's rank on the whole leaderboard in the current
 sort, also while a search or filter hides other rows. A snapshot is published every 30 minutes
-by the deploy workflow; **Update** rebuilds one in your browser (some 50 API calls per account,
-five minutes or more), cached in `localStorage`; cancelling it drops the partial build and keeps
+by the deploy workflow; **Update** rebuilds one in your browser (about a dozen API calls per account,
+a few minutes), cached in `localStorage`; cancelling it drops the partial build and keeps
 the snapshot shown. The page starts such a build by itself only when there is no snapshot at all,
 never because the published one is old: its age shows.
 Subaccounts that never traded (the exchange's fee collector) are tagged *no trades*; the

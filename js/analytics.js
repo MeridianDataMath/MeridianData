@@ -13,11 +13,9 @@
    * Merge archive rows (balance per token, unrealized pnl per token, volume) into one series.
    * Every bucket: {t, balance, upnl, equity, realizedPnl, fee (trading fees paid, positive), posFee (mPerp position fees
    * paid, positive; negative on the account they are credited to), funding (signed, + received),
-   * pnl (= realized − fee − posFee + funding), deposit, withdrawal (positive), volume,
-   * appCum, grossUpnl, appPnl: Meridian's Trade Stats P&L at the bucket's end, appPnl = appCum + grossUpnl, where appCum
-   * is the archive's cumulative realizedPnl + realizedFunding + tradingFee summed over the tokens (running totals, so the
-   * series' first bucket carries everything before it) and grossUpnl the archive's unrealized PnL. AN.netOfUnsettled
-   * leaves both alone: they stay on the app's basis (funding when settled, gross uPnL, no position fees)}
+   * pnl (= realized − fee − posFee + funding), deposit, withdrawal (positive, its fee in it), wfee (that fee), volume}.
+   * upnl and equity (balance + upnl) are before the funding and position fees charged and not settled yet, as the archive
+   * and the app's own figures have them.
    */
   AN.buildSeries = function ({ balance = [], upnl = [], volume = [] }) {
     const m = new Map();
@@ -48,194 +46,89 @@
     for (const r of volume) { const b = at(r.time); b.volume += U.num(r.volumeUsd); }
     const rows = Array.from(m.values()).sort((a, b) => a.t - b.t);
     // carry balance forward across buckets that only had upnl/volume rows
-    let lastBal = 0, cum = 0;
+    let lastBal = 0;
     for (const b of rows) {
       if (b.hasBalance) lastBal = b.balance; else b.balance = lastBal;
       b.pnl = b.realizedPnl - b.fee - b.posFee + b.funding; b.equity = b.balance + b.upnl;
-      cum += b.realizedPnl - b.fee + b.funding;   // a token without a row in this bucket keeps its running total
-      b.appCum = cum; b.grossUpnl = b.upnl; b.appPnl = cum + b.upnl;
     }
     return rows;
   };
 
-  /** Fetch + build the series for a subaccount over [start, now]. Adds one prior bucket for deltas. With `charges`, also
-   *  the funding charged since then (series.charges, for AN.netOfUnsettled; null when not asked for or not readable).
-   *  With `positions` (A.positions rows, or a promise of them), also the mPerp position fees charged from where they can
-   *  matter to it (AN.positionFeeFrom): series.posCharges {rows, from}, null when none can or they could not be read
-   *  (AN.netLive takes both). late: the series comes back without waiting for either (a request per 71 hours of the
-   *  account's life for the funding, a busy account's 153 windows of fees took about 9 s, all for figures the chart does not
-   *  show by default); series.chargesLate and series.posChargesLate add them to it when read. caches: { funding, fees },
-   *  what they keep between reads (o.cache). */
-  AN.loadSeries = async function (sid, { start, resolution, signal, ttl, withVolume = true, charges = false, positions = null, late = false, caches = {} }) {
-    const res = A.RES[resolution];
-    const s = Math.max(0, Math.floor(start / res.ms) * res.ms - res.ms);
-    const soft = (e) => { if (e && e.name === 'AbortError') throw e; return null; };   // unreadable: that part keeps the settled basis
-    // read alongside the series: an account never charged a position fee asks nothing more
-    const pf = positions ? Promise.resolve(positions).then((ps) => { const from = AN.positionFeeFrom(ps, s); return from == null ? null : A.positionFeeCharges(sid, from, { signal, ttl, cache: caches.fees, spans: AN.openSpans(ps, true) }).then((rows) => (rows ? { rows, from } : null)); }).catch(soft) : Promise.resolve(null);
-    const cf = charges ? Promise.resolve(positions).catch(() => null).then((ps) => A.fundingCharges(sid, s, { signal, ttl, cache: caches.funding, spans: AN.openSpans(ps) })).catch(soft) : Promise.resolve(null);
-    if (late) for (const p of [pf, cf]) p.catch(() => {});   // (theirs to handle only once the series is there)
-    const [balance, upnl, volume, ch, pc] = await Promise.all([
-      A.history('balance', sid, { start: s, resolution, signal, ttl }),
-      A.history('unrealized-pnl', sid, { start: s, resolution, signal, ttl }),
-      withVolume ? A.history('volume', sid, { start: s, resolution, signal, ttl }) : Promise.resolve([]),
-      late ? null : cf, late ? null : pf,
-    ]);
-    const series = AN.buildSeries({ balance, upnl, volume });
-    series.charges = ch; series.posCharges = pc;
-    // late: the charges follow the series (chargesPending until the funding's are read, or could not be)
-    if (late) {
-      series.chargesPending = charges;
-      series.chargesLate = cf.then((x) => { series.charges = x; series.chargesPending = false; return x; });
-      series.posChargesLate = pf.then((x) => { series.posCharges = x; return x; });
-    }
-    return series;
+  /** The ledger's series of a subaccount over [start, now], with one bucket more before it for the differences. */
+  AN.loadSeries = async function (sid, { start, resolution, signal, ttl, withVolume = true, withUpnl = true }) {
+    const res = A.RES[resolution], s = Math.max(0, Math.floor(start / res.ms) * res.ms - res.ms);
+    const read = (kind, on) => (on ? A.history(kind, sid, { start: s, resolution, signal, ttl }) : Promise.resolve([]));
+    const [balance, upnl, volume] = await Promise.all([read('balance', true), read('unrealized-pnl', withUpnl), read('volume', withVolume)]);
+    return AN.buildSeries({ balance, upnl, volume });
   };
 
-  /** mPerps (the isolated markets: XAU, XAG, SPY, QQQ) charge a position fee. They opened on 16 Sep 2026: the archive
-   *  holds no position-fee charge before that. */
-  AN.POSITION_FEE_START = Date.UTC(2026, 8, 16);
+  // ---------- What an account made over an interval ----------
+  /** An interval's first moment, as Meridian's app counts it: so many days before this hour began, or the hour the account
+   *  was created in (all time, and an account younger than the interval). */
+  AN.startFor = (iv, createdAt, now = U.now()) => {
+    const hour = (t) => Math.floor(t / U.HOUR) * U.HOUR, born = hour(U.num(createdAt) || 1787900000000), len = AN.INTERVALS[iv];
+    return Number.isFinite(len) ? Math.max(hour(now) - len, born) : born;
+  };
+  /** An interval's buckets (AN.resFor), oldest first: the exchange's history of equity and net P&L (A.performanceHistory), or
+   *  the same from its ledger where that cannot be read. The first one may begin before the interval does. */
+  AN.loadRows = async function (sid, iv, createdAt, o) {
+    const resolution = AN.resFor(iv), from = AN.startFor(iv, createdAt), len = AN.INTERVALS[iv], bucket = (t) => Math.floor(t / A.RES[resolution].ms);
+    // a minute or two short of the whole length, which the archive takes in one request, wherever the first bucket is the
+    // same one (in the last two minutes before that bucket ends it would be the next)
+    const near = (Math.ceil((U.now() - len) / 60000) + 1) * 60000, start = bucket(near) === bucket(from) ? Math.max(from, near) : from;
+    try { return await A.performanceHistory(sid, Object.assign({ start, resolution }, o)); } catch (e) { if (e && e.name === 'AbortError') throw e; }
+    return AN.ledgerRows(await AN.loadSeries(sid, Object.assign({ start: from, resolution, withVolume: false }, o)));
+  };
+  /** A ledger series as such rows: a bucket made its realized PnL and settled funding, less its trading, position and
+   *  transfer fees, + the change in unrealized PnL. */
+  AN.ledgerRows = (series) => { let up = 0; return series.map((b) => { const r = { t: b.t, equity: b.equity, deposit: b.deposit, withdrawal: b.withdrawal - b.wfee, pnl: b.pnl - b.wfee + b.upnl - up }; up = b.upnl; return r; }); };
   /**
-   * Where the position-fee charges must be read from (A.positionFeeCharges) to net a series whose first bucket starts at
-   * s0 (AN.netOfUnsettled): the opening of the first position that was ever charged a fee and was still open at s0 or
-   * opened after it. No earlier charge can be owed at a bucket from s0 on (a position closed before s0 settled its fees
-   * at its close), and before that opening nothing is owed. Null when no position qualifies: nothing to read.
-   * positions: A.positions rows. A list cut short (positions.truncated) can lack an older one, so then, with one
-   * qualifying in it or a fee owed now (owedNow: Σ positionFeeUsd of the open positions), it is s0.
+   * An interval's figures. p: the exchange's own (A.performance, its period), or null where they could not be read: then
+   * the same are worked out from the rows (AN.loadRows), the drawdown at their buckets' ends instead of every hour, and
+   * from the start of the first bucket (up to 7 hours before the interval's: what it made cannot be divided without p).
+   * o: {iv, createdAt, now (the moment p is from)}.
+   * pnl: net, equity now − equity then − deposits + withdrawals; roi: pnl ÷ (equity then + deposits since); twr: the
+   * time-weighted return; ddPct: the largest fall of that return; ddUsd: of the pnl, at the buckets' ends; sharpe: of the
+   * buckets' returns; closed and winRate: of the positions closed in it (null without p).
+   * curve: [{t, v}], what was made since the start at each bucket's end and now; bars: [{t (a bucket's start), v}], what
+   * each bucket made. Both end at pnl.
    */
-  AN.positionFeeFrom = function (positions, s0, owedNow) {
-    let from = null;
-    for (const p of positions || []) {
-      if (!(U.num(p.positionFeeAccruedUsd) + U.num(p.positionFeeUsd) > 0)) continue;   // never charged one
-      if (U.num(p.size) === 0 && U.num(p.updatedAt) < s0) continue;                     // closed (and settled) before s0
-      const c = U.num(p.createdAt); if (from == null || c < from) from = c;
-    }
-    if (positions && positions.truncated && (from != null || U.num(owedNow) > 0.005)) from = s0;
-    return from == null ? null : Math.max(from, U.num(s0), AN.POSITION_FEE_START);
-  };
-
-  /** When the account's positions were open (fees: only those ever charged an mPerp position fee): [[from, to]], to null while one
-   *  is, an hour more at both ends. Outside these the archive has no charge to list, so A.fundingCharges and
-   *  A.positionFeeCharges leave those windows out. null, every window is read: the list is not there, empty, or cut short (an older position may be missing) */
-  AN.openSpans = (positions, fees) => (!Array.isArray(positions) || !positions.length || positions.truncated ? null : positions.filter((p) => !fees || U.num(p.positionFeeAccruedUsd) + U.num(p.positionFeeUsd) > 0)
-    .map((p) => [U.num(p.createdAt) - U.HOUR, U.num(p.size) !== 0 ? null : U.num(p.updatedAt) + U.HOUR]));
-
-  /** The archive's unrealized PnL leaves out funding charged to open positions but not yet settled into the balance
-   *  (Meridian settles it when a position is increased, reduced or closed); the live figures subtract it. This puts every
-   *  bucket on that basis: owed at a bucket's end = owed now − charges after it − funding settled after it. Adds
-   *  fundingCharged per bucket (+ = received, like funding). Returns a new series marked netted, or the series as it is
-   *  when there are no charges.
-   *  pf: the mPerp position fees, which the live figures subtract the same way (positionFeeUsd): {charges
-   *  (A.positionFeeCharges rows), owed (Σ positionFeeUsd now), from (AN.positionFeeFrom)}, or null. Without them every
-   *  interval would end at a uPnL net of all the fees owed now and start at one net of none, booking fees charged days
-   *  before it began. Netted alike: owed at a bucket's end = owed now − charged after it + settled after it (the
-   *  buckets' posFee). A position fee is a cost to both sides, so nothing is ever owed to the account and the running
-   *  figure stops at 0 (the exchange's account, credited every fee, has them as negative posFee); a bucket that ends by
-   *  `from` owes nothing (no position charged one had opened). Adds posFeeCharged per bucket (+ = paid, like posFee:
-   *  what the bucket's PnL books, settled in it plus the change in what is owed) and marks the series posNetted. */
-  AN.netOfUnsettled = function (series, charges, unsettledNow, bucketMs, pf) {
-    const pfOk = !!(pf && pf.charges);
-    if ((!charges && !pfOk) || !series || !series.length) return series;
-    const out = series.map((b) => Object.assign({}, b));
-    if (charges) {
-      const ch = charges.map((c) => [U.num(c.time), U.num(c.fundingCharge)]).sort((a, b) => a[0] - b[0]);
-      let owed = U.num(unsettledNow), i = ch.length - 1;
-      for (let k = out.length - 1; k >= 0; k--) {
-        const b = out[k];
-        while (i >= 0 && ch[i][0] >= b.t + bucketMs) owed -= ch[i--][1];   // charged after this bucket ended
-        b.upnl -= owed; b.equity -= owed;
-        let inside = 0; while (i >= 0 && ch[i][0] >= b.t) inside += ch[i--][1];
-        b.fundingCharged = -inside;
-        owed -= inside + b.funding;   // at the bucket's start: less what was charged in it and what settled in it (+ received)
-      }
-      out.netted = true;
-    }
-    if (pfOk) {
-      const ch = pf.charges.map((c) => [U.num(c.time), U.num(c.positionFeeCharge)]).sort((a, b) => a[0] - b[0]);
-      const from = U.num(pf.from), owedEnd = new Array(out.length);
-      let owed = U.num(pf.owed), i = ch.length - 1;
-      for (let k = out.length - 1; k >= 0; k--) {
-        const b = out[k];
-        while (i >= 0 && ch[i][0] >= b.t + bucketMs) owed -= ch[i--][1];   // charged after this bucket ended
-        owed = b.t + bucketMs <= from ? 0 : Math.max(0, owed);
-        b.upnl -= owed; b.equity -= owed; owedEnd[k] = owed;
-        let inside = 0; while (i >= 0 && ch[i][0] >= b.t) inside += ch[i--][1];
-        owed -= inside - (b.posFee || 0);   // at the bucket's start: less what was charged in it, plus what settled in it
-      }
-      const start0 = out[0].t <= from ? 0 : Math.max(0, owed);   // owed at the first bucket's start (nothing before `from`)
-      for (let k = 0; k < out.length; k++) out[k].posFeeCharged = (out[k].posFee || 0) + owedEnd[k] - (k ? owedEnd[k - 1] : start0);
-      out.posNetted = true;
-    }
-    return out;
-  };
-
-  /** A series from AN.loadSeries on the live figures' basis (AN.accountState's equity and net uPnL): every bucket net of
-   *  the funding and the mPerp position fees owed at its end, as far as their charges could be read. */
-  AN.netLive = (series, acct, bucketMs) => (!series ? series : AN.netOfUnsettled(series, series.charges, acct.unsettledFunding, bucketMs,
-    series.posCharges ? { charges: series.posCharges.rows, owed: acct.unsettledPositionFee, from: series.posCharges.from } : null));
-
-  /**
-   * Stats over buckets with t >= start. live: {upnl, equity} for the current moment (optional).
-   */
-  AN.intervalStats = function (series, start, live, bucketMs) {
-    const inRange = series.filter((b) => b.t >= start);
-    const before = series.filter((b) => b.t < start);
-    const prev = before.length ? before[before.length - 1] : null;
-    const upnlStart = prev ? prev.upnl : 0;
-    const eqStart = prev ? prev.equity : 0;
-    let realized = 0, fees = 0, posFees = 0, funding = 0, volume = 0, deposits = 0, withdrawals = 0;
-    for (const b of inRange) { realized += b.pnl; fees += b.fee; posFees += b.posFee || 0; funding += b.funding; volume += b.volume; deposits += b.deposit; withdrawals += b.withdrawal; }
-    // funding charged inside the interval (+ = received), known once AN.netOfUnsettled has put the series on that basis;
-    // likewise the mPerp position fees charged inside it (+ = paid): those its PnL books, settled or still owed
-    const fundingCharged = series.netted ? U.sum(inRange, (b) => b.fundingCharged || 0) : null;
-    const posFeesCharged = series.posNetted ? U.sum(inRange, (b) => b.posFeeCharged || 0) : null;
-    const last = inRange.length ? inRange[inRange.length - 1] : prev;
-    const upnlEnd = live && live.upnl != null ? live.upnl : last ? last.upnl : 0;
-    const pnl = realized + (upnlEnd - upnlStart);
-    // Drawdown on a flow-adjusted curve (deposits/withdrawals removed → trading losses only).
-    // ddUsd = loss since the high-water mark, in dollars.
-    const bm = bucketMs || U.DAY; const nowT = U.now();
-    // archive rows carry end-of-bucket values under the bucket's start: each point sits at the bucket's end (the one in progress at now)
-    const curve = [{ t: prev ? Math.max(start, prev.t + bm) : start, v: eqStart, eq: eqStart }];
-    let acc = eqStart, pu = upnlStart;
-    for (const b of inRange) { acc += b.pnl + (b.upnl - pu); pu = b.upnl; curve.push({ t: Math.min(b.t + bm, nowT), v: acc, eq: b.equity }); }
-    if (live && live.upnl != null && live.equity != null) {
-      const p = { t: nowT, v: acc + (live.upnl - pu), eq: live.equity };
-      const lastB = inRange[inRange.length - 1];
-      if (lastB && lastB.t + bm > nowT) curve[curve.length - 1] = p; else curve.push(p);   // the bucket in progress is replaced by the live figure: one point per moment
-    }
-    let peak = -Infinity, ddUsd = 0;
-    for (const p of curve) { if (p.v > peak) peak = p.v; const d = peak - p.v; if (d > 0.005 && d > ddUsd) ddUsd = d; }
-    // ddPct on a time-weighted return index: each bucket's gain on the capital it had (equity at its start plus that
-    // bucket's deposits), compounded, so money moving in or out changes neither the index nor the drawdown. The old
-    // base (equity at the trough + the loss) went to zero when an account lost a little and then withdrew the rest,
-    // which read as a 100 % drawdown.
-    // The same returns make the Sharpe below: on the equity at the bucket's start alone, a day that began with $76 and took
-    // in $9,996 before losing $956 counted as −1,259 %, and profitable accounts showed a negative Sharpe.
-    let idx = 1, idxPeak = 1, ddPct = 0, capEq = eqStart, capUp = upnlStart;
-    const step = (gain, deposit, eqAfter) => {
-      const base = capEq + (deposit || 0), ret = base > 1 ? gain / base : null;
-      if (ret != null) { idx *= Math.max(0, 1 + ret); if (idx > idxPeak) idxPeak = idx; const dd = (1 - idx / idxPeak) * 100; if (dd > ddPct) ddPct = dd; }
-      capEq = eqAfter; return ret;
-    };
-    const rets = [];
-    for (const b of inRange) { const r = step(b.pnl + (b.upnl - capUp), b.deposit, b.equity); if (r != null) rets.push(r); capUp = b.upnl; }
-    if (live && live.upnl != null && live.equity != null) step(live.upnl - capUp, 0, live.equity);
-    // Sharpe from a handful of returns, or from a day or two of them, is noise (AN.sharpeError), so it needs at least 10
-    // returns that cover AN.SHARPE_DAYS days: never for 24h. Buckets follow AN.resFor (1 h for 24h, 2 h for 7d, 8 h for 30d,
-    // 1 day for all-time) on every page.
+  AN.periodStats = function (p, rows, { iv, createdAt, now = U.now() }) {
+    const ms = A.RES[AN.resFor(iv)].ms, start = p ? p.from : AN.startFor(iv, createdAt, now);
+    const bars = (rows || []).filter((r) => r.t + ms > start).map((r) => ({ t: r.t, v: r.pnl, eq: r.equity, dep: r.deposit, wd: r.withdrawal })), first = bars[0];
+    const from = p || !first ? start : Math.max(Math.min(start, first.t), AN.startFor('all', createdAt, now));
+    const opening = p ? p.opening : first ? first.eq - first.v - first.dep + first.wd : 0;   // (what was there before the first bucket)
+    const dep = U.sum(bars, (b) => b.dep), wd = U.sum(bars, (b) => b.wd);
+    // a bucket that began before the interval did (30 days back falls inside an 8-hour one) counts from the interval's first
+    // moment: its last equity less the opening one, less what was moved in after that moment
+    if (p && first && first.t < from) { const since = (sum, later, own) => U.clamp(sum - later, 0, own); first.v = first.eq - opening - since(p.deposits, dep - first.dep, first.dep) + since(p.withdrawals, wd - first.wd, first.wd); }
+    const pnl = p ? p.pnl : U.sum(bars, (b) => b.v);
+    // the bucket in progress gives way to now; none there yet (the archive follows within minutes, and an account may be new): one is added
+    if (!first || bars[bars.length - 1].t + ms <= now) bars.push({ t: Math.floor(now / ms) * ms, v: 0, eq: first ? bars[bars.length - 1].eq : opening, dep: 0, wd: 0 });
+    let v = 0, peak = 0, ddUsd = 0, eq = opening, idx = 1, top = 1, dd = 0;
+    const curve = [{ t: Math.min(from, now), v: 0 }], rets = [];
+    bars.forEach((b, i) => {
+      if (i === bars.length - 1) b.v = pnl - v;
+      v += b.v; curve.push({ t: Math.min(b.t + ms, now), v });
+      if (v > peak) peak = v; if (peak - v > 0.005) ddUsd = Math.max(ddUsd, peak - v);
+      // a bucket's return is on the capital it had, the equity at its start and what was paid in during it: on the equity
+      // alone, a day that began with $76 and took in $9,996 before losing $956 counted as −1,259 %
+      const base = eq + b.dep; if (base > 1) { const r = b.v / base; rets.push(r); idx *= Math.max(0, 1 + r); top = Math.max(top, idx); dd = Math.max(dd, 1 - idx / top); }
+      eq = b.eq;
+    });
+    // Sharpe from a handful of returns, or from a day or two of them, is noise (AN.sharpeError): it needs at least 10 that
+    // cover AN.SHARPE_DAYS days, so there is none for 24h
     let sharpe = null;
-    const nz = rets.filter((r) => r !== 0), per = bucketMs || U.DAY;
-    if (rets.length >= 10 && nz.length >= 3 && rets.length * per >= AN.SHARPE_DAYS * U.DAY) {
-      const mean = rets.reduce((a, x) => a + x, 0) / rets.length;
-      const sd = Math.sqrt(rets.reduce((a, x) => a + (x - mean) * (x - mean), 0) / (rets.length - 1));
-      if (sd > 0) sharpe = (mean / sd) * Math.sqrt((365 * U.DAY) / per);
+    if (rets.length >= 10 && rets.filter((r) => r !== 0).length >= 3 && rets.length * ms >= AN.SHARPE_DAYS * U.DAY) {
+      const mean = U.sum(rets) / rets.length, sd = Math.sqrt(U.sum(rets, (x) => (x - mean) ** 2) / (rets.length - 1));
+      if (sd > 0) sharpe = (mean / sd) * Math.sqrt((365 * U.DAY) / ms);
     }
-    const capital = Math.max(eqStart, 0) + deposits;
-    const roi = capital > 1 ? (pnl / capital) * 100 : null;
-    return { pnl, realized, fees, posFees, posFeesCharged, funding, fundingCharged, volume, deposits, withdrawals, upnlStart, upnlEnd, eqStart, ddUsd, ddPct, sharpe, roi, buckets: inRange.length, curve };
+    const deposits = p ? p.deposits : dep, capital = Math.max(opening, 0) + deposits;
+    return { pnl, roi: capital > 1 ? (pnl / capital) * 100 : null, twr: p ? p.twr : rets.length ? (idx - 1) * 100 : null, ddPct: p ? p.dd : rets.length ? dd * 100 : null, ddUsd, sharpe, closed: p ? p.closed : null, winRate: p ? p.winRate : null,
+      from, opening, deposits, withdrawals: p ? p.withdrawals : wd, curve, bars: bars.map((b) => ({ t: b.t, v: b.v })) };
   };
 
-  /** The fewest days of returns a Sharpe is worked out from (AN.intervalStats). */
+  /** The fewest days of returns a Sharpe is worked out from (AN.periodStats). */
   AN.SHARPE_DAYS = 5;
   /** One account's orders and positions for the dashboard's maps: { ok, pending, positions, working, balances }. ok: every
    *  read worked; a part that could not be read is empty, and the account must not count as checked. */
@@ -309,7 +202,7 @@
   /** Whether a Sharpe says more than chance: at least two standard errors from zero. Pages colour it only then. */
   AN.sharpeStands = (v, iv, createdAt, now) => { const e = AN.sharpeError(iv, createdAt, now); return v != null && (e == null || Math.abs(v) >= 2 * e); };
 
-  /** A flow-adjusted cumulative PnL curve (intervalStats' `curve`) as at most `max` [unix seconds, USD] pairs from 0,
+  /** A curve of what was made (AN.periodStats) as at most `max` [unix seconds, USD] pairs from 0,
    *  evenly thinned with the last point kept: small enough to ship in the leaderboard snapshot. */
   AN.compactCurve = (curve, max = 60) => {
     if (!curve || curve.length < 2) return null;
@@ -320,11 +213,9 @@
     return out;
   };
 
-  // ---------- Meridian's own figures (its app's Trade Stats) ----------
-  /** The window Meridian's Trade Stats reads for an interval (its archiveHelpers): 24h the hourly series from the start of
-   *  the hour 24 hours ago; 7D and 30D the daily series from the start of the hour 7 or 30 days ago, which the archive
-   *  answers with the whole UTC day holding that moment; All the daily series since the subaccount was created.
-   *  {from: its first bucket's start, unit: the app's bucket, all} */
+  /** The window the Volume of the app's Trade Stats counts: 24h the hourly archive from the start of the hour 24 hours ago; 7D and 30D the daily one
+   *  from the start of the hour 7 or 30 days ago, which the archive answers with the whole UTC day holding that moment; All
+   *  since the subaccount was created. {from: the first bucket's start, unit: the bucket, all} */
   AN.appWindow = (interval, createdAt, now = U.now()) => {
     const sOH = Math.floor(now / U.HOUR) * U.HOUR;
     if (interval === '24h') return { from: sOH - U.DAY, unit: U.HOUR, all: false };
@@ -332,56 +223,8 @@
     if (n) return { from: Math.floor((sOH - n * U.DAY) / U.DAY) * U.DAY, unit: U.DAY, all: false };
     return { from: Math.floor(U.num(createdAt) / U.DAY) * U.DAY, unit: U.DAY, all: true };
   };
-  /** Where a series must start to hold both the site's window (AN.startFor) and Meridian's (AN.appWindow). */
-  AN.seriesStart = (interval, createdAt) => Math.min(AN.startFor(interval, createdAt), AN.appWindow(interval, createdAt).from);
-
-  /**
-   * An interval's PnL, volume and ROI as Meridian's Trade Stats shows them, from a series of AN.loadSeries (its appPnl per
-   * bucket: cumulative realized PnL + funding settled + trading fees, + the archive's gross unrealized PnL; position fees
-   * not in it). PnL = the value now − the value at the end of the window's first app bucket (the first one the series
-   * has, as the app takes the first row the archive returns); all time the value now. Volume = every bucket of the
-   * window, the first one whole; all time o.volumeAll (the archive's total-volume, as the app) when given.
-   * The series may be finer than the app's buckets (hourly, 2- or 8-hourly for days): they nest in them.
-   * o: {createdAt, bucketMs (the series'), live: {grossUpnl} (the open positions' unrealized PnL now: the value now takes
-   * it in place of the archive's last, which follows it within minutes), volumeAll, now}.
-   * ROI = PnL ÷ (equity, balance + gross uPnL, at the PnL's start + deposits after it), as AN.intervalStats on its own.
-   * curve: [{t, v (PnL since the start), level (the app's running total)}] from the start to now, each point at its
-   * bucket's end and the bucket in progress replaced by now; bars: [{t (a bucket's start), v (the change in it)}], the
-   * app's bar view, adding up to pnl. Null without a bucket in or before the window.
-   */
-  AN.appStats = function (series, interval, o = {}) {
-    const now = o.now || U.now(), bm = o.bucketMs || U.DAY;
-    const w = AN.appWindow(interval, o.createdAt, now);
-    const s = (series || []).filter((b) => b.appPnl != null);
-    const rows = s.filter((b) => b.t >= w.from);
-    const before = s.filter((b) => b.t < w.from);
-    if (!rows.length && !before.length) return null;
-    // the end of the app's first bucket: the one holding the series' first bucket of the window
-    const firstEnd = rows.length ? w.from + (Math.floor((rows[0].t - w.from) / w.unit) + 1) * w.unit : w.from;
-    const baseRow = w.all ? null : s.filter((b) => b.t < firstEnd).pop() || null;
-    const base = baseRow ? baseRow.appPnl : 0;
-    const lastRow = rows.length ? rows[rows.length - 1] : before[before.length - 1];
-    const gross = o.live && o.live.grossUpnl != null && Number.isFinite(o.live.grossUpnl) ? o.live.grossUpnl : lastRow.grossUpnl;
-    const end = lastRow.appCum + gross;
-    const pnl = end - base;
-    const volume = w.all && o.volumeAll != null ? U.num(o.volumeAll) : U.sum(rows, (b) => b.volume || 0);
-    const after = w.all ? rows : rows.filter((b) => b.t >= firstEnd);
-    const eqStart = baseRow ? baseRow.balance + baseRow.grossUpnl : 0;
-    const deposits = U.sum(after, (b) => b.deposit || 0) + (w.all ? U.sum(before, (b) => b.deposit || 0) : 0);
-    const capital = Math.max(eqStart, 0) + deposits;
-    const roi = capital > 1 ? (pnl / capital) * 100 : null;
-    const t0 = w.all ? Math.max(w.from, Math.min(U.num(o.createdAt) || w.from, rows.length ? rows[0].t : w.from)) : firstEnd;
-    const curve = [{ t: t0, v: 0, level: base }], bars = [];
-    let prev = base;
-    for (const b of after) { curve.push({ t: Math.min(b.t + bm, now), v: b.appPnl - base, level: b.appPnl }); bars.push({ t: b.t, v: b.appPnl - prev }); prev = b.appPnl; }
-    const p = { t: now, v: pnl, level: end };
-    const lastB = after[after.length - 1];
-    // the bucket in progress gives way to now; the change since the last bucket's end goes on it, or on now's bucket
-    if (lastB && lastB.t + bm > now) { curve[curve.length - 1] = p; bars[bars.length - 1].v += end - lastB.appPnl; }
-    else { curve.push(p); bars.push({ t: Math.floor(now / bm) * bm, v: end - prev }); }
-    return { pnl, volume, roi, eqStart, deposits, from: w.from, pnlFrom: w.all ? t0 : firstEnd, base, end, curve, bars };
-  };
-
+  /** That window's buckets, [{t, volume}], in the interval's resolution or another one */
+  AN.volumeRows = (sid, iv, createdAt, o) => A.history('volume', sid, Object.assign({ start: AN.appWindow(iv, createdAt).from, resolution: AN.resFor(iv) }, o)).then((x) => x.map((r) => ({ t: U.num(r.time), volume: U.num(r.volumeUsd) })));
   AN.styleFromDuration = (ms) => (ms == null ? '—' : ms < U.HOUR ? 'Scalper' : ms < U.DAY ? 'Intraday' : ms < 7 * U.DAY ? 'Swing' : 'Long-term');
 
   /** Position-level stats. Closed positions are those with size 0 and some decrease. */
@@ -394,13 +237,13 @@
       const row = { p, net, gross: U.num(p.realizedPnl), vol, duration: U.num(p.updatedAt) - U.num(p.createdAt), long: String(p.side) === '0', ticker: (ref && ref.byId[p.productId] && ref.byId[p.productId].displayTicker) || p.productId };
       if (size === 0 && U.num(p.totalDecreaseQuantity) > 0) closed.push(row); else if (size !== 0) open.push(row);
     }
-    const wins = closed.filter((c) => c.net > 0), losses = closed.filter((c) => c.net < 0);
+    const wins = closed.filter((c) => c.net >= 0), losses = closed.filter((c) => c.net < 0);
     const sumW = U.sum(wins, (c) => c.net), sumL = U.sum(losses, (c) => c.net);
     const byMarket = {};
     for (const c of closed.concat(open)) {
       const k = c.ticker; const b = byMarket[k] || (byMarket[k] = { ticker: k, count: 0, closed: 0, wins: 0, pnl: 0, vol: 0, longs: 0 });
       b.count++; b.vol += c.vol; if (c.long) b.longs++;
-      if (c.p && U.num(c.p.size) === 0) { b.closed++; b.pnl += c.net; if (c.net > 0) b.wins++; }
+      if (c.p && U.num(c.p.size) === 0) { b.closed++; b.pnl += c.net; if (c.net >= 0) b.wins++; }
     }
     const durations = closed.map((c) => c.duration).filter((d) => d >= 0);
     const avgDur = durations.length ? U.sum(durations) / durations.length : null;
@@ -524,7 +367,7 @@
     // upnl: the site's net figure (what counts in equity); grossUpnl: Meridian's "Unrealized P&L", Σ (oracle − entry) ×
     // size with no funding or fees (its Trade Equity still takes the unsettled ones off, as equity here does).
     // unsettledFunding / unsettledPositionFee: the open positions' funding and mPerp position fees not yet in the balance
-    // (fundingUsd, positionFeeUsd; + = paid), for AN.netOfUnsettled. leverage as Meridian's app ("Trade Account
+    // (fundingUsd, positionFeeUsd; + = paid), for "not in it yet". leverage as Meridian's app ("Trade Account
     // Leverage"): notional ÷ the pools' balance, not equity (its tooltip says equity; its code divides by the balance);
     // leverageEquity the notional ÷ equity. marginRatio: AN.marginRatio of the whole account, as the app's trade panel
     return { equity, balance, upnl, grossUpnl, notional, used, available, mm: mmTotal, unsettledFunding: U.sum(rows, (r) => r.funding), unsettledPositionFee: U.sum(rows, (r) => r.positionFee),
@@ -535,9 +378,11 @@
   /**
    * All leaderboard metrics for one subaccount (shared by the browser build and scripts/build-snapshot.mjs).
    * ctx: {signal}. Returns a plain JSON-serialisable row.
-   * basis 'app' (rows built before it have none): stats[iv].pnl, .volume and .roi and the all-time curve are Meridian's
-   * Trade Stats figures (AN.appStats, its windows); sitePnl, siteVolume and siteRoi keep the site's net figures over the
-   * rolling windows (AN.intervalStats), on which sharpe, ddPct, fees, posFees and funding stay.
+   * stats[iv]: {pnl, roi, twr, ddPct, closed, winRate} are the exchange's own (A.performance through AN.periodStats), volume
+   * is counted as its app does (AN.appWindow), sharpe is the site's from the exchange's history. basis: 'net', or 'own' where
+   * the exchange gave no figures and the site worked them out from its history by the same definition; a row from a build
+   * before 29 December 2026 (carried over for up to a week) has another one (AN.rowNote). owed: the funding and position
+   * fees charged to the open positions and not settled yet, which no figure of the exchange's counts before they are.
    */
   AN.buildLeaderboardRow = async function (sa, ref, prices, ctx) {
     const sid = sa.id;
@@ -547,62 +392,47 @@
     const [balances, positionsOpen, vol] = await Promise.all([A.balances(sid, o), A.openPositions(sid, o), A.totalVolume(sid, o).catch((e) => { if (e && e.name === 'AbortError') throw e; return null; })]);
     const acct = AN.accountState({ balances, positions: positionsOpen, ref, prices });
     // the parts read in vain, on the row (row.soft): a figure that falls back (all-time volume from the daily buckets, the
-    // settled basis for funding and position fees, no fill drift) is not a fully built row, and the build reads it again
+    // site's own working for the exchange's figures, no fill drift) is not a fully built row, and the build reads it again
     const soft = []; if (vol == null) soft.push('volume');
+    const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100), r4 = (x) => (x == null ? null : Math.round(x * 1e4) / 1e4);   // (cents, and more digits than a page shows: the published file is read by every visitor)
     // (no subaccount name: shown in the subaccount pickers only, it travelled unused in the published leaderboard.json)
-    const row = { sid, account: sa.account, createdAt: sa.createdAt, equity: acct.equity, balance: acct.balance, upnl: acct.upnl, notional: acct.notional, openCount: positionsOpen.length, volumeAll: vol, basis: 'app', stats: {}, winRate: null, positionsCount: 0, closedCount: 0, liquidated: 0, style: '—', inactive: false };
+    const row = { sid, account: sa.account, createdAt: sa.createdAt, equity: acct.equity, balance: acct.balance, upnl: acct.upnl, notional: acct.notional, openCount: positionsOpen.length, volumeAll: vol, basis: 'net', owed: r2(acct.unsettledFunding + acct.unsettledPositionFee), stats: {}, winRate: null, positionsCount: 0, closedCount: 0, liquidated: 0, style: '—', inactive: false };
     // for the share cards, which have no MD.analytics: one of Meridian's own accounts, and the label of a named wallet
     if (AN.exchangeAccount({ sid, account: sa.account })) row.exchange = true;
     const known = AN.known({ account: sa.account }); if (known) row.role = known.label;
     if (acct.balance === 0 && !positionsOpen.length && vol === 0) {
       row.inactive = true;   // (vol === 0: read, so never soft)
-      for (const iv of Object.keys(AN.INTERVALS)) row.stats[iv] = { pnl: 0, volume: 0, roi: null, sharpe: null, ddPct: null, fees: 0, posFees: 0, funding: 0, sitePnl: 0, siteVolume: 0, siteRoi: null };
+      for (const iv of Object.keys(AN.INTERVALS)) row.stats[iv] = { pnl: 0, volume: 0, roi: null, twr: null, sharpe: null, ddPct: null, closed: 0, winRate: null };
       return row;
     }
     const copyCtx = ctx && ctx.copy;   // {depth, candles} from AN.copyContext: the snapshot build adds a copy profile per account
-    // each interval on the account page's buckets (AN.resFor), so both pages show the same figures
-    const sAll = AN.startFor('all', sa.createdAt), s7 = AN.startFor('7d', sa.createdAt), s30 = AN.startFor('30d', sa.createdAt), s24 = U.now() - U.DAY;
-    const so = { signal: o.signal, ttl: 60000 };
-    const [positions, daily, hourly, h2, h8, charges] = await Promise.all([
+    const so = { signal: o.signal, ttl: 60000 }, born = sa.createdAt, rowsOf = (iv) => AN.loadRows(sid, iv, born, so);
+    const [positions, perf, r7, r30, rAll, volDay, volHour] = await Promise.all([
       A.positions(sid, { maxPages: AN.POS_PAGES, signal: o.signal }),
-      AN.loadSeries(sid, Object.assign({ start: sAll, resolution: 'day1' }, so)),
-      AN.loadSeries(sid, Object.assign({ start: s24, resolution: 'hour1' }, so)),
-      AN.loadSeries(sid, Object.assign({ start: s7, resolution: 'hour2' }, so)),
-      AN.loadSeries(sid, Object.assign({ start: s30, resolution: 'hour8' }, so)),
-      // unreadable: the rows keep the settled basis; the snapshot build keeps what it read (ctx.fundingCache, A.fundingCharges)
-      A.fundingCharges(sid, sAll - U.DAY, Object.assign({ cache: ctx && ctx.fundingCache }, so)).catch((e) => { if (e && e.name === 'AbortError') throw e; return null; }),
+      A.performance(sid, o).catch((e) => { if (e && e.name === 'AbortError') throw e; return null; }),
+      rowsOf('7d'), rowsOf('30d'), rowsOf('all'), AN.volumeRows(sid, 'all', born, so), AN.volumeRows(sid, '24h', born, so),
     ]);
-    // the mPerp position fees charged, read from where they can matter to the 30-day series on (AN.positionFeeFrom: none
-    // for an account never charged one). All-time days before that keep the settled basis: a fee charged then and still
-    // owed is booked on that day, and the all-time figure is the same either way
-    const pfFrom = AN.positionFeeFrom(positions, h8.length ? h8[0].t : s30, acct.unsettledPositionFee);
-    const pfRows = pfFrom == null ? null : await A.positionFeeCharges(sid, pfFrom, Object.assign({ cache: ctx && ctx.positionFeeCache }, so)).catch((e) => { if (e && e.name === 'AbortError') throw e; return null; });
-    const pf = pfRows ? { charges: pfRows, owed: acct.unsettledPositionFee, from: pfFrom } : null;
-    if (!charges) soft.push('funding'); if (pfFrom != null && !pfRows) soft.push('posFees');
-    const net = (s, ms) => AN.netOfUnsettled(s, charges, acct.unsettledFunding, ms, pf);
-    const dailyN = net(daily, U.DAY);
+    if (!perf) { row.basis = 'own'; soft.push('performance'); }
     const ps = AN.positionStats(positions, ref);
-    row.winRate = ps.winRate; row.positionsCount = ps.count; row.style = ps.style; row.closedCount = ps.closed.length; row.liquidated = ps.liquidated;
-    if (positions.truncated) row.posTrunc = true;   // the newest positions only: the counts and win rate are over those
-    const live = { upnl: acct.upnl, equity: acct.equity };
-    // Meridian's figures: 24h from the hourly series (it starts an hour before the app's window), 7d, 30d and all time from
-    // the daily one, the app's own buckets for them
-    const ao = { createdAt: sa.createdAt, live: { grossUpnl: acct.grossUpnl } };
-    const app = {
-      '24h': AN.appStats(hourly, '24h', Object.assign({ bucketMs: U.HOUR }, ao)),
-      '7d': AN.appStats(daily, '7d', Object.assign({ bucketMs: U.DAY }, ao)),
-      '30d': AN.appStats(daily, '30d', Object.assign({ bucketMs: U.DAY }, ao)),
-      all: AN.appStats(daily, 'all', Object.assign({ bucketMs: U.DAY, volumeAll: vol || null }, ao)),   // a failed read (null) falls back to the daily buckets
-    };
-    // the site's: funding and posFees (mPerp position fees) as charged when the charges were readable, else as settled, so
-    // that sitePnl = realized − fees − posFees + funding + the change in price uPnL; fees are trading fees
-    const pick = (s, a) => ({ pnl: a ? a.pnl : s.pnl, volume: a ? a.volume : s.volume, roi: a ? a.roi : s.roi, sharpe: s.sharpe, ddPct: s.ddPct, fees: s.fees, posFees: s.posFeesCharged != null ? s.posFeesCharged : s.posFees, funding: s.fundingCharged != null ? s.fundingCharged : s.funding, sitePnl: s.pnl, siteVolume: s.volume, siteRoi: s.roi });
-    row.stats['24h'] = pick(AN.intervalStats(net(hourly, U.HOUR), s24, live, U.HOUR), app['24h']);
-    row.stats['7d'] = pick(AN.intervalStats(net(h2, 2 * U.HOUR), s7, live, 2 * U.HOUR), app['7d']);
-    row.stats['30d'] = pick(AN.intervalStats(net(h8, 8 * U.HOUR), s30, live, 8 * U.HOUR), app['30d']);
-    const all = AN.intervalStats(dailyN, sAll, live, U.DAY);
-    row.stats.all = pick(all, app.all);
-    row.curve = AN.compactCurve(app.all ? app.all.curve : all.curve);   // the all-time PnL line for the account's link preview card, ending at its PnL
+    row.positionsCount = ps.count; row.style = ps.style; row.liquidated = ps.liquidated;
+    if (positions.truncated) row.posTrunc = true;   // the newest positions only: their count and what is worked out from them is over those
+    const at = perf ? perf.at : U.now(), curve = {};
+    const volumeIn = (iv) => { const { from } = AN.appWindow(iv, born, at); return U.sum((iv === '24h' ? volHour : volDay).filter((b) => b.t >= from), (b) => b.volume); };
+    for (const [iv, rows] of [['24h', perf ? [] : await rowsOf('24h')], ['7d', r7], ['30d', r30], ['all', rAll]]) {
+      const x = AN.periodStats(perf && perf[iv], rows, { iv, createdAt: born, now: at }); curve[iv] = x.curve;
+      row.stats[iv] = { pnl: r2(x.pnl), volume: r2(iv === 'all' && vol ? vol : volumeIn(iv)), roi: r4(x.roi), twr: r4(x.twr), sharpe: r4(x.sharpe), ddPct: r4(x.ddPct), closed: x.closed, winRate: r4(x.winRate) };
+    }
+    // (the exchange counts every position ever closed, the list here is cut at 5,000)
+    row.closedCount = perf && perf.all.closed != null ? perf.all.closed : ps.closed.length; row.winRate = perf && perf.all.closed ? row.stats.all.winRate : ps.winRate;
+    // the exchange's figures against what the site can count without them (the snapshot build adds the rows up, AN.controlOf):
+    // the closed positions and the wins of its position list, and the net PnL as what is there less what was moved in,
+    // from the running totals of its ledger. near: what the price may have moved between the two reads
+    if (ctx && ctx.control && perf) {
+      const last = new Map(); for (const r of await A.history('balance', sid, Object.assign({ start: U.now() - 2 * U.DAY, resolution: 'day1' }, so)).catch((e) => { if (e && e.name === 'AbortError') throw e; return []; })) last.set(r.tokenId, r);
+      const pnl = acct.balance + acct.grossUpnl - U.sum(Array.from(last.values()), (r) => U.num(r.deposit) + U.num(r.withdrawal));
+      row.own = { closed: positions.truncated ? null : ps.closed.length, won: ps.closed.filter((c) => c.net >= 0).length, pnl: last.size ? pnl : null, near: 1 + 0.01 * acct.notional };
+    }
+    row.curve = AN.compactCurve(curve.all);   // the all-time PnL line for the account's link preview card, ending at its PnL
     if (copyCtx) {
       // fills and the price drift after them only for accounts with a track record worth copying (the candle cache is shared)
       let decays = null;
@@ -628,25 +458,26 @@
         if ((soft.includes('fills') || soft.includes('candles')) && ctx && ctx.prevDrift && ctx.prevDrift.get(sid)) { const pd = ctx.prevDrift.get(sid); decays = { drift1: pd.drift1, drift5: pd.drift5, n: pd.n }; row.driftAt = pd.at; }
       }
       row.legs = ps.closed.filter((c) => c.vol / 2 >= AN.MIRROR.minUsd).map((c) => [c.p.productId, c.long ? 1 : 0, U.num(c.p.totalDecreaseQuantity), U.num(c.p.createdAt), U.num(c.p.updatedAt), c.net]);
-      row.copy = AN.buildCopyProfile({ positions, daily: dailyN, equity: acct.equity, createdAt: sa.createdAt, ref, depth: copyCtx.depth, decays });
+      const volOn = new Map(volDay.map((b) => [b.t, b.volume])), daily = rAll.map((r) => ({ t: r.t, pnl: r.pnl, equity: r.equity, volume: volOn.get(r.t) || 0 }));
+      row.copy = AN.buildCopyProfile({ positions, daily, equity: acct.equity, createdAt: sa.createdAt, ref, depth: copyCtx.depth, decays });
     }
     if (soft.length) row.soft = soft;
     return row;
   };
 
-  /** A leaderboard row whose PnL, volume and ROI are Meridian's (AN.buildLeaderboardRow); a row from an older build (a
-   *  published snapshot carries one over up to a week) has the site's net figures there instead. */
-  AN.isAppBasis = (r) => !!r && r.basis === 'app';
-  /** The tooltip of a leaderboard row's PnL for interval iv: the site's own figure beside Meridian's, or what an older
-   *  row's figure is. */
-  AN.sitePnlTitle = (r, iv) => {
-    const s = r && r.stats && r.stats[iv]; if (!s) return null;
-    const win = iv === 'all' ? '' : ', over a rolling window';
-    if (!AN.isAppBasis(r)) return `From an older build: the site's net figure (funding and mPerp position fees as charged, unrealized PnL net of what is owed${win}), not Meridian's`;
-    return s.sitePnl == null ? null : `Site's net figure incl. unsettled funding and mPerp position fees${win}: ` + U.fmtUsd(s.sitePnl, { sign: true }) + (s.siteRoi != null ? ' (ROI ' + U.fmtPct(s.siteRoi, { sign: true, dp: 1 }) + ')' : '');
+  /** The rows' own counts (row.own) against the exchange's: {n, pnl, closed, won}, each of the three {of (accounts compared),
+   *  off (those that differ), max (the largest difference: USD, positions, wins)}; null: nothing to compare. */
+  AN.controlOf = function (rows) {
+    const at = rows.filter((r) => r && r.own && r.stats && r.stats.all); if (!at.length) return null;
+    const compare = (own, theirs, near) => { const d = at.filter((r) => own(r) != null && theirs(r) != null).map((r) => { const x = Math.abs(own(r) - theirs(r)); return x > near(r) ? x : 0; }); return { of: d.length, off: d.filter((x) => x > 0).length, max: Math.round(Math.max(0, ...d) * 100) / 100 }; };
+    return { n: at.length, pnl: compare((r) => r.own.pnl, (r) => r.stats.all.pnl, (r) => r.own.near), closed: compare((r) => r.own.closed, (r) => r.stats.all.closed, () => 0), won: compare((r) => (r.own.closed == null ? null : r.own.won), (r) => (r.stats.all.closed == null ? null : Math.round(r.stats.all.closed * U.num(r.stats.all.winRate) / 100)), () => 0) };
   };
-  /** The tooltip of an older row's volume or ROI (headers describe Meridian's figures; such a row holds the site's). */
-  AN.siteRowNote = (r, iv) => (AN.isAppBasis(r) ? null : `From an older build: the site's figure${iv === 'all' ? '' : ' over a rolling window'}, not Meridian's`);
+  /** What a tooltip says about the origin of a leaderboard row's figures, for every row that is not the exchange's own as of
+   *  its build (a published snapshot carries a row over for up to a week); null: there is nothing to say. */
+  AN.rowNote = (r) => (!r || r.basis === 'net' ? null : r.basis === 'own' ? 'The exchange gave no figures for this account when the snapshot was built: the site worked them out from its history, by the same definition'
+    : 'From an older build, by the rules of then: mPerp position fees left out of the PnL, and its 7 and 30 days counted in whole UTC days');
+  /** The tooltip of its PnL: what is owed on the open positions and not in it yet, or where the figure comes from. */
+  AN.pnlTitle = (r) => AN.rowNote(r) || (r && Math.abs(U.num(r.owed)) >= 0.01 ? `Not in it yet: ${U.fmtUsd(-r.owed, { sign: true })} of funding and position fees charged to the open positions, which count when they settle` : null);
 
   /** A leaderboard row that never traded: no volume and no positions. The exchange's fee-collector subaccount is one —
    *  its "PnL" is fees received — so lists of traders leave these out and the leaderboard labels them. */
@@ -839,7 +670,7 @@
     // ÷ the equity the account traded with: the median of balance + uPnL over its active days. The equity now can be what
     // is left after a withdrawal, which made typical sizes read as 1,000× and more; now's stands in without an active day.
     // Above the exchange's highest leverage (1 ÷ the lowest initial margin) it is no measurement: null
-    const eqActive = daily.filter((b) => b.volume > 0 && b.hasBalance).map((b) => U.num(b.balance) + U.num(b.upnl)).filter((x) => x > 0);
+    const eqActive = daily.filter((b) => b.volume > 0).map((b) => b.equity).filter((x) => x > 0);
     const eqRef = eqActive.length ? median(eqActive) : equity;
     const levMax = ref && ref.products ? Math.max(0, ...ref.products.map((p) => (U.num(p.openMarketInitialMargin) > 0 ? 1 / U.num(p.openMarketInitialMargin) : 0))) || 100 : 100;
     const lev = out.notMed && eqRef > 0 ? Math.round((out.notMed / eqRef) * 100) / 100 : null;
@@ -879,9 +710,9 @@
     const wins = closed.filter((c) => c.net > 0); const winSum = U.sum(wins, (c) => c.net);
     out.top = wins.length ? r1((Math.max(...wins.map((c) => c.net)) / winSum) * 100) : null;                             // largest win as % of all wins
     // consistency: profitable weeks among active weeks (flow-adjusted daily gains)
-    const weeks = {}; let prevUp = null;
+    const weeks = {};
     // weeks from Monday 00:00 UTC (the epoch was a Thursday), as js/predict/analytics.js weekKey
-    for (const b of daily) { const gain = b.pnl + (prevUp == null ? 0 : b.upnl - prevUp); prevUp = b.upnl; const k = Math.floor((b.t - 4 * U.DAY) / (7 * U.DAY)); const w = weeks[k] || (weeks[k] = { gain: 0, active: false }); w.gain += gain; if (b.volume > 0 || Math.abs(gain) > 0.005) w.active = true; }
+    for (const b of daily) { const k = Math.floor((b.t - 4 * U.DAY) / (7 * U.DAY)); const w = weeks[k] || (weeks[k] = { gain: 0, active: false }); w.gain += b.pnl; if (b.volume > 0 || Math.abs(b.pnl) > 0.005) w.active = true; }
     const active = Object.values(weeks).filter((w) => w.active);
     out.weeksActive = active.length; out.weeksPos = active.filter((w) => w.gain > 0).length;
     // activity
@@ -1011,13 +842,11 @@
     const parts = [];
     const daysSince = c.lastAt ? (U.now() - c.lastAt) / U.DAY : null;
     const add = (pillar, key, label, v, w, note) => { parts.push({ pillar, key, label, v: v == null ? null : cl(v, 0, 1), w, note }); };
-    // results, on the all-time PnL the pages show beside the score: Meridian's (row.basis 'app'), or the site's net figure
-    // on a row built before; drawdown and consistency stay on the site's net PnL
-    const basisTxt = AN.isAppBasis(row) ? ' (as Meridian\'s app)' : ' (the site\'s net figure)';
-    add('results', 'profit', 'Profit', s.pnl > 0 ? cl(Math.log10(s.pnl) / Math.log10(K.fullPnl), 0, 1) : 0, 0.6, s.pnl > 0 ? `all-time PnL ${U.fmtUsd(s.pnl, { sign: true, dp: 0 })}${basisTxt} (${U.fmtUsd(K.fullPnl, { dp: 0 })}+ for full marks)` : 'not profitable so far' + basisTxt);
+    // results, on the all-time PnL the pages show beside the score (net: the exchange's own figure)
+    add('results', 'profit', 'Profit', s.pnl > 0 ? cl(Math.log10(s.pnl) / Math.log10(K.fullPnl), 0, 1) : 0, 0.6, s.pnl > 0 ? `all-time PnL ${U.fmtUsd(s.pnl, { sign: true, dp: 0 })} (${U.fmtUsd(K.fullPnl, { dp: 0 })}+ for full marks)` : 'not profitable so far');
     add('results', 'roi', 'Return on deposits', s.roi == null ? null : cl(s.roi / K.fullRoi, 0, 1), 0.4, s.roi == null ? 'no deposits on record' : `ROI ${U.fmtPct(s.roi, { dp: 0 })} (${K.fullRoi}%+ for full marks)`);
     // risk
-    add('risk', 'dd', 'Drawdown', s.ddPct == null ? null : cl(1 - s.ddPct / 60, 0, 1), 0.35, s.ddPct == null ? 'no drawdown on record' : `max drawdown ${U.fmtDd(s.ddPct)} (on the site's net PnL)`);
+    add('risk', 'dd', 'Drawdown', s.ddPct == null ? null : cl(1 - s.ddPct / 60, 0, 1), 0.35, s.ddPct == null ? 'no drawdown on record' : `max drawdown ${U.fmtDd(s.ddPct)} (of the trading return, at hourly closes)`);
     add('risk', 'liq', 'Liquidations', cl(1 - (c.liq / Math.max(c.closed, 1)) * 4, 0, 1), 0.25, c.liq ? `${c.liq} liquidated of ${c.closed}` : 'never liquidated');
     add('risk', 'steady', 'Consistency', c.weeksActive >= 2 ? c.weeksPos / c.weeksActive : null, 0.25, c.weeksActive >= 2 ? `${c.weeksPos} of ${c.weeksActive} active weeks profitable (weeks start Monday 00:00 UTC)` : 'fewer than 2 active weeks');
     add('risk', 'conc', 'Concentration', c.top == null ? null : cl(1 - (c.top - 30) / 70, 0, 1), 0.15, c.top == null ? 'no winning position yet' : `largest win is ${U.fmtPct(c.top, { dp: 0 })} of all wins`);
@@ -1321,12 +1150,5 @@
       }
     }
     return { matched, differ };
-  };
-
-  /** Interval start timestamp for an interval key. */
-  AN.startFor = (interval, accountCreatedAt) => {
-    const len = AN.INTERVALS[interval];
-    if (len === Infinity) return Math.max(0, Math.floor((accountCreatedAt || 1787900000000) / U.DAY) * U.DAY);
-    return U.now() - len;
   };
 })();

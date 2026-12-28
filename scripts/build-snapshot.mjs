@@ -1666,8 +1666,6 @@ export const PERPS_FIELDS = {
   [A.ARCHIVE + '/v1/subaccount/balance']: { what: 'daily ledger', any: ['tokenId'], num: ['time', 'balance', 'realizedPnl', 'realizedFunding', 'tradingFee', 'deposit', 'withdrawal'] },
   [A.ARCHIVE + '/v1/subaccount/volume']: { what: 'volume history', any: [], num: ['time', 'volumeUsd'] },
   [A.ARCHIVE + '/v1/subaccount/unrealized-pnl']: { what: 'unrealized PnL history', any: [], num: ['time', 'unrealizedPnl'] },
-  [A.ARCHIVE + '/v1/subaccount/funding']: { what: 'funding charges', any: ['positionId'], num: ['time', 'fundingCharge'] },
-  [A.ARCHIVE + '/v1/subaccount/position-fee']: { what: 'position-fee charges', any: ['positionId'], num: ['time', 'positionFeeCharge'] },
 };
 /** The needed fields that a row of the exchange's answer lacks */
 export const lacking = (path, row) => { const f = PERPS_FIELDS[path]; return f ? f.any.filter((k) => row[k] == null || row[k] === '').concat(f.num.filter((k) => U.known(row[k]) == null)) : []; };
@@ -1732,7 +1730,7 @@ async function buildPerps() {
   let pricesAt = Date.now(), pricesP = Promise.resolve(prices);
   const livePrices = () => { if (Date.now() - pricesAt > 60000) { pricesAt = Date.now(); const was = pricesP; pricesP = A.marketPrices(ref.active.map((p) => p.id), ctx).catch(() => was); } return pricesP; };
   // An account that holds nothing, has not traded for 30 days and still has the balance, equity and total volume of its last row gets
-  // that row again after three small reads instead of 33: its figures cannot have changed (28 Dec 2026: the same in 286 of 286 such
+  // that row again after three small reads instead of a dozen: its figures cannot have changed (28 Dec 2026: the same in 286 of 286 such
   // rows half an hour later; the 287th had a new balance and is read in full). Once every UTC day each is read in full (row.fullAt):
   // a day more in its all-time Sharpe, and anything the three reads would not show. Its copy costs stay those of that build: with no
   // trade for 30 days it is never offered as Copyable (AN.copyScore)
@@ -1740,7 +1738,7 @@ async function buildPerps() {
   const dayNow = Math.floor(Date.now() / U.DAY); let quietN = 0;
   const quietRow = async (sa, signal) => {
     const was = lastRow.get(sa.id), s30 = was && was.stats && was.stats['30d'];
-    if (!s30 || was.carried || was.soft || was.inactive || was.openCount || s30.volume !== 0 || s30.siteVolume !== 0 || Math.floor((was.fullAt || 0) / U.DAY) !== dayNow) return null;
+    if (!s30 || was.basis !== 'net' || was.carried || was.soft || was.inactive || was.openCount || s30.volume !== 0 || Math.floor((was.fullAt || 0) / U.DAY) !== dayNow) return null;
     const o = { signal }, [balances, open, vol] = await Promise.all([A.balances(sa.id, o), A.openPositions(sa.id, o), A.totalVolume(sa.id, o)]);
     if (open.length || vol !== was.volumeAll) return null;
     const acct = AN.accountState({ balances, positions: [], ref, prices: await livePrices() });
@@ -1754,22 +1752,18 @@ async function buildPerps() {
     try { return (await quietRow(sa, c.signal)) || Object.assign(await AN.buildLeaderboardRow(sa, ref, await livePrices(), Object.assign({}, ctx, { signal: c.signal })), { fullAt: Date.now() }); } catch (e) { c.abort(); throw e; }
     finally { stop.signal.removeEventListener('abort', onStop); }
   };
-  // each account's funding charges as read before: what is over 6 hours old does not change, so only the newer windows
-  // are read (A.fundingCharges). data/cache/perps-funding.json, which the deploy keeps between runs (actions/cache)
-  const fundFile = path.join(root, 'data', 'cache', 'perps-funding.json');
-  const fund = (() => { try { const j = JSON.parse(fs.readFileSync(fundFile, 'utf8')); return j && j.v === 1 && j.a ? j : null; } catch (_) { return null; } })() || { v: 1, a: {} };
-  const fundAt = Object.keys(fund.a).length;
-  ctx.fundingCache = { get: (sid) => fund.a[sid] || null, set: (sid, e) => { fund.a[sid] = e; } };
-  fund.pf = fund.pf && typeof fund.pf === 'object' ? fund.pf : {};   // the position fees as read before (A.positionFeeCharges), in the same file
-  fund.off = fund.off && typeof fund.off === 'object' ? fund.off : {};   // what the largest old winners gained off the market, by position (closed: never read again)
-  ctx.offMarket = { has: (id) => fund.off[id] != null, get: (id) => fund.off[id], set: (id, v) => { fund.off[id] = Math.round(v * 100) / 100; } };
-  ctx.positionFeeCache = { get: (sid) => fund.pf[sid] || null, set: (sid, e) => { fund.pf[sid] = e; } };
+  // what one build keeps for the next: data/cache/perps-funding.json, which the deploy keeps between runs (actions/cache; its
+  // name is from when it held every account's funding charges)
+  const keptFile = path.join(root, 'data', 'cache', 'perps-funding.json');
+  const kept = (() => { try { const j = JSON.parse(fs.readFileSync(keptFile, 'utf8')); return j && typeof j === 'object' ? j : {}; } catch (_) { return {}; } })();
+  delete kept.a; delete kept.pf; kept.v = 1;   // (the charges: no figure here is made of them any more)
+  kept.off = kept.off && typeof kept.off === 'object' ? kept.off : {};   // what the largest old winners gained off the market, by position (closed: never read again)
+  ctx.offMarket = { has: (id) => kept.off[id] != null, get: (id) => kept.off[id], set: (id, v) => { kept.off[id] = Math.round(v * 100) / 100; } };
+  ctx.control = true;   // each account's figures are also counted by the site itself (AN.controlOf)
 
   // A time budget (--budget seconds, default 9 minutes: the Action's job has 15 and still has to deploy): four accounts are
   // built at a time and one takes two to three seconds from a PC (the Action's runner is about twice as fast), an active one
-  // with fills and candles more, and an older one more again, since its funding charges are read three days at a time, one
-  // request after another (five to seven seconds at four to five weeks old). So past several hundred accounts the build
-  // would outlast the job. Accounts not reached keep their earlier row (mergeRows) and the snapshot is marked partial
+  // with fills and candles more. So past a good thousand accounts the build would outlast the job. Accounts not reached keep their earlier row (mergeRows) and the snapshot is marked partial
   // rather than the whole deploy failing.
   const budgetMs = (args.includes('--budget') ? Number(args[args.indexOf('--budget') + 1]) : 540) * 1000;
   let skipped = 0;
@@ -1801,7 +1795,7 @@ async function buildPerps() {
     const last = await U.pLimit(left.map((i) => async () => (Date.now() - started > budgetMs ? null : buildRow(subs[i]))), 1);
     last.forEach((r, j) => { const sa = subs[left[j]]; if (r.ok && r.value) built.set(sa.id, r.value); else { lastErr.set(left[j], why(r)); console.warn(`row failed a third time ${sa.id}: ${r.ok ? 'time budget reached' : r.error && r.error.message}`); } });
   }
-  // rows built with a part read in vain (row.soft: volume, funding, position fees; fills or candles without an earlier
+  // rows built with a part read in vain (row.soft: volume, the exchange's own figures; fills or candles without an earlier
   // drift to stand in) are built once more while the budget lasts, and the fuller row kept
   const softIx = subs.map((sa, i) => i).filter((i) => needsRebuild(built.get(subs[i].id)));
   if (softIx.length && Date.now() - started + 10000 < budgetMs) {
@@ -1811,6 +1805,11 @@ async function buildPerps() {
   // positions held the other way round by another account in the same minutes (AN.mirrorShare), over the rows built now
   { const share = AN.mirrorShare(new Map(Array.from(built).filter(([, r]) => r.legs && !AN.known(r)).map(([id, r]) => [id, r.legs])));
     for (const [id, r] of built) { if (r.copy && share.get(id) > 0) r.copy.mirror = Math.round(share.get(id) * 100) / 100; delete r.legs; } }
+  // the exchange's figures against the site's own count of each account
+  const control = AN.controlOf(Array.from(built.values())); for (const r of built.values()) delete r.own;
+  if (control) console.log(`  counted by the site too: net PnL differs in ${control.pnl.off} of ${control.pnl.of} accounts (at most $${control.pnl.max}), closed positions in ${control.closed.off} of ${control.closed.of} (${control.closed.max}), wins in ${control.won.off} (${control.won.max})`);
+  if (control && control.pnl.off * 20 > control.pnl.of) console.warn('::warning::the exchange\'s net PnL differs from its own ledger in more than one account of twenty');
+  const ownN = Array.from(built.values()).filter((r) => r.basis === 'own').length; if (ownN * 4 > built.size) console.warn(`::warning::the exchange gave no performance figures for ${ownN} of ${built.size} accounts: the site worked them out itself`);
   // the record since the site first called an account Copyable: kept whatever becomes of it, so the list can show how its
   // own label has done (AN.labelRecord)
   AN.keepSince(Array.from(built.values()), prevs, Date.now());
@@ -1821,18 +1820,13 @@ async function buildPerps() {
   const { carried, missing } = merged, rows = merged.rows.filter((r) => !(r && U.isExcluded(r.account)));   // left-out wallets (U.EXCLUDED)
   // partial: not every account was built by this run (carried: rows from an earlier snapshot; missing: accounts without a row)
   const softN = rows.filter((r) => r && !r.carried && r.soft).length;   // built with a part read in vain (row.soft)
-  const out = { builtAt: Date.now(), rows, partial: failed > 0 || skipped > 0, soft: softN, source: process.env.GITHUB_ACTIONS ? 'github-actions' : 'local', accounts: subs.length, failed, failReasons, skipped, retried: failedAt.length, carried, missing, budgetS: budgetMs / 1000, durationMs: Date.now() - started };
+  const out = { builtAt: Date.now(), rows, partial: failed > 0 || skipped > 0, soft: softN, control: control || undefined, source: process.env.GITHUB_ACTIONS ? 'github-actions' : 'local', accounts: subs.length, failed, failReasons, skipped, retried: failedAt.length, carried, missing, budgetS: budgetMs / 1000, durationMs: Date.now() - started };
   if (ctx.copy.missing.length) out.booksMissing = ctx.copy.missing;
   const fullAt = fullAtOf(out, prevs); if (fullAt) out.fullAt = fullAt;
   // a build that would replace the published snapshot with an empty or cut-short list writes nothing: the step fails,
   // and the deploy sends the published one out again (scripts/keep-live.mjs)
   const refused = !built.size ? 'no account was built' : publishProblem(out, prevs);
-  // the funding and position fees kept for the next build: for the accounts that still exist, unless this run's list is
-  // refused (a cut-short list must not drop the others' entries, which the next build would then read again from scratch)
-  try {
-    if (!refused) { const live = new Set(subs.map((s) => s.id)); for (const m of [fund.a, fund.pf]) for (const sid of Object.keys(m)) if (!live.has(sid)) delete m[sid]; }
-    clearTimeout(endT); writeAtomic(fundFile, JSON.stringify(fund)); console.log(`  funding charges kept for ${Object.keys(fund.a).length} accounts (${fundAt} before this build), position fees for ${Object.keys(fund.pf).length}`);
-  } catch (e) { console.warn('funding cache not saved:', e.message); }
+  clearTimeout(endT); try { writeAtomic(keptFile, JSON.stringify(kept)); } catch (e) { console.warn('the build\'s cache was not saved:', e.message); }
   // nothing built this run: no file, so keep-live sends the published one out with its own build time (written, it said
   // "built now" over rows all carried, and the pages' stale notes stayed quiet for up to a week)
   if (!built.size) { console.error(`leaderboard.json not written: no account was built this run (${failed} failed${skipped ? ', ' + skipped + ' not reached' : ''})`); process.exit(1); }

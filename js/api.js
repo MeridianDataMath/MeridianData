@@ -68,7 +68,7 @@
     [A.BASE + '/v1/order/fill']: 'productId side price filled feeUsd createdAt', [A.BASE + '/v1/token/transfer']: 'type amount fee createdAt',
     [A.BASE + '/v1/points/summary']: 'season totalPoints referralPoints',
     [A.ARCHIVE + '/v1/subaccount/balance']: 'time tokenId balance realizedPnl realizedFunding tradingFee deposit withdrawal', [A.ARCHIVE + '/v1/subaccount/volume']: 'time volumeUsd',
-    [A.ARCHIVE + '/v1/subaccount/unrealized-pnl']: 'time unrealizedPnl', [A.ARCHIVE + '/v1/subaccount/funding']: 'time positionId fundingCharge', [A.ARCHIVE + '/v1/subaccount/position-fee']: 'time positionId positionFeeCharge',
+    [A.ARCHIVE + '/v1/subaccount/unrealized-pnl']: 'time unrealizedPnl', [A.ARCHIVE + '/v1/subaccount/performance-history']: 'time equityUsd depositsUsd withdrawalsUsd pnlUsd', [A.ARCHIVE + '/v1/subaccount/funding']: 'time positionId fundingCharge', [A.ARCHIVE + '/v1/subaccount/position-fee']: 'time positionId positionFeeCharge',
   };
   /** ... and at least one of them has those fields (null is an answer; a row or two without one is the exchange's affair).
    *  The snapshot build (A.NO_TTL) gets the rows as they are: it judges each of them, and can name what is missing */
@@ -305,15 +305,33 @@
     month1: { ms: 30 * U.DAY, max: Infinity },
   };
   A.totalVolume = (sid, o) => A.get(A.ARCHIVE + '/v1/subaccount/total-volume' + qs({ subaccountId: sid }), { ttl: (o && o.ttl) || 0, signal: o && o.signal, want: (r) => r.volumeUsd != null }).then((r) => U.num(r.volumeUsd));
-  /** Whether any span [from, to] (to null: still open) touches the window a..b; no spans: every window is read */
-  const heldIn = (spans, a, b) => !spans || spans.some((s) => s[0] <= b && (s[1] == null || s[1] >= a));
+  // ---- the exchange's own account figures: what its app's Trade Stats shows since 24 December 2026
+  const PERIODS = { '24h': '24h', '7D': '7d', '30D': '30d', all: 'all' };
+  /** {at (the answer's moment: the figures are live), equity, '24h', '7d', '30d', all}, each period {from, opening (equity
+   *  then), deposits, withdrawals, pnl (net: equity now − then − deposits + withdrawals), twr (time-weighted return, %), dd (the
+   *  largest fall of that return at hourly closes, %), closed, winRate (%)}; equity is balance + unrealized PnL at the oracle
+   *  price, before the funding and position fees not settled yet. twr, dd and winRate are null where there is none. Null: the
+   *  exchange has not worked them out (503) or does not know the account (404) */
+  A.performance = (sid, o) => A.get(A.ARCHIVE + '/v1/subaccount/performance' + qs({ subaccountId: sid }), { ttl: (o && o.ttl) || 0, signal: o && o.signal, want: (b) => Array.isArray(b.periods) && Object.keys(PERIODS).every((k) => b.periods.some((p) => p && p.period === k && U.known(p.pnlUsd) != null && U.known(p.openingEquityUsd) != null)) })
+    .then((b) => {
+      const pct = (x) => { const n = U.known(x); return n == null ? null : n * 100; }, out = { at: U.num(b.asOf) || U.now(), equity: U.known(b.equityUsd) };
+      for (const p of b.periods) if (PERIODS[p.period]) out[PERIODS[p.period]] = { from: U.num(p.startTime), opening: U.num(p.openingEquityUsd), deposits: U.num(p.depositsUsd), withdrawals: U.num(p.withdrawalsUsd), pnl: U.num(p.pnlUsd), twr: pct(p.timeWeightedReturn), dd: pct(p.maxDrawdown), closed: U.known(p.closedPositions), winRate: pct(p.winRate) };
+      return out;
+    }, (e) => { if (e && (e.status === 503 || e.status === 404)) return null; throw e; });
+  /** The same figures over time, a row per bucket since `start`, oldest first: {t (its start), equity (at its end), deposit,
+   *  withdrawal, pnl (net, made in it)}. The archive's P&L runs on from the first bucket of each request; as what each bucket
+   *  made by itself, the rows of several requests join without a seam. The bucket in progress follows within minutes */
+  A.performanceHistory = (sid, o) => A.history('performance-history', sid, Object.assign({}, o, { own: (rows) => {
+    if (rows.some((r) => U.known(r.pnlUsd) == null || U.known(r.equityUsd) == null)) throw unread(200, A.ARCHIVE + '/v1/subaccount/performance-history');   // (a renamed field must not read as $0)
+    let was = 0; return rows.map((r) => { const pnl = U.num(r.pnlUsd) - was; was += pnl; return { time: r.time, equity: U.num(r.equityUsd), deposit: U.num(r.depositsUsd), withdrawal: U.num(r.withdrawalsUsd), pnl }; }); } }))
+    .then((rows) => rows.map((r) => ({ t: U.num(r.time), equity: r.equity, deposit: r.deposit, withdrawal: r.withdrawal, pnl: r.pnl })));
   /** Hourly funding charges on a subaccount's positions since `start` (archive; fundingCharge: + = paid). The archive serves
    *  1 hour to 3 days per request (it rejects less or more) and floors startTime to the hour, so the windows are 71 hours
    *  each on one grid, back from the grid edge after now, a few at a time; the newest starts 2 hours back at the latest,
    *  and a row two windows share is kept once. Hour-aligned, the same windows within the hour hit the request cache. Null
    *  when a window holds more rows than are read (40 pages): netting against part of the charges would misdate every
    *  earlier bucket, so callers fall back to the settled funding. o.end bounds the windows (charges
-   *  before it only; now when left out); o.onProgress(done, total) counts the windows. o.cache (the snapshot build's:
+   *  before it only; now when left out); o.onProgress(done, total) counts the windows. o.cache (the account page's:
    *  {get(sid), set(sid, entry)}) keeps what was read: charges more than 6 hours old do not change, so only the windows
    *  after the kept ones are read and the kept ones come back as {time, fundingCharge}. */
   A.fundingCharges = async function (sid, start, o) {
@@ -324,7 +342,7 @@
     const cache = end == null && o && o.cache ? o.cache : null;
     const kept0 = cache ? cache.get(sid) : null, kept = kept0 && kept0.from <= start && kept0.until > start && Array.isArray(kept0.rows) ? kept0 : null;
     const readFrom = kept ? kept.until : start;
-    const ends = []; for (let e = top; e > readFrom; e -= W) if (heldIn(o && o.spans, e - W, e)) ends.push(e);
+    const ends = []; for (let e = top; e > readFrom; e -= W) ends.push(e);
     // a window reaching the archive's clock sends no endTime, so the archive ends it there (it rejects an endTime past that).
     // It also rejects a span under an hour, and the newest window starts at the last grid edge: in the hour after an edge
     // (one in every 71) every read failed (10-26). So that window starts 2 hours back at the latest (an hour, and room for
@@ -343,42 +361,39 @@
   /** mPerp position-fee charges on a subaccount's positions since `start` (archive; positionFeeCharge: + = paid; a row per
    *  position and charge, at most every 15 minutes), read as A.fundingCharges reads funding. The archive aggregates them in
    *  5-minute buckets and serves at most 5 hours per request, so the windows are 5 hours each, back from the next whole
-   *  hour, six at a time (a month is about 150 requests: callers ask only from where a fee can matter, AN.positionFeeFrom).
+   *  hour, six at a time (a month is about 150 requests: only the Tax center asks, for the days it needs).
    *  Both ends of a window are inclusive, so the 5-minute bucket two windows share comes back in both: kept once. Null
    *  when a window holds more rows than are read (10 pages, 2,000 rows: a 5-hour window has 20 charges per position);
-   *  o.end, o.onProgress as for A.fundingCharges. o.cache (the snapshot build's, as for funding): what is over 6 hours old
-   *  is kept, one sum per charge time, and only the newer windows are read (every run read a month again: some 4,000
-   *  requests a build). */
+   *  o.end, o.onProgress as for A.fundingCharges. */
   A.positionFeeCharges = async function (sid, start, o) {
     await U.clockSoon; const now = U.now(), end = o && o.end != null ? Math.min(U.num(o.end), now) : null;
     const W = 5 * U.HOUR; let top = Math.ceil((end != null ? end : now) / U.HOUR) * U.HOUR; if (top <= now && top >= now - 2 * 60000) top += U.HOUR;   // (the open window's span stays under 5 hours)
-    const cache = end == null && o && o.cache ? o.cache : null;
-    const kept0 = cache ? cache.get(sid) : null, kept = kept0 && kept0.from <= start && kept0.until > start && Array.isArray(kept0.rows) ? kept0 : null;
-    const readFrom = kept ? kept.until : start;
-    const ends = []; for (let e = top; e > readFrom; e -= W) if (heldIn(o && o.spans, e - W, e)) ends.push(e);
+    const ends = []; for (let e = top; e > start; e -= W) ends.push(e);
     // the window reaching the archive's clock sends no endTime (it rejects one past its clock); its span is then under 5 hours
     const res = await U.pLimit(ends.map((e) => () => A.page(A.ARCHIVE, '/v1/subaccount/position-fee', { subaccountId: sid, startTime: e - W, endTime: e >= now - 2 * 60000 ? null : e, order: 'asc' }, { maxPages: 10, ttl: (o && o.ttl) || 0, signal: o && o.signal })), 6, o && o.onProgress);
     const bad = res.find((r) => !r.ok); if (bad) throw bad.error;
     const parts = res.map((r) => r.value);
     if (parts.some((p) => !p || p.truncated)) return null;
-    const seen = new Set(); const rows = kept ? kept.rows.filter((x) => x[0] >= start).map((x) => ({ time: x[0], positionFeeCharge: x[1] })) : [];
-    for (const part of parts) for (const c of part) { const k = c.positionId + '|' + c.time; if (!seen.has(k) && (end == null || U.num(c.time) < end) && (!kept || U.num(c.time) >= readFrom)) { seen.add(k); rows.push(c); } }
-    rows.sort((a, b) => U.num(a.time) - U.num(b.time));
-    if (cache) { const until = Math.floor((now - 6 * U.HOUR) / U.HOUR) * U.HOUR; const by = new Map(); for (const c of rows) { const t = U.num(c.time); if (t < until) by.set(t, (by.get(t) || 0) + U.num(c.positionFeeCharge)); } cache.set(sid, { from: kept ? kept.from : start, until, rows: Array.from(by.entries()).sort((a, b) => a[0] - b[0]) }); }
-    return rows;
+    const seen = new Set(), rows = [];
+    for (const part of parts) for (const c of part) { const k = c.positionId + '|' + c.time; if (!seen.has(k) && (end == null || U.num(c.time) < end)) { seen.add(k); rows.push(c); } }
+    return rows.sort((a, b) => U.num(a.time) - U.num(b.time));
   };
   /**
-   * History rows for kind in {balance, unrealized-pnl, volume}, automatically chunked to the
-   * resolution's max range and paginated. Returns rows sorted ascending by time.
+   * History rows for kind in {balance, unrealized-pnl, volume, performance-history}, automatically chunked to the
+   * resolution's max range and paginated. Returns rows sorted ascending by time. onChunk(n, total): after each of the
+   * requests a long range takes (one per resolution's maximum span); own(rows): what to make of each request's rows.
    */
-  /** onChunk(n, total): after each of the requests a long range takes (one per resolution's maximum span) */
-  A.history = async function (kind, sid, { start, end, resolution, signal, ttl, onChunk }) {
+  A.history = async function (kind, sid, { start, end, resolution, signal, ttl, onChunk, own }) {
     const res = A.RES[resolution]; if (!res) throw new Error('bad resolution ' + resolution);
     await U.clockSoon; end = end || U.now();
-    start = Math.floor(start / res.ms) * res.ms;
     const rows = [];
-    let s = start;
     const chunk = Math.min(res.max, 400 * U.DAY) - 1000;
+    // from the start of its bucket, which makes the address the same for the bucket's whole length (the request cache). The
+    // archive answers with the whole bucket either way, so a range that only fits one request without that keeps its own
+    // start, to the minute: seven days of 2-hour buckets took two
+    const whole = Math.floor(start / res.ms) * res.ms, minute = Math.ceil(start / 60000) * 60000;
+    start = end - whole > chunk && end - minute < chunk - 30000 ? minute : whole;
+    let s = start;
     const seen = new Set();
     const chunks = Math.max(1, Math.ceil((end - start) / chunk)); let n = 0;
     while (s < end) {
@@ -389,7 +404,7 @@
       if (e < end && end - e < 2 * res.ms) e = end - 2 * res.ms;
       // the archive rejects an endTime later than its own clock; when the chunk ends "now", let the server default it
       const endParam = e >= U.now() - 2 * 60000 ? null : e;
-      const part = await A.page(A.ARCHIVE, '/v1/subaccount/' + kind, { subaccountId: sid, startTime: s, endTime: endParam, resolution, order: 'asc' }, { maxPages: 40, ttl: ttl || 0, signal });
+      const part = await A.page(A.ARCHIVE, '/v1/subaccount/' + kind, { subaccountId: sid, startTime: s, endTime: endParam, resolution, order: 'asc' }, { maxPages: 40, ttl: ttl || 0, signal }).then((r) => (own ? own(r) : r));
       // chunks (and the server's clamping to bucket boundaries) can repeat the boundary bucket → dedupe
       for (const r of part) { const k = r.time + '|' + (r.tokenId || ''); if (seen.has(k)) continue; seen.add(k); rows.push(r); }
       s = e;

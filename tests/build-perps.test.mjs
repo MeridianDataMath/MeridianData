@@ -14,25 +14,44 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), U
 const product = (o) => ({ id: 'p1', ticker: 'BTCUSD', displayTicker: 'BTC-USD', status: 'ACTIVE', marginMode: 'CROSS', baseTokenName: 'BTC', quoteTokenAddress: USD, takerFee: '0.0003', maxLeverage: 50, openMarketInitialMargin: '0.02', maintenanceMargin: '0.01', ...o });
 const balance = (o) => ({ tokenAddress: USD, tokenName: 'USD', amount: '1000', available: '900', totalUsed: '100', ...o });
 const position = (o) => ({ id: 'x', productId: 'p1', side: 0, size: '0.5', cost: '25000', realizedPnl: '10', unrealizedPnl: '50', feesAccruedUsd: '1', fundingUsd: '0', fundingAccruedUsd: '0', positionFeeUsd: '0', positionFeeAccruedUsd: '0', totalIncreaseNotional: '25000', totalIncreaseQuantity: '0.5', totalDecreaseNotional: '0', totalDecreaseQuantity: '0', createdAt: T, updatedAt: T, isLiquidated: false, wasDeleveraged: false, ...o });
-/** The build against eight accounts with these rows each: { r: the process, rows: the leaderboard's, null when none was written } */
-async function build(world) {
+// the exchange's own figures of such an account, which paid in 1,000 and has 50 of open PnL
+const performance = { asOf: Date.now(), equityUsd: '1050', periods: ['24h', '7D', '30D', 'all'].map((period) => ({ period, startTime: T, openingEquityUsd: '0', depositsUsd: '1000', withdrawalsUsd: '0', pnlUsd: '50', timeWeightedReturn: '0.05', maxDrawdown: '0.01', closedPositions: 0, winRate: null })) };
+/** The build against eight accounts with these rows each, `before` the leaderboard published before it: { r: the process, file and
+ *  rows: the leaderboard, null when none was written, asked: how often each address was read } */
+async function build(world, before) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-perps-')), at = (f) => path.join(dir, f);
   fs.cpSync(path.join(root, 'js'), at('js'), { recursive: true }); fs.mkdirSync(at('scripts')); fs.copyFileSync(path.join(root, 'scripts/build-snapshot.mjs'), at('scripts/build-snapshot.mjs'));
   const answers = { '/v1/product': [product()], '/v1/token': [{ id: 't1', address: USD, name: 'USD' }], '/v1/product/market-price': [{ productId: 'p1', oraclePrice: '50100', bestBidPrice: '50099', bestAskPrice: '50101' }],
-    '/v1/subaccount/all': Array.from({ length: 8 }, (_, i) => ({ id: 's' + i, account: '0x' + String(i).repeat(40), createdAt: T })), '/v1/subaccount/balance': [balance()], '/v1/position': [position()], ...world };
+    '/v1/subaccount/all': Array.from({ length: 8 }, (_, i) => ({ id: 's' + i, account: '0x' + String(i).repeat(40), createdAt: T })), '/v1/subaccount/balance': [balance()], '/v1/position': [position()], ...Object.fromEntries(Object.entries(world).filter(([k]) => k.startsWith('/'))) };
   // the archive answers at some of the same addresses with rows of its own (an account's balance over time)
-  const archive = { '/v1/subaccount/balance': [{ time: T, tokenId: 't1', balance: '1000', deposit: '1000', withdrawal: '0', realizedPnl: '0', realizedFunding: '0', tradingFee: '0' }], '/v1/subaccount/unrealized-pnl': [{ time: T, tokenId: 't1', unrealizedPnl: '0' }] };
-  fs.writeFileSync(at('stub.mjs'), `const wait = globalThis.setTimeout, answers = ${JSON.stringify(answers)}, archive = ${JSON.stringify(archive)};
+  const { performance: figures = performance, traded = '900', ...rest } = world, archive = { '/v1/subaccount/performance': figures, '/v1/subaccount/performance-history': [{ time: T, equityUsd: '1050', depositsUsd: '1000', withdrawalsUsd: '0', pnlUsd: '50', timeWeightedReturn: '0' }], '/v1/subaccount/total-volume': { volumeUsd: traded }, '/v1/subaccount/balance': [{ time: T, tokenId: 't1', balance: '1000', deposit: '1000', withdrawal: '0', realizedPnl: '0', realizedFunding: '0', tradingFee: '0' }], '/v1/subaccount/unrealized-pnl': [{ time: T, tokenId: 't1', unrealizedPnl: '0' }] };
+  fs.writeFileSync(at('stub.mjs'), `import fs from 'node:fs'; const wait = globalThis.setTimeout, answers = ${JSON.stringify(answers)}, archive = ${JSON.stringify(archive)};
     globalThis.setTimeout = (f, ms, ...a) => wait(f, ms > 60000 ? ms : 0, ...a);   // (the build's own end stays)
-    globalThis.fetch = async (url) => { const u = new URL(url); if (!/meridian\\.xyz$/.test(u.host) || /thedatahub/.test(u.host)) return new Response('', { status: 404 }); return new Response(JSON.stringify({ data: (/^archive/.test(u.host) ? archive : answers)[u.pathname] || [] })); };`);
+    globalThis.fetch = async (url) => { const u = new URL(url); if (!/meridian\\.xyz$/.test(u.host) || /thedatahub/.test(u.host)) return new Response('', { status: 404 }); fs.appendFileSync('${at('asked.txt').replace(/\\/g, '/')}', u.host.split('.')[0] + u.pathname + '\\n'); const b = (/^archive/.test(u.host) ? archive : answers)[u.pathname]; if (b === 'down') return new Response('{"message":"not calculated yet"}', { status: 503 }); return new Response(JSON.stringify(b && !Array.isArray(b) ? b : { data: b || [] })); };`); if (before) { fs.mkdirSync(at('out')); fs.writeFileSync(at('out/leaderboard.json'), JSON.stringify(before)); }
   const r = await new Promise((done) => execFile(process.execPath, ['--import', pathToFileURL(at('stub.mjs')).href, at('scripts/build-snapshot.mjs'), '--perps', '--out', at('out')], { timeout: 60000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr })));
-  const file = at('out/leaderboard.json'), rows = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).rows : null;
-  fs.rmSync(dir, { recursive: true, force: true }); return { r, rows };
+  const at0 = at('out/leaderboard.json'), file = fs.existsSync(at0) ? JSON.parse(fs.readFileSync(at0, 'utf8')) : null, asked = {}; for (const x of fs.readFileSync(at('asked.txt'), 'utf8').split('\n')) asked[x] = (asked[x] || 0) + 1;
+  fs.rmSync(dir, { recursive: true, force: true }); return { r, file, rows: file && file.rows, asked };
 }
 
-test('with every field there the leaderboard is written, each account at its money', async () => {
-  const { r, rows } = await build({}); assert.equal(r.status, 0, r.stderr);
+test('with every field there the leaderboard is written, each account at its money and with the exchange\'s figures, which the build counts again', async () => {
+  const { r, rows, file, asked } = await build({}); assert.equal(r.status, 0, r.stderr);
   assert.equal(rows.length, 8); assert.ok(rows.every((x) => x.equity === 1050 && x.balance === 1000 && x.openCount === 1), 'equity: 1,000 of balance and 50 of open PnL');
+  assert.ok(rows.every((x) => x.basis === 'net' && !x.soft && !('own' in x) && ['24h', '7d', '30d', 'all'].every((iv) => x.stats[iv].pnl === 50 && x.stats[iv].roi === 5 && x.stats[iv].twr === 5 && x.stats[iv].ddPct === 1))); assert.deepEqual(file.control.pnl, { of: 8, off: 0, max: 0 }); assert.equal(file.soft, 0);
+  assert.equal(asked['archive/v1/subaccount/performance'], 8); assert.ok(!asked['archive/v1/subaccount/funding'] && !asked['archive/v1/subaccount/position-fee'], 'no charge is read'); assert.doesNotMatch(r.stderr, /::warning::/);
+});
+
+test('the exchange gives no figures of its own, or others than its ledger: the build goes on, and says so', async () => {
+  const other = JSON.parse(JSON.stringify(performance)); other.periods[3].pnlUsd = '950'; const [none, off] = await Promise.all([build({ performance: 'down' }), build({ performance: other })]);
+  assert.equal(none.r.status, 0, none.r.stderr); assert.ok(none.rows.every((x) => x.basis === 'own' && x.soft.join() === 'performance' && x.stats.all.pnl === 50 && x.stats.all.roi === 5), 'worked out from its history'); assert.equal(none.file.control, undefined); assert.equal(none.file.soft, 8); assert.match(none.r.stderr, /::warning::the exchange gave no performance figures for 8 of 8 accounts/);
+  assert.equal(off.r.status, 0, off.r.stderr); assert.equal(off.rows[0].stats.all.pnl, 950, 'the exchange\'s own figure is the one shown'); assert.deepEqual(off.file.control.pnl, { of: 8, off: 8, max: 900 }); assert.match(off.r.stderr, /::warning::the exchange's net PnL differs from its own ledger in more than one account of twenty/);
+});
+
+test('an account that holds nothing and has not traded for a month keeps its row after three small reads: unless something moved, a day passed, or the row is an older build\'s', async () => {
+  const idle = { '/v1/position': [] }, first = await build(idle), read = 'archive/v1/subaccount/performance'; assert.equal(first.r.status, 0, first.r.stderr); assert.equal(first.asked[read], 8); assert.ok(first.rows.every((x) => x.fullAt > T && x.stats['30d'].volume === 0));
+  const was = (change) => ({ ...first.file, rows: first.rows.map((x) => ({ ...x, fullAt: Date.now(), ...change })) }), [same, moved, traded, old, app] = await Promise.all([build(idle, was()), build({ ...idle, '/v1/subaccount/balance': [balance({ amount: '1001' })] }, was()), build({ ...idle, traded: '901' }, was()), build(idle, was({ fullAt: Date.now() - 86400000 })), build(idle, was({ basis: 'app' }))]);
+  for (const x of [same, moved, traded, old, app]) { assert.equal(x.r.status, 0, x.r.stderr); assert.equal(x.rows.length, 8); }
+  assert.equal(same.asked[read], undefined, 'nothing moved: its figures are not read again'); assert.deepEqual([same.asked['api/v1/subaccount/balance'], same.asked['archive/v1/subaccount/total-volume']], [8, 8]); assert.match(same.r.stdout, /8 accounts as they were/); assert.deepEqual(same.rows.map((x) => x.stats), first.rows.map((x) => x.stats));
+  assert.deepEqual([moved, traded, old, app].map((x) => x.asked[read]), [8, 8, 8, 8]); assert.equal(moved.rows[0].balance, 1001);
 });
 
 test('a field of the balances, positions, products or prices missing or renamed: the build stops, names it, and writes nothing', async () => {
@@ -49,8 +68,9 @@ test('a field of the balances, positions, products or prices missing or renamed:
 
 test('the fields a row needs: every one is asked for, text that is no number is missing, 0 is not; a few odd rows cost their accounts only', () => {
   const real = { '/v1/product': product(), '/v1/product/market-price': { productId: 'p1', oraclePrice: '1' }, '/v1/subaccount/balance': balance(), '/v1/position': position() };
-  // the archive's lists too, where PnL, volume, drawdown and Sharpe come from, by their whole address (the balance's path is the same on both)
-  const lists = Object.keys(PERPS_FIELDS).filter((at) => !(at in real)); assert.deepEqual(lists.map((at) => at.replace(/^https:\/\/[^/]+/, '@')).sort(), ['balance', 'funding', 'position-fee', 'unrealized-pnl', 'volume'].map((x) => '@/v1/subaccount/' + x));
+  // the archive's lists too, by their whole address (the balance's path is the same on both): the volume, and what stands in for the
+  // exchange's own figures, whose fields their reader checks itself (A.performance, A.performanceHistory)
+  const lists = Object.keys(PERPS_FIELDS).filter((at) => !(at in real)); assert.deepEqual(lists.map((at) => at.replace(/^https:\/\/[^/]+/, '@')).sort(), ['balance', 'unrealized-pnl', 'volume'].map((x) => '@/v1/subaccount/' + x));
   for (const at of lists) real[at] = Object.fromEntries(PERPS_FIELDS[at].any.concat(PERPS_FIELDS[at].num).map((k) => [k, '1']));
   for (const [at, f] of Object.entries(PERPS_FIELDS)) {
     assert.deepEqual(lacking(at, real[at]), [], at);

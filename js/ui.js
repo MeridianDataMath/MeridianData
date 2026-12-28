@@ -338,7 +338,7 @@
     const box = v.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.borderRightWidth) || 0);
     return rng.getBoundingClientRect().width > box + 0.01;
   };
-  const balanceStats = () => { for (const el of document.querySelectorAll('.stats:not(.three)')) { if (tileRO && !watched.has(el)) { watched.add(el); tileRO.observe(el); } balanceOne(el); } };
+  const balanceStats = () => { for (const el of document.querySelectorAll('.stats:not(.four)')) { if (tileRO && !watched.has(el)) { watched.add(el); tileRO.observe(el); } balanceOne(el); } };
   UI.balanceStats = balanceStats;
   /** A box that scrolls and holds nothing to Tab to (a tape of fills, a table wider than its card) is a stop of its own,
    *  named by its card's heading or its tab, so that the arrow keys scroll it. Checked after renders. */

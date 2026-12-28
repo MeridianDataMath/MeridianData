@@ -45,18 +45,6 @@ test('the order book: changes go over the whole book, and a missed update is rem
   b.clear(); assert.deepEqual([b.bids.size, b.asks.size, b.loaded, b.last], [0, 0, false, null]);
 });
 
-test('an account\'s history: the series does not wait for the charges, which follow or are said to be unreadable', async () => {
-  const D = U.DAY, now = Date.now(), t0 = Math.floor(now / D) * D - 3 * D;
-  const history = async (kind) => (kind === 'balance' ? [0, 1, 2, 3].map((i) => ({ time: t0 + i * D, amount: String(1000 + i), realizedPnl: '0', deposited: '0', withdrawn: '0', fundingUsd: '0', feesUsd: '0' })) : []);
-  let answer; const gate = new Promise((r) => { answer = r; });
-  const opt = { start: t0, resolution: 'day1', charges: true };
-  const s = await withApi({ history, fundingCharges: () => gate }, () => AN.loadSeries('s', { ...opt, late: true }));   // (it would hang here before)
-  assert.equal(s.chargesPending, true); assert.equal(s.charges, null); assert.ok(s.length > 0);
-  answer([{ time: t0, fundingCharge: '2' }]); await s.chargesLate; assert.equal(s.chargesPending, false); assert.equal(s.charges.length, 1); assert.equal(await s.posChargesLate, null, 'no positions given: no fees read');
-  const bad = await withApi({ history, fundingCharges: async () => { throw new Error('HTTP 500'); } }, () => AN.loadSeries('s', { ...opt, late: true })); await bad.chargesLate; assert.deepEqual([bad.charges, bad.chargesPending], [null, false], 'unreadable: the settled basis, not a tile that waits for good');
-  const whole = await withApi({ history, fundingCharges: async () => [{ time: t0, fundingCharge: '2' }] }, () => AN.loadSeries('s', opt)); assert.equal(whole.charges.length, 1); assert.equal(whole.chargesPending, undefined, 'without late they come with it');
-});
-
 test('charges over six hours old are kept: a reload asks for the newest windows only', async () => {
   const H = U.HOUR, start = Date.now() - 40 * U.DAY, asked = [];
   const page = async (_, path, q) => { asked.push(q.startTime); const rows = []; for (let t = Math.ceil(q.startTime / H) * H; t < (q.endTime || Date.now()); t += H) rows.push({ positionId: 'p', time: t, fundingCharge: '1' }); return rows; };

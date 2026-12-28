@@ -180,14 +180,10 @@ leaves a workflow somebody switched off as it is.
 
 The perps build has a time budget (`--budget` seconds, 9 minutes by default: four accounts are
 built at a time and one takes two to three seconds from a PC, about half that on the Action's
-runner; an active one with fills and candles takes more, and an older one more again, since its
-funding charges are read three days at a time; the job has 15 minutes in all). Rows still being read
+runner; an active one with fills and candles takes more; the job has 15 minutes in all). Rows still being read
 9.5 minutes after the build started stop and are carried over, so the file is written before the
-step's 10-minute stop. The funding charges and the mPerp position fees already read are kept between
-runs (`data/cache/perps-funding.json`, in GitHub's cache, never deployed): what is over 6 hours old
-does not change, so a run reads only the newer windows, one or two requests an account instead of up
-to 40 for the older funding and about 150 for a month of position fees (pruned to the accounts that
-still exist only when the run's list is not refused). Only an account's newest 400 fills are read
+step's 10-minute stop. What a build keeps for the next is in `data/cache/perps-funding.json` (in GitHub's
+cache, never deployed; the name is from when it held every account's funding charges). Only an account's newest 400 fills are read
 for the drift (none for a market maker), and no answer is kept in memory for the whole build;
 a row that fails is built once more after a pause, and an account still not built (or not reached)
 keeps its newest row from an earlier snapshot no older than 7 days, marked `carried` with its own

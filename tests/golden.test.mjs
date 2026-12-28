@@ -25,11 +25,12 @@ const turn = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) =>
 /** The published files, made of the same exchange by the site's own builders */
 async function publish() {
   const ref = await A.ref(), prices = await A.marketPrices(ref.active.map((p) => p.id)), copy = { depth: {}, candles: AN.candleCache() }; for (const p of ref.active) copy.depth[p.id] = await A.liquidity(p.id);
-  const rows = []; for (const sa of accounts) { let row, bad; AN.buildLeaderboardRow(sa, ref, prices, { copy }).then((r) => { row = r; }, (e) => { bad = e; }); for (let i = 0; i < 4000 && !row && !bad; i++) { mock.timers.tick(5); await turn(1); } if (!row) throw bad || new Error('a leaderboard row does not come'); rows.push(row); }
+  const rows = []; for (const sa of accounts) { let row, bad; AN.buildLeaderboardRow(sa, ref, prices, { copy, control: true }).then((r) => { row = r; }, (e) => { bad = e; }); for (let i = 0; i < 4000 && !row && !bad; i++) { mock.timers.tick(5); await turn(1); } if (!row) throw bad || new Error('a leaderboard row does not come'); rows.push(row); }
+  const control = AN.controlOf(rows); for (const r of rows) delete r.own;
   Object.assign(rows[1], { carried: true, builtAt: NOW - 5 * 3600000 });   // (a favorite whose row is from an earlier build: a state that once broke the Favorites page)
   const norms = predictions.map((p) => P.norm(p)); norms.forEach((n, i) => { const at = atBet(n, i); if (at) P.applyAtBet(n, at); });
   const agg = P.aggregate(norms, { trades: [] }), health = { complete: true, missing: 0, failed: [] }, builtAt = NOW - 10 * 60000, n = norms.length;
-  files['data/leaderboard.json'] = { builtAt, rows, partial: false, soft: 0, source: 'github-actions', accounts: rows.length, failed: 0, skipped: 0, retried: 0, carried: 1, missing: 0, fullAt: builtAt };
+  files['data/leaderboard.json'] = { builtAt, rows, partial: false, soft: 0, control, source: 'github-actions', accounts: rows.length, failed: 0, skipped: 0, retried: 0, carried: 1, missing: 0, fullAt: builtAt };
   files['data/predict.json'] = { builtAt, source: 'pc', fromSec: Math.floor(NOW / 1000) - 90 * 86400, predictions: n, apiTotal: n, preLaunch: 0, oiFrom: 'chain', competitions: [], questionsFile: 'predict-questions.json', questions: { all: 50, open: 5, settled: 45 }, agg, recentFrom: NOW - 10 * D, trades: [], tradesTotal: 0, health };
   files['data/predict-status.json'] = { builtAt, source: 'pc', predictions: n, apiTotal: n, preLaunch: 0, bettors: 3, makers: 1, questions: 50, questionsLive: 5, vigCoverage: 34, vigTotal: n, health };
   files['data/predict-ideas.json'] = { builtAt, criteria: P.IDEAS, ...P.ideas(norms, agg, NOW) };

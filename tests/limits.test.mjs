@@ -4,15 +4,14 @@ const { analytics: AN } = load(['js/util.js', 'js/api.js', 'js/analytics.js']), 
 const ref = { byTicker: {}, byId: { [ID]: { id: ID, ticker: 'PUSD', displayTicker: 'P-USD', takerFee: '0.00005' } }, products: [] };
 const closed = (i, bps) => ({ id: 'x' + i, productId: ID, side: '0', size: '0', totalIncreaseQuantity: '10', totalDecreaseQuantity: '10', totalIncreaseNotional: '1000', totalDecreaseNotional: '1000', realizedPnl: String(bps / 10), feesAccruedUsd: '0', positionFeeAccruedUsd: '0', fundingAccruedUsd: '0', createdAt: T0 + i * 3600000, updatedAt: T0 + i * 3600000 + 600000 });
 
-test('win rate: a position that broke even is closed and not won', () => {
+test('win rate: a position that broke even counts as won, as in Meridian\'s Trade Stats', () => {
   const st = AN.positionStats([closed(0, 50), closed(1, 0), closed(2, -50), closed(3, 0)], ref);
-  assert.equal(st.closed.length, 4); assert.equal(st.winRate, 25);
+  assert.equal(st.closed.length, 4); assert.equal(st.winRate, 75); assert.deepEqual([st.wins, st.losses], [3, 1]);
 });
 
 test('Sharpe: from three returns that are not zero, not from two', () => {
-  const days = (gains) => Array.from({ length: 21 }, (_, i) => ({ t: T0 + i * D, pnl: gains[i] || 0, realized: gains[i] || 0, fees: 0, posFees: 0, funding: 0, volume: 0, deposit: 0, withdrawal: 0, upnl: 0, balance: 1000, equity: 1000, hasBalance: true }));
-  assert.equal(AN.intervalStats(days({ 3: 10, 9: 5 }), T0 + D, null, D).sharpe, null);
-  assert.ok(AN.intervalStats(days({ 3: 10, 9: 5, 15: 7 }), T0 + D, null, D).sharpe > 0);
+  const sharpe = (gains) => AN.periodStats(null, Array.from({ length: 21 }, (_, i) => ({ t: T0 + i * D, pnl: gains[i] || 0, deposit: 0, withdrawal: 0, equity: 1000 })), { iv: 'all', createdAt: T0 + D, now: T0 + 21 * D - 1 }).sharpe;
+  assert.equal(sharpe({ 3: 10, 9: 5 }), null); assert.ok(sharpe({ 3: 10, 9: 5, 15: 7 }) > 0);
 });
 
 test('copy score: "Copy with care" from 45, "Hard to copy" under it, wherever the parts put the total', () => {

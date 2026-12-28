@@ -59,6 +59,9 @@
    *  predictions come with their number (health.missing) */
   const failedParts = (health) => (health && Array.isArray(health.failed) ? health.failed.filter((p) => p !== 'exchange check').map((p) => (p === 'predictions' && health.missing > 0 ? U.fmtNum(health.missing, 0) + ' ' : '') + (PARTS.has(p) ? PARTS.get(p).join(': ') : String(p))) : null);
   /** The build's comparison of some wallets' PnL with Meridian's own figure, in words; null when it made none */
+  /** What the perps build counted again by itself, against the exchange's figures (AN.controlOf) */
+  const controlText = (c) => [['all-time PnL', c.pnl, (v) => U.fmtUsd(v)], ['closed positions', c.closed, (v) => U.fmtNum(v, 0)], ['wins', c.won, (v) => U.fmtNum(v, 0)]].filter(([, x]) => x && x.of)
+    .map(([name, x, txt]) => (x.off ? `${name}: ${U.fmtNum(x.off, 0)} of ${U.fmtNum(x.of, 0)} accounts differ from the exchange, by ${txt(x.max)} at most` : `${name}: the exchange's figure for all ${U.fmtNum(x.of, 0)} accounts`)).join(' · ');
   const checkText = (c) => {
     if (!c || !(c.checked > 0)) return null;
     const off = Array.isArray(c.off) ? c.off : [], n = (x) => (x == null ? '—' : U.fmtNum(x, 2));
@@ -67,7 +70,7 @@
   };
 
   MD.router.pages.status = {
-    tokenKind, routeCost, PARTS, failedParts, checkText,
+    tokenKind, routeCost, PARTS, failedParts, checkText, controlText,
     async mount(root, route, ctx) {
       MD.setTopbar(h('span.title', 'Data status'));
       const perps = h('div.card', UI.loading('Reading the perps snapshot…'));
@@ -96,6 +99,7 @@
               // missing; an older snapshot has neither and lists only what it built); failed is after the retries, with what
               // the exchange's API answered (failReasons, since 2026-10-16: the Action's log is for the repo's admin only)
               ['Accounts', `${U.fmtNum(s.rows.length - (s.carried || 0), 0)} of ${U.fmtNum(s.accounts || s.rows.length, 0)} built` + (s.carried ? ` · ${s.carried} carried over from an earlier build` : '') + (s.missing ? ` · ${s.missing} missing` : '') + (s.failed ? ` · ${s.failed} failed${s.retried ? ' after retrying' : ''}` + (s.failReasons && Object.keys(s.failReasons).length ? ' (' + Object.entries(s.failReasons).sort((a, b) => b[1] - a[1]).map(([w, n]) => w + (n > 1 ? ' ×' + n : '')).join('; ') + ')' : '') : '') + (s.skipped ? ` · ${s.skipped} not reached in the ${U.fmtDuration((s.budgetS || 0) * 1000)} budget` : '') + (s.partial ? ' · partial' : ''), s.failed || s.skipped || s.missing ? 'neg' : ''],
+              s.control ? ['Counted again by the site', controlText(s.control)] : null,   // (how many of the exchange's figures its own ledger and position lists confirm)
               ['Copy profiles', `${U.fmtNum(s.rows.filter((r) => r.copy && r.copy.driftN).length, 0)} accounts with their price move after a fill measured`],
               s.durationMs ? ['Build took', U.fmtDuration(s.durationMs)] : null,
             ]) : LB && LB._remoteErr ? UI.error(LB._remoteErr, () => drawPerps(true)) : h('div.empty', 'No published perps snapshot: the leaderboard is built in each visitor\'s browser instead.'),

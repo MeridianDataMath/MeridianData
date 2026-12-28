@@ -13,6 +13,11 @@ export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const out = process.env.MD_SCRIPTS ? path.resolve(root, process.env.MD_SCRIPTS) : root;
 const from = (f) => path.join(/^js\/(?:dev\/|pages\/copyagent\.js$)/.test(f) ? root : out, f);
 
+// No test asks the network, this machine's own servers apart: what stands in for the exchange is in the test. (One asked the
+// live exchange for a position's fills: with that not answering, no deploy would have gone out.)
+const net = globalThis.fetch;
+globalThis.fetch = async (url, o) => { if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(String((url && url.url) || url))) return net(url, o); throw new TypeError('a test asked the network for ' + ((url && url.url) || url)); };
+
 export function load(files) {
   globalThis.window = globalThis;
   globalThis.localStorage = globalThis.localStorage || { getItem: () => null, setItem() {}, removeItem() {} };

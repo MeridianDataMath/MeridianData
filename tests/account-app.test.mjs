@@ -1,103 +1,13 @@
-// The account page against Meridian's app: mPerp position fees counted when charged (so an interval books only the fees
-// charged inside it), the account state as the app shows it (available never below 0 per pool, leverage on the balance,
-// margin ratio = maintenance ÷ equity), and the order book's centre and Total.
+// The account page against Meridian's app: the account state as the app shows it (available never below 0 per pool,
+// leverage on the balance, margin ratio = maintenance ÷ equity), the window its volume counts, and the order book's centre
+// and Total. (Its PnL, return, drawdown and win rate: tests/performance.test.mjs.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, near } from './_load.mjs';
 
 const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js']);
 const AN = MD.analytics, U = MD.util, A = MD.api;
-const H = U.HOUR, D = U.DAY, T0 = Date.UTC(2026, 9, 1);   // after the mPerps opened (AN.POSITION_FEE_START)
-
-// an hourly series as AN.buildSeries leaves it: price uPnL per bucket, a settled position fee where given
-const bucket = (k, o) => { const x = Object.assign({ t: T0 + k * H, balance: 1000, upnl: 0, realizedPnl: 0, fee: 0, posFee: 0, funding: 0, deposit: 0, withdrawal: 0, volume: 0 }, o); x.pnl = x.realizedPnl - x.fee - x.posFee + x.funding; x.equity = x.balance + x.upnl; return x; };
-const charge = (t, v) => ({ positionId: 'xau', time: t, positionFeeCharge: String(v) });
-
-test('position fees counted when charged: a window books the fees charged inside it, not every fee still owed', () => {
-  // an XAU long opened 10 minutes into bucket 1, charged 10, 10, 5 and 1 in buckets 2 to 5 and never settled (26 owed
-  // now); its price PnL is 5 at every bucket's end
-  const series = [0, 1, 2, 3, 4, 5].map((k) => bucket(k, { upnl: k ? 5 : 0, deposit: k ? 0 : 1000 }));
-  const pf = { charges: [charge(T0 + 2 * H, 10), charge(T0 + 3 * H, 10), charge(T0 + 4 * H + 15 * 60000, 5), charge(T0 + 5 * H, 1)], owed: 26, from: T0 + H + 600000 };
-  const before = JSON.stringify(series);
-  const n = AN.netOfUnsettled(series, null, 0, H, pf);
-  assert.equal(JSON.stringify(series), before, 'the input series is not mutated');
-  assert.equal(n.posNetted, true); assert.equal(n.netted, undefined, 'no funding charges: funding keeps its settled basis');
-  [0, 0, 10, 20, 25, 26].forEach((owed, k) => near(assert, n[k].upnl, series[k].upnl - owed, 1e-9, 'owed at the end of bucket ' + k));
-  [0, 0, 10, 10, 5, 1].forEach((c, k) => near(assert, n[k].posFeeCharged, c, 1e-9, 'charged in bucket ' + k));
-  const live = { upnl: 6 - 26, equity: 1000 + 6 - 26 };   // price PnL 6 now, net of the 26 owed
-  // from bucket 4: the 5 and the 1 charged in it, not the 20 charged before it began (the archive basis booked all 26)
-  const late = AN.intervalStats(n, T0 + 4 * H, live, H);
-  near(assert, late.pnl, (6 - 5) - 6, 1e-9); near(assert, late.posFeesCharged, 6, 1e-9); near(assert, late.posFees, 0, 1e-9, 'none settled');
-  near(assert, AN.intervalStats(series, T0 + 4 * H, live, H).pnl, (6 - 5) - 26, 1e-9, 'unnetted: the whole fee owed now');
-  // from before the position opened: the same either way, every fee charged is in it
-  const all = AN.intervalStats(n, T0 + H, live, H);
-  near(assert, all.pnl, AN.intervalStats(series, T0 + H, live, H).pnl, 1e-9, 'a window from before the first charge is unchanged');
-  near(assert, all.pnl, 6 - 26, 1e-9); near(assert, all.posFeesCharged, 26, 1e-9);
-  // no position-fee charges: the series as it is
-  assert.equal(AN.netOfUnsettled(series, null, 0, H, null), series);
-  assert.equal(AN.netOfUnsettled(series, null, 0, H, { charges: null, owed: 26, from: T0 }), series, 'unreadable charges');
-  assert.equal(AN.intervalStats(series, T0, live, H).posFeesCharged, null, 'unnetted: no charged figure');
-});
-
-test('position fees counted when charged: a fill settles what was owed, and each fee stays on the bucket it was charged in', () => {
-  // charged 10 and 10 in buckets 2 and 3; a partial close in bucket 4 settles those 20 (posFee), then 5 more in bucket 4
-  // and 1 in bucket 5 (6 owed now)
-  const series = [0, 1, 2, 3, 4, 5].map((k) => bucket(k, { upnl: k ? 5 : 0, posFee: k === 4 ? 20 : 0, balance: k >= 4 ? 980 : 1000 }));
-  const pf = { charges: [charge(T0 + 2 * H, 10), charge(T0 + 3 * H, 10), charge(T0 + 4 * H + 30 * 60000, 5), charge(T0 + 5 * H, 1)], owed: 6, from: T0 + H };
-  const n = AN.netOfUnsettled(series, null, 0, H, pf);
-  [0, 0, 10, 20, 5, 6].forEach((owed, k) => near(assert, n[k].upnl, series[k].upnl - owed, 1e-9, 'owed at the end of bucket ' + k));
-  [0, 0, 10, 10, 5, 1].forEach((c, k) => near(assert, n[k].posFeeCharged, c, 1e-9, 'charged in bucket ' + k));
-  const live = { upnl: 5 - 6, equity: 980 + 5 - 6 };
-  const late = AN.intervalStats(n, T0 + 4 * H, live, H);
-  near(assert, late.pnl, -6, 1e-9, 'the 20 settled in the window were charged before it');
-  near(assert, late.posFees, 20, 1e-9, 'settled'); near(assert, late.posFeesCharged, 6, 1e-9, 'charged');
-  // the PnL decomposes: realized − trading fees − position fees charged + funding + the change in price uPnL
-  near(assert, late.pnl, 0 - 0 - late.posFeesCharged + 0 + (5 - 5), 1e-9);
-});
-
-test('position fees: nothing is ever owed to the account, and nothing before the first position charged one', () => {
-  // the exchange's account is credited fees (a negative posFee) and is charged none itself: its series stays as it is
-  const credited = [0, 1, 2].map((k) => bucket(k, { posFee: k === 1 ? -21.62 : 0, upnl: 3 }));
-  const n = AN.netOfUnsettled(credited, null, 0, H, { charges: [], owed: 0, from: T0 });
-  credited.forEach((b, k) => { near(assert, n[k].upnl, b.upnl, 1e-9, 'upnl ' + k); near(assert, n[k].posFeeCharged, b.posFee, 1e-9, 'its credits stay where they settled'); });
-  // an owed figure that the charges read cannot explain (a position opened before `from`, say) is not carried back past it
-  const s = [0, 1, 2, 3].map((k) => bucket(k, { upnl: 2 }));
-  const m = AN.netOfUnsettled(s, null, 0, H, { charges: [charge(T0 + 3 * H, 4)], owed: 9, from: T0 + 2 * H });
-  [0, 0, 5, 9].forEach((owed, k) => near(assert, m[k].upnl, 2 - owed, 1e-9, 'bucket ' + k));
-  near(assert, m[2].posFeeCharged, 5, 1e-9, 'booked where the read charges begin'); near(assert, m[3].posFeeCharged, 4, 1e-9);
-  near(assert, U.sum(m, (b) => b.posFeeCharged), 9, 1e-9, 'every fee owed now is booked once');
-});
-
-test('funding and position fees together: both owed figures come off each bucket, each with its own charged figure', () => {
-  const series = [0, 1, 2].map((k) => bucket(k, { upnl: 4 }));
-  const fund = [{ positionId: 'xau', time: T0 + H, fundingCharge: '3' }, { positionId: 'xau', time: T0 + 2 * H, fundingCharge: '3' }];
-  const n = AN.netOfUnsettled(series, fund, 6, H, { charges: [charge(T0 + 2 * H, 2)], owed: 2, from: T0 + H });
-  assert.equal(n.netted, true); assert.equal(n.posNetted, true);
-  [0, 3, 8].forEach((owed, k) => near(assert, n[k].upnl, 4 - owed, 1e-9, 'bucket ' + k));
-  near(assert, n[2].fundingCharged, -3, 1e-9); near(assert, n[2].posFeeCharged, 2, 1e-9);
-  // AN.netLive reads both from the series and the live state
-  const ser = series.slice(); ser.charges = fund; ser.posCharges = { rows: [charge(T0 + 2 * H, 2)], from: T0 + H };
-  const live = AN.netLive(ser, { unsettledFunding: 6, unsettledPositionFee: 2 }, H);
-  assert.deepEqual(live.map((b) => b.upnl), n.map((b) => b.upnl));
-  const fundOnly = series.slice(); fundOnly.charges = fund; fundOnly.posCharges = null;
-  assert.equal(AN.netLive(fundOnly, { unsettledFunding: 6, unsettledPositionFee: 2 }, H).posNetted, undefined);
-});
-
-test('where the position-fee charges must be read from: the first position charged one that was open at the start or after it', () => {
-  const s0 = T0 + 5 * D;
-  const p = (o) => Object.assign({ size: '0', positionFeeAccruedUsd: '0', positionFeeUsd: '0', createdAt: T0, updatedAt: T0 }, o);
-  assert.equal(AN.positionFeeFrom([], s0), null, 'no positions');
-  assert.equal(AN.positionFeeFrom([p({ size: '1' })], s0), null, 'never charged a fee: nothing to read');
-  assert.equal(AN.positionFeeFrom([p({ positionFeeAccruedUsd: '4', updatedAt: s0 - H })], s0), null, 'closed and settled before the start');
-  assert.equal(AN.positionFeeFrom([p({ positionFeeAccruedUsd: '4', createdAt: s0 - 2 * D, updatedAt: s0 + H })], s0), s0, 'closed after the start: from the start');
-  assert.equal(AN.positionFeeFrom([p({ size: '1', positionFeeUsd: '0.0058', createdAt: s0 + 3 * H, updatedAt: s0 + 3 * H }), p({ size: '2', createdAt: s0 - D })], s0), s0 + 3 * H, 'opened after the start: from its opening');
-  assert.equal(AN.positionFeeFrom([p({ size: '1', positionFeeUsd: '1', createdAt: Date.UTC(2026, 8, 1) })], Date.UTC(2026, 7, 30)), AN.POSITION_FEE_START, 'no charge before the mPerps opened');
-  // a list cut short may lack an older position
-  const cut = (rows) => Object.assign(rows, { truncated: true });
-  assert.equal(AN.positionFeeFrom(cut([p({ size: '1', positionFeeUsd: '1', createdAt: s0 + D })]), s0), s0);
-  assert.equal(AN.positionFeeFrom(cut([p({ size: '1' })]), s0, 0), null);
-  assert.equal(AN.positionFeeFrom(cut([p({ size: '1' })]), s0, 3), s0, 'a fee owed now');
-});
+const H = U.HOUR, D = U.DAY;
 
 test('position-fee charges: 5-hour windows back from the next whole hour, boundary rows kept once, null when a window is cut short', async () => {
   const page = A.page, calls = [];
@@ -128,88 +38,6 @@ test('position-fee charges: 5-hour windows back from the next whole hour, bounda
     A.page = async () => Object.assign([], { truncated: true });
     assert.equal(await A.positionFeeCharges('sid', Date.now() - 6 * H), null);
   } finally { A.page = page; }
-});
-
-test('the series reads the position-fee charges only for an account that was charged some, from where they can matter', async () => {
-  const saved = { history: A.history, fundingCharges: A.fundingCharges, positionFeeCharges: A.positionFeeCharges };
-  const asked = [];
-  Object.assign(A, {
-    history: async () => [],
-    fundingCharges: async () => [],
-    positionFeeCharges: async (sid, from) => { asked.push(from); return [charge(from + H, 1)]; },
-  });
-  try {
-    const start = Date.now() - D, s = Math.floor(start / H) * H - H;
-    const none = await AN.loadSeries('sid', { start, resolution: 'hour1', charges: true, positions: Promise.resolve([{ size: '1', positionFeeUsd: '0', positionFeeAccruedUsd: '0', createdAt: 0 }]) });
-    assert.equal(none.posCharges, null); assert.equal(asked.length, 0, 'never charged a fee: no request');
-    const opened = Date.now() - 3 * H;
-    const one = await AN.loadSeries('sid', { start, resolution: 'hour1', charges: true, positions: [{ size: '1', positionFeeUsd: '2', positionFeeAccruedUsd: '0', createdAt: opened, updatedAt: opened }] });
-    assert.deepEqual(asked, [opened]); assert.equal(one.posCharges.from, opened); assert.equal(one.posCharges.rows.length, 1);
-    const older = await AN.loadSeries('sid', { start, resolution: 'hour1', positions: [{ size: '1', positionFeeUsd: '2', createdAt: start - 5 * D }] });
-    assert.equal(older.posCharges.from, s, 'open since before the series: from its first bucket');
-    // unreadable charges or positions: the settled basis, not a failed series
-    A.positionFeeCharges = async () => { throw new Error('archive down'); };
-    assert.equal((await AN.loadSeries('sid', { start, resolution: 'hour1', positions: [{ size: '1', positionFeeUsd: '2', createdAt: opened }] })).posCharges, null);
-    assert.equal((await AN.loadSeries('sid', { start, resolution: 'hour1', positions: Promise.reject(new Error('api down')) })).posCharges, null);
-    const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
-    await assert.rejects(AN.loadSeries('sid', { start, resolution: 'hour1', positions: Promise.reject(abort) }), (e) => e.name === 'AbortError', 'an abort still aborts');
-  } finally { Object.assign(A, saved); }
-});
-
-test('leaderboard row: Meridian\'s PnL, and the site\'s with a fee charged two days ago and still owed in 7d and 30d, not in 24h', async () => {
-  const now = Date.now(), created = now - 10 * D, opened = now - 3 * D;
-  const XAU = 'p-xau', TOKEN = '0xxau';
-  const ref = { byId: { [XAU]: { id: XAU, displayTicker: 'XAU-USD', ticker: 'XAUXAUUSD', marginMode: 'ISOLATED', quoteTokenAddress: TOKEN, quoteTokenName: 'XAU', maxLeverage: 20, takerFee: '0.00005', tickSize: '0.1', lotSize: '0.0001' } }, active: [] };
-  const pos = { id: 'pos1', productId: XAU, side: 0, size: '1', cost: '4000', unrealizedPnl: '0', fundingUsd: '0', positionFeeUsd: '30', positionFeeAccruedUsd: '0', fundingAccruedUsd: '0', feesAccruedUsd: '0', realizedPnl: '0', totalIncreaseNotional: '4000', totalIncreaseQuantity: '1', totalDecreaseNotional: '0', totalDecreaseQuantity: '0', createdAt: opened, updatedAt: opened };
-  const fees = [0, 1, 2].map((i) => ({ positionId: 'pos1', time: now - 50 * H + i * H, positionFeeCharge: '10' }));
-  // the archive: a 1,000 deposit at creation, the position's price PnL 10 from its opening (the price does not move)
-  const history = async (kind, sid, { start, resolution }) => {
-    const ms = A.RES[resolution].ms, rows = [];
-    for (let t = Math.floor(start / ms) * ms; t <= now; t += ms) {
-      if (t + ms <= created) continue;
-      if (kind === 'balance') rows.push({ time: t, tokenId: 'xau', balance: '1000', deposit: '1000', realizedPnl: '0', tradingFee: '0', realizedFunding: '0', withdrawal: '0', withdrawalFee: '0', depositFee: '0' });
-      else if (kind === 'unrealized-pnl') rows.push({ time: t, tokenId: 'xau', unrealizedPnl: t + ms > opened ? '10' : '0' });
-    }
-    return rows;
-  };
-  const saved = { balances: A.balances, openPositions: A.openPositions, totalVolume: A.totalVolume, positions: A.positions, history: A.history, fundingCharges: A.fundingCharges, positionFeeCharges: A.positionFeeCharges };
-  const asked = [];
-  Object.assign(A, {
-    balances: async () => [{ tokenAddress: TOKEN, tokenName: 'XAU', amount: '1000', available: '700', totalUsed: '300' }],
-    openPositions: async () => [pos], totalVolume: async () => 4000, positions: async () => [pos], history, fundingCharges: async () => [],
-    positionFeeCharges: async (sid, from) => { asked.push(from); return fees; },
-  });
-  try {
-    const sa = { id: 'sid', account: '0xabc', createdAt: created };
-    const prices = { [XAU]: { oraclePrice: '4010' } };
-    const row = await AN.buildLeaderboardRow(sa, ref, prices, {});
-    assert.deepEqual(asked, [opened], 'read from the position\'s opening');
-    // the site's net figures (sitePnl): the fees as charged
-    near(assert, row.stats['24h'].sitePnl, 0, 1e-6, '24h: nothing charged in it, the price did not move');
-    near(assert, row.stats['24h'].posFees, 0, 1e-6);
-    near(assert, row.stats['7d'].sitePnl, 10 - 30, 1e-6, '7d: the price PnL less the 30 charged'); near(assert, row.stats['7d'].posFees, 30, 1e-6, 'as charged');
-    near(assert, row.stats['30d'].sitePnl, 10 - 30, 1e-6); near(assert, row.stats['30d'].posFees, 30, 1e-6);
-    near(assert, row.stats.all.sitePnl, 10 - 30, 1e-6);
-    // Meridian's (pnl): no position fees, the gross price PnL; 24h starts after the opening, the others before it
-    assert.equal(row.basis, 'app'); assert.ok(AN.isAppBasis(row));
-    near(assert, row.stats['24h'].pnl, 0, 1e-6); near(assert, row.stats['7d'].pnl, 10, 1e-6); near(assert, row.stats['30d'].pnl, 10, 1e-6); near(assert, row.stats.all.pnl, 10, 1e-6);
-    near(assert, row.stats.all.volume, 4000, 1e-6, 'all time: the archive\'s total volume'); near(assert, row.stats['7d'].volume, 0, 1e-6);
-    near(assert, row.stats['7d'].roi, 1, 1e-9, 'on the 1,000 at the window\'s start'); near(assert, row.stats.all.roi, 1, 1e-9, 'on the 1,000 deposited');
-    assert.equal(row.curve[row.curve.length - 1][1], 10, 'the card\'s line ends at its PnL');
-    assert.match(AN.sitePnlTitle(row, '7d'), /Site's net figure .*-\$20\.00/);
-    assert.match(AN.sitePnlTitle({ stats: row.stats }, '7d'), /older build/, 'a row without the basis is the site\'s');
-    // without the charges: the old basis, the whole 30 in every window; all time the same; Meridian's figures unchanged
-    A.positionFeeCharges = async () => null;
-    const old = await AN.buildLeaderboardRow(sa, ref, prices, {});
-    near(assert, old.stats['24h'].sitePnl, -30, 1e-6); near(assert, old.stats.all.sitePnl, row.stats.all.sitePnl, 1e-6, 'all time unchanged');
-    near(assert, old.stats['7d'].posFees, 0, 1e-6, 'settled: none');
-    for (const iv of ['24h', '7d', '30d', 'all']) near(assert, old.stats[iv].pnl, row.stats[iv].pnl, 1e-9, iv + ': Meridian\'s figure does not read the fees');
-    // a part read in vain is marked on the row (the build reads it again); a fully read row carries no mark
-    assert.equal(row.soft, undefined); assert.equal(JSON.stringify(old.soft), '["posFees"]');
-    A.totalVolume = async () => { throw new Error('HTTP 503'); };
-    const noVol = await AN.buildLeaderboardRow(sa, ref, prices, {});
-    assert.equal(noVol.volumeAll, null); assert.equal(JSON.stringify(noVol.soft), '["volume","posFees"]');
-  } finally { Object.assign(A, saved); }
 });
 
 test('account state as Meridian\'s app: available never below 0 per pool, leverage on the balance, margin ratio = maintenance ÷ equity', () => {
@@ -295,66 +123,25 @@ test('order book as Meridian\'s: the mid in the centre, Total the size from the 
   assert.deepEqual(AN.bookDepth(null), []);
 });
 
-// ---- Meridian's Trade Stats figures (AN.appStats), TP / SL and Closed P&L as its app shows them ----
-// archive rows for one token: cumulative realized, trading fee (paid: negative) and funding (+ received) per bucket
-const archive = (ts, f) => {
-  const balance = [], upnl = [], volume = [];
-  for (const t of ts) { const x = f(t); balance.push({ time: t, tokenId: 'usd', balance: String(x.bal), realizedPnl: String(x.r), tradingFee: String(x.fee), realizedFunding: String(x.fund), deposit: String(x.dep || 0), withdrawal: '0', withdrawalFee: '0', depositFee: '0' }); upnl.push({ time: t, tokenId: 'usd', unrealizedPnl: String(x.u) }); volume.push({ time: t, volumeUsd: String(x.vol || 0) }); }
-  return AN.buildSeries({ balance, upnl, volume });
-};
-
+// ---- Meridian's Trade Stats volume (AN.appWindow), TP / SL and Closed P&L as its app shows them ----
 test('Meridian\'s windows: 24h from the start of the hour a day ago, 7D and 30D from the UTC day holding the hour 7 or 30 days ago', () => {
   const now = Date.UTC(2026, 9, 5, 20, 17);
   assert.deepEqual(AN.appWindow('24h', 0, now), { from: Date.UTC(2026, 9, 4, 20), unit: H, all: false });
   assert.deepEqual(AN.appWindow('7d', 0, now), { from: Date.UTC(2026, 8, 28), unit: D, all: false });
   assert.deepEqual(AN.appWindow('30d', 0, now), { from: Date.UTC(2026, 8, 5), unit: D, all: false });
   assert.deepEqual(AN.appWindow('all', Date.UTC(2026, 8, 20, 13), now), { from: Date.UTC(2026, 8, 20), unit: D, all: true });
-  assert.ok(AN.seriesStart('7d', 0) <= AN.appWindow('7d', 0).from && AN.seriesStart('7d', 0) <= AN.startFor('7d', 0), 'a series for both windows');
 });
 
-test('Meridian\'s P&L: the archive\'s running realized + funding + fees + gross uPnL, now less the end of the window\'s first bucket', () => {
-  const now = Date.now(), sOH = Math.floor(now / H) * H;
-  const ts = []; for (let k = 0; k <= 26; k++) ts.push(sOH - 26 * H + k * H);
-  const val = (t) => { const k = (t - ts[0]) / H; return { bal: 1000, r: 100 + k, fee: -(10 + 0.1 * k), fund: 5 - 0.2 * k, u: 20 + 2 * k, dep: 1000, vol: 1000 }; };
-  const s = archive(ts, val);
-  ts.forEach((t, k) => near(assert, s[k].appPnl, 115 + 2.7 * k, 1e-9, 'the app\'s value at bucket ' + k));
-  // netting the site's way leaves the app's figures alone
-  const n = AN.netOfUnsettled(s, [{ positionId: 'p', time: ts[20], fundingCharge: '3' }], 3, H);
-  assert.deepEqual(n.map((b) => b.appPnl), s.map((b) => b.appPnl));
-  const st = AN.appStats(s, '24h', { bucketMs: H, now });
-  near(assert, st.base, 115 + 2.7 * 2, 1e-9, 'from the end of the hour that began 24 hours before this one');
-  near(assert, st.pnl, 2.7 * 24, 1e-9, 'the archive\'s last value less it');
-  near(assert, st.volume, 25 * 1000, 1e-9, 'volume: every hour of the window, the first one whole');
-  // the open positions' uPnL now in place of the archive's last
-  const live = AN.appStats(s, '24h', { bucketMs: H, now, live: { grossUpnl: 99 } });
-  near(assert, live.pnl, (100 + 26 - 10 - 2.6 + 5 - 5.2 + 99) - (115 + 5.4), 1e-9);
-  assert.equal(live.curve[0].v, 0); assert.equal(live.curve[0].t, sOH - 23 * H);
-  assert.equal(live.curve[live.curve.length - 1].t, now, 'the bucket in progress gives way to now');
-  near(assert, live.curve[live.curve.length - 1].v, live.pnl, 1e-9); near(assert, live.curve[live.curve.length - 1].level, live.end, 1e-9);
-  assert.equal(live.curve.length, 25, 'the start, 23 finished hours, now');
-  near(assert, live.roi, (live.pnl / (1000 + 20 + 4)) * 100, 1e-9, 'on the equity (balance + gross uPnL) at its start');
-  // an account opened inside the window: from the end of its first hour, as the app takes the first row it gets
-  const young = archive(ts.slice(10), val);
-  near(assert, AN.appStats(young, '24h', { bucketMs: H, now }).pnl, 2.7 * (26 - 10), 1e-9);
-  // all time: the value now, volume the archive's total
-  const all = AN.appStats(s, 'all', { bucketMs: H, now, createdAt: ts[0], volumeAll: 123 });
-  near(assert, all.pnl, 115 + 2.7 * 26, 1e-9); assert.equal(all.volume, 123); near(assert, all.roi, (all.pnl / 1000) * 100, 1e-9, 'on the deposits');
-  assert.equal(AN.appStats([], '24h', { now }), null);
-});
-
-test('Meridian\'s 7D: a 2-hourly series gives what its daily one does (the days hold whole 2-hour buckets)', () => {
-  const now = Date.now(), from = AN.appWindow('7d', 0, now).from;
-  const f = (t) => ({ bal: 500, r: (t - from) / H, fee: 0, fund: 0, u: Math.sin(t / D), vol: 7 });   // a value that moves every hour
-  const end = (t, ms) => Math.min(t + ms, now);
-  const h2 = []; for (let t = from - 2 * H; t <= now; t += 2 * H) h2.push(t);
-  const d1 = []; for (let t = from - D; t <= now; t += D) d1.push(t);
-  // archive rows hold each bucket's end values
-  const s2 = archive(h2, (t) => f(end(t, 2 * H))), s1 = archive(d1, (t) => f(end(t, D)));
-  const a2 = AN.appStats(s2, '7d', { bucketMs: 2 * H, now }), a1 = AN.appStats(s1, '7d', { bucketMs: D, now });
-  near(assert, a2.base, D / H + Math.sin((from + D) / D), 1e-9, 'from the end of the first UTC day');
-  near(assert, a2.pnl, a1.pnl, 1e-9); near(assert, a2.end, a1.end, 1e-9);
-  near(assert, a1.volume, 7 * d1.filter((t) => t >= from).length, 1e-9);
-  near(assert, a2.volume, 7 * h2.filter((t) => t >= from).length, 1e-9, 'every bucket from the start of that day');
+test('the volume of a window: every bucket from its first hour or UTC day on, the same in 2-hour buckets as in days', async () => {
+  const history = A.history, clock = Date.now, now = Date.now(), asked = []; Date.now = () => now;
+  // 7 traded in every hour: a bucket holds what was traded in it so far
+  A.history = async (kind, sid, o) => { asked.push([kind, o.resolution]); const ms = A.RES[o.resolution].ms, rows = []; for (let t = Math.floor(o.start / ms) * ms; t <= now; t += ms) rows.push({ time: t, volumeUsd: String(7 * (Math.min(t + ms, now) - t) / H) }); return rows; };
+  try {
+    const sum = async (iv, o) => U.sum(await AN.volumeRows('s', iv, 0, o), (b) => b.volume), since = (iv) => 7 * (now - AN.appWindow(iv, 0, now).from) / H;
+    for (const iv of ['24h', '7d', '30d']) near(assert, await sum(iv), since(iv), 1e-6, iv);
+    near(assert, await sum('7d', { resolution: 'day1' }), since('7d'), 1e-6, 'the 7 days in whole days');
+    assert.deepEqual(asked, [['volume', 'hour1'], ['volume', 'hour2'], ['volume', 'hour8'], ['volume', 'day1']]);
+  } finally { A.history = history; Date.now = clock; }
 });
 
 test('TP / SL as Meridian\'s app: the whole-position stops nearest the price, partial ones counted in groups', () => {

@@ -1,4 +1,5 @@
-// Perps analytics: the archive's cumulative fields, interval stats (drawdown net of flows), book slippage, copyability caps.
+// Perps analytics: the archive's cumulative fields, what an account made over an interval (drawdown net of flows), book
+// slippage, copyability caps.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, near, withClock } from './_load.mjs';
@@ -43,55 +44,49 @@ test('mPerp position fees: the balance change no recorded flow explains, counted
     { time: T0 + D, tokenId: 'a', balance: 300, deposit: 500, conversionOut: -200 }, { time: T0 + D, tokenId: 'b', balance: 200, conversionIn: 200 },
   ] });
   near(assert, conv[1].posFee, 0, 1e-9); near(assert, conv[1].pnl, 0, 1e-9);
-  // interval stats: posFees summed over the interval; fees stay trading fees
-  const st = AN.intervalStats(s, T0 + D, null, D);
-  near(assert, st.posFees, 10.58, 1e-9); near(assert, st.fees, 1, 1e-9); near(assert, st.pnl, 8.42, 1e-9);
-  assert.equal(st.fundingCharged, null, 'not netted: no charged-funding figure');
+  // and they are off what an interval made
+  near(assert, AN.periodStats(null, AN.ledgerRows(s), { iv: 'all', createdAt: T0 + D, now: T0 + 2 * D - 1 }).pnl, 8.42, 1e-9);
 });
 
-test('funding counted when charged: every bucket net of the funding still unsettled at its end', () => {
-  const H = U.HOUR;
-  const b = (k, o) => Object.assign({ t: T0 + k * H, realizedPnl: 0, fee: 0, posFee: 0, funding: 0, deposit: 0, withdrawal: 0, volume: 0 }, o);
-  const fin = (x) => { x.pnl = x.realizedPnl - x.fee - x.posFee + x.funding; x.equity = x.balance + x.upnl; return x; };
-  // a long is opened in bucket 1 (fee 1), charged 10 at the start of buckets 1, 2 and 3, and closed in bucket 4 for +4,
-  // fee 1, which settles the 30; price uPnL 5, 8, 3 at the ends of buckets 1-3
-  const series = [
-    fin(b(0, { deposit: 1000, balance: 1000, upnl: 0 })),
-    fin(b(1, { fee: 1, balance: 999, upnl: 5 })),
-    fin(b(2, { balance: 999, upnl: 8 })),
-    fin(b(3, { balance: 999, upnl: 3 })),
-    fin(b(4, { realizedPnl: 4, fee: 1, funding: -30, balance: 972, upnl: 0 })),
-  ];
-  const charges = [1, 2, 3].map((k) => ({ positionId: 'p', time: T0 + k * H, fundingCharge: '10' }));
-  const before = JSON.stringify(series);
-  const n = AN.netOfUnsettled(series, charges, 0, H);
-  assert.equal(JSON.stringify(series), before, 'the input series is not mutated');
-  assert.equal(n.netted, true);
-  [0, 10, 20, 30, 0].forEach((owed, k) => { near(assert, n[k].upnl, series[k].upnl - owed, 1e-9, 'upnl at bucket ' + k); near(assert, n[k].equity, series[k].equity - owed, 1e-9, 'equity at bucket ' + k); });
-  [0, -10, -10, -10, 0].forEach((fc, k) => near(assert, n[k].fundingCharged, fc, 1e-9, 'charged in bucket ' + k));
-  // the whole window: realized − fees − the 30 charged + change in price uPnL
-  const all = AN.intervalStats(n, T0 + H, null, H);
-  near(assert, all.pnl, 4 - 2 - 30 + 0, 1e-9); near(assert, all.fundingCharged, -30, 1e-9); near(assert, all.funding, -30, 1e-9, 'funding stays the settled figure');
-  // from bucket 3: the 20 charged before it is not this window's, the 10 charged in it is
-  const late = AN.intervalStats(n, T0 + 3 * H, null, H);
-  near(assert, late.pnl, 4 - 1 - 10 + (0 - 8), 1e-9); near(assert, late.fundingCharged, -10, 1e-9);
-  near(assert, AN.intervalStats(series, T0 + 3 * H, null, H).pnl, -35, 1e-9, 'the archive basis books the 20 inside the window');
-  // no charges: the series as it is
-  assert.equal(AN.netOfUnsettled(series, null, 0, H), series);
+test('the ledger as rows of what each bucket made: a transfer\'s fee is an expense, the transfer is not; the unrealized PnL counts by its change', () => {
+  // day 1: 1,000 paid in, a trading fee of 1, the open position 7 ahead; day 2: realized +20, a fee of 1 more, funding −4
+  // settled, 100 taken out for a fee of 1, and the position only 3 ahead now
+  const s = AN.buildSeries({ balance: [{ time: T0, tokenId: 'usd', balance: 999, deposit: 1000, tradingFee: -1 },
+    { time: T0 + D, tokenId: 'usd', balance: 913, deposit: 1000, tradingFee: -2, realizedPnl: 20, realizedFunding: -4, withdrawal: -100, withdrawalFee: -1 }], upnl: [{ time: T0, unrealizedPnl: 7 }, { time: T0 + D, unrealizedPnl: 3 }] });
+  const before = JSON.stringify(s), rows = AN.ledgerRows(s); assert.equal(JSON.stringify(s), before, 'the series is not changed');
+  assert.deepEqual(rows, [{ t: T0, equity: 1006, deposit: 1000, withdrawal: 0, pnl: 6 }, { t: T0 + D, equity: 916, deposit: 0, withdrawal: 100, pnl: 20 - 1 - 4 - 1 + (3 - 7) }]);
+  near(assert, rows[1].equity, rows[0].equity + rows[1].pnl + rows[1].deposit - rows[1].withdrawal, 1e-9, 'the equity before, what was made, what was moved');
 });
 
-test('funding counted when charged: a position still open matches the live net figures', () => {
-  const H = U.HOUR;
-  const b = (k, o) => { const x = Object.assign({ t: T0 + k * H, realizedPnl: 0, fee: 0, posFee: 0, funding: 0, deposit: 0, withdrawal: 0, volume: 0 }, o); x.pnl = x.realizedPnl - x.fee - x.posFee + x.funding; x.equity = x.balance + x.upnl; return x; };
-  const series = [b(0, { deposit: 1000, balance: 1000, upnl: 0 }), b(1, { fee: 1, balance: 999, upnl: 5 }), b(2, { balance: 999, upnl: 8 })];
-  const charges = [{ positionId: 'p', time: T0 + H, fundingCharge: 10 }, { positionId: 'p', time: T0 + 2 * H, fundingCharge: 10 }];
-  const n = AN.netOfUnsettled(series, charges, 20, H);   // 20 charged, nothing settled
-  const live = { upnl: 6 - 20, equity: 999 + 6 - 20 };   // price uPnL 6 now, net of the 20 owed
-  near(assert, AN.intervalStats(n, T0 + H, live, H).pnl, live.equity - 1000, 1e-9, 'from the open: equity change');
-  const st = AN.intervalStats(n, T0 + 2 * H, live, H);
-  near(assert, st.pnl, live.equity - (999 + 5 - 10), 1e-9, 'from bucket 2: live net equity − net equity at its start');
-  near(assert, st.pnl, 0 - 0 - 10 + (6 - 5), 1e-9, 'realized − fees − funding charged + change in price uPnL');
-  near(assert, st.fundingCharged, -10, 1e-9);
+/** rows as AN.loadRows gives them; what is left out is 0 */
+const row = (t, equity, pnl, o) => ({ t, equity, pnl, deposit: 0, withdrawal: 0, ...o });
+
+test('an interval\'s figures are the exchange\'s own, and its bars and its line are divided so that they end at its PnL', () => {
+  // 30 days are 8-hour buckets, and the interval begins 3 hours into the first one. In that bucket 100 was paid in before it
+  // began and 50 after, and the account lost 30 before and made 70 after; then +80 and 200 taken out; then, in the bucket in
+  // progress, 30 paid in and −20 so far. Since that last row the account made 5 more
+  const H = U.HOUR, E = 8 * H, from = T0 + 3 * H, now = T0 + 3 * E - H, rows = [row(T0, 1120, 40, { deposit: 150 }), row(T0 + E, 1000, 80, { withdrawal: 200 }), row(T0 + 2 * E, 1010, -20, { deposit: 30 })];
+  const p = { from, opening: 1000, deposits: 80, withdrawals: 200, pnl: 135, twr: 12.5, dd: 3.25, closed: 4, winRate: 75 }, o = { iv: '30d', createdAt: T0 - 90 * D, now }, was = JSON.stringify(rows);
+  const st = AN.periodStats(p, rows, o); assert.equal(JSON.stringify(rows), was, 'the rows are not changed');
+  assert.deepEqual([st.pnl, st.twr, st.ddPct, st.closed, st.winRate, st.from, st.opening, st.deposits, st.withdrawals], [135, 12.5, 3.25, 4, 75, from, 1000, 80, 200]);
+  near(assert, st.roi, (135 / 1080) * 100, 1e-9, 'on the equity at the start and what was paid in since');
+  assert.deepEqual(st.bars, [{ t: T0, v: 70 }, { t: T0 + E, v: 80 }, { t: T0 + 2 * E, v: -15 }], 'the first bucket from the interval\'s first moment, the last one up to now');
+  assert.deepEqual(st.curve, [{ t: from, v: 0 }, { t: T0 + E, v: 70 }, { t: T0 + 2 * E, v: 150 }, { t: now, v: 135 }]); near(assert, st.ddUsd, 15, 1e-9);
+  // the transfers of the first bucket all after its first moment, or all before it
+  const at = (deposits, opening) => AN.periodStats({ ...p, deposits, opening, pnl: 1015 - opening - deposits + 200 }, rows, o).bars[0].v;
+  near(assert, at(180, 1000), 1120 - 1000 - 150, 1e-9); near(assert, at(30, 1130), -10, 1e-9);
+  // without the history: the figures all the same, over one bucket
+  const bare = AN.periodStats(p, [], o); assert.deepEqual([bare.pnl, bare.ddPct, bare.sharpe], [135, 3.25, null]); assert.deepEqual(bare.curve, [{ t: from, v: 0 }, { t: now, v: 135 }]);
+  // an account that has just been opened, or a hand-made one with nothing in it
+  const none = AN.periodStats({ ...p, opening: 0, deposits: 0, withdrawals: 0, pnl: 0, twr: null, dd: null, closed: 0, winRate: null }, [], o); assert.deepEqual([none.pnl, none.roi, none.twr, none.ddPct, none.winRate], [0, null, null, null, null]);
+});
+
+test('the bucket the interval begins in, without the exchange\'s figures: it cannot be divided, so the interval begins with it and says so; never before the account did', () => {
+  // seven days are 2-hour buckets: at 15:20 the interval begins at 15:00, in the bucket of 14:00
+  const H = U.HOUR, now = T0 + 10 * D + 15 * H + 20 * 60000, first = T0 + 3 * D + 14 * H, rows = []; for (let t = first - 2 * H; t <= now; t += 2 * H) rows.push(row(t, 500 + rows.length, 1));
+  const st = AN.periodStats(null, rows, { iv: '7d', createdAt: T0, now }); assert.equal(st.from, first); assert.equal(st.curve[0].t, first); assert.equal(st.pnl, rows.length - 1); assert.equal(st.opening, 500);
+  assert.equal(AN.periodStats(null, rows.slice(1), { iv: '7d', createdAt: first + H + 60000, now }).from, first + H, 'the hour it was created in');
+  assert.equal(AN.periodStats({ from: first + H, opening: 500, deposits: 0, withdrawals: 0, pnl: 80 }, rows, { iv: '7d', createdAt: T0, now }).from, first + H, 'with them: from their first moment');
 });
 
 test('funding charges: windows of 1 h to 3 days back from now, rows kept once and in time order', async () => {
@@ -118,25 +113,15 @@ test('funding charges: windows of 1 h to 3 days back from now, rows kept once an
   } finally { A.page = page; }
 });
 
-test('curve points sit at the end of their bucket; the bucket in progress gives way to the live point', () => {
-  const row = (t, pnl, upnl, eq) => ({ t, pnl, upnl, equity: eq, deposit: 0, withdrawal: 0, fee: 0, posFee: 0, funding: 0, volume: 0 });
-  const series = [row(T0, 0, 0, 1000), row(T0 + D, 10, 0, 1010), row(T0 + 2 * D, -5, 0, 1005)];
-  const st = AN.intervalStats(series, T0 + D / 2, null, D);
-  assert.deepEqual(st.curve.map((p) => p.t), [T0 + D, T0 + 2 * D, T0 + 3 * D], 'from the previous bucket\'s end, then each bucket\'s end');
-  assert.equal(AN.intervalStats(series.slice(1), T0 + D, null, D).curve[0].t, T0 + D, 'no earlier bucket: from the start');
-  // hourly, the last bucket still running
-  const H = U.HOUR, hs = Math.floor(Date.now() / H) * H;
-  const hourly = [row(hs - 2 * H, 0, 0, 500), row(hs - H, 2, 1, 503), row(hs, 1, 3, 506)];
-  const t0 = Date.now(); const live = AN.intervalStats(hourly, hs - H, { upnl: 4, equity: 508 }, H); const t1 = Date.now();
-  const c = live.curve;
-  assert.equal(c.length, 3, 'one point per moment: start, the finished bucket, now');
-  assert.equal(c[0].t, hs - H); assert.equal(c[1].t, hs);
-  assert.ok(c[2].t >= t0 && c[2].t <= t1, 'the live point at now');
-  near(assert, c[2].v - c[0].v, 2 + 1 + (4 - 0), 1e-9, 'the live point carries the running bucket\'s realized and the live uPnL');
-  near(assert, live.pnl, c[2].v - c[0].v, 1e-9);
-  // the last bucket finished: the live point comes after it
-  const done = AN.intervalStats(hourly.slice(0, 2), hs - H, { upnl: 4, equity: 508 }, H);
-  assert.equal(done.curve.length, 3); assert.equal(done.curve[1].t, hs);
+test('curve points sit at the end of their bucket; the bucket in progress gives way to now', () => {
+  const days = [row(T0, 1000, 0), row(T0 + D, 1010, 10), row(T0 + 2 * D, 1005, -5)], now = T0 + 2 * D + 5 * U.HOUR, o = { iv: 'all', createdAt: T0 + D, now };
+  const st = AN.periodStats(null, days, o);
+  assert.deepEqual(st.curve, [{ t: T0 + D, v: 0 }, { t: T0 + 2 * D, v: 10 }, { t: now, v: 5 }], 'the start, each bucket\'s end, now');
+  assert.deepEqual(st.bars, [{ t: T0 + D, v: 10 }, { t: T0 + 2 * D, v: -5 }], 'a bar stands for its whole bucket');
+  // the archive has no row yet of the day that began a minute ago: what came since is in one added for it, and the last
+  // finished day keeps its place on the line
+  const late = AN.periodStats({ from: T0 + D, opening: 1000, deposits: 0, withdrawals: 0, pnl: 8 }, days, { ...o, now: T0 + 3 * D + 60000 });
+  assert.deepEqual(late.curve.map((c) => [c.t, c.v]), [[T0 + D, 0], [T0 + 2 * D, 10], [T0 + 3 * D, 5], [T0 + 3 * D + 60000, 8]]); assert.deepEqual(late.bars[2], { t: T0 + 3 * D, v: 3 });
 });
 
 test('exit levels: a partly filled reduce-only exit counts only its unfilled part', () => {
@@ -249,41 +234,38 @@ test('liquidation map: the bankruptcy price, and the jump that would drain the l
 });
 
 test('drawdown and PnL ignore deposits and withdrawals', () => {
-  const row = (t, pnl, dep, wd, bal) => ({ t, pnl, deposit: dep, withdrawal: wd, balance: bal, upnl: 0, equity: bal, fee: 0, funding: 0, volume: 0 });
   // start 1,000; lose 100; deposit 500 (not a gain); lose 50; withdraw 400 (not a loss)
-  const series = [row(T0, 0, 0, 0, 1000), row(T0 + D, -100, 0, 0, 900), row(T0 + 2 * D, 0, 500, 0, 1400), row(T0 + 3 * D, -50, 0, 0, 1350), row(T0 + 4 * D, 0, 0, 400, 950)];
-  const st = AN.intervalStats(series, T0 + D, null, D);
+  const rows = [row(T0, 1000, 0), row(T0 + D, 900, -100), row(T0 + 2 * D, 1400, 0, { deposit: 500 }), row(T0 + 3 * D, 1350, -50), row(T0 + 4 * D, 950, 0, { withdrawal: 400 })];
+  const st = AN.periodStats(null, rows, { iv: 'all', createdAt: T0 + D, now: T0 + 5 * D - 1 });
   near(assert, st.pnl, -150, 1e-9, 'PnL = trading only');
   near(assert, st.ddUsd, 150, 1e-9, 'drawdown in USD = trading losses since the peak');
   near(assert, st.deposits, 500, 1e-9); near(assert, st.withdrawals, 400, 1e-9);
   near(assert, st.roi, (-150 / (1000 + 500)) * 100, 1e-9, 'ROI on starting equity + deposits');
   // time-weighted: −100 on 1,000 (−10 %), then −50 on 1,400 (−3.57 %) compound to 13.21 %
-  near(assert, st.ddPct, (1 - 0.9 * (1 - 50 / 1400)) * 100, 1e-9, 'drawdown % compounds the returns on the capital at the time');
+  near(assert, st.ddPct, (1 - 0.9 * (1 - 50 / 1400)) * 100, 1e-9, 'drawdown % compounds the returns on the capital at the time'); near(assert, st.twr, -st.ddPct, 1e-9, 'and so does the trading return');
 });
 
 test('Sharpe uses the drawdown\'s base: paying in, topping up or withdrawing and paying in again does not change it', () => {
   // thirty days on $1,000 with small gains and losses; the same trading while everything but $1 is taken out on day 10 and
   // paid in again on day 11, and while the account is topped up tenfold on a day it trades
-  const gain = (i) => (i % 3 === 0 ? -12 : i % 3 === 1 ? 20 : 6);
+  const gain = (i) => (i % 3 === 0 ? -12 : i % 3 === 1 ? 20 : 6), of = (s, days) => AN.periodStats(null, s, { iv: 'all', createdAt: T0 + D, now: T0 + (days + 1) * D - 1 });
   const run = (flows) => {
-    const s = [{ t: T0, pnl: 0, deposit: 0, withdrawal: 0, balance: 1000, upnl: 0, equity: 1000, fee: 0, funding: 0, volume: 0 }]; let eq = 1000;
-    for (let i = 1; i <= 30; i++) { const f = flows[i] || {}, base = eq + (f.dep || 0), pnl = base > 1 ? (gain(i) / 1000) * base : 0; eq = base + pnl - (f.wd === 'all' ? base + pnl - 1 : 0); s.push({ t: T0 + i * D, pnl, deposit: f.dep || 0, withdrawal: 0, balance: eq, upnl: 0, equity: eq, fee: 0, funding: 0, volume: 0 }); }
-    return AN.intervalStats(s, T0 + D, null, D);
+    const s = [row(T0, 1000, 0)]; let eq = 1000;
+    for (let i = 1; i <= 30; i++) { const f = flows[i] || {}, base = eq + (f.dep || 0), pnl = base > 1 ? (gain(i) / 1000) * base : 0, out = f.wd === 'all' ? base + pnl - 1 : 0; eq = base + pnl - out; s.push(row(T0 + i * D, eq, pnl, { deposit: f.dep || 0, withdrawal: out })); }
+    return of(s, 30);
   };
   const plain = run({}); assert.ok(plain.sharpe > 1, 'a steady winner: ' + plain.sharpe);
   near(assert, run({ 15: { dep: 9000 } }).sharpe, plain.sharpe, 1e-9, 'a deposit on a trading day');
   const again = run({ 10: { wd: 'all' }, 11: { dep: 999 } }); near(assert, again.sharpe, plain.sharpe, 1e-9, 'withdrawn and paid in again');
   // the case it came from: $76 left, $9,996 paid in, $956 lost the same day is −9.5 %, not −1,259 %
-  const row = (i, pnl, dep, eq) => ({ t: T0 + i * D, pnl, deposit: dep, withdrawal: 0, balance: eq, upnl: 0, equity: eq, fee: 0, funding: 0, volume: 0 });
-  const s = [row(0, 0, 0, 76), row(1, -956, 9996, 9116)]; let eq = 9116; for (let i = 2; i <= 20; i++) { const g = i % 4 ? 90 : -40; eq += g; s.push(row(i, g, 0, eq)); }
-  const st = AN.intervalStats(s, T0 + D, null, D); assert.ok(st.pnl > 0 && st.sharpe > 0, `made ${st.pnl}, Sharpe ${st.sharpe}`);
+  const s = [row(T0, 76, 0), row(T0 + D, 9116, -956, { deposit: 9996 })]; let eq = 9116; for (let i = 2; i <= 20; i++) { const g = i % 4 ? 90 : -40; eq += g; s.push(row(T0 + i * D, eq, g)); }
+  const st = of(s, 20); assert.ok(st.pnl > 0 && st.sharpe > 0, `made ${st.pnl}, Sharpe ${st.sharpe}`);
   near(assert, st.ddPct, (956 / (76 + 9996)) * 100, 1e-9, 'the drawdown on the same base');
 });
 
 test('Sharpe needs days, not only buckets: none for 24h, and one within chance is not coloured', () => {
-  const H = 3600000, s = []; let eq = 1000; for (let i = 0; i < 24 * 9; i++) { const g = i % 2 ? 3 : -1; eq += g; s.push({ t: T0 + i * H, pnl: g, deposit: 0, withdrawal: 0, balance: eq, upnl: 0, equity: eq, fee: 0, funding: 0, volume: 0 }); }
-  const last = (n) => AN.intervalStats(s, T0 + (24 * 9 - n) * H, null, H);
-  assert.equal(last(24).sharpe, null, '24 hourly returns are one day'); assert.equal(last(24 * AN.SHARPE_DAYS - 1).sharpe, null); assert.ok(last(24 * AN.SHARPE_DAYS).sharpe > 0);
+  const H = U.HOUR, now0 = T0 + 50 * D - 1, last = (iv, ms, n) => AN.periodStats(null, Array.from({ length: n }, (_, i) => row(now0 + 1 - (n - i) * ms, 1000 + i, i % 2 ? 3 : -1, { deposit: i ? 0 : 1000 })), { iv, createdAt: now0 + 1 - n * ms, now: now0 }).sharpe;
+  assert.equal(last('24h', H, 24), null, '24 hourly returns are one day'); assert.equal(last('7d', 2 * H, 12 * AN.SHARPE_DAYS - 1), null); assert.ok(last('7d', 2 * H, 12 * AN.SHARPE_DAYS) > 0);
   const now = T0 + 400 * D;
   near(assert, AN.sharpeError('7d', T0, now), Math.sqrt(365 / 7), 1e-9); near(assert, AN.sharpeError('30d', now - 10 * D, now), Math.sqrt(36.5), 1e-9, 'an account younger than the window');
   near(assert, AN.sharpeError('all', T0, now), Math.sqrt(365 / 400), 1e-9); assert.equal(AN.sharpeError('all', null, now), null, 'no age known');
@@ -291,10 +273,8 @@ test('Sharpe needs days, not only buckets: none for 24h, and one within chance i
 });
 
 test('losing a little and then withdrawing the rest is a small drawdown, not 100 %', () => {
-  const row = (t, pnl, dep, wd, bal) => ({ t, pnl, deposit: dep, withdrawal: wd, balance: bal, upnl: 0, equity: bal, fee: 0, funding: 0, volume: 0 });
   // 0xf92a…: deposited 184, lost 30.59, withdrew everything
-  const series = [row(T0, 0, 184, 0, 184), row(T0 + D, -30.59, 0, 0, 153.41), row(T0 + 2 * D, 0, 0, 153.41, 0)];
-  const st = AN.intervalStats(series, T0, null, D);
+  const st = AN.periodStats(null, [row(T0, 184, 0, { deposit: 184 }), row(T0 + D, 153.41, -30.59), row(T0 + 2 * D, 0, 0, { withdrawal: 153.41 })], { iv: 'all', createdAt: T0, now: T0 + 3 * D - 1 });
   near(assert, st.ddPct, (30.59 / 184) * 100, 1e-9);
   near(assert, st.ddUsd, 30.59, 1e-9);
 });
@@ -358,13 +338,10 @@ test('copyability: a leader without a positive per-position result says so in it
   const plain = AN.copyScore(good()); assert.equal(plain.caps.length, 0); assert.equal(plain.raw, plain.total, 'nothing capped: raw = total');
 });
 
-test('copyability notes say which PnL they read: Meridian\'s on a row with that basis, the site\'s net figure on an older one', () => {
-  const app = Object.assign(good(), { basis: 'app' });
-  assert.match(AN.copyScore(app).parts.find((p) => p.key === 'profit').note, /^all-time PnL \+\$5,000 \(as Meridian's app\) \(\$10,000\+ for full marks\)$/);
-  assert.match(AN.copyScore(good()).parts.find((p) => p.key === 'profit').note, /\(the site's net figure\)/);
-  assert.match(AN.copyScore(Object.assign(with_({}, { pnl: -10 }), { basis: 'app' })).parts.find((p) => p.key === 'profit').note, /^not profitable so far \(as Meridian's app\)$/);
-  assert.match(AN.copyScore(app).parts.find((p) => p.key === 'dd').note, /on the site's net PnL/);
-  assert.match(AN.copyScore(good()).parts.find((p) => p.key === 'steady').note, /weeks start Monday 00:00 UTC/);
+test('copyability notes: what was made and what full marks take, a loss said as one, weeks by their first day', () => {
+  const note = (r, key) => AN.copyScore(r).parts.find((p) => p.key === key).note;
+  assert.equal(note(good(), 'profit'), 'all-time PnL +$5,000 ($10,000+ for full marks)'); assert.equal(note(with_({}, { pnl: -10 }), 'profit'), 'not profitable so far');
+  assert.match(note(good(), 'dd'), /8\.0/); assert.match(note(good(), 'steady'), /weeks start Monday 00:00 UTC/);
 });
 
 // ---- the copy profile (AN.buildCopyProfile) on closed positions of $1,000 entry each
@@ -545,21 +522,20 @@ test('Meridian\'s own accounts are named by wallet (the liquidator, the fee coll
 });
 
 test('a total volume that cannot be read is unknown, not 0: an account that traded is never blanked as inactive', async () => {
-  const A = MD.api, saved = { balances: A.balances, openPositions: A.openPositions, totalVolume: A.totalVolume, positions: A.positions, fundingCharges: A.fundingCharges }, ls = AN.loadSeries;
-  Object.assign(A, { balances: async () => [], openPositions: async () => [], totalVolume: async () => { throw new A.ApiError(503, 'Service Unavailable', 'u'); }, positions: async () => [], fundingCharges: async () => [] });
-  AN.loadSeries = async () => [];
+  const A = MD.api, saved = { balances: A.balances, openPositions: A.openPositions, totalVolume: A.totalVolume, positions: A.positions, performance: A.performance, history: A.history };
+  Object.assign(A, { balances: async () => [], openPositions: async () => [], totalVolume: async () => { throw new A.ApiError(503, 'Service Unavailable', 'u'); }, positions: async () => [], performance: async () => null, history: async () => [] });
   try {
     const sa = { id: 's', account: '0x' + '2'.repeat(40), createdAt: T0 }, ref = { byId: {}, active: [] };
     const row = await AN.buildLeaderboardRow(sa, ref, {}, {});
     assert.equal(row.inactive, false, 'unread: built in full'); assert.equal(row.volumeAll, null);
     A.totalVolume = async () => 0;
     assert.equal((await AN.buildLeaderboardRow(sa, ref, {}, {})).inactive, true, 'read as 0 with nothing held: inactive');
-  } finally { Object.assign(A, saved); AN.loadSeries = ls; }
+  } finally { Object.assign(A, saved); }
 });
 
 test('copy profile: leverage on the equity the account traded with, none past the exchange\'s highest; no t without noise', () => {
   const ten = Array.from({ length: 10 }, (_, i) => closedPos(i, { realizedPnl: atBps(10 + (i % 3)) }));   // $1,000 positions
-  const day = (t, balance, volume) => ({ t, pnl: 0, upnl: 0, volume, balance, hasBalance: true });
+  const day = (t, equity, volume) => ({ t, pnl: 0, equity, volume });
   // traded on $500 (two active days), withdrew down to $1: 2× on the equity traded with, not 1,000×
   const daily = [day(T0, 500, 2000), day(T0 + D, 500, 1000), day(T0 + 2 * D, 1, 0)];
   assert.equal(AN.buildCopyProfile({ positions: ten, ref: cref, daily, equity: 1 }).lev, 2);

@@ -442,7 +442,9 @@ table.tbl a.addr:hover, .feed a.addr:hover, table.tbl a.addr:focus-visible, .fee
 
 /* Stats */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.stats.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* (beside the account's card on a small laptop four of them had 108 px each: "$100,309.…") */
+@media screen and (min-width: 981px) and (max-width: 1259px) { .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .stat { background: var(--bg-2); border: 1px solid var(--border-2); border-radius: var(--radius); padding: 12px 14px; min-width: 0; }
 .stat .k { font-size: 11.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; line-height: 1.3; }   /* a long label wraps rather than ending in "…" */
 .stats > .stat { container-type: inline-size; }
@@ -1134,7 +1136,7 @@ textarea.input:focus { border-color: var(--accent); }
   tr, .stat, .card-head, .metric { break-inside: avoid; }
   .card-head, h2, h3 { break-after: avoid; }
   /* paper is narrower than the screen that chose the tiles' columns (js/ui.js writes them on the element) */
-  .stats:not(.three) { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
   .stat .v { font-size: 15px; letter-spacing: -0.02em; overflow: visible; }
   .tabs { -webkit-mask-image: none; mask-image: none; }
   table.tbl th { position: static; }
@@ -1366,7 +1368,7 @@ textarea.input:focus { border-color: var(--accent); }
   .tax-classes table.tbl th, .tax-classes table.tbl td { padding-left: 4px; padding-right: 4px; }
   .tax-classes table.tbl td.num { font-size: 12px; }
   /* stat tiles: two per row, an odd last one spans the row */
-  .stats, .stats.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats, .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   /* tab bars: tighter so the five account tabs fit a phone */
   .tabs { position: relative; }

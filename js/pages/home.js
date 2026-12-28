@@ -237,11 +237,11 @@
         else {
           const AN = MD.analytics, LB = MD.router.pages.leaderboard;
           // the ranking says, as the Leaderboard does, when accounts are missing from it or carried over, and when it is stale
-          U.replace(topNote, h('span', { title: 'All-time PnL as Meridian\'s app shows it (its Trade Stats): realized PnL, settled funding and trading fees, plus unrealized PnL; ROI on the deposits. Hover or hold a wallet for the site\'s net figure. Market makers, quoting bots and Meridian\'s own accounts are left out here; the Leaderboard has them, with their labels' }, 'traders, by all-time PnL', LB ? LB.coverageNote(lb) : null, UI.staleNote(lb.builtAt, 'the publishing job may be down')));
+          U.replace(topNote, h('span', { title: 'All-time PnL as Meridian\'s Trade Stats (Net P&L): unrealized PnL, funding and all fees included, deposits and withdrawals left out; ROI on the deposits. Market makers, quoting bots and Meridian\'s own accounts are left out here; the Leaderboard has them, with their labels' }, 'traders, by all-time PnL', LB ? LB.coverageNote(lb) : null, UI.staleNote(lb.builtAt, 'the publishing job may be down')));
           U.replace(topBody, UI.table({ cols: [
             { key: 'rk', label: '#', render: (r) => UI.rank(lb.top.indexOf(r) + 1) },
             // a row carried over from an earlier build (the snapshot could not rebuild it) says how old its figures are
-            { key: 'w', label: 'Wallet', render: (r) => h('a.addr', { href: U.accountUrl(r.account, r.sid), title: [r.carried ? `These figures are from the build of ${U.fmtWhen(r.builtAt)} (${U.fmtAgo(r.builtAt)}): the latest snapshot could not rebuild this account` : null, AN.sitePnlTitle(r, 'all'), r.style && r.style !== '—' ? 'Style: ' + r.style : null].filter(Boolean).join('\n') }, U.shortAddr(r.account)) },
+            { key: 'w', label: 'Wallet', render: (r) => h('a.addr', { href: U.accountUrl(r.account, r.sid), title: [r.carried ? `These figures are from the build of ${U.fmtWhen(r.builtAt)} (${U.fmtAgo(r.builtAt)}): the latest snapshot could not rebuild this account` : null, AN.pnlTitle(r), r.style && r.style !== '—' ? 'Style: ' + r.style : null].filter(Boolean).join('\n') }, U.shortAddr(r.account)) },
             { key: 'p', label: 'PnL', num: true, render: (r) => U.pnlEl(r.stats.all.pnl) },
             // a big account's small percentage reads "+0.3%", not "+0%"
             { key: 'roi', label: 'ROI', num: true, render: (r) => (r.stats.all.roi == null ? '—' : h('span', { class: U.pnlClass(r.stats.all.roi) }, U.fmtPct(r.stats.all.roi, { sign: true, dp: Math.abs(r.stats.all.roi) < 10 ? 1 : 0 }))) },

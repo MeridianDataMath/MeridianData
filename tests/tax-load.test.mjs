@@ -36,7 +36,7 @@ test('trade detail: funding charges that failed are read again by the next load,
 /** the position fees of a period (T.fills.disposals' fees) as T.load.events reads them from a captured account d, whose answers stand in for the exchange's (list: its position-fee charges, none unless given); asked: the days read hour by hour */
 async function feesOf(d, P, days, list = async () => []) {
   const was = Object.assign({}, A), asked = [], inR = (rows, o) => rows.filter((r) => Number(r.time) >= o.start && Number(r.time) < o.end);
-  Object.assign(A, { positions: async () => d.positions, positionFills: async (id) => d.pfOf(id), fundingCharges: async () => [], page: async (base, p) => Object.assign(p === '/v1/order/fill' ? d.fills.slice() : p === '/v1/subaccount/position-fee' ? await list() : [], { truncated: false }),
+  Object.assign(A, { positions: async () => d.positions, positionFills: async (id) => d.pfOf(id), pageOne: async (base, p, q) => ({ rows: d.pfOf(q.positionId).sort((a, b) => a.createdAt - b.createdAt), hasNext: false }), fundingCharges: async () => [], page: async (base, p) => Object.assign(p === '/v1/order/fill' ? d.fills.slice() : p === '/v1/subaccount/position-fee' ? await list() : [], { truncated: false }),
     history: async (kind, sid, o) => { if (o.resolution === 'hour1') asked.push(new Date(o.start + 3600000).toISOString().slice(0, 10)); return inR(o.resolution === 'hour1' ? d.hour : d.balance, o); } });
   try {
     T.cache.clear(); const ev = await T.load.events(d.sid, { start: P.start, end: P.end, ref: d.ref, days, dayRows: d.balance.filter((r) => Number(r.time) < P.end) }); assert.deepEqual(ev.failed, []);
