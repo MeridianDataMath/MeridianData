@@ -24,7 +24,12 @@ test('an account card: headline in the account\'s colour, its curve, no stray va
   const svg = K.accountSvg(row); clean(svg);
   assert.match(svg, />\+\$2,044\.19</); assert.match(svg, /#34d487/, 'green for a gain');
   assert.match(svg, /0x7c75…34de/); assert.match(svg, /Swing trader · since Sep 18, 2026/); assert.match(svg, />Equity curve · All time</);
-  assert.match(svg, /<path d="M[^"]+" fill="none" stroke="#34d487"/, 'the PnL line');
+  assert.match(svg, /<path d="M[^"]+" fill="none" stroke="url\(#ink\)"/, 'the PnL line');
+  // green above zero, red below: a curve that has been under water shows it, whatever it ended at
+  const ink = (s) => Array.from(/<linearGradient id="ink"[^>]*>(.*?)<\/linearGradient>/.exec(s)[1].matchAll(/offset="([\d.]+)" stop-color="(#\w+)"/g), (m) => [+m[1], m[2]]);
+  assert.deepEqual([...new Set(ink(svg).map((x) => x[1]))], ['#34d487'], 'never below zero: one colour');
+  const dip = ink(K.accountSvg(Object.assign({}, row, { curve: [[1789689600, 0], [1789776000, -900], [1789862400, 1600], [1790121600, 2044.19]] })));
+  assert.deepEqual(dip.map((x) => x[1]), ['#34d487', '#34d487', '#ef454a', '#ef454a']); assert.equal(dip[1][0], dip[2][0]); assert.ok(dip[1][0] > 0.5 && dip[1][0] < 1, 'the change is at the zero line');
   const loss = K.accountSvg(Object.assign({}, row, { stats: { all: { pnl: -2300.87, roi: -0.2, ddPct: 0.17 } }, curve: null }));
   clean(loss); assert.match(loss, />-\$2,300\.87</); assert.match(loss, /#ef454a/); assert.match(loss, /Not enough history for a curve yet/, 'no curve: said so');
   const t = K.accountText(row); assert.match(t.title, /^0x7c75…34de on Meridian: \+\$2,044\.19 all-time PnL$/);

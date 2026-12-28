@@ -104,7 +104,7 @@ test('the exchange answers but cannot give this wallet\'s history: its published
   // no file, or one that cannot be read either: the exchange's error, never "no activity"
   for (const f of [{}, { ['bettors/' + ME + '.json']: new Error('HTTP 503') }]) { broken(); await page(f, (p) => { assert.match(p.text(), /Internal server error/); assert.doesNotMatch(p.text(), /No Meridian Predict activity/); }); }
   // out of reach altogether, the page says that
-  await page(file(), (p) => { assert.match(p.text(), /not available from this domain/); assert.doesNotMatch(p.text(), said); });
+  await page(file(), (p) => { assert.match(p.titles(), /not available from this domain/); assert.doesNotMatch(p.text(), /not available from this domain/, 'the figures first, the reason in the tooltip'); assert.doesNotMatch(p.text(), said); });
 });
 
 test('what a wallet can claim says so where the balances were not read, instead of passing for the amount', async () => {
@@ -130,7 +130,11 @@ test('stakes on one single day: a chart of the days around it, not of years', as
   const at = Date.UTC(2026, 10, 3, 15), one = (t) => file({ claim: [] }, of([['a', { t, stake: 5, cp: 5 }]])), week = () => { const o = drawn.find((d) => d.o.label === 'Stakes').o; assert.equal(o.points.length, 1); assert.equal(o.beginAtZero, true, 'a bar is as long as its amount'); return [o.xMin, o.xMax].map((x) => new Date(x).toISOString().slice(0, 16)); };
   await page(one(at), () => assert.deepEqual(week(), ['2026-10-31T00:00', '2026-11-06T00:00']));
   await page(one(NOW - 3600000), () => assert.deepEqual(week(), ['2026-12-19T00:00', '2026-12-25T00:00'], 'not past today'));
-  await page(file(), () => { for (const d of drawn) assert.equal(d.o.xMin, undefined, 'several days set their own axis'); });
+  await page(file(), () => {
+    const pnl = drawn.find((d) => d.o.label === 'PnL').o, stakes = drawn.find((d) => d.o.label === 'Stakes').o;
+    assert.deepEqual([pnl.xMin, pnl.xMax], [stakes.xMin, stakes.xMax], 'a day stands at the same place in both charts');
+    assert.equal(pnl.stepped, 'before', 'a result holds until the next bet settles'); assert.equal(pnl.points[pnl.points.length - 1].x, pnl.xMax, 'and until now');
+  });
 });
 
 test('a wallet\'s file that cannot be read is an error to try again, and "no activity" is only said of what was read', async () => {

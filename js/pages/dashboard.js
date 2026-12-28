@@ -70,7 +70,7 @@
       const tiles = h('div.stats', soon('Active markets'), soon('24h volume'), soon('Trading fees 24h', 'takers 0.0175% · makers 0.0025%'), soon('Open interest', 'long + short · one side $1.00M'), soon('Accounts', 'newest 10m ago'), soon('Points distributed', 'updated 10d ago'));
       // the live tables hold still while the pointer is over them (U.replaceLive), so a tooltip can be read
       const mktBody = h('div.mkt-body.pause-hover.tall-list', UI.loading('Loading markets…'));
-      const tradesBody = h('div.feed.pause-hover', UI.loading('Loading trades…')), tapeNote = h('span');
+      const tradesBody = h('div.feed.tape.pause-hover', UI.loading('Loading trades…')), tapeNote = h('span');
       const liqBody = h('div', UI.loading('Loading…'));
       const gapBody = h('div', UI.loading('Loading…'));
       const fundBody = h('div.pause-hover');
@@ -226,7 +226,7 @@
         // the initial margin Meridian's product data sets while the market is open and while it is closed
         const imCell = (p) => { const o = U.num(p.openMarketInitialMargin), c = U.num(p.closedMarketInitialMargin);
           return h('span', { title: `The initial margin Meridian's product data sets for ${p.displayTicker}: ${pctT(o)} of a position's value while the market is open, ${pctT(c)} while it is closed (a mark-price gap); its maintenance margin is ${pctT(p.maintenanceMargin)}` },
-            pctT(o), c !== o ? h('span', h('span.dim', ' → '), h('span', { class: c > o ? 'neg' : '' }, pctT(c))) : h('span.xs.dim', ' both')); };
+            pctT(o), c !== o ? h('span', h('span.dim', ' → '), pctT(c)) : h('span.xs.dim', ' both')); };
         const cads = Array.from(new Set(Object.values(pfLast).map((s) => s.cadence).concat(Object.values(pfProj).map((x) => U.num(x.cadenceMinutes))).filter((x) => x > 0)));
         U.replaceLive(pfBody, h('div', { style: { borderTop: '1px solid var(--border-2)' } },
           h('div.card-head', h('h3', 'Position fees (mPerps)'), h('span.dim.small', 'charged instead of funding while the reference market is closed · the next charge as Meridian\'s app shows it · last weekend added up · Meridian\'s estimate of the move over a closure')),
@@ -291,12 +291,12 @@
       // funding cells: the app's format (4 dp, a minus but no plus), greyed "Paused" on an mPerp market inside a closure
       const pct4 = (x) => U.fmtPct(x, { dp: 4 });
       const pausedEl = (f, p) => h('span.dim', { title: `Funding is paused while this mPerp market is closed (until ${U.fmtWhen(f.until)}): no funding is charged in the window, a position fee is charged instead${p && nextFee(p) ? ' (next: ' + nextFee(p) + ')' : ''} · last charge ${pct4(f.lastPct)}` }, 'Paused');
-      const rateEl = (x, title) => (x == null ? h('span.dim', { title: 'projected rate not available yet' }, '—') : h('span', { class: U.pnlClass(x), title: title || null }, pct4(x)));
+      const rateEl = (x, title) => (x == null ? h('span.dim', { title: 'projected rate not available yet' }, '—') : h('span', { class: x < 0 ? 'neg' : '', title: title || null }, pct4(x)));   // (coloured only where it is the exception: shorts pay)
       const projEl = (f, p) => (f.paused ? pausedEl(f, p) : rateEl(f.projPct, 'last hourly charge ' + pct4(f.lastPct)));
       // in a closure Meridian projects no funding (its projected rate is 0, the app's 1y figure paused): the last hourly
       // charge before the closure, annualized, says what the market was costing and will likely cost again once it reopens
       const lastAprEl = (f, p) => h('span', { title: `Funding is paused while this mPerp market is closed (until ${U.fmtWhen(f.until)}): Meridian projects none in the window, so its app's 1y figure is paused. This is the last hourly charge before the closure (${pct4(f.lastPct)}) × 24 × 365${p && nextFee(p) ? '; meanwhile a position fee is charged (next: ' + nextFee(p) + ')' : ''}` },
-        h('span.dim', { class: U.pnlClass(f.lastAprPct) }, pct4(f.lastAprPct)), h('span.xs.dim', ' last'));
+        h('span.dim', { class: f.lastAprPct < 0 ? 'neg' : '' }, pct4(f.lastAprPct)), h('span.xs.dim', ' last'));
       // Markets by category, as Hyperliquid groups them (AN.MARKET_CATS: Crypto, Stocks, Indices, Commodities, FX, Pre-IPO),
       // each under a header with its count and totals (a category Meridian has no market in, one line saying so); the
       // buttons show one category (remembered in this browser), and a column header sorts the markets inside each category
@@ -348,7 +348,7 @@
             capCol,
             { key: 'px', label: 'Mark price', num: true, sortVal: 1, title: 'live mark price; the oracle price is shown until the first live update arrives', render: (r) => U.fmtPrice(r.m, r.p.tickSize) },
             { key: 'chg', label: '24h', num: true, sortVal: 1, title: 'mark price now against the oracle price 24 hours ago', render: (r) => UI.pct(r.chg, { dp: 2 }) },
-            { key: 'ba', label: 'Bid / Ask', num: true, cls: 'cell-tight', title: 'Best bid and best ask, and the spread between them · hover or tap a market\'s for the quantity waiting at each', render: (r) => h('span', { title: baTitle(r) }, h('span.pos', r.bid ? U.fmtPrice(r.bid, r.p.tickSize) : '—'), h('span.dim', ' / '), h('span.neg', r.ask ? U.fmtPrice(r.ask, r.p.tickSize) : '—'), r.spread != null ? h('span.xs.dim', ' ' + U.fmtPct(r.spread, { dp: 3 })) : null) },
+            { key: 'ba', label: 'Bid / Ask', num: true, cls: 'cell-tight', title: 'Best bid and best ask, and the spread between them · hover or tap a market\'s for the quantity waiting at each', render: (r) => h('span', { title: baTitle(r) }, h('span', r.bid ? U.fmtPrice(r.bid, r.p.tickSize) : '—'), h('span.dim', ' / '), h('span', r.ask ? U.fmtPrice(r.ask, r.p.tickSize) : '—'), r.spread != null ? h('span.xs.dim', ' ' + U.fmtPct(r.spread, { dp: 3 })) : null) },
             // the app's Funding column: the projected rate, not the last charge (they can differ in sign); Paused in a closure
             { key: 'fr', label: 'Funding 1h', num: true, sortVal: 1, title: 'Projected rate for the next hourly charge, as Meridian\'s app shows it · positive = longs pay · hover or tap a rate for the last charge · Paused: an mPerp market inside a closure, when no funding is charged. It moves as the hour\'s samples come in: this page reads it every minute, Meridian\'s app every 5 minutes, so the two can differ in the last digit for a few minutes', render: (r) => projEl(r.f, r.p) },
             { key: 'oi', label: 'Open interest', num: true, sortVal: 1, title: 'Long and short positions added together, as Meridian reports open interest; one side is half of it', render: (r) => U.fmtUsd(r.oiUsd, { compact: true }) },
@@ -878,7 +878,7 @@
         const link = (which, label) => { const sid = t[which]; return sid || t[which + 'Order'] ? h('a', { href: sid ? U.accountUrl('', sid) : '#', title: sid || 'resolving…', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openAccount(t, which); } }, label) : h('span.dim', label); };
         const clickable = !!(t.taker || t.takerOrder);
         const row = h('div.it', { class: (flash ? 'flash ' : '') + (clickable ? 'click' : ''), title: clickable ? 'Open the account that took this trade' : undefined, dataset: { focusKey: 'trade:' + t.id } },
-          h('span.t', U.fmtFeedTime(t.t)), h('span.m', t.ticker), U.sideEl(t.side), h('span.num', U.fmtQty(t.size, t.lot) + ' @ ' + U.fmtPrice(t.price, t.tick)), h('span.grow'), h('span.num.dim', { title: feeTitle(t) }, U.fmtUsd(U.num(t.size) * U.num(t.price))),
+          h('span.t', U.fmtFeedTime(t.t)), h('span.m', t.ticker), U.sideEl(t.side), h('span.num', U.fmtQty(t.size, t.lot) + ' @ ' + U.fmtPrice(t.price, t.tick)), h('span.num.dim', { title: feeTitle(t) }, U.fmtUsd(U.num(t.size) * U.num(t.price))),
           h('span.xs.tm', link('taker', 'taker'), h('span.dim', ' · '), link('maker', 'maker')));   // .tm: left out on a phone (css)
         return clickable ? UI.opens(row, () => openAccount(t, 'taker')) : row;
       };
@@ -945,7 +945,7 @@
       const causeEl = (r) => {
         const c = CAUSES[r.cause]; if (!c) return UI.chip(r.cause || '—', 'red');
         const charge = r.cause === 'Funding' && U.num(r.fundingChargeUsd) ? ` Funding charged: ${U.fmtUsd(r.fundingChargeUsd)}.` : '';
-        return h('span', { title: c[1] + charge + ` (API cause: ${r.cause})` }, UI.chip(c[0], 'red'));
+        return h('span', { title: c[1] + charge + ` (API cause: ${r.cause})` }, r.cause === 'MarkChanged' ? h('span.dim', c[0]) : UI.chip(c[0], 'amber'));
       };
       async function loadLiq() {
         try {

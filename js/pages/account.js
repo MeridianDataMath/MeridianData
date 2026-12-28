@@ -429,7 +429,10 @@
     }
     function renderState() {
       const a = base.acct;
-      const kv = (k, v, cls, title) => [h('span.k', { title: title || null }, k), h('span.v', { class: cls || '', title: title || null }, v)];
+      // on a phone these stand first and the others fold behind a line (css .state-card .lo): twelve rows of balances, all of
+      // them 0 in most accounts, stood before the chart and the result
+      const first = new Set(a.positions.length ? ['Available', 'Margin ratio', 'Open positions'] : ['Available', 'Open positions']);
+      const kv = (k, v, cls, title) => { const lo = first.has(k) ? '' : ' lo'; return [h('span.k', { class: lo.trim(), title: title || null }, k), h('span.v', { class: (cls || '') + lo, title: title || null }, v)]; };
       // a pool's figure is its balance, as Meridian's Balances table shows it under "Equity" (unrealized PnL left out), with
       // its In Use and Available under it; the site's pool equity (balance + its positions' net uPnL) in the tooltip. The
       // ratio is Meridian's: maintenance margin ÷ pool equity, that equity with the net uPnL counted
@@ -459,10 +462,11 @@
           ...kv('Open positions', String(a.positions.length)),
           ...kv('Open orders', base.workingRead ? String(base.working.length) : '—', '', base.workingRead ? null : 'The open orders could not be read'),
           ...kv('Stop orders (TP/SL)', base.pendingRead ? String(base.pending.length) : '—', '', base.pendingRead ? null : 'The stop orders could not be read'),
-          h('span.sep'),
+          h('span.sep.lo'),
           ...kv('Volume (all time)', base.vol == null ? '—' : U.fmtUsd(base.vol)),
-          h('span.k.ph-only', { title: since.title }, 'Account since'), h('span.day.ph-only', { title: since.title }, since.text)),
-        pools.length ? h('div', { style: { marginTop: '6px' } }, pools) : h('div.empty.small', 'No balances'),
+          h('span.k.ph-only.lo', { title: since.title }, 'Account since'), h('span.day.ph-only.lo', { title: since.title }, since.text)),
+        pools.length ? h('div.pools.lo', pools) : h('div.empty.small.lo', 'No balances'),
+        h('button.ph-more', { type: 'button', 'aria-expanded': String(stateCard.classList.contains('all')), onclick: (e) => e.currentTarget.setAttribute('aria-expanded', String(stateCard.classList.toggle('all'))) }, U.icon('chevR'), 'Balances, margin and pools'),
         base.ordersErr ? h('div.small', { style: { color: 'var(--amber)', marginTop: '8px' } }, base.ordersErr.unknown ? 'The orders and stops could not be read: their counts and the TP / SL of the positions are not known. ' : 'The last read of the orders and stops failed: those shown are from ' + U.fmtTime(base.ordersErr.at) + '. ',
           h('a', { href: '#', onclick: (e) => { e.preventDefault(); loadBase(true).catch((er) => { if (!isAbort(er)) U.toast('Read failed: ' + er.message); }); } }, 'Try again')) : null);
     }
@@ -1220,26 +1224,30 @@
     const posFees = is.posFeesCharged != null ? is.posFeesCharged : is.posFees || 0;
     const dwDp = Math.max(is.deposits, is.withdrawals) >= 1000 ? 0 : 2;   // one precision for both numbers in the tile
     const makerN = fills.filter((f) => f.isMaker).length;
-    const m = (k, v, s, cls, title) => withTitle(UI.metric(k, v, s, cls), title);
+    // what decides first, as tiles: what was made, how, and at what risk; the other figures as a list under the charts
+    // (sixteen equal tiles stood before the first chart: 1,480 px of them on a phone)
+    const m = (k, v, s, cls, title) => withTitle(UI.stat(k, v, s, cls), title);
+    const row = (k, v, s, cls, title) => h('div.fig', h('div.k', h('span', { title: title || null }, k), s ? h('div.s', U.kid(s)) : null), h('div.v', { class: cls || '' }, v));
     const netNote = 'On the site\'s net PnL: funding and mPerp position fees as charged, unrealized PnL net of what is owed, deposits and withdrawals left out';
-    const grid = h('div.metric-list',
-      m('Total PnL (all time)', fmtS(pnl), 'as Meridian\'s app · incl. unrealized', U.pnlClass(pnl), 'As Meridian\'s Trade Stats (All): its running total of realized PnL, settled funding and trading fees, plus the open positions\' unrealized PnL at the oracle price now; mPerp position fees are not in it.\n\n'
+    const grid = h('div.stats',
+      m('Total PnL', fmtS(pnl), 'as Meridian\'s app · incl. unrealized', U.pnlClass(pnl), 'As Meridian\'s Trade Stats (All): its running total of realized PnL, settled funding and trading fees, plus the open positions\' unrealized PnL at the oracle price now; mPerp position fees are not in it.\n\n'
         + `Site's net figure incl. unsettled funding and position fees: ${fmtS(is.pnl)} (funding as charged, position fees taken off, unrealized PnL net of what is owed)`),
       m('ROI', roi != null ? U.fmtPct(roi, { sign: true, dp: 1 }) : '—', 'on deposits + starting equity', U.pnlClass(roi), 'Total PnL (as Meridian\'s app) ÷ the deposits since the subaccount was created. On the site\'s net figure: ' + (is.roi != null ? U.fmtPct(is.roi, { sign: true, dp: 1 }) : '—')),
       m('Win rate', ps.winRate != null ? U.fmtPct(ps.winRate, { dp: 1 }) : '—', `${ps.wins}W / ${ps.losses}L of ${ps.closed.length} closed`),
       m('Profit factor', ps.profitFactor == null ? '—' : ps.profitFactor === Infinity ? '∞' : U.fmtNum(ps.profitFactor, 2), 'net wins ÷ net losses'),
-      m('Expectancy', ps.expectancy != null ? fmtS(ps.expectancy) : '—', 'avg net per closed position', U.pnlClass(ps.expectancy)),
-      m('Avg win / loss', (ps.avgWin != null ? U.fmtUsd(ps.avgWin) : '—') + ' / ' + (ps.avgLoss != null ? U.fmtUsd(ps.avgLoss) : '—')),
-      m('Largest win / loss', (ps.largestWin != null ? U.fmtUsd(ps.largestWin) : '—') + ' / ' + (ps.largestLoss != null ? U.fmtUsd(ps.largestLoss) : '—')),
-      m('Sharpe (daily, annualized)', U.ratioFmt(is.sharpe), null, '', netNote),
-      m('Max drawdown (all time)', U.fmtDd(is.ddPct), is.ddUsd ? U.fmtUsd(is.ddUsd) : null, is.ddPct > 30 ? 'neg' : '', netNote),
-      m('Trading style', ps.style, ps.avgDuration != null ? 'avg hold ' + U.fmtDuration(ps.avgDuration) : 'no closed positions'),
-      m('Long / short', `${ps.longs} / ${ps.shorts}`, 'positions'),
-      m('Positions', String(ps.count) + (positions.truncated ? '+' : ''), `${ps.open.length} open · ${ps.liquidated} liquidated`),
-      m('Volume (all time)', U.fmtUsd(ap ? ap.volume : is.volume, { compact: true }), null, '', 'As Meridian\'s Trade Stats (All): the archive\'s total volume. The site\'s sum of its daily buckets: ' + U.fmtUsd(is.volume)),
-      m('Fees paid', U.fmtUsd(is.fees + posFees), (Math.abs(posFees) > 0.005 ? 'incl. ' + U.fmtUsd(posFees) + (is.posFeesCharged != null ? ' position fees charged (settled or still owed)' : ' position fees') + (fills.length ? ' · ' : '') : '') + (fills.length ? `${U.fmtPct((makerN / fills.length) * 100, { dp: 0 })} maker of last ${fills.length} fills` : '') || null),
-      m('Funding (net)', fmtS(fundAll), 'positive = received · incl. unsettled on open positions', U.pnlClass(fundAll)),
-      m('Deposits / withdrawals', U.fmtUsd(is.deposits, { compact: true, dp: dwDp }) + ' / ' + U.fmtUsd(is.withdrawals, { compact: true, dp: dwDp }), is.withdrawals ? 'withdrawals incl. fees' : null));
+      m('Max drawdown', U.fmtDd(is.ddPct), is.ddUsd ? U.fmtUsd(is.ddUsd) : null, '', netNote),
+      m('Sharpe', U.ratioFmt(is.sharpe), 'daily returns, annualized', '', netNote));
+    const figures = h('div.figs',   // (read down: how it trades, then what it cost and moved)
+      row('Expectancy', ps.expectancy != null ? fmtS(ps.expectancy) : '—', 'avg net per closed position', U.pnlClass(ps.expectancy)),
+      row('Avg win / loss', (ps.avgWin != null ? U.fmtUsd(ps.avgWin) : '—') + ' / ' + (ps.avgLoss != null ? U.fmtUsd(ps.avgLoss) : '—')),
+      row('Largest win / loss', (ps.largestWin != null ? U.fmtUsd(ps.largestWin) : '—') + ' / ' + (ps.largestLoss != null ? U.fmtUsd(ps.largestLoss) : '—')),
+      row('Trading style', ps.style, ps.avgDuration != null ? 'avg hold ' + U.fmtDuration(ps.avgDuration) : 'no closed positions'),
+      row('Long / short', `${ps.longs} / ${ps.shorts}`, 'positions'),
+      row('Positions', String(ps.count) + (positions.truncated ? '+' : ''), `${ps.open.length} open · ${ps.liquidated} liquidated`),
+      row('Volume', U.fmtUsd(ap ? ap.volume : is.volume, { compact: true }), null, '', 'As Meridian\'s Trade Stats (All): the archive\'s total volume. The site\'s sum of its daily buckets: ' + U.fmtUsd(is.volume)),
+      row('Fees paid', U.fmtUsd(is.fees + posFees), (Math.abs(posFees) > 0.005 ? 'incl. ' + U.fmtUsd(posFees) + (is.posFeesCharged != null ? ' position fees charged (settled or still owed)' : ' position fees') + (fills.length ? ' · ' : '') : '') + (fills.length ? `${U.fmtPct((makerN / fills.length) * 100, { dp: 0 })} maker of last ${fills.length} fills` : '') || null),
+      row('Funding (net)', fmtS(fundAll), 'positive = received · incl. unsettled on open positions', U.pnlClass(fundAll)),
+      row('Deposits / withdrawals', U.fmtUsd(is.deposits, { compact: true, dp: dwDp }) + ' / ' + U.fmtUsd(is.withdrawals, { compact: true, dp: dwDp }), is.withdrawals ? 'withdrawals incl. fees' : null));
 
     const c1 = h('canvas'), c2 = h('canvas'), c3 = h('canvas');
     const perMarket = UI.table({
@@ -1260,7 +1268,8 @@
       + (ser.netted && posCharged ? 'funding and mPerp position fees on the day they are charged' : `funding on the day it ${ser.netted ? 'is charged' : 'settles'}, mPerp position fees on the day they ${posCharged ? 'are charged' : 'settle'}`)
       + ', plus the change in unrealized PnL net of what is owed.';
     U.replace(el, h('div.stack', grid, h('div.row', { style: { marginTop: '-8px' } }, h('span.grow'), MD.defsLink()),
-      h('div.grid.cols-2', h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Cumulative PnL'), h('div.chart-box.sm', c1), h('div.chart-note', 'As Meridian\'s P&L chart: its running total since the subaccount was created, ending at Total PnL.')), h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Daily PnL'), h('div.chart-box.sm', c2), h('div.chart-note', dayNote))),
+      h('div.grid.cols-2', h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Cumulative PnL'), h('div.chart-box.sm', c1), h('div.chart-note', 'As Meridian\'s P&L chart: its running total since the subaccount was created, ending at Total PnL.')), h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Daily PnL'), h('div.chart-box.sm', c2), UI.explain(h('div.chart-note', dayNote), 'What a day\'s bar holds'))),
+      UI.card('Trades, costs and transfers', figures, h('span.dim.small', 'all time')),
       h('div.grid.cols-2.wl', UI.card('By market', perMarket), h('div.card.chart-fill', h('h3', { style: { marginBottom: '10px', flex: 'none' } }, 'Net PnL by market (closed)'), h('div.chart-box.sm', c3))),
       positions.truncated ? h('div.notice', `Only the most recent ${positions.length.toLocaleString('en-US')} positions were analysed.`) : null));
     const nowT = U.now();
@@ -1270,7 +1279,7 @@
     const sb = siteBuckets(ser, acct.upnl, U.DAY);
     const daily = ap ? ap.bars.map((b) => ({ x: b.t, y: b.v, site: sb.get(b.t) })) : [];
     const col = C.colors();
-    C.timeSeries(c1, { points: cum, color: pnl >= 0 ? col.green : col.red, label: 'PnL', xMax: nowT });   // real instants: local date and time
+    C.timeSeries(c1, { points: cum, signColors: true, label: 'PnL', xMax: nowT });   // real instants: local date and time
     C.timeSeries(c2, { points: daily, type: 'bar', color: col.accent, signColors: true, label: 'PnL', xMax: nowT, titleFmt: U.fmtDayUTC, tooltipLabel: (r) => ['PnL ' + fmtS(r.y)].concat(r.site != null ? ['Site\'s net figure: ' + fmtS(r.site)] : []) });
     const closedMk = ps.byMarket.filter((r) => r.closed > 0);   // a market with only an open position has no closed result to show
     C.bars(c3, closedMk.map((r) => r.ticker), closedMk.map((r) => r.pnl), { horizontal: true });
@@ -1382,16 +1391,18 @@
     for (const s of seasons) {
       const inSeason = totals.get(s.season), share = inSeason && U.num(inSeason.totalPoints) > 0 ? (U.num(s.totalPoints) / U.num(inSeason.totalPoints)) * 100 : null;
       const epochs = h('div.chart-box.sm'); const cv = h('canvas'); epochs.appendChild(cv);
+      const once = s.previousTotalPoints != null && !(U.num(s.previousTotalPoints) + U.num(s.previousReferralPoints) > 0);   // (every point from one distribution: no history to draw yet)
       // Total points as Meridian's points page: trading plus referral points (the API keeps them apart), the split under it
       const tp = U.num(s.totalPoints), rp = U.num(s.referralPoints);
       cards.push(h('div.card', h('div.row', { style: { marginBottom: '12px' } }, h('h2', 'Season ' + s.season), UI.chip('Tier ' + (s.tier != null ? s.tier : '—'), 'accent'), h('span.grow'), h('span.dim.small', 'updated ' + U.fmtAgo(s.updatedAt))),
         h('div.stats', UI.stat('Rank', s.rank ? '#' + s.rank : '—', s.previousRank > 0 && s.previousRank !== s.rank ? 'was #' + s.previousRank : null),
-          withTitle(UI.stat('Total points', U.fmtNum(tp + rp, 0), U.fmtNum(tp, 0) + ' trading · ' + U.fmtNum(rp, 0) + ' referral'), 'Trading points plus referral points, as Meridian\'s points page shows the total'),
+          withTitle(UI.stat('Total points', U.fmtNum(tp + rp, 0), U.fmtNum(tp, 0) + ' trading · ' + U.fmtNum(rp, 0) + ' referral' + (once ? ' · all from the last distribution' : '')), 'Trading points plus referral points, as Meridian\'s points page shows the total'),
           withTitle(UI.stat('Referral points', U.fmtNum(rp, 0), rp > 0 && tp + rp > 0 ? U.fmtPct((rp / (tp + rp)) * 100, { dp: 1 }) + ' of its points' : 'none this season'), 'Points from the people this address referred: Meridian\'s referral program gives a referrer a share of the points they earn (' + REF_TERMS.pointsShare() + ')'),
           withTitle(UI.stat('Share of season', share != null ? U.fmtPct(share, { dp: 4 }) : '—', share != null ? 'of ' + U.fmtCompact(inSeason.totalPoints) + ' distributed' : null), 'This address\'s trading points ÷ all trading points distributed in the season (referral points left out of both)'),
           // what the most recent distribution added: the season's points now against before it (Meridian keeps both)
-          lastDrop(s)),
-        h('h3', { style: { margin: '16px 0 8px' } }, 'Points by epoch'), epochs, h('div.chart-note', 'Trading and referral points per epoch, as Meridian\'s points history shows them')));
+          once ? null : lastDrop(s)),
+        once ? null : [h('h3', { style: { margin: '16px 0 8px' } }, 'Points by epoch'), epochs, h('div.chart-note', 'Trading and referral points per epoch, as Meridian\'s points history shows them')]));
+      if (once) continue;
       // epoch history: epochs probed from the first, up to two empty ones after the last with points (the API does not
       // say how many epochs there are; an address that earned nothing in the first epochs still has its later ones read)
       (async () => {

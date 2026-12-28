@@ -99,14 +99,14 @@ body.share { display: grid; place-items: center; min-height: 100vh; min-height: 
 }
 .rail::-webkit-scrollbar { display: none; }
 .rail > * { flex-shrink: 0; }   /* a short screen scrolls the rail rather than squeezing its rows */
-.rail .logo { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px; margin-bottom: 10px; color: var(--text-1); }
+.rail .logo { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px; margin-bottom: 10px; color: var(--text-1); }
 .rail .logo:hover { text-decoration: none; }
 .rail .logo img { width: 26px; height: auto; display: block; flex: none; }
 .rail .logo .word { font-weight: 700; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; }
 .rail .logo .word span { color: var(--accent); }
 /* under the name: the site is unofficial (js/app.js) */
 .rail .logo .brandtxt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.rail .logo .unofficial { font-size: 10px; color: var(--text-3); white-space: nowrap; }
+.rail .logo .unofficial { font-size: 10px; letter-spacing: -0.015em; color: var(--text-3); white-space: nowrap; }   /* (closer: its last letter touched the rail's edge) */
 .app.rail-collapsed .rail .logo .brandtxt { display: none; }
 .rail .sec { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); padding: 14px 12px 4px; white-space: nowrap; }
 .rail .rule { height: 1px; background: var(--border-3); margin: 10px 10px; flex: none; }
@@ -239,13 +239,31 @@ h3 { font-size: 13px; color: var(--text-2); font-weight: 500; text-transform: up
    move to a second line instead */
 .card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 12px 16px; border-bottom: 1px solid var(--border-2); }
 .card-head h2 { flex: 1 1 auto; white-space: nowrap; }
+.card-head h2:has(~ .grow) { flex: 0 1 auto; }   /* (what pushes the rest to the edge is the .grow, not the title: its note stood alone in the middle) */
 /* a card whose body folds away behind its header (the header is the toggle) */
-/* a long explanation folded behind one line on a phone (UI.explain; the phone block below) */
+/* a long explanation folded behind one line (UI.explain): the figures come first, on a wide screen as on a phone; on paper
+   the text stands there whole */
 .ph-fold > .ph-fold-btn, .ph-only { display: none; }
+@media screen {
+  .ph-fold > .ph-fold-btn { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0; background: none; border: 0; color: var(--accent); font-size: 13px; text-align: left; cursor: pointer; }
+  .ph-fold > .ph-fold-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .ph-fold > .ph-fold-btn svg { width: 14px; height: 14px; flex: none; transition: transform .15s; }
+  .ph-fold.open > .ph-fold-btn svg { transform: rotate(90deg); }
+  .ph-fold:not(.open) > .ph-fold-body { display: none; }
+  .ph-fold > .ph-fold-body > .footer-note { text-align: left; }
+  .row > .ph-fold { display: contents; }   /* beside other things in a line: the text opens under the line, its button stays where it is */
+  .row > .ph-fold > .ph-fold-body { flex: 1 1 100%; }
+  .wide-only:has(+ .ph-fold) { display: none; }   /* (a card whose title is that line; printed, it has its own) */
+  .card:has(> .wide-only + .ph-fold) { padding-top: 6px; padding-bottom: 6px; }
+}
 button.card-head.toggle-head { width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--border-2); text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .collapsible:not(.open) > .toggle-head { border-bottom-color: transparent; }
 .toggle-head:hover { background: var(--bg-3); }
 .toggle-head h2 { flex: 0 1 auto; }
+/* Show / Hide stands at the end of the title's line in every folded card: a long note takes its second line beside the title,
+   on a phone under it (three cards in a row had the word at three places) */
+.toggle-head > .toggle-hint { flex: none; }
+@media screen and (min-width: 721px) { .card-head.toggle-head { flex-wrap: nowrap; } .toggle-head > .small:not(.toggle-hint) { min-width: 0; } }
 .toggle-head .chev { display: inline-grid; place-items: center; color: var(--text-3); transition: transform .15s; }
 .toggle-head .chev svg { width: 14px; height: 14px; }
 .collapsible.open > .toggle-head .chev { transform: rotate(90deg); }
@@ -403,6 +421,10 @@ mark.hit { background: var(--accent-dim); color: var(--text-1); border-radius: 3
 
 .addr { font-family: var(--mono); font-size: 13px; }
 a.addr:hover { text-decoration: underline; }
+/* in a list an address is the row's name: the text's colour, a link by the line under it. In the accent colour a column of
+   addresses read like the profits beside it (teal and the green of a gain are hard to tell apart, for everybody) */
+table.tbl a.addr, .feed a.addr { color: var(--text-1); text-decoration: underline; text-decoration-color: #44444a; text-underline-offset: 3px; }
+table.tbl a.addr:hover, .feed a.addr:hover, table.tbl a.addr:focus-visible, .feed a.addr:focus-visible { color: var(--accent); text-decoration-color: currentColor; }
 .copy { cursor: pointer; color: var(--text-3); display: inline-grid; place-items: center; background: none; border: 0; padding: 0; font: inherit; }
 .copy:hover { color: var(--text-1); }
 .copy svg { width: 14px; height: 14px; }
@@ -423,10 +445,9 @@ a.addr:hover { text-decoration: underline; }
 .stats.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .stat { background: var(--bg-2); border: 1px solid var(--border-2); border-radius: var(--radius); padding: 12px 14px; min-width: 0; }
 .stat .k { font-size: 11.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; line-height: 1.3; }   /* a long label wraps rather than ending in "…" */
-.stat .v { font-size: 20px; font-weight: 600; font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stats > .stat { container-type: inline-size; }
+.stat .v { font-size: clamp(12px, calc(100cqw / (var(--n, 8) * .6)), 20px); font-weight: 600; font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat .v.sm { font-size: 16px; }
-.stat .v.long { font-size: 15px; letter-spacing: -0.02em; }   /* "$1,000,060.00" and the like: smaller rather than cut (fits a phone's half-width tile too) */
-.stat .v.xlong { font-size: 13px; letter-spacing: -0.02em; }  /* "1,697W / 2,121L" */
 .stat .sub { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
 .soon { visibility: hidden; }   /* a text of the usual length keeps the place of one still to come */
 .stat.inline { background: transparent; border: 0; padding: 0; }
@@ -469,6 +490,17 @@ table.tbl .empty td { text-align: center; color: var(--text-3); padding: 28px; }
    feeds: the lead (a rank), the title and the aside on the first line, the other columns as label and value, three to a
    line, under them. Every page, the Predict ones too (their 18 wide tables scrolled sideways inside their cards). */
 .tbl-wrap.ph { container: tblph / inline-size; }
+/* A table wider than its card (tablets, half a laptop's window): its right edge fades while columns are behind it, and the
+   name stays at the left while it is scrolled. A tablet draws no scroll bar, and a long table's stands under its last row. */
+@media screen {
+  .tbl-wrap.cut { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 64px), rgb(0 0 0 / .1)); mask-image: linear-gradient(90deg, #000 calc(100% - 64px), rgb(0 0 0 / .1)); }
+}
+@container tblph (min-width: 561px) {
+  .tbl-wrap.wide td.ph-title, .tbl-wrap.wide th.ph-name { position: sticky; left: 0; background: var(--bg-2); }
+  .tbl-wrap.wide td.ph-title { z-index: 1; box-shadow: 1px 0 0 var(--border-2); }
+  .tbl-wrap.wide th.ph-name { z-index: 2; }
+  .tbl-wrap.wide tbody tr:hover td.ph-title { background: var(--bg-3); }
+}
 /* beside another card on a laptop a box is 479 to 560 px wide. A table that fits there (UI.table, phone.half) stays a table:
    as phone rows such a pair of cards stood 1,200 px high instead of 430 */
 @media screen and (min-width: 1260px) { .tbl-wrap.ph.half { container-name: none; } }
@@ -513,6 +545,8 @@ table.tbl .empty td { text-align: center; color: var(--text-3); padding: 28px; }
   .tbl-wrap.ph .mkt-group { position: static; width: auto; }
   .tbl-wrap.ph table.tbl tr.group, .tbl-wrap.ph table.tbl tr.empty { display: block; padding: 0; }
   .tbl-wrap.ph table.tbl tr.group td, .tbl-wrap.ph table.tbl tr.empty td { display: block; }
+  .tbl-wrap.ph table.tbl tr.empty td { padding: 28px 16px; text-align: center; }
+  .tbl-wrap.ph table.tbl tr.group + tr.empty td { padding: 12px; }
   .tbl-wrap.ph table.tbl tr.group td { padding: 8px 12px; }
 }
 /* a group's header row (UI.table groups: the Dashboard's market categories); a group without rows says so in a short line */
@@ -634,6 +668,17 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 
 .overview { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; }
 .state-card .big { font-size: 26px; font-weight: 700; font-family: var(--mono); letter-spacing: -0.02em; }
+.state-card .pools { margin-top: 6px; }
+.state-card .ph-more { display: none; }
+/* above the chart, as wide as the page (a tablet): three pairs to a row and the pools beside each other (one pair to a row
+   left 690 px between a label and its figure, and the chart below the fold) */
+@container (min-width: 560px) {
+  .state-card .kv { grid-template-columns: repeat(3, max-content minmax(0, 1fr)); column-gap: 14px; }
+  .state-card .kv .v { padding-right: 14px; }
+  .state-card .kv .v:nth-of-type(6n) { padding-right: 0; }
+  .state-card .kv .sep ~ .v { grid-column: 2 / -1; text-align: left; }   /* (Volume: its figure is the longest, and alone in its row) */
+  .state-card .pools { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 28px; }
+}
 .pool { border-top: 1px solid var(--border-2); padding-top: 10px; margin-top: 10px; }
 .pool .name { font-size: 12px; color: var(--text-2); display: flex; justify-content: space-between; margin-bottom: 6px; }
 .bar { height: 6px; border-radius: 4px; background: var(--bg-5); overflow: hidden; }
@@ -643,6 +688,15 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .chart-note { font-size: 11.5px; color: var(--text-3); line-height: 1.45; margin-top: 8px; }   /* what a chart's values hold (account Performance, Rewards) */
 .tpsl { line-height: 1.25; }   /* an open position's TP / SL cell: the whole-position prices, the partial count under them */
 
+/* figures as a list: the label with what it means under it, the figure at the right; two columns where there is room */
+.figs { display: grid; grid-template: repeat(5, auto) / repeat(2, minmax(0, 1fr)); grid-auto-flow: column; column-gap: 48px; padding: 4px 16px 8px; }
+.card:has(> .figs) { container-type: inline-size; }
+.figs .fig { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 9px 0; border-top: 1px solid var(--border-2); }
+.figs .fig:nth-child(5n+1) { border-top: 0; }
+.figs .k { color: var(--text-2); font-size: 13px; min-width: 0; }
+.figs .s { color: var(--text-3); font-size: 11.5px; margin-top: 1px; }
+.figs .v { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; white-space: nowrap; text-align: right; }
+@container (max-width: 640px) { .figs { display: block; } .figs .fig:nth-child(6) { border-top: 1px solid var(--border-2); } }
 .metric-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .metric { background: var(--bg-3); border: 1px solid var(--border-2); border-radius: 8px; padding: 10px 12px; }
 .metric .k { font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
@@ -711,6 +765,22 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .scroll-y table.tbl th { top: 0; }
 .feed .it { display: flex; gap: 10px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--border-2); font-size: 12.5px; }
 .feed .it:last-child { border-bottom: 0; }
+/* the trades' tape: one line a trade, its columns in line from row to row (each row was a flex box of its own: at 1440 px
+   nearly every trade broke into two lines, with the prices at another place in each) */
+@media screen and (min-width: 721px) {
+  .feed.tape { display: grid; grid-template-columns: repeat(3, max-content) minmax(max-content, 1fr) repeat(2, max-content); column-gap: 10px; align-content: start; }
+  .feed.tape > :not(.it) { grid-column: 1 / -1; }
+  .feed.tape .it { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; gap: normal; }
+  .feed.tape .it > * { white-space: nowrap; width: auto; }
+  .feed.tape .it > .num { text-align: right; }
+  .feed-card .feed-fill { container: tape / inline-size; }
+}
+@container tape (max-width: 540px) { .feed.tape { column-gap: 7px; } }
+/* half a laptop's window: without the links to both accounts (the row opens the one that took the trade) */
+@container tape (max-width: 515px) {
+  .feed.tape { grid-template-columns: repeat(3, max-content) minmax(max-content, 1fr) max-content; }
+  .feed.tape .it > .tm { display: none; }
+}
 .feed .it .t { color: var(--text-3); font-family: var(--mono); font-size: 11.5px; width: 86px; flex: none; white-space: nowrap; }   /* fits "Sep 19 19:52", the form older rows take */
 .feed .it .m { width: 74px; flex: none; font-weight: 600; }
 .feed .it.flash { animation: flash 1.2s ease-out; }
@@ -1087,7 +1157,8 @@ textarea.input:focus { border-color: var(--accent); }
 /* ---------- Responsive ---------- */
 @media (max-width: 980px) {
   .overview { grid-template-columns: minmax(0, 1fr); }
-  .state-card > .empty:has(> .loading) { min-height: 480px; }   /* above the chart here: as high as the figures that come, so the chart stays put */
+  .state-card { container-type: inline-size; }
+  .state-card > .empty:has(> .loading) { min-height: 230px; }   /* above the chart here: as high as the figures that come, so the chart stays put */
   .grid.cols-2, .grid.cols-2.wl { grid-template-columns: minmax(0, 1fr); }   /* two 350px columns of tables scroll sideways on a tablet */
 }
 /* the Live tab's twelve-column positions table needs ~1050px beside the 360px book (about 1700px with the sidebar); below that the book moves underneath */
@@ -1123,7 +1194,7 @@ textarea.input:focus { border-color: var(--accent); }
 @container tblph (min-width: 561px) and (max-width: 1059px) { .res-cell { min-width: 130px; } table.tbl td.cell-tight { white-space: normal; } .row.row-tight { flex-wrap: wrap; } }
 @media screen and (min-width: 721px) and (max-width: 1420px) { .half table.tbl td.cell-tight { white-space: normal; } }
 /* the Dashboard's liquidations need ~640px; the live trades beside them wrap their longer lines */
-@media (min-width: 1360px) { .grid.cols-2.feeds { grid-template-columns: minmax(0, 1fr) minmax(642px, 1fr); } }
+@media (min-width: 1360px) { .grid.cols-2.feeds { grid-template-columns: minmax(0, 1fr) minmax(624px, 1fr); } }
 /* half of a smaller window is too narrow for them (as phone rows they made this part of the page 4,000 px high): the market
    closures stand beside the live trades there, and the liquidations under both */
 @media screen and (min-width: 981px) and (max-width: 1359px) {
@@ -1153,14 +1224,13 @@ textarea.input:focus { border-color: var(--accent); }
      has no room for */
   .wide-only { display: none; }
   .ph-only { display: block; }
-  .ph-fold > .ph-fold-btn { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0; background: none; border: 0; color: var(--accent); font-size: 13px; text-align: left; cursor: pointer; }
-  .ph-fold > .ph-fold-btn svg { width: 14px; height: 14px; flex: none; transition: transform .15s; }
-  .ph-fold.open > .ph-fold-btn svg { transform: rotate(90deg); }
-  .ph-fold:not(.open) > .ph-fold-body { display: none; }
-  .card:has(> .wide-only + .ph-fold) { padding-top: 6px; padding-bottom: 6px; }   /* (its title is that line) */
-  .ph-fold > .ph-fold-body > .footer-note { text-align: left; }
-  .row > .ph-fold { display: contents; }   /* beside other things in a line: the text opens under the line, its button stays where it is */
-  .row > .ph-fold > .ph-fold-body { flex: 1 1 100%; }
+  .chart-box .watermark { font-size: 20px; }   /* (the whole word) */
+  .state-card:not(.all) .lo { display: none; }
+  .state-card .ph-more { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; margin: 4px 0 -10px; padding: 0; background: none; border: 0; color: var(--accent); font-size: 13px; text-align: left; cursor: pointer; }
+  .state-card .ph-more svg { width: 14px; height: 14px; flex: none; transition: transform .15s; }
+  .state-card.all .ph-more svg { transform: rotate(90deg); }
+  .ph-fold > .ph-fold-btn { min-height: 40px; }
+  .toggle-head > .small:not(.toggle-hint) { order: 1; flex: 1 1 100%; }   /* (a folded card's note under its title and Show) */
   /* an account's header in two lines: the address, the star and the subaccount, then what can be done with it (since when it
      exists is in the Overview's first card) */
   .acct-head-slot .acct-head { margin-bottom: -6px; }
@@ -1312,7 +1382,6 @@ textarea.input:focus { border-color: var(--accent); }
   .tbl-wrap.ph table.tbl td.ph-title .row { column-gap: 6px !important; }
   .star-btn::after, .copy::after { left: -3px; right: -3px; }
   .tbl-wrap.ph table.tbl td.num { font-size: 12px; letter-spacing: -0.02em; }   /* an amount in one piece */
-  .stat .v.xlong { font-size: 12px; letter-spacing: -0.04em; white-space: normal; }   /* "$15,871,402.15" in half the screen, whole */
   .hero form input::placeholder, .input::placeholder { font-size: 13.5px; }
 }
 /* iOS zooms the page into a field whose text is under 16px when it is tapped, and leaves it zoomed. Only its browser knows

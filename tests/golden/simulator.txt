@@ -2,6 +2,7 @@
 {Favorite} {Alert me when this account trades}
 0xa1a1a1…a1a1a1
 {Copy}copyability 59 · Copy with careAccount page <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001>
+What a follower would have kept copying this account.
 How this is worked out
 What a follower would have kept copying this account: every position it opened since the start date is replayed with your size, entered and exited a set number of seconds after each of its fills at the oracle price of that moment, at taker fees, with slippage from today's order books at your size ($2,000 in % of leader mode). Funding and mPerp position fees follow the leader's, scaled to your size.
 Copy since (UTC) [2026-10-25]Size

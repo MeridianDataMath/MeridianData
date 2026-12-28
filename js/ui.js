@@ -57,6 +57,7 @@
       ph = Object.assign({ lead: rankFirst ? cols[0].key : null, title: (rankFirst ? cols[1] : cols[0]).key, aside: null, hide: [], wide: [] }, typeof o.phone === 'object' ? o.phone : {});
     }
     const phRole = (c) => (!ph ? '' : c.key === ph.lead ? ' ph-lead' : c.key === ph.title ? ' ph-title' : c.key === ph.aside ? ' ph-aside' : ph.hide.includes(c.key) ? ' ph-hide' : ph.wide.includes(c.key) ? ' ph-wide' : '');
+    if (ph) { const i = cols.findIndex((c) => c.key === ph.title); if (i >= 0) thead.firstChild.children[i].classList.add('ph-name'); }
     const phLabel = (c) => c.phLabel || (typeof c.label === 'string' ? c.label : (c.label && c.label.textContent) || '');
     // o.groups ([{ head, rows, empty }]): each group's rows under a full-width header row (head), a group without rows
     // saying so (empty); without groups, o.rows
@@ -118,8 +119,9 @@
     return h('div.pager', h('span', loading ? h('span.loading', h('span.spinner'), 'Loading') : `${count} rows · page ${page}`), h('span.grow'), h('button.btn.sm.icon', { disabled: page <= 1 || loading, title: 'Previous', 'aria-label': 'Previous', dataset: { focusKey: 'pager:Previous' }, onclick: onPrev }, U.icon('chevL')), h('button.btn.sm.icon', { disabled: !hasNext || loading, title: 'Next', 'aria-label': 'Next', dataset: { focusKey: 'pager:Next' }, onclick: onNext }, U.icon('chevR')));
   };
 
-  // a value longer than a tile is wide ("$1,000,060.00") shrinks a step instead of being cut with an ellipsis
-  UI.stat = (k, v, sub, cls) => { v = U.kid(v); const len = String(typeof v === 'string' ? v : (v && v.textContent) || '').length; return h('div.stat', h('div.k', U.kid(k)), h('div.v', { class: (cls || '') + (len > 14 ? ' xlong' : len > 12 ? ' long' : ''), title: len > 12 ? String(typeof v === 'string' ? v : v.textContent) : null }, v), sub ? h('div.sub', U.kid(sub)) : null); };
+  // (--n: the figure's characters, all 0.6 em wide: css .stat .v makes it as large as its tile holds, 20 px at most. Its
+  // size went by the characters alone, so $3,040,460.49 stood at 15 px in a tile with room for twice that, beside others at 20)
+  UI.stat = (k, v, sub, cls) => { v = U.kid(v); const text = String(typeof v === 'string' ? v : (v && v.textContent) || ''); return h('div.stat', h('div.k', U.kid(k)), h('div.v', { class: cls || '', style: '--n:' + Math.max(1, text.length), title: text.length > 12 ? text : null }, v), sub ? h('div.sub', U.kid(sub)) : null); };
   UI.metric = (k, v, s, cls) => h('div.metric', h('div.k', U.kid(k)), h('div.v', { class: cls || '' }, v), s ? h('div.s', U.kid(s)) : null);
   UI.card = (title, body, extra) => h('div.card.tight', h('div.card-head', h('h2', U.kid(title)), extra || null), body);
   /** A section whose body stays folded behind its header until opened, on every visit (past competitions, a page's
@@ -322,10 +324,9 @@
     const v = 'repeat(' + cols + ', minmax(0, 1fr))'; if (el.style.gridTemplateColumns !== v) el.style.gridTemplateColumns = v;
   };
   // each grid is watched for its own width (window resizes, the sidebar collapsing, a card changing size)
-  const tileRO = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((es) => { for (const e of es) { balanceOne(e.target); fitValues(e.target); } }) : null;
+  const tileRO = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((es) => { for (const e of es) { balanceOne(e.target); } }) : null;
   const watched = new WeakSet();
-  /** A tile value wider than its tile steps down a size (long, then xlong) instead of ending in "…": the character-count
-   *  guess in UI.stat does not know how narrow a tile is (two to a row inside a card on a phone). */
+  /** Whether a phone row's name or figure is wider than its place (fitCards) */
   // (measured to the fraction of a pixel: scrollWidth and clientWidth are whole pixels, and a value a third of a pixel too
   // wide, "+$4,711.20" or "+$2,215.40" in a phone's half-width tile, passed and ended in "…". A Range spans the text as laid
   // out, the part cut off included)
@@ -337,21 +338,16 @@
     const box = v.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.borderRightWidth) || 0);
     return rng.getBoundingClientRect().width > box + 0.01;
   };
-  const fitValues = (root) => {
-    for (const v of (root || document).querySelectorAll('.stat .v')) {
-      if (!tooWide(v)) continue;
-      if (!v.classList.contains('long') && !v.classList.contains('xlong')) { v.classList.add('long'); if (!tooWide(v)) continue; }
-      v.classList.remove('long'); v.classList.add('xlong');
-    }
-  };
-  const balanceStats = () => { for (const el of document.querySelectorAll('.stats:not(.three)')) { if (tileRO && !watched.has(el)) { watched.add(el); tileRO.observe(el); } balanceOne(el); } fitValues(); };
-  window.addEventListener('resize', () => { clearTimeout(fitValues._t); fitValues._t = setTimeout(() => fitValues(), 80); });
+  const balanceStats = () => { for (const el of document.querySelectorAll('.stats:not(.three)')) { if (tileRO && !watched.has(el)) { watched.add(el); tileRO.observe(el); } balanceOne(el); } };
   UI.balanceStats = balanceStats;
   /** A box that scrolls and holds nothing to Tab to (a tape of fills, a table wider than its card) is a stop of its own,
    *  named by its card's heading or its tab, so that the arrow keys scroll it. Checked after renders. */
+  const cutEdge = (el) => el.classList.toggle('cut', el.classList.contains('wide') && el.scrollWidth - el.clientWidth - el.scrollLeft > 1);   // (css .tbl-wrap.cut: more columns behind the right edge)
+  document.addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('wide')) cutEdge(e.target); }, true);
   const scrollStops = () => {
     for (const el of document.querySelectorAll('.tbl-wrap, .feed, .scroll-y, .smap, .book')) {
       const s = getComputedStyle(el), scrolls = (a, over, has) => /auto|scroll/.test(a) && over > has + 1;
+      if (el.classList.contains('tbl-wrap')) { el.classList.toggle('wide', scrolls(s.overflowX, el.scrollWidth, el.clientWidth)); cutEdge(el); }
       const need = (scrolls(s.overflowX, el.scrollWidth, el.clientWidth) || scrolls(s.overflowY, el.scrollHeight, el.clientHeight)) && !el.querySelector('a[href], button, input, select, [tabindex="0"]');
       if (need === !!el.__stop || (!need && document.activeElement === el)) continue;   // (it keeps the focus it has)
       el.__stop = need;
@@ -360,6 +356,7 @@
     }
   };
   UI.scrollStops = scrollStops;
+  window.addEventListener('resize', () => { clearTimeout(scrollStops._t); scrollStops._t = setTimeout(scrollStops, 60); });
   new MutationObserver(() => {
     clearTimeout(scrollStops._t); scrollStops._t = setTimeout(scrollStops, 60);
     clearTimeout(fitTabs._t); fitTabs._t = setTimeout(UI.fitTabs, 50);

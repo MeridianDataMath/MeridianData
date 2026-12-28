@@ -52,7 +52,9 @@
       }
       return d;
     };
-    function chart(pts, box, col, hide, emptyText) {
+    /** The same points as steps: a result that only changes when a bet settles holds its value until the next one */
+    const stairs = (P) => 'M' + f1(P[0][0]) + ' ' + f1(P[0][1]) + P.slice(1).map((p) => ` H${f1(p[0])} V${f1(p[1])}`).join('');
+    function chart(pts, box, col, hide, emptyText, steps) {
       const { x, y, w, h } = box;
       if (pts) pts = pts.filter((p, i) => i === pts.length - 1 || p[0] !== pts[i + 1][0]);   // one point per moment (a vertical tick otherwise)
       if (!pts || pts.length < 2) return t(x + w / 2, y + h / 2, emptyText || 'Not enough history for a curve yet', 20, { anchor: 'middle', fill: C.text3 });
@@ -60,9 +62,13 @@
       let lo = Math.min(0, ...vs), hi = Math.max(0, ...vs); if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
       const pad = (hi - lo) * 0.1; lo -= pad; hi += pad * 1.6;   // headroom above for the end-point halo
       const X = (tt) => x + (t1 > t0 ? ((tt - t0) / (t1 - t0)) * w : w / 2), Y = (v) => y + h - ((v - lo) / (hi - lo)) * h;
-      const line = smooth(pts.map((p) => [X(p[0]), Y(p[1])]));
+      const line = (steps ? stairs : smooth)(pts.map((p) => [X(p[0]), Y(p[1])]));
       const zero = Y(0), last = vs[vs.length - 1];
       const area = line + ` L${f1(X(t1))} ${f1(zero)} L${f1(X(t0))} ${f1(zero)} Z`;
+      // green above zero and red below, as the site's own charts: one colour for the whole line drew a loss of months in green
+      const up = vs.some((v) => v > 0) || col === C.green ? C.green : col, down = vs.some((v) => v < 0) ? C.red : col;
+      // (off: how far under the zero line the colour changes, half the stroke's width, so a stretch at zero has one colour)
+      const bands = (id, op, off) => { const z = Math.max(0, Math.min(1, (zero + off - y) / h)).toFixed(4); return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y}" x2="0" y2="${y + h}">` + [[0, up], [z, up], [z, down], [1, down]].map(([at, c], i) => `<stop offset="${at}" stop-color="${c}" stop-opacity="${op[i]}"/>`).join('') + '</linearGradient>'; };
       const grid = [0.25, 0.5, 0.75].map((k) => `<line x1="${x}" y1="${f1(y + h * k)}" x2="${x + w}" y2="${f1(y + h * k)}" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>`).join('');
       // the high-water mark and the end value, as small tags (hidden with the dollar amounts)
       let peakI = 0; vs.forEach((v, i) => { if (v > vs[peakI]) peakI = i; });
@@ -70,14 +76,16 @@
         vs[peakI] > 0 && peakI < vs.length - 1 && vs[peakI] - last > (hi - lo) * 0.08 ? t(Math.min(X(pts[peakI][0]), x + w - 60), Y(vs[peakI]) - 16, 'peak ' + money(vs[peakI], true), 15, { anchor: 'middle', fill: C.text2, mono: true, w: 500 }) : '',
       ].join('');
       return `<defs>
-  <linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity="0.38"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient>
+  ${bands('ink', [1, 1, 1, 1], 2)}
+  ${bands('glow-ink', [1, 1, 1, 1], 5)}
+  ${bands('area', [0.38, 0.03, 0.03, 0.38], 0)}
   <filter id="soft" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
 </defs>
 ${grid}
 <line x1="${x}" y1="${f1(zero)}" x2="${x + w}" y2="${f1(zero)}" stroke="${C.text3}" stroke-opacity="0.7" stroke-width="1.5" stroke-dasharray="5 7"/>
 <path d="${area}" fill="url(#area)"/>
-<path d="${line}" fill="none" stroke="${col}" stroke-opacity="0.55" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" filter="url(#soft)"/>
-<path d="${line}" fill="none" stroke="${col}" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="${line}" fill="none" stroke="url(#glow-ink)" stroke-opacity="0.55" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" filter="url(#soft)"/>
+<path d="${line}" fill="none" stroke="url(#ink)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="${f1(X(t1))}" cy="${f1(Y(last))}" r="15" fill="${col}" fill-opacity="0.22"/>
 <circle cx="${f1(X(t1))}" cy="${f1(Y(last))}" r="7" fill="${col}"/>
 <circle cx="${f1(X(t1))}" cy="${f1(Y(last))}" r="3" fill="${C.bg}"/>
@@ -142,7 +150,7 @@ ${t(60, heroY, hero, heroSize, { mono: true, w: 700, fill: col })}
 ${pill ? `<rect x="64" y="${pillY}" width="${f1(pillW)}" height="38" rx="19" fill="${col}" fill-opacity="0.14"/>${arrow ? `<path d="${arrow}" fill="${col}"/>` : ''}${t(hide ? 64 + pillW / 2 : 110, pillY + 26, pill, hide ? 17 : 20, { anchor: hide ? 'middle' : null, w: 600, fill: hide ? C.text2 : col, mono: !hide })}` : ''}
 ${[0, 1, 2, 3].map(cell).join('\n')}
 <rect x="${box.x - 32}" y="${box.y - 50}" width="${box.w + 64}" height="${box.h + 112}" rx="22" fill="${C.panel}" fill-opacity="0.66" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1.5"/>
-${chart(o.curve, box, col, hide, o.noCurveText)}
+${chart(o.curve, box, col, hide, o.noCurveText, o.kind !== 'perps')}
 <line x1="64" y1="578" x2="${W - 64}" y2="578" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1.5"/>
 ${t(64, 610, site.replace(/^https?:\/\//, ''), 19, { w: 600, fill: C.accent })}
 ${t(W - 64, 610, (hide && o.footHidden) || o.footRight || '', 17, { anchor: 'end', fill: C.text3 })}

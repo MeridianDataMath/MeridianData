@@ -97,6 +97,8 @@
   C.sweep = () => { const now = Date.now(); for (const ch of Array.from(live)) { const cv = ch.canvas; if (cv && cv.isConnected) ch.__offAt = 0; else if (!ch.__offAt) ch.__offAt = now; else if (now - ch.__offAt >= 15000) kill(ch); } };
   C.count = () => live.size;
   const keep = (canvas, chart) => { C.sweep(); canvas.__chart = chart; live.add(chart); return chart; };
+  // a canvas does not take a typeface that arrives after it was drawn: its charts once more (the first visit on a slow line)
+  if (typeof document !== 'undefined' && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { for (const ch of live) ch.update('none'); });
   if (typeof setInterval === 'function' && typeof document !== 'undefined') { const t = setInterval(C.sweep, 20000); if (t && t.unref) t.unref(); }   // (unref: a Node test run is not kept alive by it)
 
   // ---- a chart in words: to a screen reader its canvas is a picture, named by what it shows (opts.name, else its card's
@@ -128,6 +130,16 @@
    * titleFmt (the tooltip's title from x; a local date and time unless given, U.fmtDayUTC for per-UTC-day buckets),
    * name (what it shows, for a screen reader; its card's heading unless given)}
    */
+  /** A line's colour above and below zero: one gradient down the chart that changes at the zero line (a pixel under it, so
+   *  a line that lies on zero has one colour) */
+  const zeroSplit = (chart, up, down) => {
+    const a = chart.chartArea, y = chart.scales && chart.scales.y; if (!a || !y || !(a.bottom > a.top)) return up;
+    const at = (y.getPixelForValue(0) + 1 - a.top) / (a.bottom - a.top);
+    if (at >= 1) return up; if (at <= 0) return down;
+    const g = chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+    g.addColorStop(0, up); g.addColorStop(at, up); g.addColorStop(at, down); g.addColorStop(1, down);
+    return g;
+  };
   C.timeSeries = function (canvas, opts) {
     timeInWords(canvas, opts, (opts.series || [opts]).map((s) => ({ label: s.label, points: s.points, fmt: opts.tipFmt || U.fmtUsd })));
     if (!window.Chart) return later(C.timeSeries, [canvas, opts]);
@@ -139,12 +151,18 @@
     // monotone interpolation stays smooth but never overshoots between points (a plain spline through a few daily
     // points drew peaks and dips the data never had); short series show their points so the reader sees where data is
     const dots = (n) => (type === 'line' && n <= 40 ? 2 : 0);
-    // signColors: bars of a signed quantity (daily PnL, funding) green above zero and red below, whatever `color` is
-    const barBg = opts.signColors ? (c) => hexA(c.raw && c.raw.y < 0 ? col.red : col.green, 0.6) : hexA(color, 0.55);
+    // signColors: a signed quantity (PnL, funding) is green above zero and red below, whatever `color` is: its bars, and a
+    // line with its fill, which change colour where they cross zero (one colour for a whole line, that of its last value,
+    // drew the months an account was down in green once it had recovered). stepped: a result that only changes at its
+    // points (a settled prediction, a closed position) holds its value until the next one; a curve through them showed
+    // money that was never there
+    const sign = !!opts.signColors, bySign = (c) => (c.raw && c.raw.y < 0 ? col.red : col.green);
+    const barBg = sign ? (c) => hexA(bySign(c), 0.6) : hexA(color, 0.55);
+    const lineInk = sign && type === 'line' ? (c) => zeroSplit(c.chart, col.green, col.red) : color, dotInk = sign && type === 'line' ? bySign : color;
     const ds = {
-      data: pts, borderColor: color, backgroundColor: type === 'bar' ? barBg : hexA(color, 0.12),
-      borderWidth: type === 'bar' ? 0 : 2, pointRadius: dots(pts.length), pointBackgroundColor: color, pointBorderWidth: 0, pointHoverRadius: 4, pointHoverBackgroundColor: color, pointHoverBorderColor: '#0e0e0f',
-      fill: type === 'line' && opts.fill !== false ? 'origin' : false, cubicInterpolationMode: 'monotone', borderRadius: 2, maxBarThickness: 18, stepped: opts.stepped || false,
+      data: pts, borderColor: lineInk, backgroundColor: type === 'bar' ? barBg : hexA(color, 0.12),
+      borderWidth: type === 'bar' ? 0 : 2, pointRadius: dots(pts.length), pointBackgroundColor: dotInk, pointBorderWidth: 0, pointHoverRadius: 4, pointHoverBackgroundColor: dotInk, pointHoverBorderColor: '#0e0e0f',
+      fill: type === 'line' && opts.fill !== false ? (sign ? { target: 'origin', above: hexA(col.green, 0.12), below: hexA(col.red, 0.12) } : 'origin') : false, cubicInterpolationMode: 'monotone', borderRadius: 2, maxBarThickness: 18, stepped: opts.stepped || false,
     };
     // several lines on one chart: opts.series = [{points, color, label}] (no fill, a legend)
     const datasets = opts.series ? opts.series.map((sr) => Object.assign({}, ds, { data: sr.points, label: sr.label, borderColor: sr.color, pointBackgroundColor: sr.color, pointRadius: dots((sr.points || []).length), backgroundColor: hexA(sr.color, 0.1), fill: false, borderDash: sr.dash || undefined })) : [ds];
@@ -193,7 +211,7 @@
     const chart = new Chart(canvas, {
       type: 'line',
       data: { labels: values.map((_, i) => i), datasets: [{ data: values, borderColor: color, borderWidth: 1.5, pointRadius: 0, fill: 'origin', backgroundColor: hexA(color, 0.1), cubicInterpolationMode: 'monotone' }] },
-      options: { responsive: false, maintainAspectRatio: false, animation: false, events: [], scales: { x: { display: false }, y: { display: false } }, plugins: { tooltip: { enabled: false }, legend: { display: false } } },
+      options: { responsive: false, maintainAspectRatio: false, animation: false, events: [], scales: { x: { display: false }, y: { display: false, bounds: 'data' } }, layout: { padding: { top: 2, bottom: 2 } }, plugins: { tooltip: { enabled: false }, legend: { display: false } } },
     });
     return keep(canvas, chart);
   };

@@ -38,6 +38,7 @@
       const idLine = h('div.small.print-only', { style: { margin: '0 0 6px', overflowWrap: 'anywhere' } });
       const head = h('div.card',
         h('div.row.wrap', { style: { marginBottom: '6px' } }, h('h2', 'Tax center'), UI.chip('records · not advice', ''), h('span.grow'), MD.defsLink(), h('button.btn.sm.ghost.no-print', { onclick: () => window.print() }, U.icon('printer'), 'Print / PDF')),
+        h('p.muted', { style: { margin: '0 0 8px', maxWidth: '900px' } }, 'Gains, losses, costs and transfers of a Meridian wallet, perps and Predict, for any fiscal year and in your currency, with exports for accountants and tax tools.'),
         UI.explain(h('p.muted', { style: { margin: '0 0 12px', maxWidth: '900px' } }, 'Tax records for a Meridian wallet (its perps subaccount and its Meridian Predict activity): gains and losses, results, costs and transfers by type, monthly, quarterly and per-market breakdowns, every transaction, and exports for accountants and tax tools, for any fiscal year and in your reporting currency. Periods, dates and times follow the time zone chosen below (every export also carries UTC). Perps balances are MeridianUSD, minted 1:1 when USDe is deposited and burned when it is withdrawn; Meridian Predict settles in USDe; amounts are shown at 1 USDe = 1 USD (USDe lots, further down, value it otherwise on request).'), 'What these records cover'),
         idLine, picker, pickErr);
       const body = h('div.stack');

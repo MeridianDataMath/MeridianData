@@ -37,7 +37,7 @@ test('fewer than half of the last 30 days\' predictions: grey everywhere, with t
   });
   await on('/predict', (p) => { for (const c of p.table('Avg vig').col('Avg vig')) assert.equal(c.querySelector('span').className, 'muted'); });
   await on('/predict/vig', (p) => { assert.match(p.text(), /Mostly older bets\. Of the 2,714 predictions of the last 30 days only 731 are in the vig figures/); assert.ok(drawn.filter((d) => d.kind === 'bars' && / pp$/.test(d.o.axisFmt(1))).every((d) => d.o.color === '#a1a1a8')); });
-  snapshot(full); await on('/predict', (p) => { for (const c of p.table('Avg vig').col('Avg vig')) assert.equal(c.querySelector('span').className, 'neg', 'three points dear'); });
+  snapshot(full); await on('/predict', (p) => { for (const c of p.table('Avg vig').col('Avg vig')) assert.equal(c.querySelector('span').className, '', 'a price paid, not a loss: no signal colour'); });
 });
 
 test('the combos with legs on one match, left out by design, are no gap; the last 30 days\' own average stands beside the one over all', async () => {
@@ -78,7 +78,7 @@ test('a bettor\'s or a maker\'s own average is grey when under half of its predi
   for (const [path, col, who, address] of [['/predict/bettors', 'Avg vig paid', 'bettor', ME], ['/predict/makers', 'Avg vig quoted', 'maker', MAKER], ['/predict', 'Avg vig quoted', 'maker', MAKER]]) {
     const cell = async (o) => { snapshot(full, { [who]: Object.assign({ n: 235 }, o) }); let c = null; await on(path, (p) => { c = p.table(col).cell(col, address).querySelector('span'); }); return c; };
     const few = await cell({ vigN: 9, vigTo: TO }); assert.equal(few.className, 'muted', path); assert.match(few.title, /Average of 9 of 235 predictions, the last of them placed on Dec 24, 2026: .*Fewer than half of them, so it is shown in grey/);
-    const most = await cell({ vigN: 200, vigTo: TO }); assert.equal(most.className, 'neg', path); assert.match(most.title, /Average of 200 of 235 predictions/); assert.doesNotMatch(most.title, /grey/);
+    const most = await cell({ vigN: 200, vigTo: TO }); assert.equal(most.className, '', path); assert.match(most.title, /Average of 200 of 235 predictions/); assert.doesNotMatch(most.title, /grey/);
     const old = await cell({}); assert.equal(old.className, '', path + ': not known, not coloured'); assert.equal(old.title, '');
   }
 });

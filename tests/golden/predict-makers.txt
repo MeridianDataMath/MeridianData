@@ -1,5 +1,6 @@
 Overview <#/predict>Bettors <#/predict/bettors>Questions <#/predict/questions>Market makers <#/predict/makers>Vig & edge <#/predict/vig>
 Who takes the other side
+Market makers compete to take the other side of every bet, and the best quote locks its odds: who they are, how much they commit and how it has gone for them.
 What this page shows
 Every Meridian prediction is an RFQ auction: the bettor broadcasts a stake, market makers compete to take the other side, and the winning quote locks the odds (Meridian's docs <https://docs.meridian.xyz/trading/predictions/placing-a-prediction>). The counterparty address is public on every prediction, so this page shows exactly who is making the market, how much they commit, and how it has gone for them.
 snapshot 10m ago · all predictions since launch

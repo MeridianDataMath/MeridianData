@@ -12,6 +12,7 @@ XAUUSD (isolated)$2,561.70 {As Meridian's Balances table ("Equity"): the pool's 
 in use $164.00 · available $2,398 {As Meridian's Balances table: the margin in use (the bar: in use ÷ balance) and the margin available, never below 0}margin ratio 1.60% {Margin ratio, as Meridian's app: maintenance margin $41.82 ÷ pool equity $2,609.05 (its balance plus its positions' net unrealized PnL). The pool is liquidated at 100%.}
 SPYUSD (isolated)$1,221.68 {As Meridian's Balances table ("Equity"): the pool's balance, unrealized PnL left out. Site's pool equity incl. its positions' unrealized PnL net of unsettled funding and position fees ($0.00): $1,221.68}
 in use $0 · available $1,222 {As Meridian's Balances table: the margin in use (the bar: in use ÷ balance) and the margin available, never below 0}no positions
+Balances, margin and pools
 PnLVolumeBalanceEquityFundingFees
 []Cumulative
 24h7d30dAll time
@@ -277,7 +278,7 @@ updated 5s agoAuto-refresh
 > Off
 > Predict
 Meridian Predict activity of this addressOpen in Predict section <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1>
-bettor14 predictions · snapshot 10m ago · live queries are not available from this domain (the Predict API does not accept browser requests from it), so this shows the published snapshotEquity curve flex {This wallet's PnL card, to download, copy or post}Predict app <https://app.meridian.xyz/predict?ref=BJ9Y51H9XB1L>
+bettor14 predictions · snapshot 10m ago {live queries are not available from this domain (the Predict API does not accept browser requests from it), so this shows the published snapshot}Equity curve flex {This wallet's PnL card, to download, copy or post}Predict app <https://app.meridian.xyz/predict?ref=BJ9Y51H9XB1L>
 Net PnL
 +$444
 decided, claimed or not · from predictions
@@ -303,7 +304,7 @@ Open
 1
 position held, not yet decided {Meridian's Open Positions: one per pick configuration and side with tokens still held. Bets on the same picks share one position, and a position whose tokens were all sold is none.}
 Cumulative PnL
-[Cumulative PnL. From Oct 28, 2026 08:54 to Dec 17, 2026 19:30. Last $443.90, highest $535.90, lowest -$294.25]
+[Cumulative PnL. From Oct 28, 2026 08:54 to Dec 24, 2026 12:30. Last $443.90, highest $535.90, lowest -$294.25]
 Stakes per day (UTC) {The stakes this wallet placed each UTC day. Meridian's Volume bars also count its sales and purchases of position tokens on the secondary market (none here); they are left out so the bars add up to the Volume tile.}
 excl. token trades {The stakes this wallet placed each UTC day. Meridian's Volume bars also count its sales and purchases of position tokens on the secondary market (none here); they are left out so the bars add up to the Volume tile.}
 [Stakes per day (UTC). From Oct 28, 2026 to Dec 21, 2026 (UTC days). Last $23.00, highest $188.00, lowest $0.00]
@@ -379,7 +380,7 @@ Name | Signer | Category | Status | Linked | Expires | Revoked
 — | 0x5e5e5e…5e5e5e {0x5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e} | — | ACTIVE | Nov 24, 2026 | Feb 22, 2027 | —
 Linked in the last 7 days: 1 of the 10 the account may link in that time · a signer can be refreshed from 24 hours (1 days) before it expires
 > Performance
-Total PnL (all time)
+Total PnL
 +$988.34
 as Meridian's app · incl. unrealized
 {As Meridian's Trade Stats (All): its running total of realized PnL, settled funding and trading fees, plus the open positions' unrealized PnL at the oracle price now; mPerp position fees are not in it. Site's net figure incl. unsettled funding and position fees: +$978.59 (funding as charged, position fees taken off, unrealized PnL net of what is owed)}
@@ -393,48 +394,51 @@ Win rate
 Profit factor
 2.47
 net wins ÷ net losses
-Expectancy
-+$51.33
-avg net per closed position
-Avg win / loss
-$135.49 / -$95.96
-Largest win / loss
-$301.17 / -$230.10
-Sharpe (daily, annualized)
-2.03
-{On the site's net PnL: funding and mPerp position fees as charged, unrealized PnL net of what is owed, deposits and withdrawals left out}
-Max drawdown (all time)
+Max drawdown
 4.39%
 $710.81
 {On the site's net PnL: funding and mPerp position fees as charged, unrealized PnL net of what is owed, deposits and withdrawals left out}
-Trading style
-Swing
-avg hold 2.2d
-Long / short
-10 / 4
-positions
-Positions
-14
-3 open · 0 liquidated
-Volume (all time)
-$100.3K
-{As Meridian's Trade Stats (All): the archive's total volume. The site's sum of its daily buckets: $100,309.50}
-Fees paid
-$32.31
-incl. $6.25 position fees charged (settled or still owed) · 31% maker of last 26 fills
-Funding (net)
--$5.60
-positive = received · incl. unsettled on open positions
-Deposits / withdrawals
-$16.2K / $1,001
-withdrawals incl. fees
+Sharpe
+2.03
+daily returns, annualized
+{On the site's net PnL: funding and mPerp position fees as charged, unrealized PnL net of what is owed, deposits and withdrawals left out}
 How are these calculated? <#>
 Cumulative PnL
 [Cumulative PnL. From Oct 5, 2026 00:00 to Dec 24, 2026 12:30. Last $988.34, highest $988.34, lowest -$75.60]
 As Meridian's P&L chart: its running total since the subaccount was created, ending at Total PnL.
 Daily PnL
 [Daily PnL. From Oct 5, 2026 to Dec 24, 2026 (UTC days). Last $1.81, highest $467.93, lowest -$344.14]
+What a day's bar holds
 UTC days, as Meridian's P&L calendar adds them up: the change in its running total of realized PnL, settled funding and trading fees, plus the change in unrealized PnL at the oracle price; mPerp position fees are not in it, and today's bar ends at the live figures. Its calendar labels each UTC day with the local date that day starts on, so west of UTC it shows each a date earlier. Hover or tap a bar for the site's net figure: realized PnL less trading fees, funding and mPerp position fees on the day they are charged, plus the change in unrealized PnL net of what is owed.
+Trades, costs and transfers
+all time
+Expectancy
+avg net per closed position
++$51.33
+Avg win / loss
+$135.49 / -$95.96
+Largest win / loss
+$301.17 / -$230.10
+Trading style
+avg hold 2.2d
+Swing
+Long / short
+positions
+10 / 4
+Positions
+3 open · 0 liquidated
+14
+Volume {As Meridian's Trade Stats (All): the archive's total volume. The site's sum of its daily buckets: $100,309.50}
+$100.3K
+Fees paid
+incl. $6.25 position fees charged (settled or still owed) · 31% maker of last 26 fills
+$32.31
+Funding (net)
+positive = received · incl. unsettled on open positions
+-$5.60
+Deposits / withdrawals
+withdrawals incl. fees
+$16.2K / $1,001
 By market
 Market | Positions | Closed | Win rate | Net PnL (closed) {The site's net result of the closed positions: realized PnL less trading and position fees, plus funding (Meridian's Closed P&L leaves position fees out)} | Volume | Long %
 BTC-USD | 5 | 4 | 75% | +$387.83 | $42.2K | 80%
@@ -524,6 +528,7 @@ XAUUSD (isolated)$2,561.70 {As Meridian's Balances table ("Equity"): the pool's 
 in use $164.00 · available $2,398 {As Meridian's Balances table: the margin in use (the bar: in use ÷ balance) and the margin available, never below 0}margin ratio 1.60% {Margin ratio, as Meridian's app: maintenance margin $41.82 ÷ pool equity $2,609.05 (its balance plus its positions' net unrealized PnL). The pool is liquidated at 100%.}
 SPYUSD (isolated)$1,221.68 {As Meridian's Balances table ("Equity"): the pool's balance, unrealized PnL left out. Site's pool equity incl. its positions' unrealized PnL net of unsettled funding and position fees ($0.00): $1,221.68}
 in use $0 · available $1,222 {As Meridian's Balances table: the margin in use (the bar: in use ÷ balance) and the margin available, never below 0}no positions
+Balances, margin and pools
 PnLVolumeBalanceEquityFundingFees
 []Cumulative
 24h7d30dAll time
@@ -556,4 +561,5 @@ Symbol | Side | Size | Entry price | Mark | Notional | Unrealized PnL {As Meridi
 BTC-USD cross | LONG | 0.10000 | 90,000 | 95,000 | $9,500.00 | +$500.00 (+5.56%) {Site's net figure incl. unsettled funding and position fees: +$495.80 Its return on initial margin: $495.80 ÷ ($9,500.00 ÷ 50×) = +260.9%} | 105,000 / 86,000 {The site's nearest exit levels, from stop and reduce-only orders, whole or partial: Nearest take profit: 105,000 for the whole position · +10.5% from the mark · +$1,500.00 at the level before fees Nearest stop loss: 86,000 for the whole position · -9.5% from the mark · -$400.00 at the level before fees} | $0.00 | -$4.20 {Settled into the balance at its fills: $0.00 Since its last fill, not settled yet: -$4.20 (in equity and the site's net unrealized figure)} | — {Crypto perps charge no position fee} | none {The pool stays above its maintenance margin even at a price of zero} | 3d ago
 ETH-USD cross | SHORT | 1.5000 | 3,000.0 | 3,100.0 | $4,650.00 | -$150.00 (-3.33%) {Site's net figure incl. unsettled funding and position fees: -$148.40 Its return on initial margin: -$148.40 ÷ ($4,650.00 ÷ 50×) = -159.6%} | Partial: 1 {The site's nearest exit levels, from stop and reduce-only orders, whole or partial: Nearest take profit: 2,810.0 for 1.0000 · -9.4% from the mark · +$190.00 at the level before fees No stop loss} | +$25.00 | +$1.60 {Settled into the balance at its fills: $0.00 Since its last fill, not settled yet: +$1.60 (in equity and the site's net unrealized figure)} | — {Crypto perps charge no position fee} | 11,238.1 262.5% | 5d ago
 XAU-USD isolated | LONG | 1.000 | 4,050.0 | 4,100.0 | $4,100.00 | +$50.00 (+1.23%) {Site's net figure incl. unsettled funding and position fees: +$47.35 Its return on initial margin: $47.35 ÷ ($4,100.00 ÷ 25×) = +28.9%} | — {The site's nearest exit levels, from stop and reduce-only orders, whole or partial: No take profit No stop loss} | $0.00 | -$0.90 {Settled into the balance at its fills: $0.00 Since its last fill, not settled yet: -$0.90 (in equity and the site's net unrealized figure)} | -$1.75 {Settled into the balance at its fills: $0.00 Since its last fill, not settled yet: -$1.75 (in equity)} | 1,506.3 63.3% | 1d ago
+> open: Balances, margin and pools
 > row: Overview

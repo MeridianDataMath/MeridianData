@@ -1,5 +1,5 @@
 Overview <#/predict>Bettors <#/predict/bettors>Questions <#/predict/questions>Market makers <#/predict/makers>Vig & edge <#/predict/vig>
-bettor14 predictions · snapshot 10m ago · live queries are not available from this domain (the Predict API does not accept browser requests from it), so this shows the published snapshotEquity curve flex {This wallet's PnL card, to download, copy or post}Predict app <https://app.meridian.xyz/predict?ref=BJ9Y51H9XB1L>
+bettor14 predictions · snapshot 10m ago {live queries are not available from this domain (the Predict API does not accept browser requests from it), so this shows the published snapshot}Equity curve flex {This wallet's PnL card, to download, copy or post}Predict app <https://app.meridian.xyz/predict?ref=BJ9Y51H9XB1L>
 Net PnL
 +$444
 decided, claimed or not · from predictions
@@ -25,7 +25,7 @@ Open
 1
 position held, not yet decided {Meridian's Open Positions: one per pick configuration and side with tokens still held. Bets on the same picks share one position, and a position whose tokens were all sold is none.}
 Cumulative PnL
-[Cumulative PnL. From Oct 28, 2026 08:54 to Dec 17, 2026 19:30. Last $443.90, highest $535.90, lowest -$294.25]
+[Cumulative PnL. From Oct 28, 2026 08:54 to Dec 24, 2026 12:30. Last $443.90, highest $535.90, lowest -$294.25]
 Stakes per day (UTC) {The stakes this wallet placed each UTC day. Meridian's Volume bars also count its sales and purchases of position tokens on the secondary market (none here); they are left out so the bars add up to the Volume tile.}
 excl. token trades {The stakes this wallet placed each UTC day. Meridian's Volume bars also count its sales and purchases of position tokens on the secondary market (none here); they are left out so the bars add up to the Volume tile.}
 [Stakes per day (UTC). From Oct 28, 2026 to Dec 21, 2026 (UTC days). Last $23.00, highest $188.00, lowest $0.00]
