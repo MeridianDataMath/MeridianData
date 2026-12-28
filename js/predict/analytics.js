@@ -124,6 +124,24 @@
   const median = (arr) => { if (!arr.length) return null; const s = arr.slice().sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
   const dayKey = (ms) => Math.floor(ms / DAY) * DAY;
   const weekKey = (ms) => Math.floor((ms - 4 * DAY) / (7 * DAY)) * 7 * DAY + 4 * DAY;   // Monday 00:00 UTC
+  // random numbers from a fixed seed: a rebuild from the same bets gives the same figures
+  const seeded = () => { let seed = 1; return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296); };
+  // The 95 % range [lo, hi] of Σ gain(n) ÷ Σ stake over a list of bets, measured between bettors: one bettor's bets win and
+  // lose together (the same pick again, the same method), and a few of them stake most of the money, so it is the bettors
+  // that are drawn again, 4,000 times and in a fixed order, and the middle 95 % of what comes out is the range. Fewer than
+  // `least` bettors are too few to tell from each other: no range
+  const rangeOf = (list, gain, least = 20) => {
+    const by = new Map(); for (const n of list) { let g = by.get(n.predictor); if (!g) by.set(n.predictor, g = [0, 0]); g[0] += gain(n); g[1] += n.stake; }
+    const g = Array.from(by.keys()).sort().map((a) => by.get(a)), G = g.length; if (G < least) return [null, null];
+    const rnd = seeded(), out = Float64Array.from({ length: 4000 }, () => { let a = 0, stake = 0; for (let i = 0; i < G; i++) { const x = g[Math.floor(rnd() * G)]; a += x[0]; stake += x[1]; } return stake > 0 ? a / stake : 0; }).sort();
+    return [out[99], out[3900]];
+  };
+  // a leg's question; what a bet made at its full stake, held to the verdict; whether its vig is a price (a single, or a
+  // combo with every leg on a different match: legs on one match or asset are correlated, and so may be legs whose match
+  // is not known)
+  const legKey = (k) => k.id || 'q:' + k.q;
+  const heldPnl = (n) => -P.makerPnl(n);
+  const cleanVig = (n) => n.vig != null && n.sameEvent === false;
 
   /** A prediction's result from one side (the bettor's unless asMaker): {label, tone, title}. "Unclaimed" is shown only
    *  where that side has something to collect (its win, or a void's refund) and still holds the tokens (held: the share
@@ -603,11 +621,13 @@
     // (won / lost / winRate: the site's count, every decided prediction at its verdict, sold before it or not; appWon /
     // appLost / appWinRate: Meridian's app's, P.appRecord, without those it had sold, soldWon / soldLost: the pages show
     // these, a snapshot from before them the site's)
-    const side = () => ({ n: 0, wagered: 0, open: 0, openWagered: 0, decided: 0, settled: 0, unclaimed: 0, unclaimedWon: 0, unclaimedPayout: 0, won: 0, lost: 0, soldWon: 0, soldLost: 0, pnl: 0, combos: 0, legs: 0, legsN: 0, oddsSum: 0, oddsN: 0, vigSum: 0, vigN: 0, biggestWin: 0, biggestStake: 0, first: null, last: null, cats: {}, catW: {}, rBets: [], paid: 0 });
-    // a side's totals (paid: what sponsors paid of a bettor's decided stakes, neither its cost nor its loss)
+    const side = () => ({ n: 0, wagered: 0, open: 0, openWagered: 0, decided: 0, settled: 0, unclaimed: 0, unclaimedWon: 0, unclaimedPayout: 0, won: 0, lost: 0, soldWon: 0, soldLost: 0, pnl: 0, combos: 0, legs: 0, legsN: 0, oddsSum: 0, oddsN: 0, vigSum: 0, vigN: 0, biggestWin: 0, biggestStake: 0, first: null, last: null, cats: {}, catW: {}, rBets: [], paid: 0, heldPnl: 0, heldStake: 0 });
+    // a side's totals (paid: what sponsors paid of a bettor's decided stakes, neither its cost nor its loss; heldPnl on
+    // heldStake: what somebody would have made who placed a bettor's decided bets at the full stake and held them to the
+    // verdict, without its sponsor's money and its token sales)
     const tally = (s, n, asMaker) => {
       s.n++; s.wagered += asMaker ? n.cp : n.stake;
-      if (n.decided) { s.decided++; if (!toClaim(n)) s.settled++; else { s.unclaimed++; const w = asMaker ? n.lost : n.won; if (w) { s.unclaimedWon++; s.unclaimedPayout += n.pool; if (claimBal) (s.claimKeys || (s.claimKeys = new Set())).add(pcOf(n) + '|' + (asMaker ? 'C' : 'P')); } } if (n.nd) s.nd = (s.nd || 0) + 1; else { const w = asMaker ? n.lost : n.won; if (w) s.won++; else s.lost++; } s.pnl += asMaker ? P.makerPnl(n) : n.pnl; if (!asMaker) s.paid += n.sponsored || 0; }
+      if (n.decided) { s.decided++; if (!toClaim(n)) s.settled++; else { s.unclaimed++; const w = asMaker ? n.lost : n.won; if (w) { s.unclaimedWon++; s.unclaimedPayout += n.pool; if (claimBal) (s.claimKeys || (s.claimKeys = new Set())).add(pcOf(n) + '|' + (asMaker ? 'C' : 'P')); } } if (n.nd) s.nd = (s.nd || 0) + 1; else { const w = asMaker ? n.lost : n.won; if (w) s.won++; else s.lost++; } s.pnl += asMaker ? P.makerPnl(n) : n.pnl; if (!asMaker) { s.paid += n.sponsored || 0; if (!n.nd) { s.heldPnl += heldPnl(n); s.heldStake += n.stake; } } }
       else { s.open++; s.openWagered += asMaker ? n.cp : n.stake; (s.openNs || (s.openNs = [])).push(n); }
     };
     const bump = (s, n, asMaker) => {
@@ -618,13 +638,14 @@
       if (n.decided) { const pnl = asMaker ? P.makerPnl(n) : n.pnl; if (pnl > s.biggestWin) s.biggestWin = pnl; }
       const st = asMaker ? n.cp : n.stake; if (st > s.biggestStake) s.biggestStake = st;
       // the record against the odds (bettors; recordOf): a leg is its question id, or its text where a file dropped the id
-      if (!asMaker && n.decided && !n.nd && n.odds > 0 && n.odds < 1) s.rBets.push({ id: n.id, t: n.t, p: Math.max(n.odds, Math.min(0.9999, n.fairAtBet || 0)), won: n.won, stake: n.stake, legs: n.picks.map((k) => k.id || 'q:' + k.q) });
+      if (!asMaker && n.decided && !n.nd && n.odds > 0 && n.odds < 1) s.rBets.push({ id: n.id, t: n.t, p: Math.max(n.odds, Math.min(0.9999, n.fairAtBet || 0)), won: n.won, stake: n.stake, legs: n.picks.map(legKey) });
       if (s.first == null || n.t < s.first) s.first = n.t; if (s.last == null || n.t > s.last) s.last = n.t;
       s.cats[n.cat] = (s.cats[n.cat] || 0) + 1;
       s.catW[n.cat] = (s.catW[n.cat] || 0) + (asMaker ? n.cp : n.stake);
     };
     const finish = (s, isBettor, addr) => { const decided = s.won + s.lost; s.winRate = decided ? (s.won / decided) * 100 : null; s.appWon = s.won - s.soldWon; s.appLost = s.lost - s.soldLost; s.appWinRate = s.appWon + s.appLost ? (s.appWon / (s.appWon + s.appLost)) * 100 : null; s.appV = P.APP_V; s.roi = P.roiOf(s.pnl, s.wagered - s.openWagered - s.paid, s.soldOpen || 0, s.decided > 0); s.avgOdds = s.oddsN ? s.oddsSum / s.oddsN : null; s.avgVig = s.vigN ? s.vigSum / s.vigN : null; s.avgLegs = s.legsN ? s.legs / s.legsN : null; s.topCat = P.topCategory(s.cats, s.catW);
       s.rec = isBettor && records ? recordOf(s.rBets) : null;
+      if (isBettor) s.heldRoi = s.heldStake >= 0.005 ? (s.heldPnl / s.heldStake) * 100 : null; else { delete s.heldPnl; delete s.heldStake; }
       // open positions as Meridian counts them: one per pick configuration and side with a balance; one this wallet sold
       // out of, or matched in full with the other side's tokens it bought (a maker buying the bettor's side back burns
       // both at once: checked 2026-10-05, 0x79cb…'s 33 such positions are none in the API), is none (its ledger's atRisk)
@@ -661,9 +682,6 @@
       // unrounded: the tiers compare it with 0.02 / 0.1 (0x7dbb…: 0.10017, rounded to 0.1, read as good); luckText formats it for display
       return { n: ps.length, won, expected: r4(U.sum(ps)), luck: P.luckOf(ps, won), predictions: bets.length };
     }
-    // a defensible vig needs a defensible fair: singles and combos with every leg on a different match; legs on the same
-    // match or asset are correlated, and so may be legs whose match is not known
-    const cleanVig = (n) => n.vig != null && n.sameEvent === false;
     const vigAll = [], vigByCat = {};
     let totals = { n: 0, wagered: 0, cpCommitted: 0, decided: 0, settled: 0, unclaimed: 0, unclaimedWon: 0, unclaimedWonPayout: 0, unclaimedLost: 0, won: 0, lost: 0, bettorPnl: 0, open: 0, openWagered: 0, combos: 0 };
     for (const n of norms) {
@@ -750,8 +768,7 @@
         return k.yes ? i + 1 : -(i + 1);
       }));
       const qYes = qAcc.map(([s, c, s2, c2]) => Math.min(0.999, Math.max(0.001, c ? s / c : c2 ? s2 / c2 : 0.5)));
-      let seed = 1; const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-      const wins = Array.from({ length: 1000 }, () => { const o = qYes.map((p) => rnd() < p); return Uint8Array.from(legIx, (ls) => (ls.every((x) => (x > 0 ? o[x - 1] : !o[-x - 1])) ? 1 : 0)); });
+      const rnd = seeded(), wins = Array.from({ length: 1000 }, () => { const o = qYes.map((p) => rnd() < p); return Uint8Array.from(legIx, (ls) => (ls.every((x) => (x > 0 ? o[x - 1] : !o[-x - 1])) ? 1 : 0)); });
       const pos = new Map(settledBets.map((n, i) => [n, i]));
       sharedSd = (list) => {
         const ix = list.map((n) => pos.get(n));
@@ -760,25 +777,13 @@
         return Math.sqrt(hs.reduce((a, b) => a + (b - m) * (b - m), 0) / (hs.length - 1));
       };
     }
-    // The 95 % range of a return (roiLo to roiHi), measured between bettors: one bettor's bets win and lose together (the
-    // same pick again, the same method), and a few of them stake most of the money, so it is the bettors that are drawn
-    // again, 4,000 times with a fixed seed and in a fixed order (a rebuild gives the same figures), and the middle 95 % of
-    // the returns that come out is the range. Fewer than 20 bettors are too few to tell from each other: no range
-    const roiRange = (list) => {
-      if (!records) return null;   // (one wallet's figures, worked out in its page: nothing shows them)
-      const by = new Map(); for (const n of list) { let g = by.get(n.predictor); if (!g) by.set(n.predictor, g = [0, 0]); g[0] -= P.makerPnl(n); g[1] += n.stake; }
-      const g = Array.from(by.keys()).sort().map((a) => by.get(a)), G = g.length; if (G < 20) return null;
-      let seed = 1; const draw = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return g[Math.floor((seed / 4294967296) * G)]; };
-      const rois = Float64Array.from({ length: 4000 }, () => { let pnl = 0, stake = 0; for (let i = 0; i < G; i++) { const x = draw(); pnl += x[0]; stake += x[1]; } return stake > 0 ? pnl / stake : 0; }).sort();
-      return [rois[99], rois[3900]];
-    };
     const realizedOf = (list) => {
       const k = list.length; if (!k) return { n: 0, implied: null, hit: null, ci: null, gap: null, stake: 0, pnl: 0, roi: null, roiLo: null, roiHi: null, comboStake: 0 };
       const implied = list.reduce((a, n) => a + n.odds, 0) / k, hit = list.filter((n) => n.won).length / k;
-      const stake = list.reduce((a, n) => a + n.stake, 0), pnl = list.reduce((a, n) => a - P.makerPnl(n), 0);   // on the whole stake, whoever paid it: the maker's side turned round
+      const stake = list.reduce((a, n) => a + n.stake, 0), pnl = list.reduce((a, n) => a + heldPnl(n), 0);   // on the whole stake, whoever paid it: the maker's side turned round
       // how much of it was staked on combos (on Meridian the long odds come almost only from combos: the Vig & edge page says so)
       const comboStake = list.reduce((a, n) => a + (n.combo ? n.stake : 0), 0);
-      const [roiLo, roiHi] = roiRange(list) || [null, null];
+      const [roiLo, roiHi] = records ? rangeOf(list, heldPnl) : [null, null];   // (one wallet's figures, worked out in its page: nothing shows them)
       // without the simulation (a single wallet's figures): the Wilson interval, which stays honest at a 0 % or 100 % hit
       // rate (a one-bet bucket reaches that trivially); it is centred off the raw hit rate, so its bounds are given as well
       const z = 1.96;
@@ -871,30 +876,71 @@
   };
 
   /** Winning bettors and their ideas to copy (the Copy trading page, from the snapshot's predict-ideas.json), ranked by
-   *  what they made, as the large exchanges rank their lead traders: a winning bettor has at least minDecided decided
-   *  bets (rec.n: predictions linked by a shared question count once) and at least minPnl of profit, the biggest first.
+   *  what their bets made, as the large exchanges rank their lead traders: a winning bettor has at least minDecided decided
+   *  bets (rec.n: predictions linked by a shared question count once), and those made at least minPnl at the full stake,
+   *  held to the verdict (heldPnl; basis says so in the file, which counted the bettor's own PnL before), the most first.
+   *  Whoever copies a slip pays all of it and holds it: a sponsor's money and a token sale are the bettor's alone, and 5
+   *  of the 17 bettors listed by their own PnL on 28 December 2026 had lost at the full stake.
    *  Its tier is a badge on top: whether it has also won more of its bets than its locked odds implied, and how rarely
    *  luck alone gives that record (strong at strongLuck or rarer, good at goodLuck). Plain thresholds, not a cut across
    *  every bettor tested: with some 150 bettors, luck alone is expected to give up to a tenth of them a good record, so a
    *  tier ranks records and does not establish skill. */
-  P.IDEAS = { minDecided: 10, minPnl: 500, strongLuck: 0.02, goodLuck: 0.1 };
-  /** { bettors, ideas, tested }: every winning bettor, the biggest PnL first, with its tier, its record as the app
-   *  counts it and the number of its ideas; those ideas, the bettor's predictions the site still offers to copy at `now` (undecided, every leg before the
-   *  end time Meridian lists for it, a listed end and no betting cutoff, and not settled, the bettor still holding at
-   *  least half its tokens), best record first, then newest; tested = bettors with a record. agg: P.aggregate over the
-   *  same norms (its bettor rows and soldOf). */
+  P.IDEAS = { minDecided: 10, minPnl: 500, strongLuck: 0.02, goodLuck: 0.1, basis: 'held' };
+  /** How far the list can be trusted, for the same file. bets: the decided bets with odds of the bettors counted; tested:
+   *  the bettors with minDecided of them.
+   *  luck { mean, lo, hi }: how many bettors would reach minPnl if nobody had any skill (mean and 95 % range of 1,000 runs):
+   *  every question comes out once for everybody, at the source market's chance when the bet was placed. Legs on one match
+   *  move together, and some bets have no such chance: those are one draw for the whole slip, at its locked odds × the
+   *  share of the wins such odds implied that bets of its kind really had.
+   *  since { on, off }: what the bets have returned, at the full stake and held, that were placed by a bettor who met the
+   *  bar at that moment (on: what following the list would have done), and all others: { n, bettors, stake, roi, lo, hi }. */
+  function ideasCheck(bets, tested) {
+    const { minDecided, minPnl } = P.IDEAS, kindOf = (n) => (n.combo ? 'combo ' + n.sameEvent : 'single');
+    const kinds = {}, ix = new Map(), who = new Map(tested.map((b, i) => [b.address, i]));
+    for (const n of bets) { const k = kinds[kindOf(n)] || (kinds[kindOf(n)] = { won: 0, implied: 0 }); if (n.won) k.won++; k.implied += n.odds; }
+    const drawOf = (key) => { if (!ix.has(key)) ix.set(key, ix.size); return ix.get(key); };
+    const whole = (n) => { const k = kinds[kindOf(n)]; return [drawOf(n.picks.map((x) => legKey(x) + (x.yes ? '+' : '-')).sort().join()), true, (n.odds * k.won) / k.implied]; };
+    const sim = bets.filter((n) => who.has(n.predictor)).map((n) => ({ i: who.get(n.predictor), cp: n.cp, stake: n.stake, legs: cleanVig(n) ? n.picks.map((k) => [drawOf(legKey(k)), k.yes, k.priceAtBet]) : [whole(n)] }));
+    const flat = (get, Type) => Type.from(sim.flatMap((b) => b.legs.map(get))), q = flat((l) => l[0], Int32Array), yes = flat((l) => (l[1] ? 1 : 0), Uint8Array), p = flat((l) => l[2], Float64Array);   // (flat: 1,000 runs over some 20,000 legs)
+    const rnd = seeded(), u = new Float64Array(ix.size), counts = Array.from({ length: 1000 }, () => {
+      for (let i = 0; i < u.length; i++) u[i] = rnd();
+      const made = new Float64Array(tested.length); let l = 0;
+      for (const b of sim) { let won = true; for (const end = l + b.legs.length; l < end; l++) if ((u[q[l]] < p[l] ? 1 : 0) !== yes[l]) won = false; made[b.i] += won ? b.cp : -b.stake; }
+      return made.reduce((a, x) => a + (x >= minPnl ? 1 : 0), 0);
+    }).sort((a, b) => a - b);
+    const on = [], off = [], by = new Map(); for (const n of bets) { if (!by.has(n.predictor)) by.set(n.predictor, []); by.get(n.predictor).push(n); }
+    for (const list of by.values()) {
+      // its record as it stood at each bet: the verdicts so far, linked through shared questions as recordOf links them
+      const root = new Map(), find = (k) => { while (root.get(k) !== k) k = root.get(k); return k; }; let n = 0, made = 0;
+      for (const [, verdict, b] of list.flatMap((x) => [[x.t, 0, x], [P.decidedAt(x), 1, x]]).sort((x, y) => x[0] - y[0] || x[1] - y[1])) {
+        if (!verdict) { (n >= minDecided && made >= minPnl ? on : off).push(b); continue; }
+        const me = 'bet ' + b.id; root.set(me, me); n++; made += heldPnl(b);
+        for (const k of b.picks.map(legKey)) { if (!root.has(k)) root.set(k, me); else if (find(k) !== find(me)) { root.set(find(k), find(me)); n--; } }
+      }
+    }
+    // (ten bettors are enough for a range here: it is the few on the list the question is about, and without one a figure
+    // near zero would read as exact)
+    const returned = (list) => { const stake = U.sum(list, (n) => n.stake), [lo, hi] = rangeOf(list, heldPnl, 10); return { n: list.length, bettors: new Set(list.map((n) => n.predictor)).size, stake: Math.round(stake), roi: stake > 0 ? r4(U.sum(list, heldPnl) / stake) : null, lo: r4(lo), hi: r4(hi) }; };
+    return { luck: { mean: U.sum(counts, (x) => x) / counts.length, lo: counts[24], hi: counts[975] }, since: { on: returned(on), off: returned(off) } };
+  }
+  /** { bettors, ideas, tested, luck, since }: every winning bettor, the biggest result first, with its tier, its record as
+   *  the app counts it and the number of its ideas; those ideas, the bettor's predictions the site still offers to copy at
+   *  `now` (undecided, every leg before the end time Meridian lists for it, a listed end and no betting cutoff, and not
+   *  settled, the bettor still holding at least half its tokens), the biggest winner's first, then newest; tested = bettors
+   *  with a record; luck and since: ideasCheck. agg: P.aggregate over the same norms (its bettor rows and soldOf). */
   P.ideas = function (norms, agg, now = Date.now()) {
     const tested = agg.bettors.filter((b) => b.rec && b.rec.n >= P.IDEAS.minDecided);
     // (a record at goodLuck or rarer has more wins than its odds implied: luckOf is P(that many wins or more))
     const tierOf = (b) => (b.rec.won <= b.rec.expected ? null : b.rec.luck <= P.IDEAS.strongLuck ? 'strong' : b.rec.luck <= P.IDEAS.goodLuck ? 'good' : null);
-    const winning = tested.filter((b) => b.pnl >= P.IDEAS.minPnl);
+    const result = (b) => (b.heldPnl != null ? b.heldPnl : b.pnl);   // (rows from before the figure: the bettor's own)
+    const winning = tested.filter((b) => result(b) >= P.IDEAS.minPnl);
     const byAddr = new Map(winning.map((b) => [b.address, b]));
     const sold = (n) => (agg.soldOf ? agg.soldOf(n) : null);
     const held = (n) => { const s = sold(n); return s && s.h != null ? s.h : 1; };
-    const takers = P.publicTakers(norms);
-    const open = norms.filter((n) => byAddr.has(n.predictor) && !n.decided && !P.selfMatch(n) && (!takers.size || takers.has(n.counterparty)) && !P.excluded(n) && n.picks.length && n.picks.every((k) => k.endTime && k.endTime > now && !k.settled) && held(n) >= 0.5);
+    const takers = P.publicTakers(norms), counted = norms.filter((n) => !P.selfMatch(n) && (!takers.size || takers.has(n.counterparty)) && !P.excluded(n));
+    const open = counted.filter((n) => byAddr.has(n.predictor) && !n.decided && n.picks.length && n.picks.every((k) => k.endTime && k.endTime > now && !k.settled) && held(n) >= 0.5);
     const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100), r4 = (x) => (x == null ? null : Math.round(x * 1e4) / 1e4);
-    const ranked = winning.slice().sort((a, b) => b.pnl - a.pnl || a.rec.luck - b.rec.luck);
+    const ranked = winning.slice().sort((a, b) => result(b) - result(a) || a.rec.luck - b.rec.luck);
     const rank = new Map(ranked.map((b, i) => [b.address, i]));
     // one idea per bettor and set of picks: the same slip placed again (0x2dc3… put the same 97% favourite on four
     // times) is the newest of them, with the count (x)
@@ -907,9 +953,11 @@
     const count = {}; for (const r of ideas) count[r.p] = (count[r.p] || 0) + 1;
     // won / n / expected: the record against the odds, which the tier rests on; appWon / appLost / appWinRate: the row's
     // record as Meridian's app counts it (P.appRecord, appV), the one the page shows (added: a file
-    // from before them has none, and the page shows the record against the odds as it did)
-    const bettors = ranked.map((b) => ({ address: b.address, luck: b.rec.luck, tier: tierOf(b), n: b.rec.n, predictions: b.rec.predictions, won: b.rec.won, expected: b.rec.expected, appWon: b.appWon, appLost: b.appLost, appWinRate: r2(b.appWinRate), appV: b.appV, pnl: r4(b.pnl), roi: r2(b.roi), wagered: r2(b.wagered), last: b.last, topCat: b.topCat, ideas: count[b.address] || 0, sponsored: b.sponsored > 0 ? r2(b.sponsored) : undefined }));
-    return { bettors, ideas, tested: tested.length };
+    // from before them has none, and the page shows the record against the odds as it did); pnl and roi: the bettor's own,
+    // as the app shows them; heldPnl, heldStake, heldRoi: the same bets at the full stake, held (P.aggregate)
+    const bettors = ranked.map((b) => ({ address: b.address, luck: b.rec.luck, tier: tierOf(b), n: b.rec.n, predictions: b.rec.predictions, won: b.rec.won, expected: b.rec.expected, appWon: b.appWon, appLost: b.appLost, appWinRate: r2(b.appWinRate), appV: b.appV, pnl: r4(b.pnl), roi: r2(b.roi), heldPnl: r4(b.heldPnl), heldStake: r2(b.heldStake), heldRoi: r2(b.heldRoi), wagered: r2(b.wagered), last: b.last, topCat: b.topCat, ideas: count[b.address] || 0, sponsored: b.sponsored > 0 ? r2(b.sponsored) : undefined }));
+    const bets = counted.filter((n) => n.decided && !n.nd && n.odds > 0 && n.odds < 1);
+    return Object.assign({ bettors, ideas, tested: tested.length }, bets.length ? ideasCheck(bets, tested) : null);
   };
 
   /** Bettor-level summary from that bettor's own predictions (subset of aggregate). */

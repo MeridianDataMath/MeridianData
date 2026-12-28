@@ -702,6 +702,41 @@ test('a return\'s 95 % range is measured between bettors: wide with few, none un
   assert.equal(P.aggregate(many, { records: false }).vig.realized.overall.roiHi, null);
 });
 
+test('how many winning bettors luck alone would give: every question comes out once for everybody, at its source market\'s chance', () => {
+  const who = (k) => '0x' + (k + 4096).toString(16).padStart(40, '0'); let seed = 7; const coin = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296) < 0.5;
+  /** 60 bettors with 20 bets each at even odds, 100 against 100; legs(k, i): the questions of k's i-th bet, each priced `price`; won(k, i) */
+  const set = (legs, price, won) => Array.from({ length: 1200 }, (_, j) => { const k = Math.floor(j / 20), i = j % 20, n = Object.assign(pred(k + '-' + i, 100, 100, won(k, i) ? 'PREDICTOR_WINS' : 'COUNTERPARTY_WINS', true, T0 + i * DAY), { predictor: who(k) }); n.picks = legs(k, i).map((q) => Object.assign({}, n.picks[0], { id: q, event: 'match ' + q[0] })); n.legs = n.picks.length; n.combo = n.legs > 1; return P.applyAtBet(n, n.picks.map(() => price)); });
+  const luck = (list) => { const f = P.ideas(list, P.aggregate(list), T0 + 60 * DAY); return Object.assign({ listed: f.bettors.length, off: f.since.off }, f.luck); };
+  // 13 of 20 wins make $500: 13.2 % of the bettors get there by luck, 7.9 of 60. Their coins were fair, so about as many are listed
+  const own = set((k, i) => [k + ' ' + i], 0.5, coin), a = luck(own); near(assert, a.mean, 60 * 0.1316, 0.4); assert.ok(a.lo >= 2 && a.lo <= 4 && a.hi >= 12 && a.hi <= 14, a.lo + ' to ' + a.hi); assert.ok(a.listed >= a.lo && a.listed <= a.hi, String(a.listed));
+  assert.deepEqual(luck(own), a, 'the same from the same bets');
+  // everybody on the same 20 questions: as many on average, but all of them or none
+  const same = luck(set((k, i) => ['q' + i], 0.5, (k, i) => i % 2 === 0)); near(assert, same.mean, 60 * 0.1316, 2.5); assert.deepEqual([same.lo, same.hi, same.listed], [0, 60, 0]);
+  // one bettor wins every bet, the others half of theirs: he is listed, and luck alone gives no more than before
+  const skilled = luck(set((k, i) => [k + ' ' + i], 0.5, (k, i) => k === 0 || i % 2 === 0)); assert.equal(skilled.listed, 1); near(assert, skilled.mean, a.mean, 1e-9);
+  // two legs on one match, priced 0.9 each: not 81 %, but the locked 50 % times the half of its wins such bets really had
+  const match = luck(set((k, i) => ['x' + k + i + 'a', 'x' + k + i + 'b'], 0.9, (k, i) => i % 4 === 0)); assert.ok(match.mean < 0.1, String(match.mean));
+});
+
+test('what following the list has returned: the bets placed by a bettor who met the bar at that moment, against all others', () => {
+  const H = 3600000, OTHER = '0x00000000000000000000000000000000000000b2', now = T0 + 60 * DAY;
+  /** 100 against 100 placed on day d (decided half a day later) on question q */
+  const bet = (d, won, q, predictor = ME, h = 0) => { const n = Object.assign(pred(predictor.slice(-2) + d + '-' + h, 100, 100, won ? 'PREDICTOR_WINS' : 'COUNTERPARTY_WINS', true, T0 + d * DAY + h * H), { predictor }); n.picks = [Object.assign({}, n.picks[0], { id: q || 'q' + d })]; return n; };
+  const since = (list) => json(P.ideas(list, P.aggregate(list), now).since), json = (x) => JSON.parse(JSON.stringify(x));
+  // ten wins on days 0 to 9: $500 after five of them, the tenth verdict half a day into day 9. A bet an hour after the tenth was placed is
+  // still off the list, those of days 10 and 11 are on it; the one that loses stays counted
+  const run = Array.from({ length: 10 }, (_, d) => bet(d, true)), later = [bet(9, false, 'late', ME, 1), bet(10, true), bet(11, true), bet(12, false)];
+  assert.deepEqual(since(run.concat(later)), { on: { n: 3, bettors: 1, stake: 300, roi: 0.3333, lo: null, hi: null }, off: { n: 11, bettors: 1, stake: 1100, roi: 0.8182, lo: null, hi: null } });
+  // ten wins on one question are one bet: never on the list; nor is a bettor whose ten bets made less than $500
+  const once = Array.from({ length: 10 }, (_, d) => bet(d, true, 'same', OTHER)).concat(bet(20, false, 'z', OTHER)), poor = Array.from({ length: 10 }, (_, d) => bet(d, d < 6, null, OTHER)).concat(bet(20, true, 'z', OTHER));
+  for (const l of [once, poor]) assert.deepEqual([since(l).on.n, since(l).on.roi, since(l).off.n], [0, null, 11]);
+  // a verdict without a time of its own is dated to the bet: it does not speak for the bet itself
+  assert.equal(since(run.map((n) => Object.assign({}, n, { picks: n.picks.map((k) => Object.assign({}, k, { endTime: null })) }))).on.n, 0);
+  // bets that share a question only through a third one become one bet with it, from its verdict on
+  const link = Object.assign(bet(9, true, null, ME, 2), { combo: true, legs: 2 }); link.picks = ['q0', 'q1'].map((id) => Object.assign({}, link.picks[0], { id })); link.id = 'link';
+  assert.equal(since(run.slice(0, 9).concat(link, bet(11, true))).on.n, 0, 'nine bets and one that ties two of them: eight'); assert.equal(since(run.concat(link, bet(11, true), bet(12, true))).on.n, 1, 'nine, ten with day 11\'s verdict');
+});
+
 test('ideas: a bettor who has sold more than half of a slip no longer stands behind it', () => {
   const n = { id: 'x', predictor: 'a', counterparty: 'm', decided: false, picks: [{ id: 'q', yes: true, endTime: 2e12 }], stake: 10, t: 1, odds: 0.5 }, bettors = [{ address: 'a', pnl: 900, rec: { n: 20, won: 15, expected: 8, luck: 0.001 } }];
   const offered = (held) => P.ideas([n], { bettors, soldOf: () => ({ h: held }) }, 1.7e12).ideas.length; assert.deepEqual([offered(0.6), offered(0.4)], [1, 0]);

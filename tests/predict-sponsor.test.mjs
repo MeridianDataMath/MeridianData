@@ -154,12 +154,26 @@ test('a maker that traded its tokens: their cost is that of every bet it took on
   } finally { P.EXCLUDED.delete(GHOST); }
 });
 
-test('the ideas\' bettors, a wallet\'s history and the tax rows go by its own money', () => {
-  // twelve decided bets at even odds, half of every stake a sponsor's: seven won and five lost make 200 on the whole
-  // stakes, under the $500 an idea's bettor needs, and 800 on its own money
-  const run = Array.from({ length: 12 }, (_, i) => pred({ id: 'r' + i, stake: 100, cp: 100, sponsored: 50, verdict: i < 7 ? WON : LOST, claimed: true, t: T0 + i * DAY }));
-  const winners = (list) => json(P.ideas(list, P.aggregate(list), T0 + 20 * DAY)).bettors;
-  assert.deepEqual(winners(run).map((r) => [r.address, r.pnl, r.sponsored, r.roi]), [[ME, 800, 600, 133.33]]); assert.deepEqual(winners(bare(run)), []);
+test('the ideas\' bettors are picked by what their bets make whoever copies them: at the full stake, held to the verdict', () => {
+  /** n decided bets at even odds, the first `won` of them won, sp of every $100 stake a sponsor's */
+  const run = (n, won, sp) => Array.from({ length: n }, (_, i) => pred({ id: 'r' + i, stake: 100, cp: 100, sponsored: sp, verdict: i < won ? WON : LOST, claimed: true, t: T0 + i * DAY }));
+  const row = (list, trades) => json(P.aggregate(list, { trades })).bettors.find((b) => b.address === ME), figures = (b) => [b.pnl, b.heldPnl, b.heldStake, Math.round(b.heldRoi * 100) / 100];
+  const winners = (list, trades) => json(P.ideas(list, P.aggregate(list, { trades }), T0 + 20 * DAY)).bettors;
+  // twelve bets, half of every stake a sponsor's: seven won and five lost make the bettor 800 on its own money, a copier 200
+  assert.deepEqual(figures(row(run(12, 7, 50))), [800, 200, 1200, 16.67]); assert.deepEqual(winners(run(12, 7, 50)), []);
+  // nine won: 600 for a copier, over the $500; the file has the bettor's own figures beside it
+  assert.deepEqual(winners(run(12, 9, 50)).map((r) => [r.address, r.pnl, r.roi, r.sponsored, r.heldPnl, r.heldStake, r.heldRoi]), [[ME, 1200, 200, 600, 600, 1200, 50]]);
+  // a big bet sold at a profit before it lost: 2,600 for the bettor, 400 lost for whoever held the same bets
+  const big = pred({ id: 'big', stake: 1000, cp: 3000, verdict: LOST, claimed: true, t: T0 + 13 * DAY }), sale = [trade({ t: big.t + DAY / 4, seller: ME, buyer: OTHER, tokens: 4000, paid: 3000, n: big })], sold = run(12, 9).concat(big);
+  assert.deepEqual(figures(row(sold, sale)), [2600, -400, 2200, -18.18]); assert.deepEqual(winners(sold, sale), []);
+  // a void bet and an open one are in neither figure; a maker's row has none of them
+  const more = run(12, 9).concat(pred({ id: 'v', stake: 70, cp: 10, verdict: VOID, claimed: true }), pred({ id: 'o', stake: 80, cp: 10 })); assert.deepEqual(figures(row(more)), [600, 600, 1200, 50]);
+  assert.deepEqual(Object.keys(json(P.aggregate(more)).makers[0]).filter((k) => /^held/.test(k)), []); assert.equal(row([pred({ id: 'o', stake: 80, cp: 10 })]).heldRoi, null);
+  // the bigger result for a copier comes first, whatever the bettor made itself
+  const other = run(12, 10).map((n) => Object.assign(n, { id: 'x' + n.id, predictor: OTHER })); assert.deepEqual(winners(run(12, 9, 50).concat(other)).map((r) => [r.address, r.pnl, r.heldPnl]), [[OTHER, 800, 800], [ME, 1200, 600]]);
+});
+
+test('a wallet\'s history and the tax rows go by its own money', () => {
   const all = market();
   const H = P.historyFromPredictions(all.filter((n) => n.predictor === ME), ME, false), HM = P.historyFromPredictions(all.filter((n) => n.counterparty === MAKER), MAKER, true);
   near(assert, H.reduce((x, d) => x + d.pnl, 0), 1170, 1e-9); near(assert, HM.reduce((x, d) => x + d.pnl, 0), -700 + 60 + 30, 1e-9, 'the maker\'s days by the whole stake');

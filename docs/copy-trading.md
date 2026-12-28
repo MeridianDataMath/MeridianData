@@ -505,11 +505,40 @@ mark". Positions traded by hand on the same subaccount are not attributed.
 
 ## Predict ideas from winning bettors
 
-(a card on the Copy trading page, `P.ideasCard`).
+(a card on the Copy trading page and, in a compact form, on the Predict overview: `P.ideasCard`).
 Predict is copied by hand, one slip at a time.
-- *Winning bettor:* at least 10 decided bets (`P.IDEAS.minDecided`), in profit, and more of
-  them won than their locked odds implied.
-- *The record* (`rec` on every bettor row of the snapshot). Its figures:
+- *Winning bettor:* at least 10 decided bets (`P.IDEAS.minDecided`), and those bets made at least
+  $500 (`P.IDEAS.minPnl`) **at the full stake, held to the verdict** (`heldPnl` on every bettor row
+  of the snapshot): what somebody would have made who had placed the same bets. The most first,
+  as the large exchanges rank their lead traders.
+  - *Why not the bettor's own PnL.* Whoever copies a slip pays all of its stake and holds it. A
+    sponsor's part of a stake and the sale of position tokens are the bettor's alone. By their own
+    PnL (the rule from 9 October to 29 December 2026) 17 bettors were listed on 28 December, and 5
+    of them had lost at the full stake: 0xeab6…d33d stood at +$5,322 with $8,267 of its stakes paid
+    by a sponsor, and its bets had lost $2,945. Four of the eight slips on offer were its.
+  - By the full stake 11 were listed that day, with one open slip. So the card is often nearly
+    empty; it then says so and names how many winning bettors there are.
+  - The file says which rule it follows (`criteria.basis: 'held'`); the card shows one without it
+    by the old rule and in its words. The ideas file only gains fields.
+- *The card shows both:* **PnL**, the bettor's own, as Meridian's app counts it; **If copied**
+  (`heldPnl`) and **ROI if copied** (`heldRoi`, on `heldStake`) beside it. A slip a sponsor paid
+  part of says how much: whoever copies it pays the whole stake.
+- *How far the list can be trusted*, in two sentences under the table, from the builder
+  (`ideasCheck` in js/predict/analytics.js; `luck` and `since` in `predict-ideas.json`):
+  - *Luck:* how many bettors would meet the bar if nobody had any skill (mean and 95 % range of
+    1,000 runs with a fixed seed). Every question comes out once for everybody, at the source
+    market's chance when the bet was placed. That chance describes these bets well: of the 10,680
+    decided bets that have one, 4,000 won where it implied 3,974 (28 December 2026). A combo with
+    legs on one match, and a bet without such a price, is one draw for the whole slip, at its
+    locked odds × the share of the wins those odds implied that bets of its kind really had. On 28
+    December: about 9 (4 to 16), and 11 were listed. So a place on the list is no proof of skill.
+  - *Since:* what the decided bets have returned that were placed by a bettor who met the bar at
+    that moment, against all others, at the full stake, with the range between bettors as on Vig &
+    edge (from ten bettors on). On 28 December: −0.1 % (−18 % to +12 %) on 1,348 bets of 18
+    bettors, all others −9.4 %. These are the odds the bettors locked: a copier gets a fresh quote.
+  - Together they cost the builder about a second.
+- *The record* (`rec` on every bettor row of the snapshot) is a second, separate question: has a
+  bettor won more of its bets than its locked odds implied? Its figures:
   - bets, wins, and expected wins (the sum of the locked chances);
   - `luck`: the exact chance of that many wins or more if every bet had exactly the chance its
     odds priced (`P.luckOf`, the Poisson-binomial upper tail). It is stored unrounded, because
@@ -533,31 +562,24 @@ Predict is copied by hand, one slip at a time.
   - Only an idea needs the bettor to still hold at least half its tokens.
   - Wallet files drop settled legs' ids, so a bettor page does not compute a record
     (`P.bettorSummary`); the snapshot's is the one.
-- *What the card shows:* the Record column and the bettor line under each slip show the
-  bettor's won / lost and win rate as Meridian's app counts them (`appWon` / `appLost` /
-  `appWinRate` in `predict-ideas.json`, from the bettor's snapshot row: its Positions Won / Lost
-  and Win Rate, every prediction on its own, each at its verdict unless its tokens were sold before; the owner's call,
-  2026-10-06). The record against the odds above, which the chip and *By luck* rest on, is in
-  their tooltips. The two can read very differently (0x59e7…: 134W / 424L, 24.01% in the app;
-  92 of 231 bets won where 79.8 were implied). An ideas file from before those fields shows the
-  record against the odds, as before.
-- *Why wins, not money:* a long shot's payout is so skewed that a money-weighted z-score read
-  one 49× hit among nine losses as a "5-sigma" record. Counted in wins, that bettor won 1
-  where the odds implied 4.5, so it has no record at all. A long shot that hit still counts as
-  one win, however much it paid, so a record of long shots can reach a tier on a few hits
-  (0x7dbb…: 3 wins in 12 bets at 4.5–18%), and the page does not claim otherwise.
-- *Tiers:*
-  - Strong at luck 1 in 50 or rarer and good at 1 in 10 (`P.IDEAS.strongLuck` / `goodLuck`).
-  - When no winning bettor reaches good, the best record counts as good, so the list always has
-    one to point at (the site owner's call, 2026-09-30).
-  - Below good, the chip shows the figure ("luck 1 in 9").
-  - These are plain thresholds: with some 140 bettors ranked by luck, luck alone gives about a
-    tenth of them a "1 in 10" record. The card's footer says so with the snapshot's count
-    (`tested` in `predict-ideas.json`): by luck alone, on average at most about tested × 0.1
-    records at 1 in 10 and tested × 0.02 at 1 in 50, so a tier ranks records and does not show
-    skill.
-  - A stricter cut across all of them (Benjamini–Hochberg) left no one on 2026-09-30. The best
-    was 17 of 24 bets won where 11.3 were implied, 1 in 105.
+- *The record shown* in the Record column and under each slip is the bettor's won / lost and win
+  rate as Meridian's app counts them (`appWon` / `appLost` / `appWinRate` in
+  `predict-ideas.json`, from the bettor's snapshot row: its Positions Won / Lost and Win Rate,
+  every prediction on its own, each at its verdict unless its tokens were sold before; the
+  owner's call, 2026-10-06). The record against the odds, which the chip and *By luck* rest on,
+  is in their tooltips. The two can read very differently (0x59e7…: 134W / 424L, 24.01% in the
+  app; 92 of 231 bets won where 79.8 were implied). An ideas file from before those fields shows
+  the record against the odds, as before.
+- *Why wins, not money, in the record:* a long shot's payout is so skewed that a money-weighted
+  z-score read one 49× hit among nine losses as a "5-sigma" record. Counted in wins, that bettor
+  won 1 where the odds implied 4.5. A long shot that hit still counts as one win, however much it
+  paid, so a record of long shots can reach a tier on a few hits (0x7dbb…: 3 wins in 12 bets at
+  4.5–18%), and the page does not claim otherwise.
+- *The chip* is a badge on a listed bettor's record, not a condition of the list: *strong record*
+  at luck 1 in 50 or rarer, *good record* at 1 in 10 (`P.IDEAS.strongLuck` / `goodLuck`), none
+  below. These are plain thresholds: with some 170 bettors measured (`tested` in the file), luck
+  alone gives up to a tenth of them a "1 in 10" record, so a chip ranks records and does not show
+  skill.
 - *An idea:* one of their predictions the site still offers to copy: undecided, every leg
   before the end time Meridian lists for it (a listed end, not a betting cutoff: Meridian has
   taken bets after it) and unsettled, and the bettor still holding at least half its tokens.
@@ -566,24 +588,27 @@ Predict is copied by hand, one slip at a time.
   feed, `ended` on the market's event): its result is known, though Meridian may still take
   bets until the market resolves (on Oct 1 at 21:30 UTC, six of the seven slips listed were on
   Nations League games that had already finished; their listed end was 21:44).
-- *Ranking:* newest first by default, or by the bettor's record, or by the earliest listed end
-  (*Ending soon*).
+- *Order:* newest first by default, or in the order of the list (*Top bettors*), or by the
+  earliest listed end (*Ending soon*).
 - *No referral wording:* the page never mentions the referral code; every link to Meridian just
   carries it.
 - *Each idea shows:*
-  - the bettor and its record;
+  - the bettor, its PnL, what its bets make a copier, and its record;
   - the legs and the time to the earliest listed end among them;
-  - the bettor's odds and stake;
+  - the bettor's odds and stake, and what a sponsor paid of it;
   - Polymarket's chance for the whole slip now, and how far it moved since the bet. That is
     measured against Polymarket's chance at the bet, not the locked odds, which include the
     maker's margin; `≈` marks legs on one match or asset. Until Polymarket answers (or if it
     fails) the figure is Meridian's estimate from the snapshot, dimmed and marked *(snapshot)*;
   - **Copy to Meridian** (Meridian's page for the prediction with the referral code; see
     Slips) and **Slip**.
-- *Winning bettors* view: the list itself, with record, luck, PnL, ROI, wagered, open slips and
-  last bet.
-- *Snapshot:* it writes `predict-ideas.json` (bettors and ideas, a few tens of KB), so the page
-  does not load the Predict snapshot.
+- *Winning bettors* view: the list itself, with PnL, If copied, ROI if copied, record, luck,
+  wagered, open slips and last bet.
+- *On the Predict overview* the card is compact: the five newest slips, the two sentences, and
+  the bettors and the rule behind folds of their own. The Bettors page links to it
+  (`/predict?show=ideas`).
+- *Snapshot:* it writes `predict-ideas.json` (bettors and ideas, a few KB), so Copy trading does
+  not load the Predict snapshot.
 - *Supply:* there are few ideas at any moment. Most winning bettors have not bet for weeks, so
   the card shows how many winning bettors there are when none has an open slip. A new slip
   appears with the first Predict snapshot built after it is placed (published every 30

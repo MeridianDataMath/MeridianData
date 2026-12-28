@@ -168,6 +168,9 @@
   with none: a snapshot without it is from before, and the pages then say nothing about sponsors). The same goes for
   what an average vig rests on (`agg.vig.coverage`'s `from`, `to`, `kalshi` and `d30`, a row's `vigTo`) and for a
   return's 95% range (`roiLo`, `roiHi`): without them the Vig & edge figures say less and are not coloured.
+  Since 29 December 2026 a bettor's row also has `heldPnl`, `heldStake` and `heldRoi`: what its decided bets, void
+  ones left out, make at the full stake when held to the verdict, whoever paid the stake and whatever was sold (what
+  whoever placed the same bets would have made: the ideas' rule, see [copy-trading.md](copy-trading.md)).
 * *Bettors* – every bettor ranked by net PnL with ROI, win rate, average odds, combo share,
   average vig paid, best win and last bet; click through to a bettor page. The count line
   says what is filtered (*364 of 733 bettors · 3+ predictions*; the page opens on every

@@ -404,7 +404,7 @@
         h('span.chev', U.icon('chevR')), h('h2', 'Secondary market'), h('span.dim.small', (secTotal ? U.fmtNum(secTotal, 0) + ' trades · ' : '') + 'positions sold before resolution'), h('span.grow'), h('span.dim.small.toggle-hint'));
       U.append(secCard, [secHead, secBody]);
       // the snapshot's age, kept current while the page stays open (everything here is from this one snapshot)
-      const snapEl = h('span.dim.small', snapNoteEl(snap));
+      const snapEl = h('span.dim.small', snapNoteEl(snap)), ideas = P.ideasCard(ctx, { compact: true });
       U.replace(body,
         // Sapience: its own app repository is "a Next.js client for the Sapience prediction market on the Robinhood (Meridian)
         // deployment"; Kalshi: Meridian's API links 87 questions to kalshi.com, the first bet on one placed 13 Oct (checked 10-20)
@@ -413,12 +413,15 @@
         tiles,
         h('div.grid.cols-2', h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Wagered per day (UTC)'), h('div.chart-box.sm', cWager)), h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Predictions per day (UTC)'), h('div.chart-box.sm', cCount))),
         h('div.pred-pair', h('div.grid.pred-grid', tapeCard, bwCard)),
+        ideas,
         competitionsCard(snap, ctx),
         h('div.grid.cols-2', UI.card('By category', catTbl), UI.card('Singles vs combos', comboTbl)),
         h('div.card.tight', h('div.card-head', h('h2', 'Market makers'), h('span.dim.small', 'who takes the other side of the auctions · click a row for the maker'), h('span.grow'), h('a.small', { href: '#/predict/makers' }, 'all makers')), makersTbl),
         secCard,
         h('div.footer-note', 'Odds = stake ÷ (stake + maker collateral). Vig = those odds minus ' + srcPrice(vigCov) + ' for the same picks at the moment of the bet (' + (vigCov && vigCov.kalshi != null ? 'Polymarket\'s order-book midpoint, or Kalshi\'s for a question mirrored from there' : 'its order-book midpoint') + '; a combo multiplies its legs\' prices); positive means the bettor paid more than that price' + (vigCov && vigCov.sameEvent ? `; the vig averages leave out the ${U.fmtNum(vigCov.sameEvent, 0)} combos with legs on the same match or asset` : '') + '. Predictions, stakes and the per-day charts count at placement; PnL and the category and singles-vs-combos win rates count a prediction at its verdict, claimed or not' + (T.unclaimed ? ` (${U.fmtNum(T.unclaimed, 0)} are not claimed yet${T.fromBalances && a.claimAt ? (a.claimOnChain ? ': their winners still held the winning tokens on-chain when the snapshot read them, ' : ': Meridian\'s app listed their payouts as still to claim when the snapshot read them, ') + U.fmtDateTime(a.claimAt) : ' by Meridian\'s own mark: the balances to claim were not read for this snapshot, so some may be claimed already'}; ${U.fmtNum(T.unclaimedLost || 0, 0)} of them maker wins)` : '') + ': claiming only moves the cash.' + (T.appWon != null ? ' The Bettor win rate and the makers\' win rates are Meridian\'s app\'s Win Rate, which leaves out a prediction whose tokens were sold before its verdict; their tooltips have the count with those.' : '') + (withSec ? ` The bettor net result and maker PnL also count position tokens traded on the secondary market (a sale when it happens, tokens still held at the verdict): ${usd(a.secondary.toBettors, { sign: true })} for bettors. The category and singles-vs-combos tables count each prediction's own result without those trades, so their Bettor PnL adds up to ${usd(T.bettorPnl - a.secondary.toBettors, { sign: true })}.` : '')));
       UI.balanceStats();   // the tiles' even rows at once, not a moment later: the charts and the tape under them jumped up then
+      // (the Bettors page's link to the card; then the plain address, so Back returns to where the reader was)
+      if (route.params.show === 'ideas') { U.scrollTo(ideas); MD.router.setParams({ show: null }, { silent: true }); }
       const col = C.colors();
       // a.daily is keyed by UTC day: the tooltip names that day, not a local clock time
       C.timeSeries(cWager, { points: a.daily.map((d) => ({ x: d.t, y: d.wagered })), type: 'bar', color: col.accent, label: 'Wagered', titleFmt: U.fmtDayUTC });
@@ -586,7 +589,7 @@
         U.replace(summary, `${U.fmtNum(total, 0)} of ${U.fmtNum(all.length, 0)} bettors` + (filt.length ? ' · ' + filt.join(' · ') : '') + ' · ', snapNoteEl(snap));
         save();
       }
-      U.replace(body, controls, h('div.card.tight', wrap), h('div.footer-note', 'Net PnL counts every decided prediction, claimed or not: a win earns the maker\'s collateral, a loss costs the stake' + (snap.agg.secondary ? ', and a position sold on the secondary market counts at its sale' : '; secondary-market sales are not counted in this view') + (sponsored(snap.agg.totals.sponsored) ? '. What a sponsor paid of a stake is not the bettor\'s money, so it is in neither the PnL nor the ROI; the tooltip of a bettor\'s PnL says how much that was' : '') + '. Open positions still held are excluded. For a wallet that only bets, this is the PnL in Meridian\'s own account stats.'));
+      U.replace(body, controls, h('div.small.dim', 'Open slips of the bettors whose bets made the most at the full stake: ', h('a', { href: '#/predict?show=ideas' }, 'Predict ideas from winning bettors')), h('div.card.tight', wrap), h('div.footer-note', 'Net PnL counts every decided prediction, claimed or not: a win earns the maker\'s collateral, a loss costs the stake' + (snap.agg.secondary ? ', and a position sold on the secondary market counts at its sale' : '; secondary-market sales are not counted in this view') + (sponsored(snap.agg.totals.sponsored) ? '. What a sponsor paid of a stake is not the bettor\'s money, so it is in neither the PnL nor the ROI; the tooltip of a bettor\'s PnL says how much that was' : '') + '. Open positions still held are excluded. For a wallet that only bets, this is the PnL in Meridian\'s own account stats.'));
       // (checked 2026-10-20 on all 764 bettors: Meridian's account stats give the same PnL, predictions and won / lost for
       // every one, but a wallet with a bet placed against itself, which the site leaves out, and one that bet after the
       // snapshot; the open positions equal Meridian's Open Positions on all 117 with any)
@@ -1151,9 +1154,10 @@
       h('div.row', { style: { gap: '8px' } }, input, h('button.btn.primary', { type: 'button', onclick: go }, 'Show slip'))));
   }
   // =====================================================================
-  // Ideas from winning bettors (mounted on the Copy trading page): slips this page still offers to copy, from bettors at
-  // least P.IDEAS.minPnl in profit, the biggest first (P.IDEAS, P.ideas); each opens on Meridian. The snapshot writes
-  // them to predict-ideas.json (a few KB, so the page does not load the Predict snapshot).
+  // Ideas from winning bettors (on the Copy trading page, and compact on the Overview): slips this page still offers to
+  // copy, from bettors whose bets made at least P.IDEAS.minPnl at the full stake, the biggest first (P.IDEAS, P.ideas);
+  // each opens on Meridian. The snapshot writes them to predict-ideas.json (a few KB, so Copy trading does not load the
+  // Predict snapshot).
   // =====================================================================
   /** How often luck alone gives a record this good (b.luck = P.luckOf): "1 in 40" when rare, a percentage when not. */
   const luckText = (luck) => (luck == null ? '—' : luck < 1e-4 ? 'under 1 in 10,000' : luck < 0.2 ? '1 in ' + U.fmtNum(Math.floor(1 / luck + 1e-9), 0) : U.fmtPct(luck * 100, { dp: 0 }));   // rounded down: "1 in 10" means 1 in 10 or likelier to be luck
@@ -1170,22 +1174,35 @@
   // a badge where the bettor also beat its odds by a margin luck rarely gives (P.ideas' tier); none otherwise: the list is
   // ranked by what they made, and the By luck column has every bettor's figure
   const recordChip = (b) => (b.tier ? h('span.chip', { class: b.tier === 'strong' ? 'green' : 'blue', title: recordText(b) }, b.tier === 'strong' ? 'strong record' : 'good record') : null);
+  /** What the bettor's decided bets made whoever placed the same at the full stake and held them (P.aggregate's heldPnl) */
+  const copiedTitle = (b) => `The same bets at the full stake, held to the verdict, no sponsor's money and no token sales: ${usd(b.heldPnl, { sign: true })} on ${usd(b.heldStake)}${b.heldRoi != null ? ' (' + U.fmtPct(b.heldRoi, { sign: true, dp: 1 }) + ')' : ''}`;
   /** The whole slip's chance on Polymarket now (legs as independent), or null while a leg has none. */
   const slipChance = (n) => { const ps = n.picks.map(pickProb); return ps.length && ps.every((p) => p != null) ? ps.reduce((a, p) => a * p, 1) : null; };
-  P.ideasCard = function (ctx) {
+  const COMPACT_SLIPS = 5;
+  /** compact (the Overview): the newest slips, then the bettors and how they are picked, each folded; no switches */
+  P.ideasCard = function (ctx, { compact = false } = {}) {
     const st = { view: 'slips', show: 'all', sort: 'newest' };
     const body = h('div', UI.loading('Loading ideas from winning bettors…'));
     const summary = h('span.dim.small'), controls = h('span.row.wrap', { style: { gap: '6px' } });
-    const foot = h('div.footer-note', { style: { textAlign: 'left', padding: '10px 14px' } });
-    const card = h('div.card.tight', { id: 'predict-ideas' }, h('div.card-head', h('h2', 'Predict ideas from winning bettors'), summary, h('span.grow'), controls), body, foot);
-    // f.tested: the bettors with a record at all; luck alone, with every bet at exactly its priced chance, gives each of
-    // them a record at goodLuck or rarer with a chance of at most goodLuck, so the expected count is at most tested ×
-    // goodLuck (a bound, not a forecast: the count itself can be higher)
-    const footText = (f) => [
-      `Winning bettors: at least ${P.IDEAS.minDecided} decided bets and at least ${usd(P.IDEAS.minPnl)} of profit (PnL over all their predictions, position-token trades included), the biggest first, as the large exchanges rank their lead traders by what they made. `,
-      `A chip marks the ones that have also won more of their bets than their locked odds implied, by a margin luck alone rarely gives one bettor: strong at 1 in ${Math.round(1 / P.IDEAS.strongLuck)} or rarer, good at 1 in ${Math.round(1 / P.IDEAS.goodLuck)} or rarer; hover or hold it for the numbers. For that record, predictions that share a question, directly or through a chain of other predictions that do (the same pick placed again, overlapping combos on one match or one round of fixtures), count as one bet, at its largest-stake prediction's own odds and with its own result; and wins count, not money: a long shot that hit counts as one win, however much it paid. `,
+    const check = h('div.small', { style: { padding: '10px 14px 0' } }), how = h('div.footer-note', { style: { textAlign: 'left', padding: '10px 14px' } });
+    const bettorsBox = h('div'), bettorsNote = h('span');
+    const card = h('div.card.tight', { id: 'predict-ideas' }, h('div.card-head', h('h2', 'Predict ideas from winning bettors'), summary, h('span.grow'), controls), body, check,
+      compact ? h('div', { style: { marginTop: '10px' } }, UI.fold('Winning bettors', bettorsNote, () => bettorsBox, { card: false }), UI.fold('How they are picked', 'the bar, the chips, and what an idea is', () => how, { card: false })) : how);
+    // a file from before 29 December 2026 lists the bettors by their own PnL
+    const held = (f) => !f || (f.criteria || {}).basis === 'held';
+    const ret = (x, dp = 0) => U.fmtPct(x * 100, { sign: true, dp }), many = (n, one) => U.fmtNum(n, 0) + ' ' + one + (n === 1 ? '' : 's');
+    /** How far the list can be trusted (P.ideas' luck and since), in two sentences; none from an older file */
+    const checkText = (f) => {
+      const l = f && f.luck, { on, off } = (f && f.since) || {}; if (!l) return null;
+      const range = (r) => (r.lo == null ? '' : `95% range ${ret(r.lo)} to ${ret(r.hi)}`), of = (r) => `${many(r.n, 'decided bet')} of ${many(r.bettors, 'bettor')}, ${usd(r.stake)} staked`;
+      return [h('span', { title: 'Mean and 95% range of 1,000 runs of this list\'s rule in which nobody has any skill: each question comes out at the chance its source market gave it when the bet was placed, and legs on one match count as one event' }, `Luck alone would put about ${many(Math.round(l.mean), 'bettor')} (${l.lo} to ${l.hi}) on this list; ${f.bettors.length} ${f.bettors.length === 1 ? 'is' : 'are'} on it. `),
+        on && on.roi != null && off.roi != null ? h('span', { title: `${of(on)}, against ${of(off)}${range(off) ? ' (' + range(off) + ')' : ''}: every bet at the full stake and at the odds its bettor locked, held to the verdict, by the bar as it stood when the bet was placed. Whoever copies a slip gets a fresh quote, with the maker's margin on it` }, `Bets placed by bettors who met its bar at that moment have returned ${ret(on.roi, 1)} (${range(on) || 'only ' + many(on.bettors, 'bettor')}), all other bets ${ret(off.roi, 1)}. `) : null];
+    };
+    const howText = (f) => [
+      held(f) ? `Winning bettors: at least ${P.IDEAS.minDecided} decided bets, which made at least ${usd(P.IDEAS.minPnl)} at the full stake, held to the verdict (If copied: without a sponsor's part of a stake and without sales of position tokens, which nobody who copies a slip has). The biggest come first, as the large exchanges rank their lead traders by what they made. PnL is the bettor's own, as Meridian's app counts it. `
+        : `Winning bettors: at least ${P.IDEAS.minDecided} decided bets and at least ${usd(P.IDEAS.minPnl)} of profit (PnL over all their predictions, position-token trades included), the biggest first, as the large exchanges rank their lead traders by what they made. `,
+      `A chip marks the ones that have also won more of their bets than their locked odds implied, by a margin luck alone rarely gives one bettor: strong at 1 in ${Math.round(1 / P.IDEAS.strongLuck)} or rarer, good at 1 in ${Math.round(1 / P.IDEAS.goodLuck)} or rarer; hover or hold it for the numbers. For that record, predictions that share a question, directly or through a chain of other predictions that do (the same pick placed again, overlapping combos on one match or one round of fixtures), count as one bet, at its largest-stake prediction's own odds and with its own result; and wins count, not money: a long shot that hit counts as one win, however much it paid. A chip ranks records; on its own it does not show skill. `,
       f && f.bettors && f.bettors.some(ideaApp) ? 'The record shown beside it is Meridian\'s app\'s (its Positions Won / Lost and Win Rate): every prediction on its own, at its verdict unless its tokens were sold before, so it can read very differently from the record against the odds; hover or hold it for both. ' : '',
-      f && f.tested ? `These are thresholds for one bettor, not a test across all of them: ${U.fmtNum(f.tested, 0)} bettors have at least ${P.IDEAS.minDecided} decided bets, and if every bet had exactly the chance its odds priced, luck alone would on average give at most about ${Math.max(1, Math.round(f.tested * P.IDEAS.goodLuck))} of them a record at 1 in ${Math.round(1 / P.IDEAS.goodLuck)} or rarer and at most about ${Math.max(1, Math.round(f.tested * P.IDEAS.strongLuck))} a record at 1 in ${Math.round(1 / P.IDEAS.strongLuck)} or rarer. A tier ranks records; on its own it does not show skill. ` : '',
       'An idea is one of their predictions this page still offers to copy: undecided, with no leg past the end time Meridian lists, settled or closed on Polymarket. A slip on a game that has finished is left out, even while Meridian still takes bets on it. Copy to Meridian opens it there, press Add To Slip and choose your amount. ',
       'Meridian\'s makers quote fresh odds and their margin applies to you too; across all bettors, decided bets have returned less than they staked (', h('a', { href: '#/predict/vig' }, 'Vig & edge'), '). A record is no promise.'];
     let file = null, bettors = new Map(), ideas = [], ids = [];
@@ -1195,39 +1212,43 @@
     // the controls are built once and only switched (rebuilding them dropped a keyboard user's focus on every press)
     const segView = UI.seg([{ v: 'slips', label: 'Open slips' }, { v: 'bettors', label: 'Winning bettors' }], st.view, (v) => { st.view = v; render(); }, 'sm');
     const segShow = UI.seg([{ v: 'all', label: 'All', title: 'Every winning bettor' }, { v: 'good', label: 'Beat their odds', title: 'Bettors that also won more of their bets than their odds implied (a good or strong record)' }], st.show, (v) => { st.show = v; render(); }, 'sm');
-    const segSort = UI.seg([{ v: 'newest', label: 'Newest' }, { v: 'record', label: 'Top PnL', title: 'The biggest winners\' slips first' }, { v: 'closing', label: 'Ending soon' }], st.sort, (v) => { st.sort = v; render(); }, 'sm');
-    U.append(controls, [segView, segShow, segSort]);
+    const segSort = UI.seg([{ v: 'newest', label: 'Newest' }, { v: 'record', label: 'Top bettors', title: 'The slips of the bettors at the top of the list first' }, { v: 'closing', label: 'Ending soon' }], st.sort, (v) => { st.sort = v; render(); }, 'sm');
+    if (!compact) U.append(controls, [segView, segShow, segSort]);
     const render = () => {
       segShow.style.display = segSort.style.display = st.view === 'slips' ? '' : 'none';
-      if (!file) { U.replace(body, UI.empty('The first ideas arrive with the next Predict snapshot (published every 30 minutes).')); U.replace(summary, ''); U.replace(foot, footText(null)); return; }
-      const now = U.now();
+      U.replace(check, checkText(file)); U.replace(how, howText(file));
+      if (!file) { U.replace(body, UI.empty('The first ideas arrive with the next Predict snapshot (published every 30 minutes).')); U.replace(summary, ''); U.replace(bettorsNote, 'with the next snapshot'); return; }
+      const now = U.now(), copied = held(file);
       const appRec = Array.from(bettors.values()).some(ideaApp);   // the file has the app's records (P.ideas)
       let rows = ideas.filter(ideaOpen);
       const openCount = new Map(); for (const n of rows) openCount.set(n.predictor, (openCount.get(n.predictor) || 0) + 1);
       U.replace(summary, `${rows.length} open slip${rows.length === 1 ? '' : 's'} · ${bettors.size} winning bettor${bettors.size === 1 ? '' : 's'} · snapshot `, U.agoEl(file.builtAt), UI.staleNote(file.builtAt, 'the Predict publishing job may be down'));
-      U.replace(foot, footText(file));
-      if (st.view === 'bettors') {
-        U.replace(body, UI.table({ cols: [
+      if (compact) U.replace(bettorsNote, `${bettors.size} · ${copied ? 'by what their bets made at the full stake' : 'by what they made'}`);
+      if (compact || st.view === 'bettors') {
+        U.replace(compact ? bettorsBox : body, UI.table({ cols: [
           { key: 'b', label: 'Bettor', render: (b) => h('div.row', { style: { gap: '6px' } }, bettorLink(b.address, 5), recordChip(b)) },
-          { key: 'p', label: 'PnL', num: true, title: 'Over all its predictions, position-token trades included: the list is ranked by it', render: ownPnlEl },
-          { key: 'roi', label: 'ROI', num: true, render: ownRoiEl },
+          { key: 'p', label: 'PnL', num: true, title: copied ? 'The bettor\'s own, as Meridian\'s app counts it: over all its predictions, position-token trades included' : 'Over all its predictions, position-token trades included: the list is ranked by it', render: ownPnlEl },
+          copied ? { key: 'h', label: 'If copied', num: true, title: 'What its decided bets made at the full stake, held to the verdict: without a sponsor\'s money and without sales of position tokens, which nobody who copies a slip has. The list is picked and ranked by it', render: (b) => h('span', { title: copiedTitle(b) }, pnlEl(b.heldPnl)) } : null,
+          copied ? { key: 'roi', label: 'ROI if copied', num: true, title: 'If copied ÷ the full stakes of its decided bets', render: (b) => UI.pct(b.heldRoi, { dp: 0 }) } : { key: 'roi', label: 'ROI', num: true, render: ownRoiEl },
           { key: 'r', label: 'Record', title: appRec ? 'Won / lost and win rate as Meridian\'s app counts them (its Positions Won / Lost and Win Rate: every prediction on its own, at its verdict unless its tokens were sold before). The chip and By luck rest on the site\'s record, decided bets (predictions linked by a shared question, directly or through others, count as one) against the number their locked odds implied: hover or hold a cell for it' : 'Decided bets won (predictions linked by a shared question, directly or through others, count as one), against the number their locked odds implied', render: (b) => h('span', { title: ideaTitle(b) }, ideaRecord(b), ideaApp(b) ? null : h('span.dim.xs', ' · odds implied ' + U.fmtNum(b.expected, 1))) },
           { key: 'z', label: 'By luck', num: true, title: 'How rarely a record this good comes about by luck alone, if every bet had exactly the chance its odds priced', render: (b) => luckText(b.luck) },
           { key: 'w', label: 'Wagered', num: true, render: (b) => usd(b.wagered, { compact: true }) },
           { key: 'o', label: 'Open slips', num: true, title: 'Its open predictions this page still offers to copy, on games that have not finished', render: (b) => { const k = openCount.get(b.address) || 0; return k ? h('b', String(k)) : h('span.dim', '0'); } },
           { key: 'l', label: 'Last bet', render: (b) => h('span.dim', U.agoEl(b.last)) },
-        ], rows: Array.from(bettors.values()), empty: 'No bettor meets the bar yet', onRow: (b) => { MD.router.go(bettorUrl(b.address)); } }));
-        return;
+        ].filter(Boolean), rows: Array.from(bettors.values()), empty: 'No bettor meets the bar yet', onRow: (b) => { MD.router.go(bettorUrl(b.address)); } }));
+        if (!compact) return;
       }
       if (st.show === 'good') rows = rows.filter((n) => !!bettors.get(n.predictor).tier);
       const closesAt = (n) => Math.min(...n.picks.map((k) => k.endTime || Infinity));
       if (st.sort === 'closing') rows = U.sortBy(rows, closesAt, false);
-      else if (st.sort === 'newest') rows = U.sortBy(rows, (n) => n.t, true);   // 'record': the file's order (the biggest PnL, then newest)
+      else if (st.sort === 'newest') rows = U.sortBy(rows, (n) => n.t, true);   // 'record': the file's order (the top of the list, then newest)
+      const more = compact ? rows.length - COMPACT_SLIPS : 0; if (more > 0) rows = rows.slice(0, COMPACT_SLIPS);
+      const none = `No slip from a winning bettor is open to copy right now. There ${bettors.size === 1 ? 'is 1 winning bettor' : 'are ' + bettors.size + ' winning bettors'}; their new slips appear here with the first Predict snapshot built after they are placed (published every 30 minutes).`;
       U.replace(body, rows.length ? UI.table({ cols: [
-        { key: 'b', label: 'Bettor', render: (n) => { const b = bettors.get(n.predictor); return h('div', { style: { lineHeight: '1.3' } }, h('div.row', { style: { gap: '6px' } }, bettorLink(n.predictor, 4), recordChip(b)), h('div.xs.dim', { title: ideaTitle(b) }, `PnL ${usd(b.pnl, { sign: true, compact: true })} · ${ideaRecord(b)}`)); } },
+        { key: 'b', label: 'Bettor', render: (n) => { const b = bettors.get(n.predictor); return h('div', { style: { lineHeight: '1.3' } }, h('div.row', { style: { gap: '6px' } }, bettorLink(n.predictor, 4), recordChip(b)), h('div.xs.dim', { title: copied ? copiedTitle(b) : null }, `PnL ${usd(b.pnl, { sign: true, compact: true })}${copied ? ' · if copied ' + usd(b.heldPnl, { sign: true, compact: true }) : ''}`), h('div.xs.dim', { title: ideaTitle(b) }, ideaRecord(b))); } },
         { key: 's', label: 'Slip', render: (n) => h('div', { style: { whiteSpace: 'normal', minWidth: '220px', maxWidth: '400px', lineHeight: '1.3' } }, n.picks.slice(0, 2).map((k) => h('div', sideChip(k.yes), ' ', k.q)), n.legs > 2 ? h('div.xs.dim', '+' + (n.legs - 2) + (n.legs === 3 ? ' more leg' : ' more legs')) : null) },
         { key: 'c', label: 'Ends', title: 'The earliest end time Meridian lists among its legs; Meridian has taken bets after it, but this page stops offering a slip once a leg passes it', render: (n) => { const t = closesAt(n); return h('span', { title: U.fmtDateTime(t) }, 'in ' + U.fmtCountdown(t - now)); } },
-        { key: 'o', label: 'Their odds', num: true, title: 'The odds this bettor locked, and its stake (×: it placed this same slip more than once)', render: (n) => h('div', { style: { lineHeight: '1.3' } }, h('div', oddsPct(n.odds), h('span.dim.xs', ' ' + mult(n.multiple))), h('div.xs.dim', 'bet ' + usd(n.stake) + (n.times > 1 ? ' · ×' + n.times : ''))) },
+        { key: 'o', label: 'Their odds', num: true, title: 'The odds this bettor locked, and its stake (×: it placed this same slip more than once)', render: (n) => h('div', { style: { lineHeight: '1.3' } }, h('div', oddsPct(n.odds), h('span.dim.xs', ' ' + mult(n.multiple))), h('div.xs.dim', 'bet ' + usd(n.stake) + (n.times > 1 ? ' · ×' + n.times : '')), stakeNote(n) ? h('div.xs', { style: { color: 'var(--amber)' }, title: 'Whoever copies the slip pays the whole stake' }, stakeNote(n)) : null) },
         // against Polymarket's own chance when the bet was placed, not the locked odds (they include the maker's margin);
         // until Polymarket answers (or when it fails), Meridian's estimates from the snapshot, marked
         { key: 'f', label: 'Chance now', num: true, title: 'Polymarket\'s chance for the whole slip now (legs taken as independent), and how far it has moved since the bettor placed it. Up: the market has come round to the pick, so a copier gets a shorter price than the bettor did (Meridian\'s makers quote near the market, plus their margin)', render: (n) => {
@@ -1238,10 +1259,12 @@
         { key: 'a', label: '', render: (n) => h('div.row', { style: { gap: '6px', flexWrap: 'nowrap' } },
           h('a.btn.sm.primary', { href: P.meridianSlipUrl(n.id), target: '_blank', rel: 'noopener', title: 'Opens the slip on Meridian Predict: press Add To Slip there' }, U.icon('external'), 'Copy to Meridian'),
           h('a.btn.sm.ghost', { href: '#/predict/p/' + String(n.id).toLowerCase(), title: 'The slip page, with a link to share' }, 'Slip')) },
-      ], rows, onRow: (n) => openPrediction(n, ctx) })
-        : !bettors.size ? UI.empty(`No bettor meets the bar right now (at least ${P.IDEAS.minDecided} decided bets and ${usd(P.IDEAS.minPnl)} of profit).`)
-        : h('div.empty', h('div', { style: { marginBottom: '10px' } }, st.show === 'good' && ideas.some(ideaOpen) ? 'No open slip from a bettor that beat its odds right now.' : `No slip from a winning bettor is open to copy right now. There ${bettors.size === 1 ? 'is 1 winning bettor' : 'are ' + bettors.size + ' winning bettors'}; their new slips appear here with the first Predict snapshot built after they are placed (published every 30 minutes).`),
-          h('button.btn.sm', { type: 'button', onclick: () => { st.view = 'bettors'; segView.set('bettors'); render(); } }, 'See the winning bettors')));
+      ], rows, phone: { wide: ['s'] }, onRow: (n) => openPrediction(n, ctx) })
+        : !bettors.size ? UI.empty(`No bettor meets the bar right now (at least ${P.IDEAS.minDecided} decided bets${copied ? ' that made ' + usd(P.IDEAS.minPnl) + ' at the full stake' : ' and ' + usd(P.IDEAS.minPnl) + ' of profit'}).`)
+        : compact ? UI.empty(none)
+        : h('div.empty', h('div', { style: { marginBottom: '10px' } }, st.show === 'good' && ideas.some(ideaOpen) ? 'No open slip from a bettor that beat its odds right now.' : none),
+          h('button.btn.sm', { type: 'button', onclick: () => { st.view = 'bettors'; segView.set('bettors'); render(); } }, 'See the winning bettors')),
+        more > 0 ? h('div.small.dim', { style: { padding: '6px 14px' } }, `${more} more on `, h('a', { href: '#/copytrade' }, 'Copy trading')) : null);
     };
     // Polymarket for their legs: the chance now, and legs whose market has closed or whose game has finished (no longer
     // shown); R keeps markets five minutes, so asking every minute costs a request at most every five
