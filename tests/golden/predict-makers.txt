@@ -1,0 +1,28 @@
+Overview <#/predict>Bettors <#/predict/bettors>Questions <#/predict/questions>Market makers <#/predict/makers>Vig & edge <#/predict/vig>
+Who takes the other side
+What this page shows
+Every Meridian prediction is an RFQ auction: the bettor broadcasts a stake, market makers compete to take the other side, and the winning quote locks the odds (Meridian's docs <https://docs.meridian.xyz/trading/predictions/placing-a-prediction>). The counterparty address is public on every prediction, so this page shows exactly who is making the market, how much they commit, and how it has gone for them.
+snapshot 10m ago · all predictions since launch
+Market makers
+1
+Maker collateral
+$8,223
+committed since launch
+Maker PnL
++$685
+decided predictions, claimed or not
+Maker win rate
+59.46% {As Meridian's app counts them (Positions Won / Lost, Win Rate): a prediction counts once its verdict is in, claimed or not, unless its tokens were sold before. Site's figure, every decided prediction, sold or not: 22W / 15L, 59.46%}
+of decided predictions, as Meridian's app counts them
+Avg vig quoted
++1.4 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+25 of 42 predictions · Oct 28 to Dec 23, 2026 · last 30 days +1.5 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+Stake-weighted vig
++1.4 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+same predictions · big bets count more {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+Market maker | Predictions taken | Share of predictions {Predictions taken ÷ all predictions, by count (not by stake or collateral)} | Collateral committed {Sum of collateral put up against bettors} | Open collateral {Maker collateral in predictions not decided yet, as Meridian's own account stats count it (deployed collateral). It includes predictions whose bettor-side tokens the maker has since bought back: holding both sides, or having merged them for the collateral, it gets stake + collateral whatever the result, so that part is not at risk.} | Maker PnL {Decided predictions, claimed or not: + the bettor's stake on wins, − own collateral on losses} | Maker win rate {Won ÷ (won + lost) as Meridian's app counts them (its Win Rate): each prediction once its verdict is in, claimed or not, unless its tokens were sold before. A figure's tooltip has the site's own count, every decided prediction, sold or not, from the maker's side} | Avg vig quoted {Locked odds minus the source market's price at the moment of the bet (quoted, not what the maker realized), averaged over the singles and the combos with every leg on a different match that this maker took. Combos with legs on the same match or asset are left out: those legs are correlated, so the product of their prices is not a fair price (see Vig & edge). Grey: fewer than half of its predictions are in it; a figure's tooltip has the count} | Avg bettor odds {Average locked odds of the bettors it took: stake ÷ (stake + collateral)} | Top category {The category with the most predictions taken (a tie goes to the larger stake). Mixed: a combo with legs in more than one category.} | Active
+0xe5e5e5…e5e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} {Copy} | 42 | 100.0% | $8,223 | $1,188 | +$685 | 59.46% {As Meridian's app counts them (Positions Won / Lost, Win Rate): a prediction counts once its verdict is in, claimed or not, unless its tokens were sold before. Site's figure, every decided prediction, sold or not: 22W / 15L, 59.46%} | +1.4 pp {Average of 25 of 42 predictions, the last of them placed on Dec 23, 2026: those with the source market's price at bet time for every leg, combos with legs on the same match or asset left out} | 50% | Politics | Oct 28, 2026 → 2h ago
+Maker PnL
+[Maker PnL. 0xe5e5…e5e5: $685.00]
+> open: What this page shows
+> row: 0xe5e5e5…e5e5e542100.0%$8,223$1,188+$685 goes to /predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5

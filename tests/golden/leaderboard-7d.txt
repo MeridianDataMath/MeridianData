@@ -1,0 +1,87 @@
+5 accounts · snapshot 10m ago · published snapshot · 1 from an earlier build {1 account could not be rebuilt for this snapshot: its row is carried over from an earlier build (the oldest from Dec 24, 07:30, 5h ago) and marked "older" where listed}
+24h7d30dAll {PnL, volume and ROI follow the selected interval on Meridian's windows (its Trade Stats), Sharpe and drawdown on the site's rolling ones; equity, positions, win rate and trading style do not follow it}
+Filters
+Update
+Sort byAccountEquityPnLVolumeROIPositionsWin rateSharpeMax DDTrading style↓ {Reverse the order}
+# | Account | Equity | PnL {As Meridian's Trade Stats: the change in its running total of realized PnL, settled funding and trading fees, plus unrealized PnL, over its window (24h from the end of the hour a day ago, 7d and 30d from the end of the UTC day 7 or 30 days back); mPerp position fees are not in it. Hover or hold a cell for the site's net figure} | Volume {As Meridian's Trade Stats: its window's volume, the first hour or UTC day whole (24h from the start of the hour a day ago, 7d and 30d from the start of the UTC day 7 or 30 days back), all time its archive's total} | ROI {PnL (as Meridian's app) ÷ (equity at the start of its window + deposits since)} | Positions {Total positions (open in brackets)} | Win rate | Sharpe {On the site's net PnL (funding and mPerp position fees as charged) over a rolling window. Coloured only when it says more than chance (two standard errors from zero: about 14 for 7d, 7 for 30d, less the older the account for all time); none for 24h, which is too short for one} | Max DD {Largest drawdown on the site's net PnL (funding and mPerp position fees as charged) over a rolling window, deposits and withdrawals left out} | Trading style
+1 {1st place} | {Favorite}0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | $16,177.59$16.2K | +$815.99 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$824.32 (ROI +5.4%)} | $25,445.00$25.4K {Site's figure over a rolling window: $25,445.00} | +5.3% {On the site's net figure: +5.4%} | 14 (3) | 63.6% | 13.69 {Within chance: its standard error is about 7.2} | 0.67% | Swing
+2 {2nd place} | {Favorite}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy}older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} | $3,155.46$3,155 | +$42.22 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$42.12 (ROI +1.4%)} | $11,689.35$11.7K {Site's figure over a rolling window: $11,689.35} | +1.4% {On the site's net figure: +1.4%} | 15 (1) | 78.6% | 2.21 {Within chance: its standard error is about 7.2} | 2.60% | Intraday
+3 {3rd place} | {Favorite}0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} {Copy} | $1,689.07$1,689 | +$4.00 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$3.50 (ROI +0.2%)} | $816.00$816.00 {Site's figure over a rolling window: $816.00} | +0.2% {On the site's net figure: +0.2%} | 4 (1) | 0.0% | -42.29 | 0.03% | Long-term
+4 | {Favorite}0xd4d4…d4d4 <#/account?address=0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4&sub=01a00030-0000-7000-8000-000000000005> {0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4} {Copy}inactive | $0.00$0 | $0.00 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: $0.00} | $0.00$0 {Site's figure over a rolling window: $0.00} | — {On the site's net figure: —} | 0 | — | — | — | —
+5 | {Favorite}0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {0x9797979797979797979797979797979797979797} {Copy} | $1,538.82$1,539 | -$9.97 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$38.82 (ROI +2.6%)} | $9,938.00$9,938 {Site's figure over a rolling window: $9,938.00} | -0.6% {On the site's net figure: +2.6%} | 3 | 66.7% | 5.03 {Within chance: its standard error is about 8.1} | 2.95% | Intraday
+1-5 of 5Page 1 of 1 {First} {Previous} {Next} {Last}
+Filters
+Reset all
+[Search by address]
+All★ Favorites
+Interval
+24h7d30dAll
+PnL, volume and ROI follow the selected interval on Meridian's windows (its Trade Stats), Sharpe and drawdown on the site's rolling ones; equity, positions, win rate and trading style do not follow it
+Account metrics
+Equity
+[Min]$
+[Max]$
+Volume
+[Min]$
+[Max]$
+PnL
+[Min]$
+[Max]$
+Trading styleAllScalperIntradaySwingLong-term
+Performance metrics
+ROI
+[Min]%
+[Max]%
+Win rate
+[Min]%
+[Max]%
+Sharpe ratio
+[Min]
+[Max]
+Max drawdown
+[Min]%
+[Max]%
+Every subaccount on the exchange, from the public Meridian API. A snapshot is published every 30 minutes; an account it could not rebuild keeps its row from an earlier one, marked "older". Update rebuilds one in your browser right now.
+How are these calculated? <#>
+> Account, ascending: 0x9797…9797 | 0xa1a1…a1a1 | 0xb2b2…b2b2older | 0xc3c3…c3c3 | 0xd4d4…d4d4inactive
+> Account, descending: 0xd4d4…d4d4inactive | 0xc3c3…c3c3 | 0xb2b2…b2b2older | 0xa1a1…a1a1 | 0x9797…9797
+> Equity, descending: $16,177.59$16.2K | $3,155.46$3,155 | $1,689.07$1,689 | $1,538.82$1,539 | $0.00$0
+> Equity, ascending: $0.00$0 | $1,538.82$1,539 | $1,689.07$1,689 | $3,155.46$3,155 | $16,177.59$16.2K
+> PnL, descending: +$815.99 | +$42.22 | +$4.00 | $0.00 | -$9.97
+> PnL, ascending: -$9.97 | $0.00 | +$4.00 | +$42.22 | +$815.99
+> Volume, descending: $25,445.00$25.4K | $11,689.35$11.7K | $9,938.00$9,938 | $816.00$816.00 | $0.00$0
+> Volume, ascending: $0.00$0 | $816.00$816.00 | $9,938.00$9,938 | $11,689.35$11.7K | $25,445.00$25.4K
+> ROI, descending: +5.3% | +1.4% | +0.2% | -0.6% | —
+> ROI, ascending: -0.6% | +0.2% | +1.4% | +5.3% | —
+> Positions, descending: 15 (1) | 14 (3) | 4 (1) | 3 | 0
+> Positions, ascending: 0 | 3 | 4 (1) | 14 (3) | 15 (1)
+> Win rate, descending: 78.6% | 66.7% | 63.6% | 0.0% | —
+> Win rate, ascending: 0.0% | 63.6% | 66.7% | 78.6% | —
+> Sharpe, descending: 13.69 | 5.03 | 2.21 | -42.29 | —
+> Sharpe, ascending: -42.29 | 2.21 | 5.03 | 13.69 | —
+> Max DD, ascending: 0.03% | 0.67% | 2.60% | 2.95% | —
+> Max DD, descending: 2.95% | 2.60% | 0.67% | 0.03% | —
+> Trading style, ascending: Intraday | Intraday | Swing | Long-term | —
+> Trading style, descending: Long-term | Swing | Intraday | Intraday | —
+> All
+1 | {Favorite}0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} {Copy} | $1,689.07$1,689 | -$3,810.43 {Site's net figure incl. unsettled funding and mPerp position fees: -$3,810.93 (ROI -69.3%)} | $80,596.00$80.6K {Site's figure, its daily buckets summed: $80,596.00} | -69.3% {On the site's net figure: -69.3%} | 4 (1) | 0.0% | 0.15 {Within chance: its standard error is about 2.6} | 83.02% | Long-term
+2 | {Favorite}0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | $16,177.59$16.2K | +$988.34 {Site's net figure incl. unsettled funding and mPerp position fees: +$978.59 (ROI +6.0%)} | $100,309.50$100.3K {Site's figure, its daily buckets summed: $100,309.50} | +6.1% {On the site's net figure: +6.0%} | 14 (3) | 63.6% | 2.03 {Within chance: its standard error is about 2.1} | 4.39% | Swing
+3 | {Favorite}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy}older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} | $3,155.46$3,155 | +$155.56 {Site's net figure incl. unsettled funding and mPerp position fees: +$155.46 (ROI +5.2%)} | $88,812.07$88.8K {Site's figure, its daily buckets summed: $88,812.07} | +5.2% {On the site's net figure: +5.2%} | 15 (1) | 78.6% | 7.69 | 0.58% | Intraday
+4 | {Favorite}0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {0x9797979797979797979797979797979797979797} {Copy} | $1,538.82$1,539 | +$38.82 {Site's net figure incl. unsettled funding and mPerp position fees: +$38.82 (ROI +2.6%)} | $9,938.00$9,938 {Site's figure, its daily buckets summed: $9,938.00} | +2.6% {On the site's net figure: +2.6%} | 3 | 66.7% | — | 1.83% | Intraday
+5 | {Favorite}0xd4d4…d4d4 <#/account?address=0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4&sub=01a00030-0000-7000-8000-000000000005> {0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4} {Copy}inactive | $0.00$0 | $0.00 {Site's net figure incl. unsettled funding and mPerp position fees: $0.00} | $0.00$0 {Site's figure, its daily buckets summed: $0.00} | — {On the site's net figure: —} | 0 | — | — | — | —
+> 30d
+1 | {Favorite}0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} {Copy} | $1,689.07$1,689 | -$279.08 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: -$279.58 (ROI -14.2%)} | $16,096.00$16.1K {Site's figure over a rolling window: $16,096.00} | -14.2% {On the site's net figure: -14.2%} | 4 (1) | 0.0% | -2.85 {Within chance: its standard error is about 3.5} | 18.41% | Long-term
+2 | {Favorite}0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | $16,177.59$16.2K | +$424.40 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$408.28 (ROI +2.4%)} | $70,744.50$70.7K {Site's figure over a rolling window: $68,356.50} | +2.5% {On the site's net figure: +2.4%} | 14 (3) | 63.6% | 1.98 {Within chance: its standard error is about 3.5} | 4.67% | Swing
+3 | {Favorite}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy}older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} | $3,155.46$3,155 | +$133.86 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$133.76 (ROI +4.4%)} | $76,639.67$76.6K {Site's figure over a rolling window: $71,830.48} | +4.4% {On the site's net figure: +4.4%} | 15 (1) | 78.6% | 7.68 | 0.58% | Intraday
+4 | {Favorite}0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {0x9797979797979797979797979797979797979797} {Copy} | $1,538.82$1,539 | -$9.97 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$38.82 (ROI +2.6%)} | $9,938.00$9,938 {Site's figure over a rolling window: $9,938.00} | -0.6% {On the site's net figure: +2.6%} | 3 | 66.7% | 4.94 {Within chance: its standard error is about 8.1} | 2.32% | Intraday
+5 | {Favorite}0xd4d4…d4d4 <#/account?address=0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4&sub=01a00030-0000-7000-8000-000000000005> {0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4} {Copy}inactive | $0.00$0 | $0.00 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: $0.00} | $0.00$0 {Site's figure over a rolling window: $0.00} | — {On the site's net figure: —} | 0 | — | — | — | —
+> 24h
+1 | {Favorite}0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} {Copy} | $1,689.07$1,689 | +$4.00 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$3.75 (ROI +0.2%)} | $0.00$0 {Site's figure over a rolling window: $0.00} | +0.2% {On the site's net figure: +0.2%} | 4 (1) | 0.0% | — | 0.01% | Long-term
+2 | {Favorite}0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | $16,177.59$16.2K | +$28.86 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$25.46 (ROI +0.2%)} | $0.00$0 {Site's figure over a rolling window: $0.00} | +0.2% {On the site's net figure: +0.2%} | 14 (3) | 63.6% | — | 0.09% | Swing
+3 | {Favorite}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy}older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} | $3,155.46$3,155 | +$19.08 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$18.98 (ROI +0.6%)} | $3,080.00$3,080 {Site's figure over a rolling window: $3,080.00} | +0.6% {On the site's net figure: +0.6%} | 15 (1) | 78.6% | — | 1.42% | Intraday
+4 | {Favorite}0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {0x9797979797979797979797979797979797979797} {Copy} | $1,538.82$1,539 | $0.00 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: $0.00 (ROI 0.0%)} | $1,860.00$1,860 {Site's figure over a rolling window: $0.00} | 0.0% {On the site's net figure: 0.0%} | 3 | 66.7% | — | — | Intraday
+> ★ Favorites
+1-1 of 1Page 1 of 1 {First} {Previous} {Next} {Last}
+> open: Filters
+Hide filters
+> row: 30xb2b2…b2b2older$3,155.46$3,155+$19.08$ goes to /account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002

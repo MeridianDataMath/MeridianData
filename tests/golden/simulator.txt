@@ -1,0 +1,93 @@
+← Leaders <#/copytrade>Copy simulator · nothing here places orders
+{Favorite} {Alert me when this account trades}
+0xa1a1a1…a1a1a1
+{Copy}copyability 62 · CopyableAccount page <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001>
+How this is worked out
+What a follower would have kept copying this account: every position it opened since the start date is replayed with your size, entered and exited a set number of seconds after each of its fills at the oracle price of that moment, at taker fees, with slippage from today's order books at your size ($2,000 in % of leader mode). Funding and mPerp position fees follow the leader's, scaled to your size.
+Copy since (UTC) [2026-10-25]Size
+$ per position {the leader's opening order becomes this much; adds follow in proportion up to the maximum, reductions cut the same share}$ per fill {every entry fill becomes this much, up to the maximum per position; reductions cut the same share}% of leader {every fill is this share of the leader's quantity}
+[2000]max [5× size] {The most one position may grow to when the leader adds to it (empty = 5 times the size)}Delay
+instant5 s15 s30 s60 s120 s
+Slippage [auto] {Leave empty to take today's books at your size ($2,000 in % of leader mode)}bps each way (empty = from today's books at your size; $2,000 in % of leader mode)Markets
+BTC-USDETH-USDXAU-USDSPY-USDEUR-USD
+Run
+Copier net
++$129 {Modelled for the copier, not a Meridian figure: its fills less taker fees and mPerp position fees, plus the leader's funding (settled and not yet settled), scaled to your size. The leader's result it is compared with is on the same basis.}
+$2,000 per position (the opening order) · 30 s delay · 32% of the leader's net at your size
+Leader P&L
++$969 {Meridian's figures for the same positions, summed: Closed P&L (realized − trading fees + settled funding, without position fees) for closed ones, and P&L at the mark (before fees and funding) for open ones. Site's net incl. position fees and unsettled funding (open ones also with their partial closes, fees and funding): +$978.59; the copier is modelled on that basis, and the share it keeps is measured against it.}
+the same positions as Meridian shows them: Closed P&L, open ones at the mark
+Per position
++46 bps
++$9 on $2,000 average entry · leader +144 bps net at your size {Both on the site's net basis (trading and position fees, all funding), so they compare like for like; the leader's Closed P&L % of each position is beside its P&L in the table}
+Positions
+14
+29% profitable for the copier · 3 still open (marked)
+Costs
+$291
+$13 fees · +$272 drift · $1.30 slippage · $4.58 position fees
+Funding
+-$1
+the leader's, scaled to your size
+Max drawdown (realized) {The deepest fall of the copier's cumulative result, each position booked when it closes: a position that went deep into a loss and recovered before closing shows no drawdown here, so the real one, open positions marked to the market, can be larger}
+$34
+1.7% of an average position · by position close, open dips not counted
+If instant
++$401
+the same copy with zero delay: what latency costs is the gap
+Cumulative result
+by position close · the leader's net scaled to your size, position by position {The leader's line is its net (position fees and all funding, as the copier's), not Meridian's Closed P&L}
+[Cumulative result. From Oct 26, 2026 18:30 to Dec 24, 2026 12:30. Leader net (at your size): last +$402, highest +$402, lowest +$86. Copier: last +$129, highest +$152, lowest -$33]
+Latency sensitivity
+the same copy, acting later after each fill
+Delay | Copier net {Modelled for the copier, not a Meridian figure: its fills less taker fees and mPerp position fees, plus the leader's funding (settled and not yet settled), scaled to your size. The leader's result it is compared with is on the same basis.} | Of the leader's {The copier's net as a share of the leader's net on the same positions (the same basis: trading and position fees, all funding), scaled to the copier's size per position} | Drift cost | Profitable
+instant | +$401 | 100% | $0 | 64%
+5 s | +$129 | 32% | +$272 | 29%
+15 s | +$129 | 32% | +$272 | 29%
+30 s | +$129 | 32% | +$272 | 29%
+60 s | +$129 | 32% | +$272 | 29%
+120 s | +$129 | 32% | +$272 | 29%
+Positions
+14 opened since 2026-10-25 (UTC), newest first
+Opened (UTC) | Market | Side | Held | Leader entry notional {Everything the leader put into the position: the opening order plus every add, each at its own fill price. Meridian's Closed P&L "Size" is the quantity opened, valued at the exit price instead: hover or tap a row for it} | Leader P&L {As Meridian shows the leader's position: Closed P&L (realized − trading fees + settled funding, without position fees) with its Closed P&L % in bps, or for an open position the P&L at the mark before fees and funding, with its price move in bps. Hover or tap a cell for the site's net (position fees and unsettled funding), the basis the copier is modelled on} | Copier entry notional {Everything the copier would have put in: the opening order plus every add, each at its own price. The maximum per position limits what is held at once, so a position trimmed and added to again can total more than it} | Copier net {Modelled for the copier, not a Meridian figure: its fills less taker fees and mPerp position fees, plus the leader's funding (settled and not yet settled), scaled to your size. The leader's result it is compared with is on the same basis. Beside it: that net on the copier's entry notional, in bps} | Drift cost {What the price move between each of the leader's fills and the copier's fill cost the copier (+ = a worse price, − = a better one)} | Slippage | Fees | Funding
+2026-12-23 07:42 | XAU-USD | LONG | 1.2dopen | $4,050 {Entry notional $4,050.00: every opening and adding fill at its own price. Still open: 1.000 opened; Meridian's positions table shows the size now held at the oracle price instead.} | +$50.00 +123 bps {Meridian's P&L for an open position: (mark − average entry) × size, before fees and funding. Site's net incl. partial closes, trading and position fees and funding (settled and not yet settled): +$46.54.} | $2,000 | -$11.12 -56 bps | +$33.66 | $0.05 | $0.40 | -$0.44
+2026-12-21 12:30 | BTC-USD | LONG | 3.0dopen | $9,000 {Entry notional $9,000.00: every opening and adding fill at its own price. Still open: 0.10000 opened; Meridian's positions table shows the size now held at the oracle price instead.} | +$500.00 +556 bps {Meridian's P&L for an open position: (mark − average entry) × size, before fees and funding. Site's net incl. partial closes, trading and position fees and funding (settled and not yet settled): +$493.10.} | $2,000 | +$22.35 +112 bps | +$82.65 | $0.02 | $0.60 | -$0.89
+2026-12-18 12:30 | BTC-USD | LONG | 20.0h | $5,370 {Entry notional $5,370.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 0.06000, and that quantity at the 92,500 exit: $5,550.00.} | +$175.82 +327 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: +$175.82, the same here: no position fees or unsettled funding on this position.} | $2,000 | -$5.98 -30 bps | +$69.53 | $0.04 | $1.20 | -$0.33
+2026-12-15 12:30 | ETH-USD | SHORT | 9.0dopen | $6,000 {Entry notional $6,000.00: every opening and adding fill at its own price. Still open: 2.0000 opened; Meridian's positions table shows the size now held at the oracle price instead.} | -$150.00 -333 bps {Meridian's P&L for an open position: (mark − average entry) × size, before fees and funding. Site's net incl. partial closes, trading and position fees and funding (settled and not yet settled): -$125.64.} | $2,000 | -$16.74 -84 bps | -$23.94 | $0.08 | $0.75 | +$0.52
+2026-12-14 12:30 | ETH-USD | LONG | 3.0h | $3,050 {Entry notional $3,050.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 1.0000, and that quantity at the 3,050.0 exit: $3,050.00.} | -$1.83 -6 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: -$1.83, the same here: no position fees or unsettled funding on this position.} | $2,000 | +$2.46 +12 bps | -$3.79 | $0.13 | $1.20 | —
+2026-12-08 12:30 | EUR-USD | LONG | 1.7d | $5,800 {Entry notional $5,800.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 5,000, and that quantity at the 1.1650 exit: $5,825.00.} | +$23.84 +41 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: +$23.34 (position fees -$0.50).} | $2,000 | -$6.04 -30 bps | +$13.56 | $0.34 | $0.40 | —
+2026-12-04 12:30 | BTC-USD | LONG | 12.0h | $2,880 {Entry notional $2,880.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 0.03000, and that quantity at the 91,000 exit: $2,730.00.} | -$151.88 -527 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: -$151.88, the same here: no position fees or unsettled funding on this position.} | $2,000 | -$7.36 -37 bps | -$111.88 | $0.04 | $1.20 | -$0.16
+2026-11-30 12:30 | SPY-USD | LONG | 3.0d | $2,040 {Entry notional $2,040.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 3.00, and that quantity at the 688.00 exit: $2,064.00.} | +$22.88 +112 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: +$21.68 (position fees -$1.20).} | $2,000 | +$7.44 +37 bps | +$13.03 | $0.06 | $0.80 | -$0.28
+2026-11-28 12:30 | XAU-USD | SHORT | 6.0h | $2,060 {Entry notional $2,060.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 0.500, and that quantity at the 4,117.0 exit: $2,058.50.} | +$0.68 +3 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: -$0.02 (position fees -$0.70).} | $2,000 | -$6.65 -33 bps | +$6.55 | $0.10 | $0.80 | —
+2026-11-24 12:30 | XAU-USD | LONG | 2.1d | $2,388 {Entry notional $2,388.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 0.600, and that quantity at the 4,090.0 exit: $2,454.00.} | +$64.63 +271 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: +$62.53 (position fees -$2.10).} | $2,000 | -$0.77 -4 bps | +$52.37 | $0.10 | $0.80 | -$0.33
+2026-11-21 12:30 | ETH-USD | SHORT | 10.0d | $3,200 {Entry notional $3,200.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 1.0000, and that quantity at the 2,900.0 exit: $2,900.00.} | +$301.17 +941 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: +$301.17, the same here: no position fees or unsettled funding on this position.} | $2,000 | +$177.01 +885 bps | +$29.51 | $0.12 | $1.15 | +$2.06
+2026-11-09 12:30 | ETH-USD | LONG | 4.2d | $4,950 {Entry notional $4,950.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 1.5000, and that quantity at the 3,150.0 exit: $4,725.00.} | -$230.10 -465 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: -$230.10, the same here: no position fees or unsettled funding on this position.} | $2,000 | -$0.16 -1 bps | -$97.01 | $0.13 | $1.20 | -$0.93
+2026-11-04 12:30 | BTC-USD | SHORT | 30m | $3,880 {Entry notional $3,880.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 0.04000, and that quantity at the 94,000 exit: $3,760.00.} | +$117.71 +303 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: +$117.71, the same here: no position fees or unsettled funding on this position.} | $2,000 | -$0.73 -4 bps | +$69.57 | $0.04 | $1.20 | —
+2026-10-25 12:30 | BTC-USD | LONG | 1.3d | $4,400 {Entry notional $4,400.00: every opening and adding fill at its own price. Meridian's Closed P&L shows Size as the quantity opened, 0.05000, and that quantity at the 93,000 exit: $4,650.00.} | +$246.19 +560 bps {Meridian's Closed P&L: realized P&L − trading fees + settled funding, without position fees. Site's net incl. position fees and unsettled funding: +$246.19, the same here: no position fees or unsettled funding on this position.} | $2,000 | -$24.58 -123 bps | +$138.58 | $0.04 | $1.19 | -$0.51
+What this assumes
+Prices
+Each of the leader's fills is copied at the estimated oracle price 30 seconds later: a straight line between the one-minute closes before and after that moment, then moved against you by the slippage. Your size in dollars is turned into a quantity at the oracle price too. The leader's own fills are what it actually paid.
+Fees, funding, position fees
+You pay the taker fee of each market on every fill. Funding and mPerp position fees are the leader's for the same position, scaled to your size: you would hold it over the same hours. The leader's P&L is what Meridian shows for its positions (Closed P&L: realized − trading fees + settled funding, without position fees; an open position at the mark, before fees and funding); your net, the share kept and the leader's line on the chart count the position fees and the funding not yet settled too, on both sides, so they compare like for like.
+Sizing
+The leader's opening order (all of its fills, not just the first piece) becomes $2,000 for you; later adds follow the leader in proportion until the position reaches $10,000, the most one position may hold (a leader who opens small and scales in would otherwise make yours any multiple of $2,000). A reduction cuts your position by the same share as the leader's.
+Liquidations and open positions
+A position the leader was liquidated out of is closed at the leader's exit price; whether you would have been liquidated depends on your own margin. Positions still open are marked at the current oracle price.
+Books
+Slippage from today's books at $2,000: BTC-USD 0.1 bps · ETH-USD 0.3 bps · XAU-USD 0.2 bps · SPY-USD 0.1 bps · EUR-USD 0.9 bps. A size the book cannot fill, or one costing more than 60 bps, counts as 60 bps.
+Not modelled
+Your own market impact on top of the leader's, rejected or partially filled orders, the exchange's smallest order (the agent keeps an add below it until the next ones make it enough), and the leader trading in more than one subaccount.
+Paper copy
+liveStart following
+Follow this account in a virtual account with the settings above (size, delay, slippage and markets as set when you start). Each of its fills is mirrored 30 seconds later at the mark price of that moment, so the delay cost is measured on the real tape rather than modelled. The account lives in this browser: it follows while a tab with this page is open, and fills that happen while it is closed are caught up from the exchange's fill history at candle prices when you come back. The browser may delete it (Safari does after seven days without a visit): save a copy <#/favorites?at=copy>.
+> Run
+> 120 s
+Follow this account in a virtual account with the settings above (size, delay, slippage and markets as set when you start). Each of its fills is mirrored 120 seconds later at the mark price of that moment, so the delay cost is measured on the real tape rather than modelled. The account lives in this browser: it follows while a tab with this page is open, and fills that happen while it is closed are caught up from the exchange's fill history at candle prices when you come back. The browser may delete it (Safari does after seven days without a visit): save a copy <#/favorites?at=copy>.
+> instant
+Follow this account in a virtual account with the settings above (size, delay, slippage and markets as set when you start). Each of its fills is mirrored as soon as the page sees it at the mark price of that moment, so the delay cost is measured on the real tape rather than modelled. The account lives in this browser: it follows while a tab with this page is open, and fills that happen while it is closed are caught up from the exchange's fill history at candle prices when you come back. The browser may delete it (Safari does after seven days without a visit): save a copy <#/favorites?at=copy>.
+> % of leader
+[10]%Delay
+> $ per fill
+[2000]max [5× size] {The most one position may grow to when the leader adds to it (empty = 5 times the size)}Delay
+> $ per position
+> open: How this is worked out

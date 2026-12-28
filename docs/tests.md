@@ -2,6 +2,14 @@
 
 [← README](../README.md)
 
+**After a change that visitors are meant to see**, run `GOLDEN=write node --test tests/golden.test.mjs` and read the diff of
+`tests/golden/` before committing. These files hold every word, figure, tooltip and link of 20 pages, drawn from a small
+invented exchange (`tests/_world.mjs`): the diff is the list of everything the commit changes for a visitor, on every page.
+A change nobody meant shows there first. When a page needs a new address of the exchange, or a rare state broke once, add it
+to `tests/_world.mjs`. The same exchange stands behind the browser check before each deploy (`scripts/check-pages.mjs`), which
+opens an account, its tax page and its simulator with data on them. `tests/scope.test.mjs` lets the TypeScript compiler look
+for names that do not exist (only that, no types); it needs `npm ci` and is skipped without.
+
 `node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs"` (Node 22+, no dependencies, no network, about
 half a minute) runs before anything else in the workflow; a failure stops the job, so nothing is
 deployed. (All of them run once more first: a test that a stalling machine failed passes then, with a warning in the run; a

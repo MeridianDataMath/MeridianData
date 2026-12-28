@@ -8,9 +8,6 @@
   const INTERVALS = [{ v: '24h', label: '24h' }, { v: '7d', label: '7d' }, { v: '30d', label: '30d' }, { v: 'all', label: 'All' }];
   const STYLES = ['Scalper', 'Intraday', 'Swing', 'Long-term'];
   const PAGE = 25;
-  // the columns a link may sort by, and the direction that puts the best first (the medals go with that order only:
-  // sorted the other way, the biggest loss took gold)
-  const BEST = { pnl: 'desc', equity: 'desc', volume: 'desc', roi: 'desc', positions: 'desc', winRate: 'desc', sharpe: 'desc', ddPct: 'asc', account: null, style: null };
   let building = null;
 
   const P = (MD.router.pages.leaderboard = {
@@ -71,9 +68,29 @@
       // the scroll position the router restores lands on the same rows; a hand-edited value that is not one falls back
       const pr = route.params;
       const sortP = /^([a-zA-Z]+)(:asc)?$/.exec(pr.sort || '');
+      // A column in one place: its cell (render), the value it sorts and is filtered by (sortVal; null, shown '—', comes after the
+      // others), the direction that puts the best first (best: the medals go with that order only: sorted the other way, the
+      // biggest loss took gold; none for a column without a best) and whether a phone leaves it out (phHide)
+      const s = (r) => r.stats && r.stats[state.interval];
+      let rankOf = new Map(), podium = false;
+      const cols = [
+        { key: 'rank', label: '#', render: (r) => UI.rank(rankOf.get(r.sid), podium) },
+        { key: 'account', label: 'Account', sortVal: (r) => r.account, render: (r) => h('div.row.cell-chips', h('span.row', { style: { gap: '6px', flexWrap: 'nowrap' } }, UI.starBtn({ address: r.account, subaccountId: r.sid, name: r.name }), U.addrLink(r.account, r.sid), U.copyBtn(r.account)), AN.known(r) ? h('span.chip.amber', { title: AN.known(r).title }, AN.known(r).label) : r.inactive ? h('span.xs.dim', 'inactive') : AN.exchangeAccount(r) ? h('span.chip.amber', { title: AN.exchangeAccount(r) }, 'exchange account') : AN.noTrades(r) && r.stats && r.stats.all && r.stats.all.pnl ? h('span.chip.amber', { title: 'No trades on record: this PnL is fees or funding received, not trading. Meridian\'s fee-collector subaccount looks like this.' }, 'no trades') : null, P.carriedChip(r)) },
+        { key: 'equity', label: 'Equity', num: true, best: 'desc', sortVal: (r) => r.equity, render: (r) => UI.money2(r.equity) },
+        // PnL, volume and ROI as Meridian's Trade Stats (row basis 'app'); the site's net figures in a cell's tooltip
+        { key: 'pnl', label: 'PnL', num: true, best: 'desc', sortVal: (r) => (s(r) ? s(r).pnl : 0), title: 'As Meridian\'s Trade Stats: the change in its running total of realized PnL, settled funding and trading fees, plus unrealized PnL, over its window (24h from the end of the hour a day ago, 7d and 30d from the end of the UTC day 7 or 30 days back); mPerp position fees are not in it. Hover or hold a cell for the site\'s net figure', render: (r) => (s(r) ? h('span', { title: AN.sitePnlTitle(r, state.interval) }, U.pnlEl(s(r).pnl)) : '—') },
+        { key: 'volume', label: 'Volume', num: true, best: 'desc', sortVal: (r) => (s(r) ? s(r).volume : 0), title: 'As Meridian\'s Trade Stats: its window\'s volume, the first hour or UTC day whole (24h from the start of the hour a day ago, 7d and 30d from the start of the UTC day 7 or 30 days back), all time its archive\'s total', render: (r) => (s(r) ? h('span', { title: AN.isAppBasis(r) && s(r).siteVolume != null ? (state.interval === 'all' ? 'Site\'s figure, its daily buckets summed: ' : 'Site\'s figure over a rolling window: ') + U.fmtUsd(s(r).siteVolume) : AN.siteRowNote(r, state.interval) }, UI.money2(s(r).volume)) : '—') },
+        { key: 'roi', label: 'ROI', num: true, best: 'desc', sortVal: (r) => (s(r) ? s(r).roi : null), title: 'PnL (as Meridian\'s app) ÷ (equity at the start of its window + deposits since)', render: (r) => h('span', { title: AN.isAppBasis(r) && s(r) ? 'On the site\'s net figure: ' + (s(r).siteRoi != null ? U.fmtPct(s(r).siteRoi, { sign: true, dp: 1 }) : '—') : AN.siteRowNote(r, state.interval) }, UI.pct(s(r) ? s(r).roi : null)) },
+        { key: 'positions', label: 'Positions', num: true, best: 'desc', phHide: true, sortVal: (r) => r.positionsCount, title: 'Total positions (open in brackets)', render: (r) => h('span', r.posTrunc ? { title: `The newest ${r.positionsCount.toLocaleString('en-US')} positions were read; the account has more, and its win rate is over these` } : {}, String(r.positionsCount) + (r.posTrunc ? '+' : ''), r.openCount ? h('span.dim.xs', ' (' + r.openCount + ')') : null) },
+        { key: 'winRate', label: 'Win rate', num: true, best: 'desc', sortVal: (r) => r.winRate, render: (r) => (r.winRate == null ? h('span.dim', '—') : U.fmtPct(r.winRate, { dp: 1 })) },
+        { key: 'sharpe', label: 'Sharpe', num: true, best: 'desc', phHide: true, sortVal: (r) => (s(r) && state.interval !== '24h' ? s(r).sharpe : null), title: 'On the site\'s net PnL (funding and mPerp position fees as charged) over a rolling window. Coloured only when it says more than chance (two standard errors from zero: about 14 for 7d, 7 for 30d, less the older the account for all time); none for 24h, which is too short for one', render: (r) => { const v = s(r) ? s(r).sharpe : null; return v == null || state.interval === '24h' ? h('span.dim', '—') : AN.sharpeStands(v, state.interval, r.createdAt) ? h('span', { class: U.pnlClass(v) }, U.fmtNum(v, 2)) : h('span.muted', { title: 'Within chance: its standard error is about ' + U.fmtNum(AN.sharpeError(state.interval, r.createdAt), 1) }, U.fmtNum(v, 2)); } },
+        { key: 'ddPct', label: 'Max DD', num: true, best: 'asc', sortVal: (r) => (s(r) && s(r).ddPct > 0 ? s(r).ddPct : null), title: 'Largest drawdown on the site\'s net PnL (funding and mPerp position fees as charged) over a rolling window, deposits and withdrawals left out', render: (r) => { const v = s(r) ? s(r).ddPct : null; return v == null || !(v > 0) ? h('span.dim', '—') : U.fmtDd(v); } },
+        { key: 'style', label: 'Trading style', sortVal: (r) => { const i = STYLES.indexOf(r.style); return i < 0 ? null : i; }, render: (r) => (r.style === '—' ? h('span.dim', '—') : r.style) },
+      ];
+      const colOf = (k) => cols.find((x) => x.key === k && x.sortVal);
       const state = {
         interval: INTERVALS.some((x) => x.v === pr.interval) ? pr.interval : 'all',   // all time unless the link names one (user 11-10: it opened on 30d)
-        sort: sortP && sortP[1] in BEST ? { key: sortP[1], desc: !sortP[2] } : { key: 'pnl', desc: true },
+        sort: sortP && colOf(sortP[1]) ? { key: sortP[1], desc: !sortP[2] } : { key: 'pnl', desc: true },
         page: Math.max(1, Math.floor(U.num(pr.page)) || 1), q: String(pr.q || '').trim().toLowerCase(), favOnly: pr.fav === '1', style: STYLES.includes(pr.style) ? pr.style : '', min: {}, max: {},
       };
       const RANGES = ['equity', 'volume', 'pnl', 'roi', 'winRate', 'sharpe', 'ddPct'];   // (min.<key> and max.<key> in the link)
@@ -118,19 +135,18 @@
       renderFilters(); renderToolbar();
 
       function rowsFiltered(data) {
-        const iv = state.interval;
         const favs = new Set(U.favorites.list().map((f) => f.subaccountId));
-        const val = (r, k) => { const s = r.stats && r.stats[iv]; switch (k) { case 'equity': return r.equity; case 'volume': return s ? s.volume : 0; case 'pnl': return s ? s.pnl : 0; case 'roi': return s ? s.roi : null; case 'sharpe': return s && iv !== '24h' ? s.sharpe : null; case 'ddPct': return s && s.ddPct > 0 ? s.ddPct : null; /* none measured, shown '—', after the measured ones either way: best first gave the medals to '—' */ case 'winRate': return r.winRate; case 'positions': return r.positionsCount; case 'style': { const i = STYLES.indexOf(r.style); return i < 0 ? null : i; } case 'account': return r.account; default: return null; } };
+        const val = (r, k) => colOf(k).sortVal(r);
         let rows = data.rows.slice();
         if (state.q) rows = rows.filter((r) => r.account.includes(state.q) || r.sid.includes(state.q));
         if (state.favOnly) rows = rows.filter((r) => favs.has(r.sid));
         if (state.style) rows = rows.filter((r) => r.style === state.style);
         for (const k of Object.keys(state.min)) rows = rows.filter((r) => { const v = val(r, k); return v != null && v >= state.min[k]; });
         for (const k of Object.keys(state.max)) rows = rows.filter((r) => { const v = val(r, k); return v != null && v <= state.max[k]; });
-        rows = U.sortBy(rows, (r) => val(r, state.sort.key), state.sort.desc);
+        rows = UI.sortRows(rows, cols, state.sort);
         // a row's rank on the whole leaderboard in the same order, not its place in the filtered list
-        const rankOf = new Map(U.sortBy(data.rows, (r) => val(r, state.sort.key), state.sort.desc).map((r, i) => [r.sid, i + 1]));
-        return { rows, val, rankOf };
+        rankOf = new Map(UI.sortRows(data.rows, cols, state.sort).map((r, i) => [r.sid, i + 1]));
+        return rows;
       }
 
       function renderTable() {
@@ -138,31 +154,16 @@
         // a published file that did not load is not a missing one: a Retry, never a browser build behind the visitor's back
         if ((!data || !data.rows) && P._remoteErr) { U.replace(tableWrap, UI.error(P._remoteErr, retryRemote)); U.replace(summary, ''); return; }
         if (!data || !data.rows) { U.replace(tableWrap, h('div.empty', h('div', { style: { marginBottom: '10px' } }, 'The leaderboard has not been built yet.'), h('button.btn.primary', { onclick: () => build(true) }, 'Build leaderboard'))); U.replace(summary, ''); return; }
-        const { rows, rankOf } = rowsFiltered(data);
+        const rows = rowsFiltered(data);
         const total = rows.length; const pages = Math.max(1, Math.ceil(total / PAGE)); if (state.page > pages) state.page = pages;
         const slice = rows.slice((state.page - 1) * PAGE, state.page * PAGE);
-        const iv = state.interval;
-        const s = (r) => r.stats && r.stats[iv];
-        const onSort = (k) => { if (state.sort.key === k) state.sort.desc = !state.sort.desc; else state.sort = { key: k, desc: k !== 'account' && k !== 'style' && BEST[k] !== 'asc' }; state.page = 1; renderTable(); };
-        const podium = !!BEST[state.sort.key] && BEST[state.sort.key] === (state.sort.desc ? 'desc' : 'asc');
+        const onSort = (k) => { if (state.sort.key === k) state.sort.desc = !state.sort.desc; else state.sort = { key: k, desc: colOf(k).best === 'desc' }; state.page = 1; renderTable(); };
+        podium = colOf(state.sort.key).best === (state.sort.desc ? 'desc' : 'asc');
         const tbl = UI.table({
           rowKey: (r) => r.sid, sort: state.sort, onSort,
           // a phone: rank, account and PnL on the first line; equity, volume, ROI, win rate, drawdown and style under them
-          phone: { lead: 'rank', title: 'account', aside: 'pnl', hide: ['positions', 'sharpe'] },
-          cols: [
-            { key: 'rank', label: '#', render: (r) => UI.rank(rankOf.get(r.sid), podium) },
-            { key: 'account', label: 'Account', sortVal: 1, render: (r) => h('div.row.cell-chips', h('span.row', { style: { gap: '6px', flexWrap: 'nowrap' } }, UI.starBtn({ address: r.account, subaccountId: r.sid, name: r.name }), U.addrLink(r.account, r.sid), U.copyBtn(r.account)), AN.known(r) ? h('span.chip.amber', { title: AN.known(r).title }, AN.known(r).label) : r.inactive ? h('span.xs.dim', 'inactive') : AN.exchangeAccount(r) ? h('span.chip.amber', { title: AN.exchangeAccount(r) }, 'exchange account') : AN.noTrades(r) && r.stats && r.stats.all && r.stats.all.pnl ? h('span.chip.amber', { title: 'No trades on record: this PnL is fees or funding received, not trading. Meridian\'s fee-collector subaccount looks like this.' }, 'no trades') : null, P.carriedChip(r)) },
-            { key: 'equity', label: 'Equity', num: true, sortVal: 1, render: (r) => UI.money2(r.equity) },
-            // PnL, volume and ROI as Meridian's Trade Stats (row basis 'app'); the site's net figures in a cell's tooltip
-            { key: 'pnl', label: 'PnL', num: true, sortVal: 1, title: 'As Meridian\'s Trade Stats: the change in its running total of realized PnL, settled funding and trading fees, plus unrealized PnL, over its window (24h from the end of the hour a day ago, 7d and 30d from the end of the UTC day 7 or 30 days back); mPerp position fees are not in it. Hover or hold a cell for the site\'s net figure', render: (r) => (s(r) ? h('span', { title: AN.sitePnlTitle(r, iv) }, U.pnlEl(s(r).pnl)) : '—') },
-            { key: 'volume', label: 'Volume', num: true, sortVal: 1, title: 'As Meridian\'s Trade Stats: its window\'s volume, the first hour or UTC day whole (24h from the start of the hour a day ago, 7d and 30d from the start of the UTC day 7 or 30 days back), all time its archive\'s total', render: (r) => (s(r) ? h('span', { title: AN.isAppBasis(r) && s(r).siteVolume != null ? (iv === 'all' ? 'Site\'s figure, its daily buckets summed: ' : 'Site\'s figure over a rolling window: ') + U.fmtUsd(s(r).siteVolume) : AN.siteRowNote(r, iv) }, UI.money2(s(r).volume)) : '—') },
-            { key: 'roi', label: 'ROI', num: true, sortVal: 1, title: 'PnL (as Meridian\'s app) ÷ (equity at the start of its window + deposits since)', render: (r) => h('span', { title: AN.isAppBasis(r) && s(r) ? 'On the site\'s net figure: ' + (s(r).siteRoi != null ? U.fmtPct(s(r).siteRoi, { sign: true, dp: 1 }) : '—') : AN.siteRowNote(r, iv) }, UI.pct(s(r) ? s(r).roi : null)) },
-            { key: 'positions', label: 'Positions', num: true, sortVal: 1, title: 'Total positions (open in brackets)', render: (r) => h('span', r.posTrunc ? { title: `The newest ${r.positionsCount.toLocaleString('en-US')} positions were read; the account has more, and its win rate is over these` } : {}, String(r.positionsCount) + (r.posTrunc ? '+' : ''), r.openCount ? h('span.dim.xs', ' (' + r.openCount + ')') : null) },
-            { key: 'winRate', label: 'Win rate', num: true, sortVal: 1, render: (r) => (r.winRate == null ? h('span.dim', '—') : U.fmtPct(r.winRate, { dp: 1 })) },
-            { key: 'sharpe', label: 'Sharpe', num: true, sortVal: 1, title: 'On the site\'s net PnL (funding and mPerp position fees as charged) over a rolling window. Coloured only when it says more than chance (two standard errors from zero: about 14 for 7d, 7 for 30d, less the older the account for all time); none for 24h, which is too short for one', render: (r) => { const v = s(r) ? s(r).sharpe : null; return v == null || state.interval === '24h' ? h('span.dim', '—') : AN.sharpeStands(v, state.interval, r.createdAt) ? h('span', { class: U.pnlClass(v) }, U.fmtNum(v, 2)) : h('span.muted', { title: 'Within chance: its standard error is about ' + U.fmtNum(AN.sharpeError(state.interval, r.createdAt), 1) }, U.fmtNum(v, 2)); } },
-            { key: 'ddPct', label: 'Max DD', num: true, sortVal: 1, title: 'Largest drawdown on the site\'s net PnL (funding and mPerp position fees as charged) over a rolling window, deposits and withdrawals left out', render: (r) => { const v = s(r) ? s(r).ddPct : null; return v == null || !(v > 0) ? h('span.dim', '—') : U.fmtDd(v); } },
-            { key: 'style', label: 'Trading style', sortVal: 1, render: (r) => (r.style === '—' ? h('span.dim', '—') : r.style) },
-          ],
+          phone: { lead: 'rank', title: 'account', aside: 'pnl', hide: cols.filter((x) => x.phHide).map((x) => x.key) },
+          cols,
           rows: slice, empty: 'No accounts match the filters',
           onRow: (r) => { MD.router.go(U.accountUrl(r.account, r.sid)); },
         });

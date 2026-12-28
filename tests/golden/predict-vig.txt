@@ -1,0 +1,104 @@
+Overview <#/predict>Bettors <#/predict/bettors>Questions <#/predict/questions>Market makers <#/predict/makers>Vig & edge <#/predict/vig>
+What the auction costs
+How this is worked out
+Meridian Predict prices each bet with a short request-for-quote auction: the request goes to every market maker and the quote with the best odds is taken. A win pays the stake plus the maker's collateral and Meridian charges no trading fee, so the odds a bet locks, stake ÷ (stake + maker collateral), are its whole price (Meridian's docs: the auction <https://docs.meridian.xyz/trading/predictions/placing-a-prediction>, odds and payouts <https://docs.meridian.xyz/trading/predictions/odds-and-payouts>, fees <https://docs.meridian.xyz/trading/predictions/fees-and-collateral>). The fair price is what the mirrored Polymarket market showed at the moment the bet was placed, taken from Polymarket's own price history, its order-book midpoint in 1- or 5-minute samples (the last one at or before the bet; for a market with no sample before it, the first one in the 6 hours after; a 5-minute sample read since late December 2026 counts only where the next one is within 5 points of it, because in a fast market five minutes are long), and for a question mirrored from Kalshi the middle of the best bid and ask there (none where the two are far apart), from Kalshi's own price history. The difference is the vig: how much worse than the source the bettor's price was. Positive = the bettor paid more than the source market's price: the maker's margin over that price.
+For combos the fair price is the product of the legs' prices at bet time, which assumes the legs are independent. Legs on the same match (a game's main market and its More Markets, Exact Score or player-prop markets) or on one asset at one date and several strikes are correlated, so for those the product is not the fair price: it understates it when the legs go together (a team to win and to cover, two strikes above the same price) and overstates it for a range (above one strike but not above a higher one), and the gap mixes the maker's margin with its pricing of that correlation. Combos with legs on one match or asset are shown separately and kept out of the headline figures. Included: 25 of 42 predictions, placed Oct 28 to Dec 23, 2026 (left out: 8 without a price at bet time for every leg; 9 combos whose legs may be on one match).
+One cost the vig cannot show: a leg that resolves 50/50 (a cancelled or tied match) counts as a loss on Meridian (resolution <https://docs.meridian.xyz/trading/predictions/resolution-and-settlement>), while on Polymarket each side's share then pays 50¢. Where a market can end that way, Polymarket's price overstates the bettor's chances on Meridian by half the chance of such an end.
+snapshot 10m ago · all predictions since launch
+How to read this if you bet
+How to read this if you bet
+Two measures. Quoted (top of the page): how far the locked odds sat from the source market's price at that moment, +1.4 pp on average (median +1.0 pp), on singles and on combos with every leg on a different match (25 of 42 predictions · Oct 28 to Dec 23, 2026 · last 30 days +1.5 pp). Realized (bottom): decided bets, claimed or not, have returned -17.3% of their $3,962 in stakes, pooled over all bettors and every bet type. They cover different bets and use different units, so they do not compare directly: the same gap in points costs a larger share of the stake the lower the odds.
+Read it right. Look at Bettor ROI, not the hit-rate gap: a one-point shortfall at 3% odds costs a third of the stake, at 60% odds about 1.7% of it. A gap inside the 95% interval could be luck. Results count from the exchange's verdict, so unclaimed wins and losses are in. These are pooled past results, not a forecast and not advice: a few large bets or a small sample can swing a bucket, and a single bettor's own result can differ widely from the pool, in either direction.
+Avg vig
++1.4 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+25 of 42 predictions · Oct 28 to Dec 23, 2026 · last 30 days +1.5 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+Stake-weighted
++1.4 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+big bets count more {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+Median
++1.0 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+Above fair
+68%
+of predictions
+Singles
++1.4 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+25 predictions {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+Combos · different matches
+—
+0 predictions {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+Vig per week
+[Vig per week. From Week of Oct 26, 2026 (Monday, UTC) to Week of Dec 21, 2026 (Monday, UTC) · so far. Median vig: last +1.50 pp, highest +3.00 pp, lowest 0.00 pp. Average vig: last +1.50 pp, highest +2.33 pp, lowest +0.50 pp. Predictions: last 2, highest 4, lowest 2]
+Weeks start on Monday, 00:00 UTC. The bars are the predictions behind each week: with few of them one bet can move the average a lot, the median much less.
+Average vig by category
+[Average vig by category. No data yet]
+Crypto, Sports, Politics: under 100 predictions each, in the numbers below.
+Average vig by odds
+[Average vig by odds. Locked odds, %. 10–25: +1.0 pp; 50–75: +3.0 pp; 75–90: 0.0 pp]
+The same vig in points costs more of the stake the lower the odds: what bettors got back is further down.
+The numbers
+average and median vig, share above fair · by category and by odds
+Why a vig can be negative
+A negative vig means the bettor locked better odds than the source market showed at that moment. Most of them are bets on something already under way. Of the bets up to 12 Oct with a sports leg, 92 of the 97 with a negative vig were placed after the game had started, against about a third of all bets (checked against Polymarket's game start times); of the 120 with a negative vig from 13 Oct to 24 Dec, 91 were on crypto "up or down" markets while their minutes were running. Such prices move by the minute or faster, so the one read here can sit seconds to minutes away from the price the maker quoted against; in about a third of those sports bets the locked odds matched Polymarket's price from a few minutes earlier. A single value can be off; averages are the meaningful part.
+Quote-implied vs realized
+How this is worked out
+The other way to measure the edge, needing no source price at all: on decided bets (the exchange's verdict is in, claimed or not), the odds the bettors locked are the win probability they paid for; compare that with how often they actually won. Outcomes carry the real correlation between legs and any skill the bettors have, so this is the maker's realized edge rather than a quoted one. It costs waiting for the verdict and some luck: the interval shown is a 95% interval on the hit rate that allows for bets on the same question winning or losing together, and a gap inside it may be chance.
+Money matters more than counts here: a bet at 3% odds that hits 2% of the time loses a third of its stakes on average, while the same one-point gap at 60% odds costs about 1.7% (59 ÷ 60 − 1). Bettor ROI is each bet's result (payout − stake, or the stake lost) ÷ stake, as if every position was held to the verdict, and is the number to read; the maker side of the same bets is its mirror image. It is about the price of the bets, so it takes every stake whole, whoever paid it; the Overview's bettor net result counts the bettors' own money only (sponsors paid $255.00 of the stakes), so it differs from ROI × stake by that much.
+This snapshot has no 95% range for the Bettor ROI, so none is coloured: a few large bets can make one.
+Decided bets
+37
+$3,962 staked · claimed or not
+Implied win rate
+50.5%
+avg locked odds
+Realized win rate
+40.5%
+± 17.5 pp (95%, bets on one question together)
+Bettor ROI
+-17.3%
+bet result ÷ stake · before secondary-market trades
+Maker take
++17.3%
+of stakes · the other side of the same bets
+What bettors got back, by locked odds
+[What bettors got back, by locked odds. No data yet]
+Each bar is a range of locked odds: its bets' result ÷ their stakes, as if held to the verdict. Hover or tap a bar for the money behind it.
+Wins for every 100 the odds implied
+[Wins for every 100 the odds implied. No data yet]
+Under 100, bettors won less often than the odds they locked implied. The line through a dot is its 95% interval: red when all of it is under 100, grey when it reaches 100, so that gap could be luck.
+The numbers
+win rates and bettor ROI · by bet type, locked odds and category
+The same patterns on other markets
+The side that quotes the price earns a margin. On Kalshi, traders who posted prices (makers) lost far less than those who took them: −12% against −31% per contract, 2021–25 (Bürgi, Deng & Whelan 2026 <https://www.ifo.de/DocDL/cesifo1_wp12122.pdf>). Sportsbooks build their margin into the odds: Nevada's kept 5.73% of all sports bets since 1984 (UNLV Center for Gaming Research <https://www.library.unlv.edu/gaming/reports/NV_sportsbetting.pdf>). On Meridian, the makers have kept 17.3% of the stakes on decided bets so far.
+Long shots lose the most. Kalshi contracts under 10¢ lost over 60% of the money put on them (Bürgi, Deng & Whelan <https://www.ifo.de/DocDL/cesifo1_wp12122.pdf>), and horses at 100/1 or longer return about −61% (Snowberg & Wolfers 2010 <https://www.nber.org/papers/w15923>). On Meridian the long odds come mostly from combos, and parlays are where sportsbooks earn most: Nevada's kept 30.74% of parlay stakes since 1992. On Polymarket itself the effect is small and depends on how it is measured, and in sports long shots even gained (Cardozo & Rivero-Wildemauwe 2026 <https://arxiv.org/abs/2609.12878>).
+Polymarket's price is a fair yardstick. Across 588 million trades, its prices for long shots and favourites were off by less than one percentage point on average (Cardozo & Rivero-Wildemauwe <https://arxiv.org/abs/2609.12878>), which is why its price at the moment of a bet stands in for the fair one here.
+Live prices lag. In-play, an offered price can trail a game that has just moved: the UK Gambling Commission describes bots betting on such stale prices, and sportsbooks and exchanges delay in-play bets so their odds keep up (UK Gambling Commission <https://www.gamblingcommission.gov.uk/licensees-and-businesses/guide/in-play-or-in-running-betting>).
+Other markets' figures as each source reports them, checked against it on 20 Oct 2026. Every figure about Meridian on this page is computed from its own data.
+> open: How this is worked out
+> open: How to read this if you bet
+> open: The numbersaverage and median vig, share
+By category
+Category | Predictions | Avg vig | Median vig | Above fair {Share of predictions where the bettor paid more than the source probability}
+Crypto | 9 | +1.3 pp | +1.0 pp | 67%
+Sports | 8 | +1.8 pp | +2.0 pp | 75%
+Politics | 8 | +1.1 pp | +1.0 pp | 63%
+By odds
+Bettor odds | Predictions | Avg vig | Median vig | Above fair {Share of predictions where the bettor paid more than the source probability}
+10% – 25% | 8 | +1.0 pp | +1.0 pp | 100%
+50% – 75% | 9 | +3.0 pp | +3.0 pp | 100%
+75% – 90% | 8 | 0.0 pp | 0.0 pp | 0%
+> open: Why a vig can be negative
+> open: The numberswin rates and bettor ROI · by
+By bet type
+Type | Decided | Implied {Average locked odds = the win probability the bettors paid for} | Realized {Share actually won, with its 95% interval (bets on the same question counted as winning or losing together)} | Implied − realized {Positive = bettors won less often than they paid for; coloured when the implied rate is outside the 95% interval} | Bettor ROI {Each bet's result (payout − stake, or the stake lost) ÷ stake, whoever paid the stake, as if every position was held to the verdict, before secondary-market trades; the maker side of the same bets is its mirror image}
+Singles | 28 | 53.4% | 39.3% ±20.4 | +14.1 pp {Within the 95% interval: could be luck} | -20.0%
+Combos · different matches | 0 | — | — | — | —
+Combos · legs on one match or asset | 0 | — | — | — | —
+Combos · a leg's match unknown | 9 | 41.7% | 44.4% ±24.6 | -2.8 pp {Within the 95% interval: could be luck} | -9.0%
+By locked odds
+Bettor odds | Decided | Implied {Average locked odds = the win probability the bettors paid for} | Realized {Share actually won, with its 95% interval (bets on the same question counted as winning or losing together)} | Implied − realized {Positive = bettors won less often than they paid for; coloured when the implied rate is outside the 95% interval} | Bettor ROI {Each bet's result (payout − stake, or the stake lost) ÷ stake, whoever paid the stake, as if every position was held to the verdict, before secondary-market trades; the maker side of the same bets is its mirror image}
+10%–25% | 9 | 16.7% | 33.3% ±27.9 | -16.7 pp {Within the 95% interval: could be luck} | +42.1%
+25%–50% | 9 | 41.7% | 44.4% ±24.6 | -2.8 pp {Within the 95% interval: could be luck} | -9.0%
+50%–75% | 10 | 62.5% | 40.0% ±30.2 | +22.5 pp {Within the 95% interval: could be luck} | -48.8%
+75%–90% | 9 | 80.0% | 44.4% ±29.5 | +35.6 pp {The implied rate is outside the 95% interval of the realized one} | -49.8%
+Category | Decided | Implied {Average locked odds = the win probability the bettors paid for} | Realized {Share actually won, with its 95% interval (bets on the same question counted as winning or losing together)} | Implied − realized {Positive = bettors won less often than they paid for; coloured when the implied rate is outside the 95% interval} | Bettor ROI {Each bet's result (payout − stake, or the stake lost) ÷ stake, whoever paid the stake, as if every position was held to the verdict, before secondary-market trades; the maker side of the same bets is its mirror image}
+No data

@@ -5,8 +5,9 @@
   // a caller's value that lands in h()'s second argument goes through U.kid: an object from an API would be read as attributes
 
   /**
-   * table({cols:[{key,label,name,num,render(row),sortVal(row),title}], rows, empty, sort:{key,desc}, onSort(key), onRow(row), canRow(row)
-   * (which rows onRow takes: the others look and act as plain rows), rowClass(row)})
+   * table({cols:[{key,label,name,num,render(row),sortVal,title}], rows, empty, sort:{key,desc}, onSort(key), onRow(row), canRow(row)
+   * (which rows onRow takes: the others look and act as plain rows), rowClass(row)}). A column with a sortVal can be sorted by:
+   * a function gives the row's value (UI.sortRows); where the page sorts by a map of its own, any true value will do
    */
   /** Give the focus back to the control a re-render replaced (the same data-focus-key), when it had it: a sort or a page
    *  change re-renders the table, and the keyboard's place dropped to the page */
@@ -27,6 +28,8 @@
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === el) { e.preventDefault(); open(); } });
     return el;
   };
+  /** The rows in the order of the column `sort` names: by its sortVal(row), the value the cell shows (null: after the others) */
+  UI.sortRows = (rows, cols, sort) => { const c = cols.find((x) => x.key === sort.key); return c && c.sortVal ? U.sortBy(rows, c.sortVal, sort.desc) : rows.slice(); };
   UI.table = function (o) {
     const cols = o.cols; const sig = cols.map((c) => c.key).join(',');
     const thead = h('thead', h('tr', cols.map((c) => {

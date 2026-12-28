@@ -1,0 +1,50 @@
+Explore Meridian account performance
+Public perps and Predict analytics, copy trading and tax records for every account on Meridian · Robinhood Chain
+[Search by wallet address or subaccount ID] {Search}
+fast <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {fast · 0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 Drag to move it · right-click or hold to name it}
+Markets dashboard · 5 markets <#/dashboard> Favorites · 1 saved <#/favorites> Leaderboard · 5 accounts <#/leaderboard> Predict · $475.00 wagered in 7 days <#/predict> Copy trading · 1 copyable <#/copytrade> Tax center · 30 currencies <#/tax>
+24h volume {24 h traded quantity × current oracle price, summed over markets}
+$7.27M
+all markets
+Open interest {Long and short positions added together, as Meridian reports open interest}
+$46.11M
+long + short · one side $23.05M
+Perps accounts
+5
+newest 5d ago
+Predict bettors
+3
+42 predictions
+Live questions
+5
+with money on them
+Top wallets
+traders, by all-time PnL · 1 from an earlier build {1 account could not be rebuilt for this snapshot: its row is carried over from an earlier build (the oldest from Dec 24, 07:30, 5h ago) and marked "older" where listed} {All-time PnL as Meridian's app shows it (its Trade Stats): realized PnL, settled funding and trading fees, plus unrealized PnL; ROI on the deposits. Hover or hold a wallet for the site's net figure. Market makers, quoting bots and Meridian's own accounts are left out here; the Leaderboard has them, with their labels}Leaderboard <#/leaderboard>
+# | Wallet | PnL | ROI
+1 {1st place} | 0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {Site's net figure incl. unsettled funding and mPerp position fees: +$978.59 (ROI +6.0%) Style: Swing} | +$988.34 | +6.1%
+2 {2nd place} | 0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {These figures are from the build of Dec 24, 07:30 (5h ago): the latest snapshot could not rebuild this account Site's net figure incl. unsettled funding and mPerp position fees: +$155.46 (ROI +5.2%) Style: Intraday} | +$155.56 | +5.2%
+3 {3rd place} | 0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {Site's net figure incl. unsettled funding and mPerp position fees: +$38.82 (ROI +2.6%) Style: Intraday} | +$38.82 | +2.6%
+4 | 0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {Site's net figure incl. unsettled funding and mPerp position fees: -$3,810.93 (ROI -69.3%) Style: Long-term} | -$3,810.43 | -69%
+Biggest open positions
+live · the 3 biggest books {The accounts with the most in open positions in the last snapshot; what they hold is read live}Dashboard <#/dashboard>
+Wallet | Market | Side | Size {Notional at the oracle price} | uPnL {Unrealized PnL, as Meridian's app shows it: (oracle price − entry price) × size} | To liq. {How far the price can move against the position before its margin pool is liquidated (in a cross pool, the other positions move it too)}
+0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> | BTC-USD | LONG | $9,500 | +$500.00 | 100.0%
+0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> | ETH-USD | SHORT | $4,650 | -$150.00 | 262.5%
+0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> | XAU-USD | LONG | $4,100 | +$50.00 | 63.3%
+0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> | ETH-USD | LONG | $3,100 | +$20.00 | 100.0%
+0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> | XAU-USD | LONG | $820.00 | +$4.00 | 0.0%
+Big Predict wins
+profit over $500 · snapshot 10m ago {Net PnL = payout − the bettor's own stake; a bettor who sold its position tokens before the verdict counts its own result, sales included}Predict <#/predict>
+31d ago {Nov 22, 2026 14:42}0xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}Question 37? {YES · Question 37?}+$730 {Open the slip}
+Latest big bets
+stakes of $100 or more · snapshot 10m agoPredict <#/predict>
+4d ago {Dec 20, 2026 05:42}0xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}Question 27? {YES · Question 27?}YES$1666.00× {Pays 6× the stake if it wins} {Open the slip}
+5d ago {Dec 18, 2026 20:06}0xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}Question 25?+1 leg {YES · Question 25? NO · Question 26?}YES$1292.40× {Pays 2.4× the stake if it wins} {Open the slip}
+9d ago {Dec 14, 2026 15:18}0xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}Question 19? {YES · Question 19?}YES$1986.00× {Pays 6× the stake if it wins} {Open the slip}
+11d ago {Dec 13, 2026 05:42}0xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}Question 17?+1 leg {YES · Question 17? NO · Question 18?}YES$1612.40× {Pays 2.4× the stake if it wins} {Open the slip}
+12d ago {Dec 11, 2026 20:06}0xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}Question 15? {YES · Question 15?}YES$1241.60× {Pays 1.6× the stake if it wins} {Open the slip}
+app.meridian.xyz <https://app.meridian.xyz/?ref=BJ9Y51H9XB1L> · Data updated 10m ago <#/status> {How old the published snapshots are}
+> row: 10xa1a1…a1a1+$988.34+6.1% goes to /account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001
+> row: 0xa1a1…a1a1BTC-USDLONG$9,500+$500.00100. goes to /account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001
+> row: 31d ago0xa1a1…a1a1Question 37?+$730 goes to /predict/p/0x0000000000000000000000000000000000000000000000000000000000000019
+> row: 4d ago0xf6f6…f6f6Question 27?YES$1666.00 goes to /predict/p/0x0000000000000000000000000000000000000000000000000000000000000039

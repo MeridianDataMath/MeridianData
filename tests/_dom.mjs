@@ -17,7 +17,7 @@ class E extends N {
     const has = () => new Set(this.className.split(/\s+/).filter(Boolean)), put = (s) => { this.className = [...s].join(' '); };
     return { contains: (c) => has().has(c), add: (...c) => put(new Set([...has(), ...c])), remove: (...c) => put([...has()].filter((x) => !c.includes(x))), toggle: (c, on = !has().has(c)) => { put(on ? new Set([...has(), c]) : [...has()].filter((x) => x !== c)); return on; } };
   }
-  get children() { return this.childNodes.filter((c) => c instanceof E); } get firstChild() { return this.childNodes[0] || null; } get firstElementChild() { return this.children[0] || null; }
+  get children() { return this.childNodes.filter((c) => c instanceof E); } get firstChild() { return this.childNodes[0] || null; } get parentElement() { return this.parentNode instanceof E ? this.parentNode : null; } get firstElementChild() { return this.children[0] || null; }
   get textContent() { return this.childNodes.map((c) => c.textContent).join(''); } set textContent(t) { for (const c of [...this.childNodes]) c.remove(); if (t !== '') this.appendChild(new T(t)); }
   set innerHTML(h) { this.content = new E('fragment'); if (h) this.content.appendChild(new E((/<([a-z]+)/i.exec(h) || [])[1] || 'span')); }   // (only for U.svg's template: an icon is an empty element)
   insertBefore(c, ref) { c.remove(); const i = ref ? this.childNodes.indexOf(ref) : -1; this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, c); c.parentNode = this; return c; }
@@ -45,7 +45,7 @@ class E extends N {
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   addEventListener(t, fn, o) { const k = o === true || (o && o.capture) ? 'capture ' + t : t; (this.on[k] = this.on[k] || new Set()).add(fn); } removeEventListener(t, fn) { for (const k of [t, 'capture ' + t]) if (this.on[k]) this.on[k].delete(fn); }
   focus() { document.activeElement = this; } blur() { document.activeElement = document.body; }
-  click() { fire(this, 'click'); }
+  click() { fire(this, 'click'); } scrollIntoView() {}
   getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }; }
 }
 for (const k of ['id', 'href', 'title', 'type', 'name', 'placeholder']) Object.defineProperty(E.prototype, k, { get() { return this.attrs[k] || ''; }, set(v) { this.attrs[k] = String(v); } });

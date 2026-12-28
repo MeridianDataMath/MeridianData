@@ -75,7 +75,7 @@ js/api.js               REST + Archive + candles + WebSocket client; every GET h
                         page that shows them, `A.ref`'s `needs`), and one that does not say how to go on counts as
                         cut short; readers of one address share one request, which is cancelled when the last of them
                         has left; a dropped WebSocket comes back after 0.5 s, doubling to 15 s (up to half as long
-                        again at random) until data comes or it has stayed open for 30 s, and at once when the browser
+                        again at random) until it has stayed open for 30 s, and at once when the browser
                         is back online; one that no longer answers a ping is given up
 js/analytics.js         series building, interval stats, position stats, margin state
 js/charts.js            Chart.js wrappers

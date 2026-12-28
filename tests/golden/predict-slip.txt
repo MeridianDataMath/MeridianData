@@ -1,0 +1,6 @@
+Overview <#/predict>Bettors <#/predict/bettors>Questions <#/predict/questions>Market makers <#/predict/makers>Vig & edge <#/predict/vig>
+MeridianDataHubslip files unavailable
+The snapshot's slip files could not be read just now (they are published with the snapshot every 30 minutes). Try again in a moment, or open the slip on Meridian:
+Open the slip on Meridian Predict <https://app.meridian.xyz/predict/p/0x0000000000000000000000000000000000000000000000000000000000000037?ref=BJ9Y51H9XB1L>
+Try again
+Copying opens this slip on Meridian Predict. Press Add To Slip there: its picks join whatever is already in your Meridian slip (clear that first to place exactly this one). Choose your amount and place it; Meridian's market makers quote fresh odds, so yours can differ from the ones locked here.

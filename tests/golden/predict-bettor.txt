@@ -1,0 +1,128 @@
+Overview <#/predict>Bettors <#/predict/bettors>Questions <#/predict/questions>Market makers <#/predict/makers>Vig & edge <#/predict/vig>
+bettor14 predictions · snapshot 10m ago · live queries are not available from this domain (the Predict API does not accept browser requests from it), so this shows the published snapshotEquity curve flex {This wallet's PnL card, to download, copy or post}Predict app <https://app.meridian.xyz/predict?ref=BJ9Y51H9XB1L>
+Net PnL
++$444
+decided, claimed or not · from predictions
+Volume
+$1,381
+all time
+Record
+6W / 7L {As Meridian's app counts them (Positions Won / Lost, Win Rate): a prediction counts once its verdict is in, claimed or not, unless its tokens were sold before. Site's figure, every decided prediction, sold or not: 6W / 7L, 46.15%}
+1 position open
+Win rate
+46.15% {As Meridian's app counts them (Positions Won / Lost, Win Rate): a prediction counts once its verdict is in, claimed or not, unless its tokens were sold before. Site's figure, every decided prediction, sold or not: 6W / 7L, 46.15%}
+of decided predictions, as Meridian's app counts them
+ROI
++33%
+on decided stakes
+Avg odds
+53%
+avg 1.2 legs
+Open stake
+$23.00
+in open positions held {The stakes of its open positions it still holds. Meridian's Active Stake (its deployed collateral) also counts open positions whose tokens were sold, or matched with the other side bought back, on the secondary market.}
+Open
+1
+position held, not yet decided {Meridian's Open Positions: one per pick configuration and side with tokens still held. Bets on the same picks share one position, and a position whose tokens were all sold is none.}
+Cumulative PnL
+[Cumulative PnL. From Oct 28, 2026 08:54 to Dec 17, 2026 19:30. Last $443.90, highest $535.90, lowest -$294.25]
+Stakes per day (UTC) {The stakes this wallet placed each UTC day. Meridian's Volume bars also count its sales and purchases of position tokens on the secondary market (none here); they are left out so the bars add up to the Volume tile.}
+excl. token trades {The stakes this wallet placed each UTC day. Meridian's Volume bars also count its sales and purchases of position tokens on the secondary market (none here); they are left out so the bars add up to the Volume tile.}
+[Stakes per day (UTC). From Oct 28, 2026 to Dec 21, 2026 (UTC days). Last $23.00, highest $188.00, lowest $0.00]
+Open positions
+1
+Prediction | Role | Stake | Locked odds | Chance now {This position's chance to win now: its legs multiplied, taken as independent. A leg Meridian has settled counts as won or lost, an open one at Polymarket's price; until Polymarket has loaded, Meridian's estimate from the snapshot (marked), which stops moving once a game starts} | Pays | Resolution {Where each leg is in the Polymarket / UMA resolution pipeline}
+YES Question 29? | bettor | $23.00 | 80.0% | 40.0% (snapshot) | $28.75 (1.25×) | open Ends in 30d 0h {Resolution details}
+Prediction history
+newest first [Search, e.g. trump] {The predictions with every word in a leg's question, category or tags, or in a wallet's address; case and accents ignored. Esc clears it}
+Placed | Prediction | Category | Stake | Odds | Vig {Locked odds minus the source market's price at the moment of the bet} | Maker | Result | PnL
+Oct 28 00:54:00 | YES Question 1? | Crypto | $20.00 | 62.5% 1.60× | +3.0 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | won | +$12.00
+Nov 1 05:42:00 | YES Question 7? | Crypto | $131 | 80.0% 1.25× | 0.0 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | won | +$32.75
+Nov 5 10:30:00 | YES Question 13? | Crypto | $62.00 | 16.7% 6.00× | +1.0 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | lost | -$62.00
+Nov 9 15:18:00 | YES Question 19? NO Question 20? | Crypto | $173 | 41.7% 2.40× | +25.7 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | lost | -$173
+Nov 13 20:06:00 | YES Question 25? | Crypto | $104 | 62.5% 1.60× | — | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | lost | -$104
+Nov 18 00:54:00 | YES Question 31? | Crypto | $35.00 | 80.0% 1.25× | 0.0 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | won | +$8.75
+Nov 22 05:42:00 | YES Question 37? | Crypto | $146 | 16.7% 6.00× | +1.0 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | won | +$730
+Nov 26 10:30:00 | YES Question 43? NO Question 44? | Crypto | $77.00 | 41.7% 2.40× | +25.7 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | lost | -$77.00
+Nov 30 15:18:00 | YES Question 49? | Crypto | $188 | 62.5% 1.60× | +3.0 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | lost {The market maker has not collected the pool yet} | -$188
+Dec 4 20:06:00 | YES Question 5? | Crypto | $119 | 80.0% 1.25× | — | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | lost | -$119
+Dec 9 00:54:00 | YES Question 11? | Crypto | $50.00 | 16.7% 6.00× | +1.0 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | won | +$250
+Dec 13 05:42:00 | YES Question 17? NO Question 18? | Crypto | $161 | 41.7% 2.40× | +25.7 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | won | +$225
+Dec 17 10:30:00 | YES Question 23? | Crypto | $92.00 | 62.5% 1.60× | +3.0 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | lost | -$92.00
+Dec 21 15:18:00 | YES Question 29? | Crypto | $23.00 | 80.0% 1.25× | 0.0 pp | 0xe5e5…e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | open | —
+By category
+Category {Mixed: a combo with legs in more than one category} | Predictions | Wagered | Win rate {Won ÷ (won + lost) over the decided predictions in this row, claimed or not, each at its verdict. Meridian's app has no such breakdown; its Win Rate, which leaves out predictions whose tokens were sold before the verdict, is the one the win-rate tiles and the wallets' rows show} | PnL
+Crypto | 14 | $1,381 | 46% | +$444
+Singles vs combos
+Legs | Predictions | Avg odds | Win rate {Won ÷ (won + lost) over the decided predictions in this row, claimed or not, each at its verdict. Meridian's app has no such breakdown; its Win Rate, which leaves out predictions whose tokens were sold before the verdict, is the one the win-rate tiles and the wallets' rows show} | PnL
+Single | 11 | 56% | 50% | +$469
+2-leg | 3 | 42% | 33% | -$24.60
+> row: YES Question 29?bettor$23.0080.0%40.0% (
+Question 29?
+{Close}
+openPays $28.75 on a $23.00 stake if it winsCopy slip to Meridian <https://app.meridian.xyz/predict/p/0x0000000000000000000000000000000000000000000000000000000000000040?ref=BJ9Y51H9XB1L> {Opens this slip on Meridian Predict: press Add To Slip there, choose your amount and place it}Share {A link that shows this slip's card in Discord, X, Telegram…, and the card as an image}Slip page <#/predict/p/0x0000000000000000000000000000000000000000000000000000000000000040> {This prediction on its own slip page}
+Stake
+$23.00
+Payout
+$28.75
+if it wins
+Odds
+80.0%
+1.25× the stake
+To win
++$5.75
+the maker's collateral
+Vig
+0.0 pp
+odds vs the source market at bet time
+Bettor
+0xa1a1a1…a1a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy}
+Counterparty
+0xe5e5e5…e5e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} {Copy}
+Placed
+Dec 21 15:18:00 · 2d ago
+Category
+Crypto
+Pick | Question | Category | Source at bet {The source market's probability (Polymarket's, or Kalshi's for a question mirrored from there) for this pick when the bet was placed} | Result {Meridian's result once it has settled the question, before that the source market's}
+YES | Question 29? listed end Jan 23, 2027 12:30 | Crypto | 80.0% | open {Ends in 29d 23h} {Resolution details}
+Odds = stake ÷ payout, and the payout is the stake plus the market maker's collateral. A combo pays only if every leg resolves in the bettor's favour; a leg that resolves 50/50 counts as a loss on Meridian.
+> row: open Ends in 30d 0h
+Question 29?
+{Close}
+Status
+open Ends in 29d 23h
+How a question resolves: Polymarket markets settle through UMA's optimistic oracle. After the event, one of the proposers UMA has approved for Polymarket proposes the outcome and posts a bond, set per market ($250 or $500 on nearly every question here; a question's row shows it once its market has ended); a challenge window follows (2 h by default, 10–60 min on most sports, price and weather markets). An undisputed proposal resolves the market. A dispute forces a second proposal; a second dispute goes to a vote of UMA token holders (a 24–48 h debate, then about 48 h of voting: 4–6 days in all, per Polymarket's docs). Meridian settles the question once the result has been relayed from Polygon, usually within minutes of Polymarket resolving (a median of 8 min); its settlement bot skips unlisted questions, which stay unsettled until someone else sends the relay transaction (anyone can, for a small fee in POL). Each sports market's rules say what a postponed game does: most keep the question open until the make-up game has been played (one cancelled without a make-up game resolves 50/50), some allow 14 days. On Meridian a leg that resolves 50/50 counts as a loss for the bettor.
+Meridian Predict <https://app.meridian.xyz/predict/0x0000000000000000000000000000000000000000000000000000000000001028?ref=BJ9Y51H9XB1L>How resolution works <https://docs.polymarket.com/polymarket-learn/markets/how-are-markets-resolved>
+> row: Oct 28 00:54:00YES Question 1?Crypto$20.
+Question 1?
+{Close}
+won$32.00 paid on a $20.00 stakeShare {A link that shows this slip's card in Discord, X, Telegram…, and the card as an image}Slip page <#/predict/p/0x0000000000000000000000000000000000000000000000000000000000000001> {This prediction on its own slip page}
+Stake
+$20.00
+Payout
+$32.00
+to the bettor
+Odds
+62.5%
+1.60× the stake
+Bettor PnL
++$12.00
+payout − stake
+Vig
++3.0 pp
+odds vs the source market at bet time
+Bettor
+0xa1a1a1…a1a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy}
+Counterparty
+0xe5e5e5…e5e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} {Copy}
+Placed
+Oct 28 00:54:00 · 57d ago
+Settled
+Oct 28, 2026 09:54 {When the slip settled on Meridian, claimed or not: a win when its last leg settled, a loss when the first leg settled against the bettor (each leg at Meridian's own settlement time where known, else its Polymarket resolution or listed end)}
+Paid out
+claimed Oct 28, 2026 14:54
+Category
+Crypto
+Pick | Question | Category | Source at bet {The source market's probability (Polymarket's, or Kalshi's for a question mirrored from there) for this pick when the bet was placed} | Result {Meridian's result once it has settled the question, before that the source market's}
+YES | Question 1? settled on Meridian Oct 28, 2026 09:54 | Crypto | 59.5% | won {resolved YES on Meridian}
+Odds = stake ÷ payout, and the payout is the stake plus the market maker's collateral. A combo pays only if every leg resolves in the bettor's favour; a leg that resolves 50/50 counts as a loss on Meridian.

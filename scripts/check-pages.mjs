@@ -139,19 +139,27 @@ addEventListener('error', (e) => { const u = e.target !== window && (e.target.sr
 // what a visitor can read, without the page's "Loading…" (nor the sentence for readers without JavaScript, which is in #main
 // too), whether some of it is still to come, and whether an old link's '#/' still stands in the address
 const READ = `(() => { const m = document.querySelector('#main .route'); if (!m) return [0, true]; const c = m.cloneNode(true); for (const e of c.querySelectorAll('.loading')) e.remove(); return [c.textContent.trim().length, !!m.querySelector('.loading'), location.hash.startsWith('#/')]; })()`;
+/** The exchange these pages read: the small one of the tests (tests/_world.mjs), an hour like this one. Without it every page about an
+ *  account said only that it could not be read, and what draws its positions, orders and charts was never run in a browser */
+const standIn = async () => { process.env.WORLD_NOW = String(Math.floor(Date.now() / 3600000) * 3600000 - 1800000); return import('../tests/_world.mjs').catch(() => null); };
+const OPEN = [['access-control-allow-origin', '*'], ['access-control-allow-headers', '*'], ['content-type', 'application/json']].map(([name, value]) => ({ name, value }));
 /** Opens one page until it says something and has come to rest → what is wrong with it, in words (empty: nothing) */
-async function open(chrome, page, { dist, own }) {
+async function open(chrome, page, { dist, own, world }) {
   const { browserContextId } = await chrome.send('Target.createBrowserContext'), faults = new Set(), asked = new Map(), open = new Set(), wants = page.endsWith(WRONG) && !page.includes('#') ? 404 : 200; let last = Date.now();
   try {
     const { targetId } = await chrome.send('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: true, width: 1280, height: 900 }), { sessionId } = await chrome.send('Target.attachToTarget', { targetId, flatten: true });
     const send = (method, params) => chrome.send(method, params, sessionId);
     chrome.on(sessionId, (method, p) => {
+      if (method === 'Fetch.requestPaused') {
+        last = Date.now(); let b = null; try { b = p.request.method === 'OPTIONS' ? {} : world.answer(p.request.url, { body: p.request.postData }); } catch (e) { faults.add('the stand-in exchange (tests/_world.mjs) failed at ' + new URL(p.request.url).pathname + ': ' + e.message); }
+        send(...(b == null ? ['Fetch.failRequest', { requestId: p.requestId, errorReason: 'NameNotResolved' }] : ['Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: OPEN, body: Buffer.from(JSON.stringify(b)).toString('base64') }])).catch(() => {}); return;
+      }
       if (method === 'Network.requestWillBeSent' && p.request.url.startsWith(own)) { asked.set(p.requestId, p.request.url); open.add(p.requestId); last = Date.now(); }
       if ((method === 'Network.loadingFinished' || method === 'Network.loadingFailed') && open.delete(p.requestId)) last = Date.now();
       const f = faultOf(method, p, { dist, own, asked }); if (f) faults.add(f);
       if (method === 'Network.responseReceived' && p.type === 'Document' && p.response.status !== wants) faults.add(`it comes with status ${p.response.status}, not ${wants}`);
     });
-    await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Network.enable'), send('Inspector.enable'), send('Runtime.addBinding', { name: '__told' }), send('Page.addScriptToEvaluateOnNewDocument', { source: TELL })]);
+    await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Network.enable'), send('Inspector.enable'), send('Runtime.addBinding', { name: '__told' }), send('Page.addScriptToEvaluateOnNewDocument', { source: TELL }), ...(world ? [send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })] : [])]);
     await send('Page.navigate', { url: own + page });
     const from = Date.now(); let there = 0;
     while (!faults.size) {
@@ -177,8 +185,8 @@ export async function main(argv, { log = console.log, launch = start } = {}) {
     const why = file ? 'Chrome did not start' : 'no Chrome here'; if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `unchecked=${why}\n`);
     log(`::warning title=Pages not checked::${why}: the site goes out without its page check (scripts/check-pages.mjs)`); return 0;
   }
-  const server = await serve(dist), own = `http://${HOST}:${server.address().port}`, pages = pagesOf(dist).filter((p) => p.includes(only)), found = new Map(); let ended = false;
-  const pass = async (list, jobs) => { let next = 0; await Promise.all(Array.from({ length: jobs }, async () => { while (next < list.length && Date.now() - t0 < TIMES.all) { const p = list[next++]; found.set(p, await open(chrome, p, { dist, own })); } })); };
+  const server = await serve(dist), own = `http://${HOST}:${server.address().port}`, world = await standIn(), who = world && world.accounts[0], mine = who ? ['', '&tab=live', '&tab=performance', '&tab=rewards'].map((t) => `/account?address=${who.account}&sub=${who.id}${t}`).concat(`/tax?address=${who.account}&sub=${who.id}`, `/copytrade/sim?address=${who.account}&sub=${who.id}`) : [], pages = pagesOf(dist).concat(mine).filter((p) => p.includes(only)), found = new Map(); let ended = false;
+  const pass = async (list, jobs) => { let next = 0; await Promise.all(Array.from({ length: jobs }, async () => { while (next < list.length && Date.now() - t0 < TIMES.all) { const p = list[next++]; found.set(p, await open(chrome, p, { dist, own, world })); } })); };
   try {
     const jobs = Number(at('--jobs', 4)); await pass(pages, jobs);
     const again = pages.filter((p) => (found.get(p) || []).length); await pass(again, again.length > 8 ? jobs : 1);   // (one at a time, unless something they share is broken)

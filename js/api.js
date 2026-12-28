@@ -418,7 +418,7 @@
       this.setStatus('connecting');
       let sock;
       try { sock = new WebSocket(A.WS_URL); } catch (e) { this.setStatus('closed'); return; }
-      this.sock = sock; this.pingAt = 0; let openAt = 0, data = false;
+      this.sock = sock; this.pingAt = 0; let openAt = 0;
       // every handler first checks that its socket is still the current one: a socket closed and replaced (the idle close,
       // then a page subscribing) reported "closed" over the live one when its close finally came in
       sock.onopen = () => {
@@ -426,14 +426,14 @@
         openAt = Date.now(); this.setStatus('open');
         for (const [, sub] of this.subs) this.send(sub.payload);
       };
-      sock.onmessage = (ev) => { if (this.sock !== sock) return; this.lastMsg = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } if (m && m.e && m.e !== 'pong') data = true; this.route(m); };
+      sock.onmessage = (ev) => { if (this.sock !== sock) return; this.lastMsg = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } this.route(m); };
       this.lastMsg = Date.now();
       this.watch();
       sock.onclose = () => {
         if (this.sock !== sock) return;
         this.sock = null; this.setStatus('closed');
-        // the wait (500 ms, doubling to 15 s) goes back to its start only after a socket that did its work: data came, or it
-        // stayed open for 30 s. Reset on opening, a server that accepted and then closed was asked again twice a second, all
+        // the wait (500 ms, doubling to 15 s) goes back to its start only after a socket that stayed open for 30 s. Reset on
+        // opening, a server that accepted and then closed was asked again twice a second, all
         // subscriptions each time. Up to half as long again at random, so that the open pages do not all return at once
         if (openAt && Date.now() - openAt >= 30000) this.retry = 0;
         if (this.subs.size) { const d = Math.min(15000, 500 * Math.pow(2, this.retry++)) * (1 + Math.random() / 2); clearTimeout(this.retryT); this.retryT = setTimeout(() => { if (this.subs.size) this.ensure(); }, d); }   // (one wait at a time: a page that subscribed in between connected by itself, and each such attempt began another round of its own)

@@ -1,0 +1,32 @@
+Is the data current?
+Where the data comes from
+Live pages (accounts, dashboard, order books) read the exchange directly. The leaderboard, copyability scores and the Predict section read published snapshots: the perps one is rebuilt by GitHub Actions every 30 minutes, the Predict one every 30 minutes on the site owner's computer (the Predict API refuses requests from datacenter addresses), and both are published with the site. This page shows how old each one is right now.
+Perps snapshot
+fresh
+Built10m ago · Dec 24, 2026 12:20BuilderGitHub ActionsAccounts4 of 5 built · 1 carried over from an earlier buildCopy profiles4 accounts with their price move after a fill measured
+Used by: Leaderboard, Copy trading (scores, also in the simulator), Home (top wallets), Favorites (PnL 30d), Dashboard (stop map account list).
+Exchange API
+answering
+Round trip0 msYour clockwithin 1 s of the exchangeMaintenanceoffWebSocket (this tab)connecting
+This is this browser tab's own connection, not the exchange's service. It opens only while something uses it (the dashboard, an account's Live tab, a paper copy in the copy simulator, leader alerts) and closes 20 seconds after the last one stops, so "closed" here is normal.
+Predict snapshot
+fresh
+Built10m ago · Dec 24, 2026 12:20Parts of itall read, none carried over from an earlier buildBuilderthe site owner's computerPredictions42Bettors · market makers3 · 1Questions page list50: 5 with money on them, then the 45 other questions of the most recently settled predictionsPriced at bet time34 of 42
+Used by: every Predict page, the Predict tab of an account, the tax center's Predict ledger, and the Predict ideas on Copy trading.
+Exchange configuration
+as Meridian's API reports it
+Exchange contract0xeeee…eeee <https://robinhoodchain.blockscout.com/address/0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee> {0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee} {Copy}ChainRobinhood Chain · chain id 4663Signed actionsEIP-712 domain "Meridian", version 1:
+Tokens
+Token | Kind | Address | Deposits {Whether new deposits are accepted, the smallest one and its fee} | Withdrawals {Whether withdrawals are accepted, and the fee each one pays} | LayerZero {The LayerZero OFT or adapter contract that carries the token to and from other chains} | Added
+USD EUR-USD's isolated margin pool | concrete {An ERC-20 token: deposited and withdrawn while the exchange allows it} | 0xdddd…ddd1 <https://robinhoodchain.blockscout.com/address/0xddddddddddddddddddddddddddddddddddddddd1> {0xddddddddddddddddddddddddddddddddddddddd1} {Copy} | open · min — USD · no fee | open · no fee | — | Jan 1, 1970
+XAUUSD XAU-USD's isolated margin pool | concrete {An ERC-20 token: deposited and withdrawn while the exchange allows it} | 0xdddd…ddd2 <https://robinhoodchain.blockscout.com/address/0xddddddddddddddddddddddddddddddddddddddd2> {0xddddddddddddddddddddddddddddddddddddddd2} {Copy} | open · min — XAUUSD · no fee | open · no fee | — | Jan 1, 1970
+SPYUSD SPY-USD's isolated margin pool | concrete {An ERC-20 token: deposited and withdrawn while the exchange allows it} | 0xdddd…ddd3 <https://robinhoodchain.blockscout.com/address/0xddddddddddddddddddddddddddddddddddddddd3> {0xddddddddddddddddddddddddddddddddddddddd3} {Copy} | open · min — SPYUSD · no fee | open · no fee | — | Jan 1, 1970
+API rate limits
+Exchange APInot asked yet from this tabArchive APInot asked yet from this tab
+What each route costs, in points (2 routes)
+Method | Route | Points {A fixed cost, or a base cost plus a share of a point for each row a page returns}
+GET | /v1/order | 1 + 0.1 a row
+GET | /v1/time | 1
+Meridian counts the points of every request against the address it comes from (each visitor's browser has its own budget) and, when the request is signed, against the account too; a request over the budget is refused until the window resets (Meridian's docs: System Limits <https://docs.meridian.xyz/developer-guides/trading-api/system-limits>).
+Times in your local time zone. "Late" means the last build is older than 45 minutes, "stale" older than two hours. A stale snapshot is also flagged on the Leaderboard, Copy trading, the Predict Overview, Bettors, Questions, Market makers and Vig & edge pages, and on slip pages.
+> open: Where the data comes from

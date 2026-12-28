@@ -1,0 +1,176 @@
+Copy trading on Meridian
+Nothing on this page places orders. Copying itself is done by the copy agent, a program you run on your own machine with a Meridian linked signer (a key that can trade and never withdraw); this site is its control room.
+How this is worked out
+Leaders are ranked the way the large exchanges rank their lead traders: by what they made first (all-time PnL and ROI), then by the risk they took (drawdown, liquidations, steady weeks), then by how much of it a follower would keep, entering a minute later at taker fees against today's order books with a position the size of the leader's median one but no more than $2,000. Copyable: a score of 60 or more, at least $500 made all-time and, where it can be measured, something left for a copier after its own costs. Every wallet with at least 3 closed positions is scored, and the numbers behind each score are one click away.
+Predict is copied by hand, one slip at a time: further down are open slips of bettors at least $500 in profit, the biggest winners first; each opens on Meridian Predict, where Add To Slip adds its picks to your slip.
+Set up the copy agent <#/copytrade/agent>simulate and paper-copy a leader firstLeader alertsPredict ideas
+Leaders by copyability
+4 of 4 traders · 4 scored · 1 copyable · snapshot 10m ago · 1 from an earlier build {1 account could not be rebuilt for this snapshot: its row is carried over from an earlier build (the oldest from Dec 24, 07:30, 5h ago) and marked "older" where listed}
+7D30DAll {The window of the PnL and ROI columns (the score reads all-time figures)}
+All tradersScoredCopyable
+How are these calculated? <#>
+Sort byCopyabilityCopier keepsAll-time PnLROIWin rateClosedMedian holdTypical sizeMax DD↓ {Reverse the order}
+# | Wallet | Copyability {0–100: results (all-time PnL and ROI) 55%, risk 25%, copy friction 20%; Copyable from 60 with $500+ made all-time and something left for a copier after its own costs; click a row for the breakdown} | Copier keeps {How much of the leader's average result per position a copier keeps after its own costs: the trading fees it pays beyond the leader's, slippage at the leader's median position size (at most $2K) and the price move in the minute after the leader's fills (their latest, up to 400), in and out. A price move in the copier's favour is not counted, so it is never more than 100%. Hover or hold a cell for the figures, click a row for the breakdown} | All-time PnL {PnL over all time, as Meridian's Trade Stats: realized PnL, settled funding and trading fees, plus unrealized PnL; mPerp position fees are not in it. Hover or hold a cell for the site's net figure} | ROI {PnL over all time (as Meridian's app) ÷ (equity at its start + deposits in it; all time: deposits)} | Win rate | Closed {Closed positions · last trade} | Median hold | Typical size {Median entry notional per position} | Markets {Most-traded markets by number of positions (closed and open); hover or hold a cell for each market's share} | Max DD {All-time drawdown on the site's net PnL (funding and mPerp position fees as charged), deposits and withdrawals left out} | Actions
+1 {1st place} | {Favorite} {Alert me when this account trades}0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | 62Copyable {results 50 · risk 87 · friction 65} | 36% of +1.11% a trade {Per closed position, on average over 11: the leader makes +1.11% after its fees and funding; a copier's costs take 0.71% (extra fees 0.1 bps, slippage 0.6 bps, a minute's delay 70.4 bps, in and out), leaving +0.40%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it} | +$988 {Site's net figure incl. unsettled funding and mPerp position fees: +$978.59 (ROI +6.0%)} | +6.1% | 64% | 11 1d ago | 1.3d | $3,965 | BTC · ETH +3 {Share of positions (closed and open): BTC-USD 36% · ETH-USD 29% · XAU-USD 21% · EUR-USD 7% · SPY-USD 7%} | 4.39% | Simulate <#/copytrade/sim?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {Replay this account as a copier}Account <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {Open the account page}
+2 | {Favorite} {Alert me when this account trades}0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {0x9797979797979797979797979797979797979797} {Copy} | 54Copy with care3 closed {Scored on 3 closed positions only: a small sample, where one lucky or unlucky trade moves the score a lot} {results 26 · risk 88 · friction 90} | 100% of +0.82% a trade {Per closed position, on average over 3: the leader makes +0.82% after its fees and funding; a copier's costs take 0.00% (extra fees 0.0 bps, slippage 0.4 bps, a minute's delay 0.0 bps, in and out), leaving +0.81%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it · only 3 positions, so one can move it} | +$39 {Site's net figure incl. unsettled funding and mPerp position fees: +$38.82 (ROI +2.6%)} | +2.6% | 67% | 3 1d ago | 14.0h | $1,820 | BTC · ETH {Share of positions (closed and open): BTC-USD 67% · ETH-USD 33%} | 1.83% | Simulate <#/copytrade/sim?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {Replay this account as a copier}Account <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {Open the account page}
+3 | {Favorite} {Alert me when this account trades}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy}older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} | 53Copy with care {results 37 · risk 100 · friction 39} | too fast to copy of +0.33% a trade {The price moves 0.39% against a copier in the minute after its fills, in and out: more than it makes a trade. Per closed position, on average over 14: the leader makes +0.33% after its fees and funding; a copier's costs take 0.79% (extra fees 0.0 bps, slippage 0.2 bps, a minute's delay 78.6 bps, in and out), leaving -0.46%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it} | +$156 {Site's net figure incl. unsettled funding and mPerp position fees: +$155.46 (ROI +5.2%)} | +5.2% | 79% | 14 12h ago | 1.1h | $3,080 | BTC · ETH {Share of positions (closed and open): BTC-USD 93% · ETH-USD 7%} | 0.58% | Simulate <#/copytrade/sim?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {Replay this account as a copier}Account <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {Open the account page}
+4 | {Favorite} {Alert me when this account trades}0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} {Copy} | 13Losing so far3 closed {Scored on 3 closed positions only: a small sample, where one lucky or unlucky trade moves the score a lot} {results 0 · risk 8 · friction 55} | no edge -5.86% a trade {The leader's closed positions lose 5.86% each on average after fees and funding (3 of them): nothing for a copier to keep} | -$3,810 {Site's net figure incl. unsettled funding and mPerp position fees: -$3,810.93 (ROI -69.3%)} | -69.3% | 0% | 3 2d ago | 3.8d | $3,750 | ETH · BTC +1 {Share of positions (closed and open): ETH-USD 50% · BTC-USD 25% · XAU-USD 25%} | 83.02% | Simulate <#/copytrade/sim?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {Replay this account as a copier}Account <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {Open the account page}
+Predict ideas from winning bettors
+0 open slips · 0 winning bettors · snapshot 10m ago
+Open slipsWinning bettors
+All {Every winning bettor}Beat their odds {Bettors that also won more of their bets than their odds implied (a good or strong record)}
+NewestTop PnL {The biggest winners' slips first}Ending soon
+No bettor meets the bar right now (at least 10 decided bets and $500 of profit).
+Winning bettors: at least 10 decided bets and at least $500 of profit (PnL over all their predictions, position-token trades included), the biggest first, as the large exchanges rank their lead traders by what they made. A chip marks the ones that have also won more of their bets than their locked odds implied, by a margin luck alone rarely gives one bettor: strong at 1 in 50 or rarer, good at 1 in 10 or rarer; hover or hold it for the numbers. For that record, predictions that share a question, directly or through a chain of other predictions that do (the same pick placed again, overlapping combos on one match or one round of fixtures), count as one bet, at its largest-stake prediction's own odds and with its own result; and wins count, not money: a long shot that hit counts as one win, however much it paid. These are thresholds for one bettor, not a test across all of them: 3 bettors have at least 10 decided bets, and if every bet had exactly the chance its odds priced, luck alone would on average give at most about 1 of them a record at 1 in 10 or rarer and at most about 1 a record at 1 in 50 or rarer. A tier ranks records; on its own it does not show skill. An idea is one of their predictions this page still offers to copy: undecided, with no leg past the end time Meridian lists, settled or closed on Polymarket. A slip on a game that has finished is left out, even while Meridian still takes bets on it. Copy to Meridian opens it there, press Add To Slip and choose your amount. Meridian's makers quote fresh odds and their margin applies to you too; across all bettors, decided bets have returned less than they staked (Vig & edge <#/predict/vig>). A record is no promise.
+Leader alerts
+not listening
+Following
+No leader followed yet: press the bell on a row, in a leader's breakdown, or on the simulator.
+Tell me when a leader
+[]opens []adds []reduces []closes []reverses []is liquidated
+Only orders of at least [0]USD notional (0 = everything; fills of one order are grouped)
+The leaders and these settings are in this browser only: save a copy <#/favorites?at=copy>.
+Deliver as
+A toast on this site, always. And:
+[]Browser notificationnot available here · use ntfy {This browser shows notifications only to an installed app or a service worker: the ntfy push below reaches the phone instead}
+Phone push via ntfy [ntfy topic (leave empty for none)]Generate {Fill in a long random topic nobody can guess; subscribe to the same name in the ntfy app} [https://ntfy.sh] {https://ntfy.sh, or a ntfy on this machine (http://localhost:…): the site may reach no other server}Send a test {Enter or generate a topic first}
+Install the ntfy app, subscribe to a topic name nobody would guess, and put it here; the tab posts each alert to it (the topic is the only secret, so treat it like one). Alerts flow while a tab of this site is open in this browser; one tab listens, the others just show the log. What changed while no tab was listening is told by the next one, within a day; a position opened and closed again in between is not. A tab left in the background may deliver up to a minute late, as browsers slow its timers.
+Recent
+newest first · kept in this browser
+When | Leader | Event | Market | Side | Size | Price | Actions
+Follow a leader to start
+Scores come from the published snapshot (rebuilt every 30 minutes): the same positions and PnL as the Leaderboard, plus each account's fills, one-minute oracle candles after them, and the order books at build time. Past performance is not a promise of future returns.
+> Copyability, ascending: 13Losing so far3 closed | 53Copy with care | 54Copy with care3 closed | 62Copyable
+> Copyability, descending: 62Copyable | 54Copy with care3 closed | 53Copy with care | 13Losing so far3 closed
+> Copier keeps, descending: 100%of +0.82% a trade | 36%of +1.11% a trade | too fast to copyof +0.33% a trade | no edge-5.86% a trade
+> Copier keeps, ascending: no edge-5.86% a trade | too fast to copyof +0.33% a trade | 36%of +1.11% a trade | 100%of +0.82% a trade
+> All-time PnL, descending: +$988 | +$156 | +$39 | -$3,810
+> All-time PnL, ascending: -$3,810 | +$39 | +$156 | +$988
+> ROI, descending: +6.1% | +5.2% | +2.6% | -69.3%
+> ROI, ascending: -69.3% | +2.6% | +5.2% | +6.1%
+> Win rate, descending: 79% | 67% | 64% | 0%
+> Win rate, ascending: 0% | 64% | 67% | 79%
+> Closed, descending: 1412h ago | 111d ago | 32d ago | 31d ago
+> Closed, ascending: 32d ago | 31d ago | 111d ago | 1412h ago
+> Median hold, descending: 3.8d | 1.3d | 14.0h | 1.1h
+> Median hold, ascending: 1.1h | 14.0h | 1.3d | 3.8d
+> Typical size, descending: $3,965 | $3,750 | $3,080 | $1,820
+> Typical size, ascending: $1,820 | $3,080 | $3,750 | $3,965
+> Max DD, descending: 83.02% | 4.39% | 1.83% | 0.58%
+> Max DD, ascending: 0.58% | 1.83% | 4.39% | 83.02%
+> Ending soon
+> Top PnL
+> Newest
+> Beat their odds
+> All
+> Winning bettors
+Bettor | PnL {Over all its predictions, position-token trades included: the list is ranked by it} | ROI | Record {Decided bets won (predictions linked by a shared question, directly or through others, count as one), against the number their locked odds implied} | By luck {How rarely a record this good comes about by luck alone, if every bet had exactly the chance its odds priced} | Wagered | Open slips {Its open predictions this page still offers to copy, on games that have not finished} | Last bet
+No bettor meets the bar yet
+> Open slips
+All {Every winning bettor}Beat their odds {Bettors that also won more of their bets than their odds implied (a good or strong record)}
+NewestTop PnL {The biggest winners' slips first}Ending soon
+No bettor meets the bar right now (at least 10 decided bets and $500 of profit).
+> Copyable
+1 of 4 traders · 4 scored · 1 copyable · snapshot 10m ago · 1 from an earlier build {1 account could not be rebuilt for this snapshot: its row is carried over from an earlier build (the oldest from Dec 24, 07:30, 5h ago) and marked "older" where listed}
+1 {1st place} | {Favorite} {Alert me when this account trades}0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | 62Copyable {results 50 · risk 87 · friction 65} | 36% of +1.11% a trade {Per closed position, on average over 11: the leader makes +1.11% after its fees and funding; a copier's costs take 0.71% (extra fees 0.1 bps, slippage 0.6 bps, a minute's delay 70.4 bps, in and out), leaving +0.40%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it} | +$988 {Site's net figure incl. unsettled funding and mPerp position fees: +$978.59 (ROI +6.0%)} | +6.1% | 64% | 11 1d ago | 1.3d | $3,965 | BTC · ETH +3 {Share of positions (closed and open): BTC-USD 36% · ETH-USD 29% · XAU-USD 21% · EUR-USD 7% · SPY-USD 7%} | 4.39% | Simulate <#/copytrade/sim?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {Replay this account as a copier}Account <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {Open the account page}
+> Scored
+4 of 4 traders · 4 scored · 1 copyable · snapshot 10m ago · 1 from an earlier build {1 account could not be rebuilt for this snapshot: its row is carried over from an earlier build (the oldest from Dec 24, 07:30, 5h ago) and marked "older" where listed}
+1 | {Favorite} {Alert me when this account trades}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy}older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} | 53Copy with care {results 37 · risk 100 · friction 39} | too fast to copy of +0.33% a trade {The price moves 0.39% against a copier in the minute after its fills, in and out: more than it makes a trade. Per closed position, on average over 14: the leader makes +0.33% after its fees and funding; a copier's costs take 0.79% (extra fees 0.0 bps, slippage 0.2 bps, a minute's delay 78.6 bps, in and out), leaving -0.46%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it} | +$156 {Site's net figure incl. unsettled funding and mPerp position fees: +$155.46 (ROI +5.2%)} | +5.2% | 79% | 14 12h ago | 1.1h | $3,080 | BTC · ETH {Share of positions (closed and open): BTC-USD 93% · ETH-USD 7%} | 0.58% | Simulate <#/copytrade/sim?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {Replay this account as a copier}Account <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {Open the account page}
+2 | {Favorite} {Alert me when this account trades}0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {0x9797979797979797979797979797979797979797} {Copy} | 54Copy with care3 closed {Scored on 3 closed positions only: a small sample, where one lucky or unlucky trade moves the score a lot} {results 26 · risk 88 · friction 90} | 100% of +0.82% a trade {Per closed position, on average over 3: the leader makes +0.82% after its fees and funding; a copier's costs take 0.00% (extra fees 0.0 bps, slippage 0.4 bps, a minute's delay 0.0 bps, in and out), leaving +0.81%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it · only 3 positions, so one can move it} | +$39 {Site's net figure incl. unsettled funding and mPerp position fees: +$38.82 (ROI +2.6%)} | +2.6% | 67% | 3 1d ago | 14.0h | $1,820 | BTC · ETH {Share of positions (closed and open): BTC-USD 67% · ETH-USD 33%} | 1.83% | Simulate <#/copytrade/sim?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {Replay this account as a copier}Account <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {Open the account page}
+3 {3rd place} | {Favorite} {Alert me when this account trades}0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | 62Copyable {results 50 · risk 87 · friction 65} | 36% of +1.11% a trade {Per closed position, on average over 11: the leader makes +1.11% after its fees and funding; a copier's costs take 0.71% (extra fees 0.1 bps, slippage 0.6 bps, a minute's delay 70.4 bps, in and out), leaving +0.40%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it} | +$988 {Site's net figure incl. unsettled funding and mPerp position fees: +$978.59 (ROI +6.0%)} | +6.1% | 64% | 11 1d ago | 1.3d | $3,965 | BTC · ETH +3 {Share of positions (closed and open): BTC-USD 36% · ETH-USD 29% · XAU-USD 21% · EUR-USD 7% · SPY-USD 7%} | 4.39% | Simulate <#/copytrade/sim?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {Replay this account as a copier}Account <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {Open the account page}
+4 | {Favorite} {Alert me when this account trades}0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} {Copy} | 13Losing so far3 closed {Scored on 3 closed positions only: a small sample, where one lucky or unlucky trade moves the score a lot} {results 0 · risk 8 · friction 55} | no edge -5.86% a trade {The leader's closed positions lose 5.86% each on average after fees and funding (3 of them): nothing for a copier to keep} | -$3,810 {Site's net figure incl. unsettled funding and mPerp position fees: -$3,810.93 (ROI -69.3%)} | -69.3% | 0% | 3 2d ago | 3.8d | $3,750 | ETH · BTC +1 {Share of positions (closed and open): ETH-USD 50% · BTC-USD 25% · XAU-USD 25%} | 83.02% | Simulate <#/copytrade/sim?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {Replay this account as a copier}Account <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {Open the account page}
+> All traders
+> 30D
+Sort byCopyabilityCopier keepsPnL 30DROI 30DWin rateClosedMedian holdTypical sizeMax DD↑ {Reverse the order}
+# | Wallet | Copyability {0–100: results (all-time PnL and ROI) 55%, risk 25%, copy friction 20%; Copyable from 60 with $500+ made all-time and something left for a copier after its own costs; click a row for the breakdown} | Copier keeps {How much of the leader's average result per position a copier keeps after its own costs: the trading fees it pays beyond the leader's, slippage at the leader's median position size (at most $2K) and the price move in the minute after the leader's fills (their latest, up to 400), in and out. A price move in the copier's favour is not counted, so it is never more than 100%. Hover or hold a cell for the figures, click a row for the breakdown} | PnL 30D {PnL over the last 30 days, as Meridian's Trade Stats: realized PnL, settled funding and trading fees, plus unrealized PnL; mPerp position fees are not in it. Hover or hold a cell for the site's net figure} | ROI 30D {PnL over the last 30 days (as Meridian's app) ÷ (equity at its start + deposits in it; all time: deposits)} | Win rate | Closed {Closed positions · last trade} | Median hold | Typical size {Median entry notional per position} | Markets {Most-traded markets by number of positions (closed and open); hover or hold a cell for each market's share} | Max DD {All-time drawdown on the site's net PnL (funding and mPerp position fees as charged), deposits and withdrawals left out} | Actions
+1 | {Favorite} {Alert me when this account trades}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy}older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} | 53Copy with care {results 37 · risk 100 · friction 39} | too fast to copy of +0.33% a trade {The price moves 0.39% against a copier in the minute after its fills, in and out: more than it makes a trade. Per closed position, on average over 14: the leader makes +0.33% after its fees and funding; a copier's costs take 0.79% (extra fees 0.0 bps, slippage 0.2 bps, a minute's delay 78.6 bps, in and out), leaving -0.46%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it} | +$134 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$133.76 (ROI +4.4%)} | +4.4% | 79% | 14 12h ago | 1.1h | $3,080 | BTC · ETH {Share of positions (closed and open): BTC-USD 93% · ETH-USD 7%} | 0.58% | Simulate <#/copytrade/sim?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {Replay this account as a copier}Account <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {Open the account page}
+2 | {Favorite} {Alert me when this account trades}0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {0x9797979797979797979797979797979797979797} {Copy} | 54Copy with care3 closed {Scored on 3 closed positions only: a small sample, where one lucky or unlucky trade moves the score a lot} {results 26 · risk 88 · friction 90} | 100% of +0.82% a trade {Per closed position, on average over 3: the leader makes +0.82% after its fees and funding; a copier's costs take 0.00% (extra fees 0.0 bps, slippage 0.4 bps, a minute's delay 0.0 bps, in and out), leaving +0.81%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it · only 3 positions, so one can move it} | -$10 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$38.82 (ROI +2.6%)} | -0.6% | 67% | 3 1d ago | 14.0h | $1,820 | BTC · ETH {Share of positions (closed and open): BTC-USD 67% · ETH-USD 33%} | 1.83% | Simulate <#/copytrade/sim?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {Replay this account as a copier}Account <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {Open the account page}
+3 {3rd place} | {Favorite} {Alert me when this account trades}0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | 62Copyable {results 50 · risk 87 · friction 65} | 36% of +1.11% a trade {Per closed position, on average over 11: the leader makes +1.11% after its fees and funding; a copier's costs take 0.71% (extra fees 0.1 bps, slippage 0.6 bps, a minute's delay 70.4 bps, in and out), leaving +0.40%. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it} | +$424 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: +$408.28 (ROI +2.4%)} | +2.5% | 64% | 11 1d ago | 1.3d | $3,965 | BTC · ETH +3 {Share of positions (closed and open): BTC-USD 36% · ETH-USD 29% · XAU-USD 21% · EUR-USD 7% · SPY-USD 7%} | 4.39% | Simulate <#/copytrade/sim?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {Replay this account as a copier}Account <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {Open the account page}
+4 | {Favorite} {Alert me when this account trades}0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} {Copy} | 13Losing so far3 closed {Scored on 3 closed positions only: a small sample, where one lucky or unlucky trade moves the score a lot} {results 0 · risk 8 · friction 55} | no edge -5.86% a trade {The leader's closed positions lose 5.86% each on average after fees and funding (3 of them): nothing for a copier to keep} | -$279 {Site's net figure incl. unsettled funding and mPerp position fees, over a rolling window: -$279.58 (ROI -14.2%)} | -14.2% | 0% | 3 2d ago | 3.8d | $3,750 | ETH · BTC +1 {Share of positions (closed and open): ETH-USD 50% · BTC-USD 25% · XAU-USD 25%} | 83.02% | Simulate <#/copytrade/sim?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {Replay this account as a copier}Account <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {Open the account page}
+> Copyability, descending: 62Copyable | 54Copy with care3 closed | 53Copy with care | 13Losing so far3 closed
+> Copyability, ascending: 13Losing so far3 closed | 53Copy with care | 54Copy with care3 closed | 62Copyable
+> Copier keeps, descending: 100%of +0.82% a trade | 36%of +1.11% a trade | too fast to copyof +0.33% a trade | no edge-5.86% a trade
+> Copier keeps, ascending: no edge-5.86% a trade | too fast to copyof +0.33% a trade | 36%of +1.11% a trade | 100%of +0.82% a trade
+> PnL 30D, descending: +$424 | +$134 | -$10 | -$279
+> PnL 30D, ascending: -$279 | -$10 | +$134 | +$424
+> ROI 30D, descending: +4.4% | +2.5% | -0.6% | -14.2%
+> ROI 30D, ascending: -14.2% | -0.6% | +2.5% | +4.4%
+> Win rate, descending: 79% | 67% | 64% | 0%
+> Win rate, ascending: 0% | 64% | 67% | 79%
+> Closed, descending: 1412h ago | 111d ago | 32d ago | 31d ago
+> Closed, ascending: 32d ago | 31d ago | 111d ago | 1412h ago
+> Median hold, descending: 3.8d | 1.3d | 14.0h | 1.1h
+> Median hold, ascending: 1.1h | 14.0h | 1.3d | 3.8d
+> Typical size, descending: $3,965 | $3,750 | $3,080 | $1,820
+> Typical size, ascending: $1,820 | $3,080 | $3,750 | $3,965
+> Max DD, descending: 83.02% | 4.39% | 1.83% | 0.58%
+> Max DD, ascending: 0.58% | 1.83% | 4.39% | 83.02%
+> open: How this is worked out
+> row: 10xb2b2…b2b2older53Copy with caretoo fas
+{Favorite}0xb2b2b2…b2b2b2 {Copy}
+53Copy with care {results 37 · risk 100 · friction 39}
+older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} {Alert me when this account trades}Simulate <#/copytrade/sim?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002>Account page <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002>Tax <#/tax?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002>
+{Close}
+Copyability 53. Before caps: 55% results (37) + 25% risk (100) + 20% copy friction (39) = 53. Copyable from 60 with at least $500 made all-time and something left for a copier after its own costs. Parts that cannot be measured are left out of their pillar, not counted as zero.
+Results
+37
+how much it made, and how efficiently
+Profit55%
+all-time PnL +$156 (as Meridian's app) ($10,000+ for full marks)
+Return on deposits10%
+ROI 5% (50%+ for full marks)
+Risk
+100
+how deep it fell, how often it was liquidated, how steady its weeks are
+Drawdown99%
+max drawdown 0.58% (on the site's net PnL)
+Liquidations100%
+never liquidated
+Consistency100%
+6 of 6 active weeks profitable (weeks start Monday 00:00 UTC)
+Concentration100%
+largest win is 13% of all wins
+Copy friction
+39
+how much of it survives being copied a minute later at this size
+Kept by a copier0%
+a copier's costs (78.8 bps a position) are more than the leader makes (32.5 bps)
+Hold times34%
+median hold 1.1h · 43% scalps
+Slippage for a copier100%
+0.1 bps to enter $2,000 at today's depth
+Depth for their big trades100%
+100% of a $4,101 order fills within 1%
+What is left for a copier
+the same moves one minute later, at taker fees, with a $2,000 position
+Per position, on entry notional | bps | What it means
+Leader, per position | +32.5 | each position's result after their trading fees (6.0 bps on average) and funding (0.1 bps paid on average), a plain mean over positions with the most extreme 5% on each side (at least one position) winsorized, so one jackpot or blow-up cannot carry it
+− Copier fees beyond theirs | 0.0 | a copier pays 3.0 bps taker fees in and out, 6.0 bps a position; the leader paid 6.0 bps. Position fees and funding stay in the leader's result: a copier holding the same position pays or receives them too
+− Slippage for a copier | -0.2 | 0.1 bps to fill $2,000 against today's books, in and out
+− A minute's delay | -78.6 | the price moved 39.3 bps against a copier in the minute after their fills, in and out · measured over their latest 17 fills (39.2 bps after five minutes)
+= Copier, per position | -46.3 | nothing survives: a copier's costs are more than the leader makes
+How they trade
+Hold times
+43% {6 positions held under 1h}57% {8 positions held 1h – 1d}
+scalps · intraday · swing · long · median 1.1h
+Typical size
+$3,080 median · $4,101 at the 90th percentile · 1.0× equity
+Markets
+BTC-USD 93%ETH-USD 7%
+share of positions, closed and open
+Positions
+14 closed · 1 open · 10 closed in 30d
+Per position
++32.5 bps after fees and funding · +60.0 bps median gross · t = 2.9
+Track record
+All-time PnL
++$156 · ROI +5.2% · as Meridian's app {Site's net figure incl. unsettled funding and mPerp position fees: +$155.46 (ROI +5.2%)}
+Win rate
+79% · largest win 13% of all wins
+Consistency
+6 of 6 active weeks profitable (weeks start Monday 00:00 UTC)
+Drawdown
+0.58% · on the site's net PnL
+Activity
+last trade 12h ago · 40 days on the exchange · 2.4 closed / week
+From the public Meridian API: this account's positions and fills, one-minute oracle candles after its most recent fills (up to 400), and the order books as they were when the snapshot was built. Past results are not a promise of future returns. Copyability puts what an account made first, then the risk it took and how much of its result a copier could have kept; it does not say whether there will be a result.

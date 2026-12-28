@@ -824,7 +824,7 @@
           own(Math.abs(pfee) > 0.005 ? 'trading fees and the mPerp position fees ' + (stats.posFeesCharged != null ? 'charged in the period (settled into the balance or still owed)' : 'settled into the balance in the period') : 'trading fees')),
         soon('Max drawdown') || withTitle(UI.stat('Max drawdown (' + rl + ')', U.fmtDd(stats.ddPct), stats.ddUsd ? U.fmtUsd(stats.ddUsd) : null), own('on its net PnL (' + netBasis + '), deposits and withdrawals left out')),
         soon('Sharpe') || withTitle(UI.stat('Sharpe (' + rl + ')', U.ratioFmt(stats.sharpe), range === '24h' ? 'too short for one' : 'annualized · ' + ({ '7d': '2-hourly', '30d': '8-hourly', all: 'daily' })[range] + ' returns'),
-          own('on its net PnL (' + netBasis + ')') + (stats.sharpe == null ? `. Worked out from at least 10 returns over ${AN.SHARPE_DAYS} days` : `. Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(stats.sharpe, range, sa.createdAt) ? '' : ': within chance'))));
+          own('on its net PnL (' + netBasis + ')') + (stats.sharpe == null ? ` Worked out from at least 10 returns over ${AN.SHARPE_DAYS} days` : ` Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(stats.sharpe, range, sa.createdAt) ? '' : ': within chance'))));
     }
 
     // (the Predict line after the account itself: its scripts and data held up the figures and the chart on a slow line)

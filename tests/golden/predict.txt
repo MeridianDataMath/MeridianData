@@ -1,0 +1,151 @@
+Overview <#/predict>Bettors <#/predict/bettors>Questions <#/predict/questions>Market makers <#/predict/makers>Vig & edge <#/predict/vig>
+snapshot 10m ago · all predictions since launch
+About
+Meridian Predict runs on Sapience <https://github.com/sapiencexyz/sapience> {Sapience's own app repository, a client for "the Sapience prediction market on the Robinhood (Meridian) deployment"}; questions mirror Polymarket markets (since 13 Oct also some Kalshi ones), USDe collateral, RFQ auctions against market makers (Meridian's docs <https://docs.meridian.xyz/trading/predictions>).
+Predictions
+42
+5 open · 37 decided
+Wagered
+$4,437
+bettor stakes
+Maker collateral
+$8,223
+put up against those stakes
+Bettors
+3
+1 market maker
+Bettor win rate
+40.54% {As Meridian's app counts them (Positions Won / Lost, Win Rate): a prediction counts once its verdict is in, claimed or not, unless its tokens were sold before. Site's figure, every decided prediction, sold or not: 15W / 22L, 40.54%}
+of decided predictions, as Meridian's app counts them
+Bettor net result
+-$430
+decided, claimed or not · secondary-market sales not counted · their own money: sponsors paid $255 of the stakes
+Combos
+26%
+of predictions are multi-leg
+Avg vig paid
++1.4 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+25 of 42 predictions · Oct 28 to Dec 23, 2026 · last 30 days +1.5 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+Wagered per day (UTC)
+[Wagered per day (UTC). From Oct 28, 2026 to Dec 24, 2026 (UTC days). Last $97.00, highest $198.00, lowest $0.00]
+Predictions per day (UTC)
+[Predictions per day (UTC). From Oct 28, 2026 to Dec 24, 2026 (UTC days). Last 1, highest 1, lowest 0]
+Live predictions
+as of the snapshot · checked every minute {live queries are not available from this domain (the Predict API does not accept browser requests from it), so this shows the published snapshot}Predict app <https://app.meridian.xyz/predict?ref=BJ9Y51H9XB1L>
+10:30:000xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}YESQuestion 33?+1 leg {YES · Question 33? NO · Question 34?}$97.00@ 41.7%2.40×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}open {Details}
+Dec 23 00:540xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}YESQuestion 31? {YES · Question 31?}$60.00@ 62.5%1.60×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}open {Details}
+Dec 21 15:180xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}YESQuestion 29? {YES · Question 29?}$23.00@ 80.0%1.25×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}open {Details}
+Dec 20 05:420xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}YESQuestion 27? {YES · Question 27?}$166@ 16.7%6.00×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}open {Details}
+Dec 18 20:060xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}YESQuestion 25?+1 leg {YES · Question 25? NO · Question 26?}$129@ 41.7%2.40×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}open {Details}
+Dec 17 10:300xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}YESQuestion 23? {YES · Question 23?}$92.00@ 62.5%1.60×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Dec 16 00:540xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}YESQuestion 21? {YES · Question 21?}$55.00@ 80.0%1.25×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}won {Details}
+Dec 14 15:180xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}YESQuestion 19? {YES · Question 19?}$198@ 16.7%6.00×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Dec 13 05:420xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}YESQuestion 17?+1 leg {YES · Question 17? NO · Question 18?}$161@ 41.7%2.40×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}won {Details}
+Dec 11 20:060xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}YESQuestion 15? {YES · Question 15?}$124@ 62.5%1.60×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Dec 10 10:300xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}YESQuestion 13? {YES · Question 13?}$87.00@ 80.0%1.25×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Dec 9 00:540xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}YESQuestion 11? {YES · Question 11?}$50.00@ 16.7%6.00×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}won {Details}
+Dec 7 15:180xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}YESQuestion 9?+1 leg {YES · Question 9? NO · Question 10?}$193@ 41.7%2.40×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Dec 6 05:420xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}YESQuestion 7? {YES · Question 7?}$156@ 62.5%1.60×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}won {Details}
+Dec 4 20:060xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}YESQuestion 5? {YES · Question 5?}$119@ 80.0%1.25×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Dec 3 10:300xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}YESQuestion 3? {YES · Question 3?}$82.00@ 16.7%6.00×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Dec 2 00:540xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}YESQuestion 1?+1 leg {YES · Question 1? NO · Question 2?}$45.00@ 41.7%2.40×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}won {Details}
+Nov 30 15:180xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}YESQuestion 49? {YES · Question 49?}$188@ 62.5%1.60×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Nov 29 05:420xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}YESQuestion 47? {YES · Question 47?}$151@ 80.0%1.25×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}won {Details}
+Nov 27 20:060xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}YESQuestion 45? {YES · Question 45?}$114@ 16.7%6.00×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Nov 26 10:300xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}YESQuestion 43?+1 leg {YES · Question 43? NO · Question 44?}$77.00@ 41.7%2.40×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Nov 25 00:540xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}YESQuestion 41? {YES · Question 41?}$40.00@ 62.5%1.60×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}won {Details}
+Nov 23 15:180xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}YESQuestion 39? {YES · Question 39?}$183@ 80.0%1.25×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Nov 22 05:420xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}YESQuestion 37? {YES · Question 37?}$146@ 16.7%6.00×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}won {Details}
+Nov 20 20:060xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}YESQuestion 35?+1 leg {YES · Question 35? NO · Question 36?}$109@ 41.7%2.40×vs 0xe5e…5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {Market maker 0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5}lost {Details}
+Big wins
+net PnL over $500 · 1 since launch {Net PnL = payout − own stake (no secondary-market trades in this snapshot). A win counts from its verdict, claimed or not.}
+Recent {Latest verdict first (claimed or not); a cash-out from its last sale when it sold everything or the picks are still open}PnL {Largest profit first: payout − own stake}Multiplier {Highest return on the stake first: payout ÷ stake (a bettor who traded its tokens: what came back ÷ what it staked)}
+Nov 22 14:42 {Decided Nov 22, 2026 14:42 Settled on-chain Nov 22, 2026 19:42, payout claimed Placed Nov 22, 2026 05:42}0xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}Question 37? {YES · Question 37?}$146 {Stake}6.00× {Multiplier: payout ÷ stake (the payout, $876, is in the dialog)}+$730 {PnL: payout − stake} {Details}
+By category
+Category {Mixed: a combo with legs in more than one category} | Predictions | Wagered | Bettor win rate {Won ÷ (won + lost) over the decided predictions in this row, claimed or not, each at its verdict. Meridian's app has no such breakdown; its Win Rate, which leaves out predictions whose tokens were sold before the verdict, is the one the win-rate tiles and the wallets' rows show} | Bettor PnL {Payout − own stake on decided predictions (claimed or not), as if every position was held to the verdict} | Avg vig {Average of locked odds − the source market's price at bet time, over this category's predictions that have that price. Combos with legs on the same match or asset are left out: for those, the product of the legs' prices is not a fair price.}
+Sports | 14 | $1,539 | 33% | -$219 | +1.8 pp {Average of 8 of 14 predictions}
+Politics | 14 | $1,517 | 42% | -$655 | +1.1 pp {Average of 8 of 14 predictions}
+Crypto | 14 | $1,381 | 46% | +$444 | +1.3 pp {Average of 9 of 14 predictions}
+Singles vs combos
+Legs | Predictions | Wagered | Avg odds | Median multiplier {Median of payout ÷ stake across these predictions, open and settled (the payout is stake + maker collateral)} | Win rate {Won ÷ (won + lost) over the decided predictions in this row, claimed or not, each at its verdict. Meridian's app has no such breakdown; its Win Rate, which leaves out predictions whose tokens were sold before the verdict, is the one the win-rate tiles and the wallets' rows show} | Bettor PnL {Payout − own stake on decided predictions (claimed or not), as if every position was held to the verdict}
+Single | 31 | $3,230 | 53.4% | 1.60× | 39% | -$412
+2-leg | 11 | $1,207 | 41.7% | 2.40× | 44% | -$17.70
+Market makers
+who takes the other side of the auctions · click a row for the makerall makers <#/predict/makers>
+Market maker | Taken | Share of predictions {Predictions taken ÷ all predictions, by count (not by stake or collateral)} | Collateral committed {Sum of collateral put up against bettors} | Open collateral {Maker collateral in predictions not decided yet, as Meridian's own account stats count it (deployed collateral). It includes predictions whose bettor-side tokens the maker has since bought back: holding both sides, or having merged them for the collateral, it gets stake + collateral whatever the result, so that part is not at risk.} | Maker PnL {Decided predictions, claimed or not: + the bettor's stake on wins, − own collateral on losses} | Maker win rate {Won ÷ (won + lost) as Meridian's app counts them (its Win Rate): each prediction once its verdict is in, claimed or not, unless its tokens were sold before. A figure's tooltip has the site's own count, every decided prediction, sold or not, from the maker's side} | Avg vig quoted {Locked odds minus the source market's price at the moment of the bet (quoted, not what the maker realized), averaged over the singles and the combos with every leg on a different match that this maker took. Combos with legs on the same match or asset are left out: those legs are correlated, so the product of their prices is not a fair price (see Vig & edge). Grey: fewer than half of its predictions are in it; a figure's tooltip has the count} | Last taken {When this maker last took the other side of a prediction}
+0xe5e5e5…e5e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} | 42 | 100.0% | $8,223 | $1,188 | +$685 | 59.46% {As Meridian's app counts them (Positions Won / Lost, Win Rate): a prediction counts once its verdict is in, claimed or not, unless its tokens were sold before. Site's figure, every decided prediction, sold or not: 22W / 15L, 59.46%} | +1.4 pp {Average of 25 of 42 predictions, the last of them placed on Dec 23, 2026: those with the source market's price at bet time for every leg, combos with legs on the same match or asset left out} | 2h ago
+Secondary market
+positions sold before resolution
+Odds = stake ÷ (stake + maker collateral). Vig = those odds minus the source market's price for the same picks at the moment of the bet (Polymarket's order-book midpoint, or Kalshi's for a question mirrored from there; a combo multiplies its legs' prices); positive means the bettor paid more than that price. Predictions, stakes and the per-day charts count at placement; PnL and the category and singles-vs-combos win rates count a prediction at its verdict, claimed or not (5 are not claimed yet by Meridian's own mark: the balances to claim were not read for this snapshot, so some may be claimed already; 3 of them maker wins): claiming only moves the cash. The Bettor win rate and the makers' win rates are Meridian's app's Win Rate, which leaves out a prediction whose tokens were sold before its verdict; their tooltips have the count with those.
+> Multiplier
+> PnL
+> Recent
+> open: About
+> open: Secondary marketpositions sold before re
+Time | Prediction | Seller | Buyer | Face value {Position tokens pay 1 USDe each if the prediction wins} | Paid | Price / token {Paid ÷ face value: the price of a token that pays 1 USDe if its side wins, i.e. the win chance implied by the trade price} | Outcome {How the traded picks were settled on Meridian: won = each token is worth 1 USDe, lost = nothing, void = its share of the stakes back; open = not settled yet. It shows what the seller gave up, not what the buyer collected: a market maker that buys back the bettor's side usually burns those tokens at once with its own opposite-side tokens and takes its collateral back before the verdict} | Transaction
+No secondary-market trades
+0 trades in total
+> row: 10:30:000xf6f6…f6f6YESQuestion 33?+1 leg
+2-leg combo
+{Close}
+openPays $232.80 on a $97.00 stake if every leg winsCopy slip to Meridian <https://app.meridian.xyz/predict/p/0x0000000000000000000000000000000000000000000000000000000000000042?ref=BJ9Y51H9XB1L> {Opens this slip on Meridian Predict: press Add To Slip there, choose your amount and place it}Open bettor's account <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {Every prediction of this bettor, its PnL and open positions}Share {A link that shows this slip's card in Discord, X, Telegram…, and the card as an image}Slip page <#/predict/p/0x0000000000000000000000000000000000000000000000000000000000000042> {This prediction on its own slip page}
+Stake
+$97.00
+Payout
+$232.80
+if it wins
+Odds
+41.7%
+2.40× the stake
+To win
++$135.80
+the maker's collateral
+Vig
++25.7 pp
+odds vs the source market at bet time
+Bettor
+0xf6f6f6…f6f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6} {Copy}
+Market maker
+0xe5e5e5…e5e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} {Copy}
+Placed
+Dec 24 10:30:00 · 2h ago
+Category
+Politics
+Pick | Leg | Category | Source at bet {The source market's probability (Polymarket's, or Kalshi's for a question mirrored from there) for this pick when the bet was placed} | Result {Meridian's result once it has settled the question, before that the source market's}
+YES | Question 33? listed end Jan 23, 2027 12:30 | Politics | 39.7% | open {Ends in 29d 23h} {Resolution details}
+NO | Question 34? listed end Jan 23, 2027 12:30 | Politics | 40.3% | open {Ends in 29d 23h} {Resolution details}
+Odds = stake ÷ payout, and the payout is the stake plus the market maker's collateral. A combo pays only if every leg resolves in the bettor's favour; a leg that resolves 50/50 counts as a loss on Meridian.
+> row: Nov 22 14:420xa1a1…a1a1Question 37?$1466
+Question 37?
+{Close}
+won$876.00 paid on a $146.00 stakeOpen bettor's account <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {Every prediction of this bettor, its PnL and open positions}Share {A link that shows this slip's card in Discord, X, Telegram…, and the card as an image}Slip page <#/predict/p/0x0000000000000000000000000000000000000000000000000000000000000019> {This prediction on its own slip page}
+Stake
+$146.00
+Payout
+$876.00
+to the bettor
+Odds
+16.7%
+6.00× the stake
+Bettor PnL
++$730.00
+payout − stake
+Vig
++1.0 pp
+odds vs the source market at bet time
+Bettor
+0xa1a1a1…a1a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy}
+Market maker
+0xe5e5e5…e5e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} {Copy}
+Placed
+Nov 22 05:42:00 · 32d ago
+Settled
+Nov 22, 2026 14:42 {When the slip settled on Meridian, claimed or not: a win when its last leg settled, a loss when the first leg settled against the bettor (each leg at Meridian's own settlement time where known, else its Polymarket resolution or listed end)}
+Paid out
+claimed Nov 22, 2026 19:42
+Category
+Crypto
+Pick | Question | Category | Source at bet {The source market's probability (Polymarket's, or Kalshi's for a question mirrored from there) for this pick when the bet was placed} | Result {Meridian's result once it has settled the question, before that the source market's}
+YES | Question 37? settled on Meridian Nov 22, 2026 14:42 | Crypto | 15.7% | won {resolved YES on Meridian} {Resolution details}
+Odds = stake ÷ payout, and the payout is the stake plus the market maker's collateral. A combo pays only if every leg resolves in the bettor's favour; a leg that resolves 50/50 counts as a loss on Meridian.
+> row: 0xe5e5e5…e5e5e542100.0%$8,223$1,188+$685 goes to /predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5
