@@ -15,6 +15,12 @@ async function withFetch(steps, fn) {
   try { return await fn(calls, waits); } finally { globalThis.fetch = f0; U.sleep = s0; A.TIMEOUT_MS = t0; }
 }
 
+test('a wallet\'s subaccounts: the one named "primary" first, as Meridian\'s app opens it; the others as the API has them', async () => {
+  const hex = (t) => '0x' + Buffer.from(t).toString('hex').padEnd(64, '0'), sub = (id, name) => ({ id, name: hex(name), account: '0x' + '1'.repeat(40), createdAt: 1 }), was = globalThis.fetch; let rows;
+  globalThis.fetch = async () => new Response(JSON.stringify({ data: rows, hasNext: false })); const ids = async (list) => { rows = list; A.clearCache(''); return (await A.subaccountsOf('0x' + '1'.repeat(40))).map((s) => s.id).join(); };
+  try { assert.equal(await ids([sub('c', 'exp3'), sub('b', 'second'), sub('a', 'primary')]), 'a,c,b'); assert.equal(await ids([sub('a', 'primary'), sub('b', 'x')]), 'a,b'); assert.equal(await ids([sub('c', 'exp3'), sub('b', 'Primary')]), 'c,b', 'none of that name'); assert.equal(await ids([]), ''); } finally { globalThis.fetch = was; A.clearCache(''); }
+});
+
 test('a 5xx or no answer is tried again; the third failure is the answer', async () => {
   await withFetch([answer(503), answer(200, { x: 1 })], async (calls) => { assert.deepEqual(await A.get('https://api.test/a'), { x: 1 }); assert.equal(calls.length, 2); });
   await withFetch([() => { throw new TypeError('fetch failed'); }, answer(200, { y: 2 })], async (calls) => { assert.deepEqual(await A.get('https://api.test/b'), { y: 2 }); assert.equal(calls.length, 2); });

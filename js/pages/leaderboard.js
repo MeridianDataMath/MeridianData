@@ -6,7 +6,7 @@
   const KEY = 'md.lb.v4';
   U.storage.del('md.lb.v3');
   const INTERVALS = [{ v: '24h', label: '24h' }, { v: '7d', label: '7d' }, { v: '30d', label: '30d' }, { v: 'all', label: 'All' }];
-  const STYLES = ['Scalper', 'Intraday', 'Swing', 'Long-term'];
+  const STYLES = AN.STYLES.map(([name]) => name);
   const PAGE = 25;
   let building = null;
 

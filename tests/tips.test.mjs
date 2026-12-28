@@ -141,7 +141,7 @@ test('the definitions list the labels and the column headers of the page, each o
   assert.deepEqual(MD.tips.onPage(main), [{ head: '', items: [['7D · All', 'The window of the PnL'], ['Average, Median', 'locked odds minus the price'], ['Open', 'tokens still held']] }]);
   assert.match(fs.readFileSync(path.join(root, 'css/app.css'), 'utf8'), /\.kv:has\(> \.def\) \{ grid-template-columns: fit-content\(\d+px\) minmax\(0, 1fr\); \}/, 'a label made of several leaves the text its room');
   put(UI.stat(h('span', { title: 'summed over markets' }, '24h volume'), '$5'), card('Positions', ['Size', 'at the oracle price'], ['Side', null]), card('Orders', ['Price', 'the limit']));
-  MD.router = { pages: {} }; load(['js/app.js']); MD.openDefinitions(); const dlg = document.querySelector('.modal'), text = dlg.textContent;
+  MD.router = { pages: {} }; load(['js/api.js', 'js/analytics.js', 'js/app.js']); MD.openDefinitions(); const dlg = document.querySelector('.modal'), text = dlg.textContent;
   assert.match(text, /On this page.*24h volume.*summed over markets.*Positions.*Orders.*Price.*the limit.*On the whole site.*PnL \(interval\)/s); assert.equal(text.split('at the oracle price').length - 1 - MD.DEFINITIONS.filter(([, t]) => t.includes('at the oracle price')).length, 1);
   UI.closeModals(); put('nothing explained here'); MD.openDefinitions(); assert.doesNotMatch(document.querySelector('.modal').textContent, /On this page/); UI.closeModals();
 });

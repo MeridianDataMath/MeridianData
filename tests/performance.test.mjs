@@ -105,6 +105,14 @@ test('where the exchange gives none, the row says so and has the same by the sam
   assert.match(AN.rowNote({ basis: 'app' }), /^From an older build/); assert.match(AN.rowNote({}), /^From an older build/); assert.equal(AN.rowNote(null), null); assert.equal(AN.pnlTitle({ basis: 'net', owed: 0 }), null);
 });
 
+test('without the exchange\'s figures no interval\'s drawdown is smaller than that of a shorter one inside it', async () => {
+  // down by a third five hours ago (07:00 UTC) and back up: seen by the hour, at no 2-hour, 8-hour or daily end
+  const was = { ...A }, end = Math.floor(NOW / H) * H, eq = (t) => (t === end - 5 * H ? 670 : 1000), born = end - 60 * D;
+  Object.assign(A, { performance: async () => null, performanceHistory: async (sid, o) => { const ms = A.RES[o.resolution].ms, rows = []; for (let t = Math.floor(Math.max(o.start, born) / ms) * ms; t <= end; t += ms) rows.push({ t, equity: eq(Math.min(t + ms, end)), deposit: t <= born ? 1000 : 0, withdrawal: 0, pnl: eq(Math.min(t + ms, end)) - (t <= born ? 1000 : eq(t)) }); return rows; },
+    balances: async () => [{ tokenId: 'usd', tokenName: 'USD', amount: '1000', available: '1000', totalUsed: '0' }], openPositions: async () => [], positions: async () => [], totalVolume: async () => 0, history: async () => [] });
+  try { const r = await on(() => [404, null], NOW, () => AN.buildLeaderboardRow({ id: 's', account: '0x1', createdAt: born }, { byId: {}, tokenById: {}, active: [] }, {}, {})), dd = ['24h', '7d', '30d', 'all'].map((iv) => r.stats[iv].ddPct); assert.equal(r.basis, 'own'); dd.forEach((x) => near(assert, x, 33, 1e-6, dd.join())); } finally { Object.assign(A, was); }
+});
+
 test('the build counts every account again from the ledger and the positions: the same here, and a figure of the exchange\'s that is off is counted', async () => {
   const rows = await board(exchange(), { control: true }); assert.deepEqual(AN.controlOf(rows), { n: 4, pnl: { of: 4, off: 0, max: 0 }, closed: { of: 4, off: 0, max: 0 }, won: { of: 4, off: 0, max: 0 } });
   const wrong = await board(exchange((u) => { if (last(u) !== 'performance' || !u.search.includes(accounts[1].id)) return null; const b = JSON.parse(JSON.stringify(world(u.href))), all = b.periods.find((p) => p.period === 'all'); all.pnlUsd = String(+all.pnlUsd + 500); all.closedPositions += 2; return [200, b]; }), { control: true }), c = AN.controlOf(wrong);

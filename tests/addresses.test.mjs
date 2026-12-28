@@ -149,6 +149,10 @@ test('a phone\'s Share takes the address shown, not the file\'s; one wallet\'s o
   for (const u of [s.U.accountUrl(A1), '#/account?address=&sub=x', '#/tax?address=' + A1, '#/predict/bettor?address=' + A1, '#/predict/p/' + ID]) { s.R.go(u); await s.seen(); assert.equal(canon(), undefined); assert.ok(!index(), u); }
   s.R.go('#/predict/questions?q=' + ID); await s.seen(); assert.ok(index()); s.R.go('#/leaderboard'); await s.seen(); assert.equal(canon(), SITE + '/leaderboard');
   const own = open('/account?address=' + A1); await own.start(); assert.equal(own.meta('link[rel="canonical"]'), null); assert.ok(own.meta('meta[name="robots"]'));
+  // a page that names its card's address: Share sends that one while the card shows the same, and the next page does not inherit it
+  const card = SITE + '/a/' + A1, link = () => (own.meta('link[rel="canonical"]') || {}).href; own.R.shareAs(own.R.ctx, (r) => (r.params.address === A1 && !r.params.tab ? card : null)); assert.equal(link(), card); assert.ok(own.meta('meta[name="robots"]'), 'still no page for a search index');
+  own.R.setParams({ tab: 'live' }, { silent: true }); assert.equal(link(), undefined, 'the tab would be lost'); own.R.setParams({ tab: null }, { silent: true }); assert.equal(link(), card);
+  const left = own.R.ctx; own.R.go('#/predict/bettor?address=' + A1); await own.seen(); assert.equal(link(), undefined, 'the next page has not said'); own.R.shareAs(left, () => card); assert.equal(link(), undefined, 'a page left while it loaded says nothing any more');
   // parameters that only count a link's readers make no other address; the page's own beside them do
   for (const [q, same] of [['utm_source=x&utm_medium=social', true], ['fbclid=Iw&gclid=1&msclkid=2', true], ['utm_source=x&interval=7d', false], ['ref=x', false], ['id=1', false]]) { const t = open('/leaderboard?' + q); await t.start(); assert.equal(!!t.meta('link[rel="canonical"]'), same, q); }
 });

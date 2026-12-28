@@ -171,13 +171,18 @@
   // Each page's file names its own address, without parameters, for search engines (link rel="canonical"). A phone's Share
   // takes that one instead of the address bar's (Chrome on Android, Safari), and would lose the account or the filter: the
   // link leaves the page while another address is shown. Parameters that only count a link's readers (?utm_source=…, fbclid)
-  // make no other address: there it stays. One wallet's or slip's page is no page for a search index.
-  const canon = U.paged ? document.querySelector('link[rel="canonical"]') : null, noindex = canon && U.h('meta', { name: 'robots', content: 'noindex' });
+  // make no other address: there it stays. One wallet's or slip's page is no page for a search index; its preview card is at an
+  // address of its own (/a/0x…), so where that one shows the same the page names it (R.shareAs), and Share sends the card.
+  const canon = U.paged ? document.querySelector('link[rel="canonical"]') : null, noindex = canon && U.h('meta', { name: 'robots', content: 'noindex' }), HOME = canon && canon.href;
+  let share = null;
   const headOf = (r) => {
     if (!canon) return;
-    if (new URL(canon.href).pathname === location.pathname && Object.keys(r.params).every((k) => /^(utm_\w+|\w*clk?id)$/i.test(k))) document.head.appendChild(canon); else canon.remove();
+    const card = share && share(r); canon.href = card || HOME;
+    if (card || new URL(HOME).pathname === location.pathname && Object.keys(r.params).every((k) => /^(utm_\w+|\w*clk?id)$/i.test(k))) document.head.appendChild(canon); else canon.remove();
     if (r.params.address || r.params.sub || /\/0x/i.test(r.path)) document.head.appendChild(noindex); else noindex.remove();
   };
+  /** fn(route) → the address of the card that shows what this page shows at that route, or null (ctx: the page's own) */
+  R.shareAs = (ctx, fn) => { if (ctx === R.ctx) { share = fn; headOf(R.parse()); } };
   // the address the host has no page for (404.html says so in its head), also one like /leaderboard/x; the two pages that
   // take an id in their address say themselves what is wrong with it (a slip's link cut short in a chat: with a form for it)
   let nowhere = null;
@@ -206,9 +211,9 @@
     const was = hs && hs.state && typeof hs.state.i === 'number' ? hs.state.i : null;
     const fromHistory = was != null && was !== curEntry;
     if (was == null) { try { if (hs) hs.replaceState(Object.assign({}, hs.state, { i: ++entrySeq }), ''); } catch (_) {} curEntry = entrySeq; } else curEntry = was;
-    headOf(route);
-    // same page + same params → nothing
-    if (prev && prev.path === route.path && JSON.stringify(prev.params) === JSON.stringify(route.params)) return;
+    // same page + same params → nothing (another one: the card of the page left is not its card)
+    const same = prev && prev.path === route.path && JSON.stringify(prev.params) === JSON.stringify(route.params);
+    if (!same) share = null; headOf(route); if (same) return;
     // a dialog belongs to the page it was opened on (Back, Forward, a link or a notification leave it behind otherwise)
     if (window.MD.ui && window.MD.ui.closeModals) window.MD.ui.closeModals();
     if (prev && curHash) { scrollPos.set(curHash, R.root.scrollTop); const a = document.activeElement; focusPos.set(curHash, a && a !== document.body && R.root.contains(a) && a.dataset && a.dataset.focusKey ? a.dataset.focusKey : null); }

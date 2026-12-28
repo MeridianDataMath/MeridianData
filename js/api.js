@@ -254,7 +254,11 @@
 
   // ---------- Accounts ----------
   A.allSubaccounts = (o) => A.page(A.BASE, '/v1/subaccount/all', {}, { ttl: (o && o.ttl) || 60000, maxPages: 100, signal: o && o.signal });
-  A.subaccountsOf = (address, o) => A.page(A.BASE, '/v1/subaccount', { sender: String(address).toLowerCase() }, { ttl: 60000, signal: o && o.signal });
+  /** A wallet's subaccounts, the one named "primary" first, as Meridian's app opens it; the others newest first, as the API has
+   *  them (every page opened the newest: an almost empty one in 5 of 9 wallets with several). */
+  A.subaccountsOf = (address, o) => A.page(A.BASE, '/v1/subaccount', { sender: String(address).toLowerCase() }, { ttl: 60000, signal: o && o.signal }).then((rows) => {
+    const i = rows.findIndex((s) => U.subName(s) === 'primary'); return i > 0 ? Object.assign([rows[i], ...rows.slice(0, i), ...rows.slice(i + 1)], { truncated: rows.truncated }) : rows;
+  });
   A.subaccount = (id, o) => A.get(A.BASE + '/v1/subaccount/' + encodeURIComponent(id), { ttl: 60000, signal: o && o.signal, want: (b) => !!b.account });
   A.balances = (sid, o) => A.page(A.BASE, '/v1/subaccount/balance', { subaccountId: sid }, { ttl: (o && o.ttl) || 0, signal: o && o.signal });
   A.openPositions = (sid, o) => A.page(A.BASE, '/v1/position', { subaccountId: sid, open: true }, { ttl: (o && o.ttl) || 0, signal: o && o.signal }).then((rows) => rows.filter((p) => U.num(p.size) !== 0));

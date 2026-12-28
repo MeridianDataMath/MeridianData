@@ -999,6 +999,7 @@
     // did not add a code of their own, carries the site's code rather than the sharer's
     const refKey = 'md.slipRef.' + String(id).toLowerCase();
     let ref = U.refCode(route.params.r);
+    MD.router.shareAs(ctx, (r) => (r.path === route.path && !Object.keys(r.params).length && P.isPredictionId(id) ? MD.api.shareUrl('s', id) : null));
     if (route.params.r != null) { if (ref) { try { sessionStorage.setItem(refKey, ref); } catch (_) {} } MD.router.setParams({ r: null }, { silent: true }); }
     else { try { ref = U.refCode(sessionStorage.getItem(refKey)); } catch (_) { ref = null; } }
     if (!P.isPredictionId(id)) { U.replace(body, h('div.card', h('div.error', 'That is not a prediction id. A slip link ends in 0x and 64 hex digits, as in app.meridian.xyz/predict/p/0x…')), slipForm()); return; }
@@ -1767,6 +1768,7 @@
   // =====================================================================
   async function mountBettorPage(body, route, ctx) {
     const addr = String(route.params.address || '').toLowerCase();
+    MD.router.shareAs(ctx, (r) => (r.path === route.path && U.isAddress(addr) && Object.entries(r.params).every(([k, v]) => k === 'address' && v.toLowerCase() === addr) ? MD.api.shareUrl('p', addr) : null));
     // a Predict wallet is a smart account; the perps account belongs to its owner (js/predict/wallets.js)
     // (most wallets' owners have no perps account: the account page says so and links back)
     const perpsBtn = h('a.btn.sm.ghost', { href: U.accountUrl(addr), title: 'Account page of this address (its perps account, if it has one)' }, U.icon('account'), 'Perps');

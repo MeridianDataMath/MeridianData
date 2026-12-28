@@ -53,7 +53,7 @@ wording).
 * **Sharpe** = the site's own: mean ÷ stdev of the returns of the history's buckets (each bucket's PnL
   on the equity it started with plus that bucket's deposits, so topping up or withdrawing and paying in
   again changes nothing), annualized; shown only with at least 10 returns, at
-  least 3 of them non-zero, that cover 5 days or more (`AN.SHARPE_DAYS`), so never for 24h. Its standard
+  least 3 of them non-zero, that cover 5 days or more (`AN.SHARPE`), so never for 24h. Its standard
   error is about √(365 ÷ days covered) (`AN.sharpeError`: 7 for a week, 3.5 for a month), and the
   leaderboard colours it only when it lies two of them from zero.
 * **On Predict** the won / lost records and win rates are the app's (the exchange's own counts, `P.appRecord` /

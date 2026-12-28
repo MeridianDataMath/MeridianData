@@ -167,6 +167,18 @@ test('TP / SL as Meridian\'s app: the whole-position stops nearest the price, pa
   assert.equal(none.appTp, null); assert.equal(none.appSl, null); assert.equal(none.partialTpSl, 0);
 });
 
+test('what is at risk at the stops: each part of a position once, at the first stop the price reaches, and what has none is named', () => {
+  const pos = (long, o) => ({ long, abs: 10, mark: 100, entry: 90, liqPrice: long ? 50 : 150, sl: [], tp: [], ...o }), stop = (price, qty = null, kind = 'stop') => ({ price, qty, kind }), at = (...rows) => { const { open, ...x } = AN.riskAtStops(rows); return { ...x, open: open.map((e) => e.qty) }; };
+  assert.deepEqual(at(), { change: 0, covered: 0, bare: 0, open: [] });
+  assert.deepEqual(at(pos(true, { sl: [stop(80)] })), { change: -200, covered: 1000, bare: 0, open: [] }, 'a long, whole'); assert.deepEqual(at(pos(false, { sl: [stop(130)] })), { change: -300, covered: 1000, bare: 0, open: [] }, 'a short, whole');
+  // two partial ones, listed the far one first: 4 at 95, 6 of the 8 at 85, nothing left for the third
+  assert.equal(at(pos(true, { sl: [stop(85, 8), stop(95, 4), stop(70, 10)] })).change, -4 * 5 - 6 * 15); assert.deepEqual(at(pos(true, { sl: [stop(85, 3), stop(95, 4)] })), { change: -20 - 45, covered: 700, bare: 300, open: [3] }, 'a part without one');
+  assert.equal(at(pos(true, { entry: 60, sl: [stop(95)] })).change, -50, 'a stop that keeps a gain still gives some of it back');
+  assert.deepEqual(at(pos(true, { sl: [stop(50)] }), pos(false, { sl: [stop(160, 5), stop(110, 5)] })), { change: -50, covered: 500, bare: 1500, open: [10, 5] }, 'one at or behind the liquidation never fires');
+  assert.deepEqual(at(pos(true, { liqPrice: 0, sl: [stop(1)] })), { change: -990, covered: 1000, bare: 0, open: [] }, 'never liquidated'); assert.deepEqual(at(pos(true, { liqPrice: null, sl: [stop(80, 5)] })).open, [5]);
+  assert.deepEqual(at(pos(true, { sl: [stop(80, null, 'limit')], tp: [stop(120)] })), { change: 0, covered: 0, bare: 1000, open: [10] }, 'a limit order and a take profit stop no loss');
+});
+
 test('Closed P&L as Meridian\'s app: realized less funding settled and trading fees, position fees left out', () => {
   // 0x66af656e…'s XAU position closed 2026-10-03: the app shows −$1.09, the site's net −$2.82
   const c = AN.closedPnl({ realizedPnl: '-0.92', feesAccruedUsd: '0.165862', fundingAccruedUsd: '0', positionFeeAccruedUsd: '1.729488', totalIncreaseNotional: '417.41' });

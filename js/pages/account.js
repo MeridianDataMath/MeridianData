@@ -291,6 +291,9 @@
       let slotted = null;   // (moved only when its place changes: a phone's keyboard resizes the window, and a part moved loses the focus)
       const placeHead = () => { if (slotted === narrow.matches) return; slotted = narrow.matches; if (slotted) { headSlot.appendChild(head); MD.setTopbar('Account'); } else { MD.setTopbar(head, 'Account ' + U.shortAddr(addr, 4)); } };
       placeHead(); narrow.addEventListener('change', placeHead); window.addEventListener('resize', placeHead); ctx.onCleanup(() => { narrow.removeEventListener('change', placeHead); window.removeEventListener('resize', placeHead); });
+      // (its card is the all-time PnL of the wallet: another subaccount, tab or range is lost there)
+      const plain = { address: addr, sub: subs[0].id, tab: 'overview', range: 'all', metric: 'pnl' };
+      MD.router.shareAs(ctx, (r) => (r.name === 'account' && Object.entries(r.params).every(([k, v]) => v.toLowerCase() === plain[k]) ? A.shareUrl('a', addr) : null));
 
       // ---- tabs ----
       let tab = TABS.some((t) => t[0] === route.params.tab) ? route.params.tab : 'overview';
@@ -403,7 +406,10 @@
       const a = base.acct;
       // on a phone these stand first and the others fold behind a line (css .state-card .lo): twelve rows of balances, all of
       // them 0 in most accounts, stood before the chart and the result
-      const first = new Set(a.positions.length ? ['Available', 'Margin ratio', 'Open positions'] : ['Available', 'Open positions']);
+      const first = new Set(a.positions.length ? ['Available', 'Margin ratio', 'Open positions', 'If every stop fires', 'Without a stop'] : ['Available', 'Open positions']);
+      // what is at risk now: at the stops, and where there is none (not said while the stops are not known)
+      const risk = base.pendingRead && a.positions.length ? AN.riskAtStops(a.positions) : null, all = risk && a.equity > 0 ? (risk.change / a.equity) * 100 : null;
+      const bare = risk ? risk.open.map(({ r, qty }) => r.ticker + (qty < r.abs * (1 - 1e-9) ? ` (${U.fmtQty(qty, r.prod.lotSize)} of ${U.fmtQty(r.abs, r.prod.lotSize)})` : '')) : [];
       const kv = (k, v, cls, title) => { const lo = first.has(k) ? '' : ' lo'; return [h('span.k', { class: lo.trim(), title: title || null }, k), h('span.v', { class: (cls || '') + lo, title: title || null }, v)]; };
       // a pool's figure is its balance, as Meridian's Balances table shows it under "Equity" (unrealized PnL left out), with
       // its In Use and Available under it; the site's pool equity (balance + its positions' net uPnL) in the tooltip. The
@@ -434,6 +440,8 @@
           ...kv('Open positions', String(a.positions.length)),
           ...kv('Open orders', base.workingRead ? String(base.working.length) : '—', '', base.workingRead ? null : 'The open orders could not be read'),
           ...kv('Stop orders (TP/SL)', base.pendingRead ? String(base.pending.length) : '—', '', base.pendingRead ? null : 'The stop orders could not be read'),
+          ...(risk && risk.covered ? kv('If every stop fires', [fmtS(risk.change), all != null ? h('span.dim.xs', ' (' + U.fmtPct(all, { sign: true, dp: 1 }) + ')') : null], U.pnlClass(risk.change), `What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from ${U.fmtUsd(a.equity)} to ${U.fmtUsd(a.equity + risk.change)}. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted`) : []),
+          ...(risk && risk.bare ? kv('Without a stop', U.fmtUsd(risk.bare), '', `Open at the oracle price with no stop loss to end it: ${bare.join(', ')}. It loses with the price until it is closed or liquidated`) : []),
           h('span.sep.lo'),
           ...kv('Volume (all time)', base.vol == null ? '—' : U.fmtUsd(base.vol)),
           h('span.k.ph-only.lo', { title: since.title }, 'Account since'), h('span.day.ph-only.lo', { title: since.title }, since.text)),
@@ -752,7 +760,7 @@
           tile(byHour ? 'Funding' : 'Funding settled', waiting ? h('span.dim', '…') : s ? fmtS(fund) : '—', null, waiting || !s ? '' : U.pnlClass(fund), byHour ? 'The funding charged every hour, settled into the balance or still owed (received +, paid −).' : 'The hourly charges could not be read: the funding that settled into the balance (received +, paid −), whenever it was charged.'),
           tile('Fees', s ? U.fmtUsd(fee + pfee) : '—', s && Math.abs(pfee) > 0.005 ? U.fmtUsd(fee) + ' trading · ' + U.fmtUsd(pfee) + ' position (mPerps)' : null, '', 'Trading fees' + (Math.abs(pfee) > 0.005 ? ' and the position fees of the mPerps, ' + (range === 'all' ? 'settled into the balance or still owed.' : 'as they settle into the balance.') : '.') + (range !== 'all' && owedFees >= 0.005 ? ` Not in it yet: ${U.fmtUsd(owedFees)} of position fees charged to the open positions.` : '')),
           tile('Sharpe', s ? U.ratioFmt(x.sharpe) : '—', range === '24h' ? 'too short for one' : 'annualized · ' + ({ '7d': '2-hourly', '30d': '8-hourly', all: 'daily' })[range] + ' returns', '', 'The site\'s own figure: the mean of the returns in the exchange\'s history over how much they vary.'
-            + (x.sharpe == null ? ` Worked out from at least 10 returns over ${AN.SHARPE_DAYS} days.` : ` Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(x.sharpe, range, sa.createdAt) ? '.' : ': within chance.'))));
+            + (x.sharpe == null ? ` Worked out from at least ${AN.SHARPE.returns} returns over ${AN.SHARPE.days} days.` : ` Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(x.sharpe, range, sa.createdAt) ? '.' : ': within chance.'))));
       }
     }
 
@@ -1177,9 +1185,12 @@
         { key: 'ls', label: 'Long %', num: true, render: (r) => U.fmtPct((r.longs / r.count) * 100, { dp: 0 }) },
       ], rows: ps.byMarket, empty: 'No positions yet', phone: { title: 'm', aside: 'pnl' },
     });
+    // the months under the days, as figures: "what did I make this month" stood nowhere but in the Tax center
+    const months = AN.byMonth(x.bars).slice(-6).reverse(), monthName = (t) => new Date(t).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC', year: new Date(t).getUTCFullYear() === new Date(U.now()).getUTCFullYear() ? undefined : 'numeric' });
+    const byMonth = h('div.months', { title: 'The days\' PnL added up by UTC month' + (AN.byMonth(x.bars).length > 6 ? ', the last six' : '') }, months.map((b, i) => h('span', h('span.dim', i ? monthName(b.t) + ' ' : 'This month '), U.pnlEl(b.v))));
     const dayNote = 'UTC days, today up to now: together they add up to Total PnL. Meridian\'s own P&L calendar leaves position fees and the fees of withdrawals out, so on a day with one of them its figure is higher; it labels a UTC day with the local date that day starts on, a date earlier west of UTC.';
     U.replace(el, h('div.stack', grid, h('div.row', { style: { marginTop: '-8px' } }, h('span.grow'), MD.defsLink()),
-      h('div.grid.cols-2', h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Cumulative PnL'), h('div.chart-box.sm', c1), h('div.chart-note', 'Since the account was created, ending at Total PnL.')), h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Daily PnL'), h('div.chart-box.sm', c2), UI.explain(h('div.chart-note', dayNote), 'What a day\'s bar holds'))),
+      h('div.grid.cols-2', h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Cumulative PnL'), h('div.chart-box.sm', c1), h('div.chart-note', 'Since the account was created, ending at Total PnL.')), h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Daily PnL'), h('div.chart-box.sm', c2), byMonth, UI.explain(h('div.chart-note', dayNote), 'What a day\'s bar holds'))),
       UI.card('Trades, costs and transfers', figures, h('span.dim.small', 'all time')),
       h('div.grid.cols-2.wl', UI.card('By market', perMarket), h('div.card.chart-fill', h('h3', { style: { marginBottom: '10px', flex: 'none' } }, 'Net PnL by market (closed)'), h('div.chart-box.sm', c3))),
       positions.truncated ? h('div.notice', `Only the most recent ${positions.length.toLocaleString('en-US')} positions were analysed.`) : null));

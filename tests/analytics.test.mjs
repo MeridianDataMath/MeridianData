@@ -124,6 +124,11 @@ test('curve points sit at the end of their bucket; the bucket in progress gives 
   assert.deepEqual(late.curve.map((c) => [c.t, c.v]), [[T0 + D, 0], [T0 + 2 * D, 10], [T0 + 3 * D, 5], [T0 + 3 * D + 60000, 8]]); assert.deepEqual(late.bars[2], { t: T0 + 3 * D, v: 3 });
 });
 
+test('PnL by month: the days of a UTC month added up, whatever hour its first bar begins at', () => {
+  const day = (m, d, v, h = 0) => ({ t: Date.UTC(2026, m, d, h), v });
+  assert.deepEqual(AN.byMonth([day(9, 30, 5, 23), day(9, 31, -2), day(10, 1, 7), day(11, 31, 1), { t: Date.UTC(2027, 0, 1), v: 3 }]), [{ t: Date.UTC(2026, 9, 1), v: 3 }, { t: Date.UTC(2026, 10, 1), v: 7 }, { t: Date.UTC(2026, 11, 1), v: 1 }, { t: Date.UTC(2027, 0, 1), v: 3 }]); assert.deepEqual(AN.byMonth([]), []);
+});
+
 test('exit levels: a partly filled reduce-only exit counts only its unfilled part', () => {
   // long 7 left after 4 of a reduce-only sell of 10 filled (availableQuantity is not reduced by fills)
   const pos = () => ({ p: { productId: 'HYPE' }, long: true, abs: 7, entry: 93.6955, mark: 95 });
@@ -265,7 +270,7 @@ test('Sharpe uses the drawdown\'s base: paying in, topping up or withdrawing and
 
 test('Sharpe needs days, not only buckets: none for 24h, and one within chance is not coloured', () => {
   const H = U.HOUR, now0 = T0 + 50 * D - 1, last = (iv, ms, n) => AN.periodStats(null, Array.from({ length: n }, (_, i) => row(now0 + 1 - (n - i) * ms, 1000 + i, i % 2 ? 3 : -1, { deposit: i ? 0 : 1000 })), { iv, createdAt: now0 + 1 - n * ms, now: now0 }).sharpe;
-  assert.equal(last('24h', H, 24), null, '24 hourly returns are one day'); assert.equal(last('7d', 2 * H, 12 * AN.SHARPE_DAYS - 1), null); assert.ok(last('7d', 2 * H, 12 * AN.SHARPE_DAYS) > 0);
+  assert.equal(last('24h', H, 24), null, '24 hourly returns are one day'); assert.equal(last('7d', 2 * H, 12 * AN.SHARPE.days - 1), null); assert.ok(last('7d', 2 * H, 12 * AN.SHARPE.days) > 0);
   const now = T0 + 400 * D;
   near(assert, AN.sharpeError('7d', T0, now), Math.sqrt(365 / 7), 1e-9); near(assert, AN.sharpeError('30d', now - 10 * D, now), Math.sqrt(36.5), 1e-9, 'an account younger than the window');
   near(assert, AN.sharpeError('all', T0, now), Math.sqrt(365 / 400), 1e-9); assert.equal(AN.sharpeError('all', null, now), null, 'no age known');

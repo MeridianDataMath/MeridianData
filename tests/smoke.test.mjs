@@ -60,6 +60,17 @@ for (const [how, a] of Object.entries({ 'every read is a 503': [503, '{"message"
 const row = (x) => ({ data: [x], hasNext: false }), sub = { id: SID, account: WALLET, name: 'primary', createdAt: 1790000000000 };
 const CORE = { '/v1/product': row({ id: 'p1', ticker: 'BTCUSD', displayTicker: 'BTC-USD', status: 'ACTIVE', quoteTokenAddress: '0x1', tickSize: '0.1', lotSize: '0.001', maxLeverage: 10, volume24h: '1', openInterest: '1', takerFee: '0.0003', makerFee: '0', fundingRate1h: '0.00001' }), '/v1/token': row({ id: 'usd', address: '0x1', name: 'USD' }), '/v1/product/market-price': row({ productId: 'p1', oraclePrice: '100', bestBidPrice: '99', bestAskPrice: '101' }), '/v1/subaccount': row(sub), ['/v1/subaccount/' + SID]: sub, '/v1/time': { time: Date.now() } };
 
+test('an account\'s, a bettor\'s and a slip\'s page name the address of their preview card, for as long as they show what it shows', async () => {
+  const R = MD.router, was = R.shareAs, SITE = MD.api.SITE_URL, slip = '0x' + 'cd'.repeat(32); let card = null; R.shareAs = (ctx, fn) => { card = fn; };
+  answer = (path) => (CORE[path] ? [200, text(CORE[path])] : [503, '']); const at = (hash) => card(R.parse(hash)), open = async (hash) => { card = null; await visit(hash); assert.ok(card, hash); };
+  try {
+    await open('#/account?' + ACCOUNT); for (const more of ['', '&tab=overview', '&range=all&metric=pnl']) assert.equal(at('#/account?' + ACCOUNT + more), SITE + '/a/' + WALLET, more);
+    for (const more of ['&tab=live', '&range=7d', '&metric=fees']) assert.equal(at('#/account?' + ACCOUNT + more), null, more); assert.equal(at('#/account?address=' + WALLET + '&sub=another'), null); assert.equal(at('#/tax?' + ACCOUNT), null);
+    await open('#/predict/bettor?address=' + WALLET); assert.equal(at('#/predict/bettor?address=' + WALLET), SITE + '/p/' + WALLET); assert.equal(at('#/predict/bettor?address=' + WALLET + '&t=1'), null); assert.equal(at('#/account?address=' + WALLET), null);
+    await open('#/predict/p/' + slip); assert.equal(at('#/predict/p/' + slip), SITE + '/s/' + slip); assert.equal(at('#/predict/p/' + slip + '?r=abcd'), null); assert.equal(at('#/predict'), null);
+  } finally { R.shareAs = was; }
+});
+
 test('an account of which only the name can be read: no tab shows a figure of it, or says that it has none', async () => {
   answer = (path) => (CORE[path] ? [200, text(CORE[path])] : [503, '{"message":"down"}']); const bad = [];
   for (const hash of OF_ACCOUNT) { const t = await visit(hash); bad.push(...wrong(hash, t, () => false)); if (NONE.test(t)) bad.push(hash + ': "' + /.{0,20}(\bNo |None of|Nothing ).{0,50}/.exec(t)[0] + '"'); if (!says(t)) bad.push(hash + ' does not say so: ' + t.slice(0, 200)); }

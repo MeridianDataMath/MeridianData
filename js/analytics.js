@@ -116,10 +116,10 @@
       const base = eq + b.dep; if (base > 1) { const r = b.v / base; rets.push(r); idx *= Math.max(0, 1 + r); top = Math.max(top, idx); dd = Math.max(dd, 1 - idx / top); }
       eq = b.eq;
     });
-    // Sharpe from a handful of returns, or from a day or two of them, is noise (AN.sharpeError): it needs at least 10 that
-    // cover AN.SHARPE_DAYS days, so there is none for 24h
+    // Sharpe from a handful of returns, or from a day or two of them, is noise (AN.sharpeError): it needs AN.SHARPE.returns
+    // of them that cover AN.SHARPE.days, so there is none for 24h
     let sharpe = null;
-    if (rets.length >= 10 && rets.filter((r) => r !== 0).length >= 3 && rets.length * ms >= AN.SHARPE_DAYS * U.DAY) {
+    if (rets.length >= AN.SHARPE.returns && rets.filter((r) => r !== 0).length >= AN.SHARPE.moved && rets.length * ms >= AN.SHARPE.days * U.DAY) {
       const mean = U.sum(rets) / rets.length, sd = Math.sqrt(U.sum(rets, (x) => (x - mean) ** 2) / (rets.length - 1));
       if (sd > 0) sharpe = (mean / sd) * Math.sqrt((365 * U.DAY) / ms);
     }
@@ -128,8 +128,10 @@
       from, opening, deposits, withdrawals: p ? p.withdrawals : wd, curve, bars: bars.map((b) => ({ t: b.t, v: b.v })) };
   };
 
-  /** The fewest days of returns a Sharpe is worked out from (AN.periodStats). */
-  AN.SHARPE_DAYS = 5;
+  /** The fewest returns a Sharpe is worked out from, how many of them not 0, and the days they cover (AN.periodStats). */
+  AN.SHARPE = { returns: 10, moved: 3, days: 5 };
+  /** Daily bars (AN.periodStats) as UTC months: [{t: its first moment, v}], oldest first. */
+  AN.byMonth = (bars) => { const m = new Map(); for (const b of bars) { const d = new Date(b.t), t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth()); m.set(t, (m.get(t) || 0) + b.v); } return Array.from(m, ([t, v]) => ({ t, v })); };
   /** One account's orders and positions for the dashboard's maps: { ok, pending, positions, working, balances }. ok: every
    *  read worked; a part that could not be read is empty, and the account must not count as checked. */
   AN.readExits = async function (sid, o) {
@@ -225,25 +227,33 @@
   };
   /** That window's buckets, [{t, volume}], in the interval's resolution or another one */
   AN.volumeRows = (sid, iv, createdAt, o) => A.history('volume', sid, Object.assign({ start: AN.appWindow(iv, createdAt).from, resolution: AN.resFor(iv) }, o)).then((x) => x.map((r) => ({ t: U.num(r.time), volume: U.num(r.volumeUsd) })));
-  AN.styleFromDuration = (ms) => (ms == null ? '—' : ms < U.HOUR ? 'Scalper' : ms < U.DAY ? 'Intraday' : ms < 7 * U.DAY ? 'Swing' : 'Long-term');
+  /** The trading styles by the time positions are held on average: [name, up to]. The Leaderboard's filter and the glossary
+   *  (js/app.js) take them from here. */
+  AN.STYLES = [['Scalper', U.HOUR], ['Intraday', U.DAY], ['Swing', 7 * U.DAY], ['Long-term', Infinity]];
+  AN.styleFromDuration = (ms) => (ms == null ? '—' : AN.STYLES.find(([, to]) => ms < to)[0]);
+  /** What a position made, net: its realized PnL less trading fees, funding paid and position fees, the last only where asked
+   *  for otherwise not counted (Meridian's Closed P&L: AN.closedPnl). */
+  AN.netOf = (p, { positionFees = true } = {}) => U.num(p.realizedPnl) - U.num(p.feesAccruedUsd) - U.num(p.fundingAccruedUsd) - (positionFees ? U.num(p.positionFeeAccruedUsd) : 0);
+  /** Won: it made money or broke even, as Meridian's Trade Stats count (c: a closed position of AN.positionStats). */
+  AN.won = (c) => c.net >= 0;
 
   /** Position-level stats. Closed positions are those with size 0 and some decrease. */
   AN.positionStats = function (positions, ref) {
     const closed = [], open = [];
     for (const p of positions) {
       const size = U.num(p.size);
-      const net = U.num(p.realizedPnl) - U.num(p.feesAccruedUsd) - U.num(p.fundingAccruedUsd) - U.num(p.positionFeeAccruedUsd);
+      const net = AN.netOf(p);
       const vol = U.num(p.totalIncreaseNotional) + U.num(p.totalDecreaseNotional);
       const row = { p, net, gross: U.num(p.realizedPnl), vol, duration: U.num(p.updatedAt) - U.num(p.createdAt), long: String(p.side) === '0', ticker: (ref && ref.byId[p.productId] && ref.byId[p.productId].displayTicker) || p.productId };
       if (size === 0 && U.num(p.totalDecreaseQuantity) > 0) closed.push(row); else if (size !== 0) open.push(row);
     }
-    const wins = closed.filter((c) => c.net >= 0), losses = closed.filter((c) => c.net < 0);
+    const wins = closed.filter(AN.won), losses = closed.filter((c) => !AN.won(c));
     const sumW = U.sum(wins, (c) => c.net), sumL = U.sum(losses, (c) => c.net);
     const byMarket = {};
     for (const c of closed.concat(open)) {
       const k = c.ticker; const b = byMarket[k] || (byMarket[k] = { ticker: k, count: 0, closed: 0, wins: 0, pnl: 0, vol: 0, longs: 0 });
       b.count++; b.vol += c.vol; if (c.long) b.longs++;
-      if (c.p && U.num(c.p.size) === 0) { b.closed++; b.pnl += c.net; if (c.net >= 0) b.wins++; }
+      if (c.p && U.num(c.p.size) === 0) { b.closed++; b.pnl += c.net; if (AN.won(c)) b.wins++; }
     }
     const durations = closed.map((c) => c.duration).filter((d) => d >= 0);
     const avgDur = durations.length ? U.sum(durations) / durations.length : null;
@@ -422,6 +432,9 @@
       const x = AN.periodStats(perf && perf[iv], rows, { iv, createdAt: born, now: at }); curve[iv] = x.curve;
       row.stats[iv] = { pnl: r2(x.pnl), volume: r2(iv === 'all' && vol ? vol : volumeIn(iv)), roi: r4(x.roi), twr: r4(x.twr), sharpe: r4(x.sharpe), ddPct: r4(x.ddPct), closed: x.closed, winRate: r4(x.winRate) };
     }
+    // worked out by the site, each interval's drawdown is read at the ends of its own buckets: a longer one holds the falls of the
+    // shorter ones in it, which its wider buckets can miss (8 % for all time beside 24 % for 30 days)
+    if (!perf) Object.values(row.stats).reduce((max, x) => { if (x.ddPct != null) x.ddPct = max = Math.max(max, x.ddPct); return max; }, 0);
     // (the exchange counts every position ever closed, the list here is cut at 5,000)
     row.closedCount = perf && perf.all.closed != null ? perf.all.closed : ps.closed.length; row.winRate = perf && perf.all.closed ? row.stats.all.winRate : ps.winRate;
     // the exchange's figures against what the site can count without them (the snapshot build adds the rows up, AN.controlOf):
@@ -430,7 +443,7 @@
     if (ctx && ctx.control && perf) {
       const last = new Map(); for (const r of await A.history('balance', sid, Object.assign({ start: U.now() - 2 * U.DAY, resolution: 'day1' }, so)).catch((e) => { if (e && e.name === 'AbortError') throw e; return []; })) last.set(r.tokenId, r);
       const pnl = acct.balance + acct.grossUpnl - U.sum(Array.from(last.values()), (r) => U.num(r.deposit) + U.num(r.withdrawal));
-      row.own = { closed: positions.truncated ? null : ps.closed.length, won: ps.closed.filter((c) => c.net >= 0).length, pnl: last.size ? pnl : null, near: 1 + 0.01 * acct.notional };
+      row.own = { closed: positions.truncated ? null : ps.closed.length, won: ps.closed.filter(AN.won).length, pnl: last.size ? pnl : null, near: 1 + 0.01 * acct.notional };
     }
     row.curve = AN.compactCurve(curve.all);   // the all-time PnL line for the account's link preview card, ending at its PnL
     if (copyCtx) {
@@ -949,6 +962,25 @@
     return rows;
   };
 
+  /**
+   * What the open positions lose from here if the price runs against each of them and their stop losses fill at their triggers,
+   * the nearest first, each for its quantity until the position is used up. rows: accountState's, after AN.attachStops.
+   * change: what the equity moves by, before slippage and fees; covered and bare: the notional with and without a stop;
+   * open: [{r, qty}], the positions with a part no stop covers. A stop at or behind the position's liquidation price never
+   * fires, so what it is for has none; a take profit or a limit order stops no loss.
+   */
+  AN.riskAtStops = function (rows) {
+    const out = { change: 0, covered: 0, bare: 0, open: [] };
+    for (const r of rows) {
+      const side = r.long ? 1 : -1, px = r.mark || r.entry; let left = r.abs;
+      const stops = (r.sl || []).filter((e) => e.kind === 'stop' && (r.liqPrice == null || side * (e.price - r.liqPrice) > 0)).sort((a, b) => side * (b.price - a.price));
+      for (const e of stops) { const q = Math.min(left, e.qty == null ? left : e.qty); out.change += side * (e.price - px) * q; left -= q; }
+      if (left < 1e-9 * r.abs) left = 0;
+      out.covered += (r.abs - left) * px; out.bare += left * px; if (left > 0) out.open.push({ r, qty: left });
+    }
+    return out;
+  };
+
   // ---------- The stop map (Dashboard): what fires as the price moves ----------
   /** How much of each stop map level can fire (a Map level → quantity), each position counted once: walking from the mark
    *  outwards on each side, its exits take its size in the order the price reaches them (a stop before a liquidation at
@@ -1093,9 +1125,8 @@
    *  fees, mPerp position fees not in it; pct on the notional opened (its Closed P&L %). The site's net figure takes
    *  the position fees off too (AN.positionStats). */
   AN.closedPnl = (p) => {
-    const pnl = U.num(p.realizedPnl) - U.num(p.fundingAccruedUsd) - U.num(p.feesAccruedUsd);
-    const n = U.num(p.totalIncreaseNotional);
-    return { pnl, pct: n > 0 ? (pnl / n) * 100 : null, site: pnl - U.num(p.positionFeeAccruedUsd) };
+    const pnl = AN.netOf(p, { positionFees: false }), n = U.num(p.totalIncreaseNotional);
+    return { pnl, pct: n > 0 ? (pnl / n) * 100 : null, site: AN.netOf(p) };
   };
 
   // ---------- the order book ----------

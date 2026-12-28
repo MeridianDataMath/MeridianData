@@ -16,7 +16,8 @@ globalThis.fetch = exchange;
 const check = async () => { MD.checkClock(); await U.clockReady; };
 
 test('the glossary says what the Predict figures do: records at the verdict, claimed or not; prices of Kalshi\'s markets too', () => {
-  const d = new Map(MD.DEFINITIONS); assert.match(d.get('Win rate'), /over the decided predictions, each at its verdict, claimed or not, except those whose tokens the wallet had sold before it/);
+  // (the styles' limits stand once, in js/analytics.js)
+  const d = new Map(MD.DEFINITIONS), said = d.get('Trading style'); assert.equal(said, 'Average holding time of closed positions: Scalper < 1 h, Intraday < 1 day, Swing < 7 days, otherwise Long-term.'); for (const [name, to] of MD.analytics.STYLES) { assert.ok(said.includes(name)); assert.equal(MD.analytics.styleFromDuration(Math.min(to, 1e12) - 1), name); } assert.match(d.get('Win rate'), /over the decided predictions, each at its verdict, claimed or not, except those whose tokens the wallet had sold before it/);
   for (const k of ['Win rate', 'Settled vs claimed (Predict)']) assert.doesNotMatch(d.get(k), /predictions that have been claimed|only once it is claimed|but the won \/ lost counts/);
   assert.match(d.get('Vig (Predict)'), /Polymarket's or, for a question mirrored from Kalshi, Kalshi's/);
 });
