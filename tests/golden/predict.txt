@@ -23,9 +23,9 @@ decided, claimed or not · secondary-market sales not counted · their own money
 Combos
 26%
 of predictions are multi-leg
-Avg vig paid
-+1.4 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
-25 of 42 predictions · Oct 28 to Dec 23, 2026 · last 30 days +1.5 pp {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over the predictions that have that price for every leg. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+Price of a bet
+3.9% {What the odds took of every dollar staked: locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), divided by the locked odds, over the predictions that have that price for every leg. In percentage points: +1.4 pp on average, median +1.0 pp. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
+of the stake · 25 of 42 predictions · Oct 28 to Dec 23, 2026 {What the odds took of every dollar staked: locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), divided by the locked odds, over the predictions that have that price for every leg. In percentage points: +1.4 pp on average, median +1.0 pp. Combos with legs on the same match or asset are left out. Of the 22 predictions placed in the 30 days before the snapshot, 13 are counted; the average of those counted is +1.5 pp.}
 Wagered per day (UTC)
 [Wagered per day (UTC). From Oct 28, 2026 to Dec 24, 2026 (UTC days). Last $97.00, highest $198.00, lowest $0.00]
 Predictions per day (UTC)

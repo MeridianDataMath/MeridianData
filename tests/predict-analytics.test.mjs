@@ -702,6 +702,31 @@ test('a return\'s 95 % range is measured between bettors: wide with few, none un
   assert.equal(P.aggregate(many, { records: false }).vig.realized.overall.roiHi, null);
 });
 
+test('the price of a bet is a share of its stake, every dollar alike: in points the dearest bets look like the cheapest', () => {
+  const MON = Date.UTC(2026, 7, 3), NOW = Date.now(), wallet = (k) => '0x' + (k + 4096).toString(16).padStart(40, '0');
+  /** a bet at these odds, its fair chance(s) at the bet, on day t; same: its legs are on one match */
+  const bet = (id, stake, odds, fair, { won = null, t = MON, k = 0, same = false } = {}) => { const n = Object.assign(pred(id, stake, stake * (1 / odds - 1), won == null ? null : won ? 'PREDICTOR_WINS' : 'COUNTERPARTY_WINS', won != null, t), { predictor: wallet(k) }); n.picks = fair.map((_, i) => Object.assign({}, n.picks[0], { id: id + i, event: same ? 'one' : 'm' + i })); n.legs = fair.length; n.combo = n.legs > 1; return P.applyAtBet(n, fair); };
+  // $100 at 50% with a fair 47.5%: 2.5 points, 5% of the stake. $100 at 10% with a fair 8%: 2 points, 20%. Together 12.5%
+  const even = bet('a', 100, 0.5, [0.475], { won: true }), long = bet('b', 100, 0.1, [0.4, 0.2], { won: false }), v = P.aggregate([even, long]).vig;
+  const at = (g) => [Math.round(g.avg * 1e6) / 1e4, Math.round(g.cost * 1e6) / 1e4], odds = (x) => v.byOddsBucket.find((b) => b.from === x);
+  assert.deepEqual([v.overall, v.singles, v.combosOnly, odds(0.5), odds(0.1), v.byCat[0]].map(at), [[2.25, 12.5], [2.5, 5], [2, 20], [2.5, 5], [2, 20], [2.25, 12.5]]); assert.equal(odds(0.9).cost, null, 'no bets, no price');
+  // three times the money on the cheaper one: the dollars count, not the bets
+  near(assert, P.aggregate([bet('c', 300, 0.5, [0.475]), long]).vig.overall.cost, (300 * 0.05 + 100 * 0.2) / 400, 1e-9);
+  // a week has a price for its singles and one for its combos (none without any), the last 30 days have their own
+  const late = bet('d', 100, 0.5, [0.45], { t: NOW - 2 * DAY }), w = P.aggregate([even, long, bet('e', 50, 0.5, [0.5], { t: MON + 8 * DAY }), late]).vig;
+  assert.deepEqual(w.weekly.slice(0, 2).map((x) => [x.n, x.wagered, +x.singles.toFixed(9), x.combos == null ? null : +x.combos.toFixed(9)]), [[2, 200, 0.05, 0.2], [1, 50, 0, null]]);
+  assert.deepEqual([w.d30.overall, w.d30.singles, w.d30.combosOnly].map((g) => [g.n, g.cost == null ? null : +g.cost.toFixed(9)]), [[1, 0.1], [1, 0.1], [0, null]]);
+  // priced in against lost: the same decided bets, void ones and the open left out, and those whose legs share a match
+  const s = P.aggregate([even, long, late, Object.assign(bet('f', 100, 0.5, [0.4], { won: true }), { nd: true }), bet('g', 100, 0.1, [0.4, 0.2], { won: true, same: true })]).vig.same;
+  assert.deepEqual([s.overall, s.singles, s.combosOnly].map((g) => [g.n, Math.round(g.stake), +g.cost.toFixed(9), +g.lost.toFixed(9)]), [[2, 200, 0.125, 0], [1, 100, 0.05, -1], [1, 100, 0.2, 1]]);
+  // the range is the returns' own, between bettors: none under 20, and what was lost has the return's, turned round
+  assert.deepEqual([s.overall.costLo, s.overall.costHi, s.overall.lostLo, s.overall.lostHi, v.overall.costLo], [null, null, null, null, null]);
+  const many = Array.from({ length: 60 }, (_, k) => bet('m' + k, 100, 0.5, [k % 2 ? 0.45 : 0.5], { won: k % 3 === 0, k })), m = P.aggregate(many).vig, r = m.realized.overall;
+  near(assert, m.overall.cost, 0.05, 1e-9); assert.ok(m.overall.costLo > 0.03 && m.overall.costLo < 0.045 && m.overall.costHi > 0.055 && m.overall.costHi < 0.07, m.overall.costLo + ' to ' + m.overall.costHi);
+  assert.deepEqual([m.same.overall.lost, m.same.overall.lostLo, m.same.overall.lostHi].map((x) => x.toFixed(9)), [-r.roi, -r.roiHi, -r.roiLo].map((x) => x.toFixed(9)));
+  const own = P.aggregate(many, { records: false }).vig; assert.deepEqual([own.overall.costHi, own.same], [null, null], 'one wallet\'s page shows none of these: it does not wait for them');
+});
+
 test('how many winning bettors luck alone would give: every question comes out once for everybody, at its source market\'s chance', () => {
   const who = (k) => '0x' + (k + 4096).toString(16).padStart(40, '0'); let seed = 7; const coin = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296) < 0.5;
   /** 60 bettors with 20 bets each at even odds, 100 against 100; legs(k, i): the questions of k's i-th bet, each priced `price`; won(k, i) */

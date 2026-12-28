@@ -142,6 +142,9 @@
   const legKey = (k) => k.id || 'q:' + k.q;
   const heldPnl = (n) => -P.makerPnl(n);
   const cleanVig = (n) => n.vig != null && n.sameEvent === false;
+  // what a bet's odds took of its stake, in dollars: $100 at 10% odds with a fair chance of 8% are worth $80. Added up and
+  // divided by the stakes it is the price of a bet; the vig in points calls the dearest bets (long odds) the cheapest
+  const vigCost = (n) => (n.stake * n.vig) / n.odds;
 
   /** A prediction's result from one side (the bettor's unless asMaker): {label, tone, title}. "Unclaimed" is shown only
    *  where that side has something to collect (its win, or a void's refund) and still holds the tokens (held: the share
@@ -694,7 +697,7 @@
       const d = acc(daily, dayKey(n.t), () => ({ t: dayKey(n.t), n: 0, wagered: 0, bettors: new Set(), settledPnl: 0, settledN: 0 })); d.n++; d.wagered += n.stake; d.bettors.add(n.predictor);
       // results on the day they settled (decided), claimed or not; no page draws them yet
       if (n.decided) { const v = dayKey(P.decidedAt(n)); const ds = acc(daily, v, () => ({ t: v, n: 0, wagered: 0, bettors: new Set(), settledPnl: 0, settledN: 0 })); ds.settledPnl += n.pnl; ds.settledN++; }
-      if (cleanVig(n)) { vigAll.push(n); const wk = acc(weeks, weekKey(n.t), () => ({ t: weekKey(n.t), vig: [], n: 0, wagered: 0 })); wk.vig.push(n.vig); wk.n++; wk.wagered += n.stake; (vigByCat[n.cat] || (vigByCat[n.cat] = [])).push(n.vig); }
+      if (cleanVig(n)) { vigAll.push(n); const wk = acc(weeks, weekKey(n.t), () => ({ t: weekKey(n.t), bets: [] })); wk.bets.push(n); (vigByCat[n.cat] || (vigByCat[n.cat] = [])).push(n); }
     }
     // secondary market: a wallet that sold (or bought) position tokens gets the ledger's result in place of the
     // per-prediction one for those pick configurations. The adjustment goes to the wallet's bettor row, or its maker row
@@ -730,24 +733,30 @@
     for (const n of rest) if (makers[n.counterparty]) tally(makers[n.counterparty], n, true);
     const rowsOf = (m, key) => Object.keys(m).map((a) => Object.assign({ [key]: a }, finish(m[a], m === bettors, a)));
     const since30 = U.now() - 30 * 86400000, vigNew = vigAll.filter((n) => n.t > since30);
-    const vigSummary = (list) => ({ n: list.length, avg: avg(list), median: median(list), share: list.length ? list.filter((v) => v > 0).length / list.length : null });
-    const vig = {
-      overall: vigSummary(vigAll.map((n) => n.vig)),
+    const costOf = (list) => { const stake = U.sum(list, (n) => n.stake); return stake > 0 ? U.sum(list, vigCost) / stake : null; };
+    // a group's vig: in points (avg, median), and as a share of the stakes with its range between bettors (cost, costLo, costHi)
+    const vigSummary = (list) => { const v = list.map((n) => n.vig), [costLo, costHi] = records ? rangeOf(list, vigCost) : [null, null];
+      return { n: v.length, avg: avg(v), median: median(v), share: v.length ? v.filter((x) => x > 0).length / v.length : null, cost: costOf(list), costLo, costHi }; };
+    const single = (n) => !n.combo, combo = (n) => n.combo, byType = (list, f) => ({ overall: f(list), singles: f(list.filter(single)), combosOnly: f(list.filter(combo)) });
+    // the same decided bets twice, in one unit: what their odds priced in, and what they really lost of the stakes
+    const pricedAndLost = (list) => { const { n, cost, costLo, costHi } = vigSummary(list), stake = U.sum(list, (x) => x.stake), [lostLo, lostHi] = rangeOf(list, P.makerPnl); return { n, stake, cost, costLo, costHi, lost: stake > 0 ? U.sum(list, P.makerPnl) / stake : null, lostLo, lostHi }; };
+    const vig = Object.assign(byType(vigAll, vigSummary), {   // (combosOnly: every leg on a different match, in the headline)
       weighted: vigAll.length ? vigAll.reduce((a, n) => a + n.vig * n.stake, 0) / Math.max(1e-9, vigAll.reduce((a, n) => a + n.stake, 0)) : null,
       byCat: Object.keys(vigByCat).map((c) => Object.assign({ cat: c }, vigSummary(vigByCat[c]))).sort((a, b) => b.n - a.n),
-      singles: vigSummary(vigAll.filter((n) => !n.combo).map((n) => n.vig)),
-      combosOnly: vigSummary(vigAll.filter((n) => n.combo).map((n) => n.vig)),                       // combos with every leg on a different match (in the headline)
-      combosSameEvent: vigSummary(norms.filter((n) => n.vig != null && n.sameEvent === true).map((n) => n.vig)),   // legs on the same match or asset: includes correlation pricing, kept out of the headline
-      combosUnknown: vigSummary(norms.filter((n) => n.vig != null && n.combo && n.sameEvent == null).map((n) => n.vig)),
-      byOddsBucket: [[0, 0.1], [0.1, 0.25], [0.25, 0.5], [0.5, 0.75], [0.75, 0.9], [0.9, 1.01]].map(([a, b]) => Object.assign({ from: a, to: Math.min(1, b) }, vigSummary(vigAll.filter((n) => n.odds >= a && n.odds < b).map((n) => n.vig)))),
-      weekly: Object.values(weeks).sort((a, b) => a.t - b.t).map((w) => ({ t: w.t, n: w.n, wagered: w.wagered, avg: avg(w.vig), median: median(w.vig) })),
+      combosSameEvent: vigSummary(norms.filter((n) => n.vig != null && n.sameEvent === true)),   // legs on the same match or asset: includes correlation pricing, kept out of the headline
+      combosUnknown: vigSummary(norms.filter((n) => n.vig != null && n.combo && n.sameEvent == null)),
+      byOddsBucket: [[0, 0.1], [0.1, 0.25], [0.25, 0.5], [0.5, 0.75], [0.75, 0.9], [0.9, 1.01]].map(([a, b]) => Object.assign({ from: a, to: Math.min(1, b) }, vigSummary(vigAll.filter((n) => n.odds >= a && n.odds < b)))),
+      // (singles, combos: their price that week; one line over both would follow which of the two were bet, not their price)
+      weekly: Object.values(weeks).sort((a, b) => a.t - b.t).map(({ t, bets }) => ({ t, n: bets.length, wagered: U.sum(bets, (n) => n.stake), avg: avg(bets.map((n) => n.vig)), median: median(bets.map((n) => n.vig)), singles: costOf(bets.filter(single)), combos: costOf(bets.filter(combo)) })),
+      d30: byType(vigNew, vigSummary),
+      same: records ? byType(vigAll.filter((n) => n.decided && !n.nd), pricedAndLost) : null,
       // how many predictions have a source price at bet time (the rest have none yet, or no source market), and what the
       // averages rest on: clean of total are counted, the first placed at from, the last at to, kalshi of them with a leg
       // priced from Kalshi; d30: the same for the 30 days before now, with their own average
       coverage: { withAtBet: norms.filter((n) => n.vig != null).length, clean: vigAll.length, sameEvent: norms.filter((n) => n.vig != null && n.sameEvent === true).length, total: norms.length, source: 'price history',
         from: vigAll.length ? vigAll.reduce((a, n) => Math.min(a, n.t), Infinity) : null, to: vigAll.length ? vigAll.reduce((a, n) => Math.max(a, n.t), 0) : null, kalshi: vigAll.filter((n) => n.kalshi).length,
         d30: { clean: vigNew.length, total: norms.filter((n) => n.t > since30).length, sameEvent: norms.filter((n) => n.t > since30 && n.vig != null && n.sameEvent === true).length, avg: avg(vigNew.map((n) => n.vig)) } },
-    };
+    });
     // Ex-post view, no source price needed: on settled bets, the odds the bettors locked (their implied win probability)
     // against how often they actually won, and the money-weighted result. Correlation and bettor skill are in the outcomes,
     // so this is the maker's realized edge; the price is luck (± = 95% interval on the hit rate, allowing for bets on the

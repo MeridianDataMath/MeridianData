@@ -22,8 +22,9 @@ token read once to the head under each run's cap, a wallet's `rd` only once each
 at a paying verdict is accounted for), prediction semantics, result chips and a bettor page's headline figures
 (`predict-analytics`), stakes a sponsor paid and a market maker's totals (`predict-sponsor`; on the wallet page, the
 cards and in the tax report `predict-sponsor-views`), the makers' pages as drawn (`predict-makers-page`), the build's comparison with the exchange's account history
-(`predict-exchange-check`), the Predict pages as drawn (with `tests/_predict.mjs`: `predict-vig-page`, what an
-average vig rests on and when a return gets a colour; `predict-bettor-page`, a wallet's page from its file, live and
+(`predict-exchange-check`), the Predict pages as drawn (with `tests/_predict.mjs`: `predict-vig-page`, the price of a
+bet, what an average vig rests on and when a return gets a colour; `predict-ideas-page`, the card of ideas from winning
+bettors; `predict-bettor-page`, a wallet's page from its file, live and
 cut short; `predict-questions-page`, the tabs, filters and order, and the gap a failed request leaves;
 `predict-snapshot-page`, where the data comes from and the Bettors table), the copy simulator's and paper copy's sizing, cap, reductions, funding
 share, position records, cost basis and the money held at once (`copy-engines`), what their pages say about it

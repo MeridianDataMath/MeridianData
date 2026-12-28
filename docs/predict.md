@@ -170,7 +170,10 @@
   return's 95% range (`roiLo`, `roiHi`): without them the Vig & edge figures say less and are not coloured.
   Since 29 December 2026 a bettor's row also has `heldPnl`, `heldStake` and `heldRoi`: what its decided bets, void
   ones left out, make at the full stake when held to the verdict, whoever paid the stake and whatever was sold (what
-  whoever placed the same bets would have made: the ideas' rule, see [copy-trading.md](copy-trading.md)).
+  whoever placed the same bets would have made: the ideas' rule, see [copy-trading.md](copy-trading.md)), and `agg.vig`
+  the price of a bet as a share of its stake (`cost`, `costLo`, `costHi` in each of its groups, `singles` and `combos`
+  in a week, `d30`, `same`: *Vig & edge*). A snapshot without them has the points alone: the pages then show those,
+  under their name.
 * *Bettors* – every bettor ranked by net PnL with ROI, win rate, average odds, combo share,
   average vig paid, best win and last bet; click through to a bettor page. The count line
   says what is filtered (*364 of 733 bettors · 3+ predictions*; the page opens on every
@@ -608,6 +611,20 @@
     20 to 30, 87 of 100. Figures built without the simulation (a single
     wallet's) use the Wilson interval, tested against its own bounds (it is not centred on the
     raw hit rate).
+  - *The price of a bet* is a share of its stake (since 29 December 2026): Σ stake × vig ÷ locked odds, ÷ Σ stake. In
+    percentage points, which came first here until then, the dearest bets look like the cheapest: 2 points are 20% of
+    the stake at 10% odds and 4% at 50%. On 28 December 2026 a single cost 4.9% (95% range 3.9 to 6.0; +2.8 pp), a combo
+    with every leg on a different match 19.3% (17.1 to 24.4; +4.0 pp), a bet under 10% odds 36.3% (+1.6 pp, the
+    shortest bar in points) and one at 90% or more 1.4% (+2.0 pp). Every dollar counts alike: a percentage of its own
+    for every bet, averaged, would hang on the smallest long shots, whose fair price is the source's coarsest. `P.aggregate`
+    writes it for every group of `agg.vig` (`cost`, and `costLo` to `costHi`, the range between bettors below), for the
+    last 30 days (`d30`) and for the singles and the combos of each week; it adds about 0.4 s to a build. The points are in
+    the tooltips and in *The numbers*. The makers' tile and column *Avg vig quoted* and the Bettors' *Avg vig paid* stay in
+    points and say so (*pp*).
+  - *Priced in and really lost* (`same`): what the odds had priced in on the decided bets with a source price, beside what
+    the same bets have lost since, in one unit: 11.0% (8.4 to 13.7) and 11.1% (5.2 to 20.4) of $531,607 on that day;
+    singles 4.9% and 7.0%, combos 19.2% and 16.7%. The two used to stand in different units over different bets, with
+    the sentence that they do not compare directly.
   - *What an average vig rests on.* A bet counts in it only with a price at the bet for every leg, so an
     average can be about older bets than the reader has in mind. Wherever one stands (the Overview's tile and
     category table, Bettors, Market makers, Vig & edge; a wallet's own page and the cards show none), its second line or
@@ -615,13 +632,15 @@
     `to`, and `kalshi`, how many of them have a leg priced on Kalshi; a row's `vigN` and `vigTo`). It is grey, not
     red or green, when fewer than half of the predictions of the last 30 days (`coverage.d30`; the combos with legs on
     one match, `d30.sameEvent`, are no gap), or of the row's own, are in it, and Vig & edge says so in its text. Else the
-    tile gives the 30 days' own average (`d30.avg`) too. A snapshot without the 30 days colours no average over everyone.
+    tile gives the 30 days' own figure too (in points `d30.avg`; a price where 20 or more bettors are behind it). A
+    snapshot without the 30 days colours no average over everyone.
   - *The 95% range of a return* (`roiLo` to `roiHi` beside each Bettor ROI). One large bettor can make a return, and
     one bettor's bets are no independent trials, so the range is measured between bettors: how far the figure moves
     when the bettors behind it are drawn again at random. A return is red or green only where its range leaves out zero,
     in the tiles, the tables and the chart; a snapshot without ranges colours none.
   - *The generated note* ("How to read this if you bet") states only figures from the snapshot:
-    the quoted vig's mean and median, the pooled realized return, the odds ranges with a clearly
+    what was priced in and what was lost (or, from a snapshot with the points alone, the quoted vig's mean and median), the
+    pooled realized return, the odds ranges with a clearly
     negative return (with ranges, only those with all of it below zero; with their wins against the wins their odds
     implied) and each bet type's pooled return. It names no positive odds range, because a pooled positive return can rest
     on a single wallet. Where the snapshot has it (`comboStake`, since 2026-10-20), a range's
@@ -643,12 +662,13 @@
     and its weaker long-shot effect (Cardozo & Rivero-Wildemauwe 2026) and stale in-play prices
     (UK Gambling Commission).
   - *The charts* (2026-12-09; user: two charts and five tables read as lacking). *Vig per week*:
-    the median beside the average as straight lines, over a strip of the week's predictions
-    (`C.linesOverBars`: two panels on one canvas, one time axis). The average alone, as one
-    smooth line, read as the vig doubling in November 2026, when a week held 17 to 91
-    predictions against 300 to 760 before; the running week's tooltip says *so far*. *Average
-    vig by category* (those with 100 predictions or more) *and by odds*: bars with their value
-    at the end. *What bettors got back, by locked odds*: a dot per odds range at its
+    two straight lines over a strip of the week's predictions (`C.linesOverBars`: two panels on one canvas, one time
+    axis); the running week's tooltip says *so far*. As a share of the stake they are the singles and the combos: one line
+    over both would follow which of the two were bet, not their price (in the week of 7 December 2026, 561 of 615 bets
+    were combos and the middle bet cost 40% of its stake; two weeks later 8%). In points, from an older snapshot, they are
+    the median and the average (the average alone read as the vig doubling in November 2026, when a week held 17 to 91
+    predictions against 300 to 760 before). *Vig by category* (those with 100 predictions or more) *and by odds*: bars with
+    their value at the end. *What bettors got back, by locked odds*: a dot per odds range at its
     return on stakes, the 95% range through it (grey bars in a snapshot without ranges; the money in the tooltip). *Wins for every 100 the odds implied* (`C.dotRange`), in
     place of implied and realized bars side by side on a 0 to 100% axis, where a gap of one to
     five points never showed: a dot per odds range, realized ÷ implied × 100, the 95% interval
