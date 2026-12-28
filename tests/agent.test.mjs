@@ -284,12 +284,14 @@ test('a close prices off the book only where the mark has frozen and the book li
   // frozen, and the long's sell at the mark − 15 bps still reaches the bid: the mark stays
   assert.equal(r({ side: 1, bid: 99.9 }).from, 'mark');
   // frozen, the bids 3 % under it (SPY over a weekend): the bid, so the reduce-only sell can fill
-  const sell = r({ side: 1, bid: 97 }); assert.equal(sell.from, 'book'); assert.equal(sell.px, 97); assert.ok(Math.abs(sell.gapPct + 3) < 1e-9);
+  const sell = r({ side: 1, bid: 97, ask: 97.5 }); assert.equal(sell.from, 'book'); assert.equal(sell.px, 97); assert.ok(Math.abs(sell.gapPct + 3) < 1e-9);
   // a short's close buys against the asks
-  const buy = r({ side: 0, ask: 104, capBps: 200 }); assert.equal(buy.from, 'book'); assert.equal(buy.px, 104);
+  const buy = r({ side: 0, ask: 104, bid: 103.5, capBps: 200 }); assert.equal(buy.from, 'book'); assert.equal(buy.px, 104);
   assert.equal(r({ side: 0, ask: 101.5, capBps: 200 }).from, 'mark', 'the mark + 200 bps reaches an ask 1.5 % up');
   // a book further than 10 % from the mark (stub quotes) is never followed: blocked, priced off the mark
-  const far = r({ side: 1, bid: 85 }); assert.equal(far.from, 'mark'); assert.equal(far.px, 100); assert.equal(far.blocked, true);
+  const far = r({ side: 1, bid: 85, ask: 85.5 }); assert.equal(far.from, 'mark'); assert.equal(far.px, 100); assert.equal(far.blocked, true);
+  // one order alone is no market: a far bid without an ask near it (one that anybody can put there) is not sold to, nor a far ask bought
+  for (const one of [{ side: 1, bid: 97 }, { side: 1, bid: 97, ask: 100.01 }, { side: 0, ask: 104, capBps: 200 }, { side: 0, ask: 104, bid: 99.9, capBps: 200 }]) assert.deepEqual([r(one).from, r(one).px, r(one).blocked], ['mark', 100, true], JSON.stringify(one));
   // no book or no mark: the mark
   assert.equal(r({ side: 1, bid: 0 }).from, 'mark'); assert.equal(r({ side: 1, bid: 97, markSince: 0 }).from, 'mark');
 });

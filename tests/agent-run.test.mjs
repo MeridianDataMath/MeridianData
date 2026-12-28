@@ -185,6 +185,23 @@ agent('sixteen leaders fit on one connection, every one of them heard; a refused
   X.refuse = true; E.drop(); await E.wait(10000); assert.equal(X.pushes.length, 1); assert.match(X.pushes[0], /a stream was refused/);
 });
 
+agent('a leader who goes in and out all the time costs his copier twenty openings a day, not the whole daily loss', async (E) => {
+  const { X } = E, A = await E.start(dir, await E.folder(dir, AGENT)); X.bid = 99.86; X.ask = 100.14;   // 14 bps either side of the mark
+  const t0 = E.clock(), b0 = X.balance; let trips = 0;
+  while (E.clock() - t0 < 36e5) { E.leaderTrades(0.12); await E.wait(5000); E.leaderTrades(-X.leader.size); await E.wait(5000); trips++; if ((await A.status()).tripped) break; }
+  const s = await A.status(); assert.ok(trips > 300, trips + ' round trips'); assert.ok(!s.tripped, 'the daily stop was reached: ' + JSON.stringify(s.tripped));
+  assert.equal(X.orders.filter((o) => o.side === 'BUY' && o.filled > 0).length, 20, 'openings copied'); assert.ok(b0 - X.balance < 20, 'lost ' + (b0 - X.balance).toFixed(2)); near(X.own.size, 0, 1e-9, 'every one of them closed again');
+  assert.ok(X.pushes.some((p) => /openings|a day/i.test(p)), 'it is said: ' + X.pushes.join(' | '));
+});
+
+agent('a price that stands still beside a single far bid is not sold to', async (E) => {
+  const { X } = E, A = await E.start(dir, await E.folder(dir, AGENT, (c) => { c.sizing.size = 1000; }));
+  X.still = true; E.leaderTrades(10); await E.wait(6 * 60000); near(X.own.size, 10, 1e-9);
+  X.bid = 90.1; X.ask = 100.01; E.leaderTrades(-10); await E.wait(60000);
+  near(X.own.size, 10, 1e-9, 'sold at 90.1 with the mark at 100'); assert.ok((await A.status()).equity > 990); assert.ok(X.pushes.some((p) => /clos/i.test(p)), 'it is said: ' + X.pushes.join(' | '));
+  X.still = false; X.bid = 99.98; X.ask = 100.02; await E.wait(5 * 60000); near(X.own.size, 0, 1e-9, 'closed once the book is back');
+});
+
 if (RUN) {
   scenarios.second = [(E) => E.start(dir, null, '--config', process.env.AGENT_CONFIG)];   // (it ends by itself, or the case above fails)
   const E = await import('./_exchange.mjs'), [step, title] = RUN;

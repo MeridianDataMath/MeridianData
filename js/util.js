@@ -436,6 +436,9 @@
     let s = String(v);
     const num = CSV_NUM.test(s);
     if (/^[=+\-@\t\r]/.test(s) && !num) s = "'" + s;
+    // a line break, or a semicolon in a comma file, begins a new cell where Excel's own list separator is a semicolon
+    // (Germany, France, Poland…), and that cell would run as a formula: 'Will X win?;=1+1;'
+    if (!num) { s = s.replace(/[\r\n\t]+/g, ' '); if (sep !== ';') s = s.replace(/;/g, ','); }
     if (sep === ';' && num) s = s.replace('.', ',');
     return (sep === ';' ? /[";\r\n]/ : /[",\r\n]/).test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };

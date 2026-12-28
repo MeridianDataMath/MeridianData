@@ -1761,6 +1761,8 @@ async function buildPerps() {
   const fundAt = Object.keys(fund.a).length;
   ctx.fundingCache = { get: (sid) => fund.a[sid] || null, set: (sid, e) => { fund.a[sid] = e; } };
   fund.pf = fund.pf && typeof fund.pf === 'object' ? fund.pf : {};   // the position fees as read before (A.positionFeeCharges), in the same file
+  fund.off = fund.off && typeof fund.off === 'object' ? fund.off : {};   // what the largest old winners gained off the market, by position (closed: never read again)
+  ctx.offMarket = { has: (id) => fund.off[id] != null, get: (id) => fund.off[id], set: (id, v) => { fund.off[id] = Math.round(v * 100) / 100; } };
   ctx.positionFeeCache = { get: (sid) => fund.pf[sid] || null, set: (sid, e) => { fund.pf[sid] = e; } };
 
   // A time budget (--budget seconds, default 9 minutes: the Action's job has 15 and still has to deploy): four accounts are
@@ -1806,6 +1808,12 @@ async function buildPerps() {
     const again = await U.pLimit(softIx.map((i) => async () => (Date.now() - started > budgetMs ? null : buildRow(subs[i]))), 2);
     again.forEach((r, j) => { const id = subs[softIx[j]].id; if (r.ok && r.value && (r.value.soft || []).length < (built.get(id).soft || []).length) built.set(id, r.value); });
   }
+  // positions held the other way round by another account in the same minutes (AN.mirrorShare), over the rows built now
+  { const share = AN.mirrorShare(new Map(Array.from(built).filter(([, r]) => r.legs && !AN.known(r)).map(([id, r]) => [id, r.legs])));
+    for (const [id, r] of built) { if (r.copy && share.get(id) > 0) r.copy.mirror = Math.round(share.get(id) * 100) / 100; delete r.legs; } }
+  // the record since the site first called an account Copyable: kept whatever becomes of it, so the list can show how its
+  // own label has done (AN.labelRecord)
+  AN.keepSince(Array.from(built.values()), prevs, Date.now());
   const failedIx = failedAt.filter((i) => !built.has(subs[i].id)), failed = failedIx.length;
   const failReasons = {}; for (const i of failedIx) { const w = lastErr.get(i) || 'error'; failReasons[w] = (failReasons[w] || 0) + 1; }
 

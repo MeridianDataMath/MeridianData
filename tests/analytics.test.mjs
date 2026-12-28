@@ -342,8 +342,11 @@ test('copyability limits: only the hard ones cap the score, each with its reason
   // the green label and the measurement beside it agree: however big the result, nothing kept is never Copyable; not measured caps nothing
   assert.notEqual(AN.copyScore(with_({ netTrimBps: 5, drift1: 2 }, { pnl: 1e6, roi: 500 })).verdict, 'Copyable');
   assert.equal(AN.copyScore(with_({ drift1: null }, { pnl: 1e6, roi: 500 })).caps.length, 0);
-  // no longer limits: few positions, a noisy mean, one jackpot, sizes beyond the books, a thin edge left
-  for (const row of [with_({ closed: 8 }), with_({ tStat: 1.2 }), with_({ top: 70 }), with_({ depthOk: 30 }), with_({ netTrimBps: 12, drift1: 2.2 })]) assert.equal(AN.copyScore(row).caps.length, 0);
+  // too few positions to tell skill from luck: never Copyable, whatever they made; from the tenth on no limit
+  const few = AN.copyScore(with_({ closed: 9 }, { pnl: 1e6, roi: 500 })); assert.equal(few.verdict, 'Copy with care'); assert.ok(few.total < AN.COPY.copyableAt); assert.ok(few.caps.some((x) => /too few to tell skill from luck/.test(x.why)));
+  assert.equal(AN.copyScore(with_({ closed: 10 }, { pnl: 1e6, roi: 500 })).verdict, 'Copyable');
+  // no longer limits: a noisy mean, one jackpot, sizes beyond the books, a thin edge left
+  for (const row of [with_({ closed: 10 }), with_({ tStat: 1.2 }), with_({ top: 70 }), with_({ depthOk: 30 }), with_({ netTrimBps: 12, drift1: 2.2 })]) assert.equal(AN.copyScore(row).caps.length, 0);
 });
 
 test('copyability: a leader without a positive per-position result says so in its friction; nothing capped keeps raw = total', () => {

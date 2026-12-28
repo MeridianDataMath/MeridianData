@@ -106,6 +106,16 @@
   P.MAKER_MIN = 5;
   /** Whether a counterparty that took n predictions is a market maker (the Market makers page, a bettor page, its card). */
   P.isMarketMaker = (n) => n >= P.MAKER_MIN;
+  /** Two wallets of one person can bet against each other at any odds they like, for nothing (the exchange takes no fee),
+   *  and one of them then has any record and any profit it wants. So a bettor's figures count only bets taken by a wallet
+   *  that takes them from at least MAKER_BETTORS different bettors (the three market makers: 161 to 520), and only token
+   *  sales to such a wallet or to one that buys from at least BUYER_SELLERS sellers, at no more than the $1 a token can
+   *  ever pay. publicTakers is empty where nobody takes that many (one wallet's own bets): nothing is left out then. */
+  P.MAKER_BETTORS = 20; P.BUYER_SELLERS = 5;
+  const tally = (rows, a, b) => { const m = new Map(); for (const x of rows || []) { if (!m.has(x[a])) m.set(x[a], new Set()); m.get(x[a]).add(x[b]); } return m; };
+  const atLeast = (m, n) => new Set(Array.from(m).filter(([, v]) => v.size >= n).map(([k]) => k));
+  P.publicTakers = (norms) => atLeast(tally(norms.filter((n) => !P.selfMatch(n)), 'counterparty', 'predictor'), P.MAKER_BETTORS);
+  P.openTrades = (trades, takers) => { const buyers = atLeast(tally(trades, 'buyer', 'seller'), P.BUYER_SELLERS); return (trades || []).filter((t) => (takers.has(t.buyer) || buyers.has(t.buyer)) && t.paid <= t.tokens * 1.0001); };
   P.splitMakers = (rows) => ({ makers: (rows || []).filter((m) => P.isMarketMaker(m.n)), oneOff: (rows || []).filter((m) => !P.isMarketMaker(m.n)) });
   /** The category with the most predictions; a tie goes to the larger stake, then the name (it went to whichever tied category the wallet used last). */
   P.topCategory = (cats, catW) => Object.keys(cats || {}).sort((a, b) => cats[b] - cats[a] || ((catW && catW[b]) || 0) - ((catW && catW[a]) || 0) || (a < b ? -1 : 1))[0] || null;
@@ -568,6 +578,10 @@
     // making; counted in its figures it made its wallet a "market maker" with one prediction
     const selfMatched = norms.filter(P.selfMatch).length;
     if (selfMatched) norms = norms.filter((n) => !P.selfMatch(n));
+    // (and a bet only a private wallet took, or a token sale to one, is worth no more than a self-match)
+    const takers = P.publicTakers(norms), privateBets = takers.size ? norms.filter((n) => !takers.has(n.counterparty)).length : 0;
+    if (privateBets) norms = norms.filter((n) => takers.has(n.counterparty));
+    if (takers.size && trades) trades = P.openTrades(trades, takers);
     // a maker's totals (predictions, collateral, record, result) count every bet it took, as the exchange does
     const rest = norms.filter((n) => P.excluded(n) && !P.EXCLUDED.has(n.counterparty));
     norms = norms.filter((n) => !P.excluded(n));   // left-out wallets (P.EXCLUDED): none of their bets is among the predictions listed
@@ -604,7 +618,7 @@
       if (n.decided) { const pnl = asMaker ? P.makerPnl(n) : n.pnl; if (pnl > s.biggestWin) s.biggestWin = pnl; }
       const st = asMaker ? n.cp : n.stake; if (st > s.biggestStake) s.biggestStake = st;
       // the record against the odds (bettors; recordOf): a leg is its question id, or its text where a file dropped the id
-      if (!asMaker && n.decided && !n.nd && n.odds > 0 && n.odds < 1) s.rBets.push({ id: n.id, t: n.t, p: n.odds, won: n.won, stake: n.stake, legs: n.picks.map((k) => k.id || 'q:' + k.q) });
+      if (!asMaker && n.decided && !n.nd && n.odds > 0 && n.odds < 1) s.rBets.push({ id: n.id, t: n.t, p: Math.max(n.odds, Math.min(0.9999, n.fairAtBet || 0)), won: n.won, stake: n.stake, legs: n.picks.map((k) => k.id || 'q:' + k.q) });
       if (s.first == null || n.t < s.first) s.first = n.t; if (s.last == null || n.t > s.last) s.last = n.t;
       s.cats[n.cat] = (s.cats[n.cat] || 0) + 1;
       s.catW[n.cat] = (s.catW[n.cat] || 0) + (asMaker ? n.cp : n.stake);
@@ -783,7 +797,7 @@
     };
     vig.realized = realized;
     const out = {
-      totals: Object.assign(totals, { selfMatched, bettors: Object.keys(bettors).length, makers: Object.keys(makers).length, winRate: totals.won + totals.lost ? (totals.won / (totals.won + totals.lost)) * 100 : null }),
+      totals: Object.assign(totals, { selfMatched, privateBets, bettors: Object.keys(bettors).length, makers: Object.keys(makers).length, winRate: totals.won + totals.lost ? (totals.won / (totals.won + totals.lost)) * 100 : null }),
       bettors: rowsOf(bettors, 'address').sort((a, b) => b.pnl - a.pnl),
       makers: rowsOf(makers, 'address').sort((a, b) => b.n - a.n),
       categories: Object.values(cats).map((c) => ({ cat: c.cat, n: c.n, wagered: c.wagered, settled: c.settled, won: c.won, winRate: c.settled ? (c.won / c.settled) * 100 : null, pnl: c.pnl, avgVig: avg(c.vig) })).sort((a, b) => b.wagered - a.wagered),
@@ -877,7 +891,8 @@
     const byAddr = new Map(winning.map((b) => [b.address, b]));
     const sold = (n) => (agg.soldOf ? agg.soldOf(n) : null);
     const held = (n) => { const s = sold(n); return s && s.h != null ? s.h : 1; };
-    const open = norms.filter((n) => byAddr.has(n.predictor) && !n.decided && !P.selfMatch(n) && !P.excluded(n) && n.picks.length && n.picks.every((k) => k.endTime && k.endTime > now && !k.settled) && held(n) >= 0.5);
+    const takers = P.publicTakers(norms);
+    const open = norms.filter((n) => byAddr.has(n.predictor) && !n.decided && !P.selfMatch(n) && (!takers.size || takers.has(n.counterparty)) && !P.excluded(n) && n.picks.length && n.picks.every((k) => k.endTime && k.endTime > now && !k.settled) && held(n) >= 0.5);
     const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100), r4 = (x) => (x == null ? null : Math.round(x * 1e4) / 1e4);
     const ranked = winning.slice().sort((a, b) => b.pnl - a.pnl || a.rec.luck - b.rec.luck);
     const rank = new Map(ranked.map((b, i) => [b.address, i]));

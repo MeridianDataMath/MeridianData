@@ -148,7 +148,7 @@ const defaultCap = (sizing, risk) => (sizing.mode !== 'ratio' && !(num(risk.maxN
  *  limit". maxPriceDeviationPct: a leader fill further than this from the mark is not copied (the books sometimes hold
  *  only stub quotes, and one tiny trade there would size a copy as if the market were that cheap). maxFillAgeMs: a
  *  leader fill that reaches a decision older than this (a reconnect, a long queue) is listed as missed, not copied. */
-const LIMITS = { maxOrderUsd: 1000, maxPositionUsd: 5000, maxPriceDeviationPct: 3, maxFillAgeMs: 15000, closeSlippageBps: 200 };
+const LIMITS = { maxOrderUsd: 1000, maxPositionUsd: 5000, maxPriceDeviationPct: 3, maxFillAgeMs: 15000, closeSlippageBps: 200, maxOpensPerDay: 20 };
 /** What the exchange takes on one connection. A leader needs three streams (fills, position updates, liquidations), our
  *  own fills one, and a market's Ticker keeps the connection busy: 16 leaders at most. One refused said nothing, and that
  *  leader was never heard again */
@@ -158,7 +158,7 @@ const STREAMS = 50, MAX_LEADERS = Math.floor((STREAMS - 2) / 3);
 const SETTINGS = {
   '': ['owner', 'subaccountId', 'keyFile', 'leaders', 'sizing', 'execution', 'risk', 'status', 'ntfy'], sizing: ['mode', 'size', 'ratio'],
   execution: ['type', 'slippageBps', 'closeSlippageBps', 'groupMs', 'maxFillAgeMs', 'onLeaderFlat', 'onLeaderLiquidation', 'onOrphan', 'dryRun'],
-  risk: ['maxOrderUsd', 'maxPositionUsd', 'maxNotionalPerMarket', 'maxOpenPositions', 'maxLeverage', 'maxPriceDeviationPct', 'dailyLossStop', 'drawdownStopPct', 'minOrderUsd', 'markets', 'onTrip'],
+  risk: ['maxOrderUsd', 'maxPositionUsd', 'maxNotionalPerMarket', 'maxOpenPositions', 'maxLeverage', 'maxPriceDeviationPct', 'dailyLossStop', 'drawdownStopPct', 'minOrderUsd', 'maxOpensPerDay', 'markets', 'onTrip'],
   'risk.markets': ['deny', 'allow'], status: ['port', 'token', 'siteControls', 'origins'], ntfy: ['server', 'topic'],
 };
 /** How many letters apart two names are, capitals aside (to name the setting a typo meant) */
@@ -186,6 +186,7 @@ const checkConfig = (cfg) => {
   // only the field the chosen mode uses: the page writes 0 into the other one when it is left empty
   if ((s.mode == null ? 'fixed' : s.mode) === 'ratio') want(s, 'sizing', 'ratio', 0, true); else want(s, 'sizing', 'size', 0, true);
   want(r, 'risk', 'maxOrderUsd', 0, true); want(r, 'risk', 'maxPositionUsd', 0, true); want(r, 'risk', 'maxPriceDeviationPct', 0, true, 50);
+  want(r, 'risk', 'maxOpensPerDay', 1, false);
   for (const k of ['maxNotionalPerMarket', 'maxOpenPositions', 'maxLeverage', 'dailyLossStop', 'drawdownStopPct', 'minOrderUsd']) want(r, 'risk', k, 0, false);
   // a plain-http ntfy server other than this machine would carry the pushes (and the topic, the only secret) in the clear
   const nt = cfg.ntfy || {}; if (nt.server != null && nt.server !== '' && !/^https:\/\/[^\s/]|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(String(nt.server))) e.push(`ntfy.server is ${JSON.stringify(nt.server)}: it must be an https:// address (plain http only on localhost)`);
@@ -217,14 +218,14 @@ const closeSteps = (slipBps, capBps) => {
  * quote further out is never followed: blocked). side 0 buy (a short's close, against the asks), 1 sell (a long's, the
  * bids). → { px, from: 'mark' | 'book', gapPct, blocked }
  */
-const STALE_MARK_MS = 5 * 60000, STALE_CLOSE_MAX_PCT = 10;
+const STALE_MARK_MS = 5 * 60000, STALE_CLOSE_MAX_PCT = 10, STALE_BOOK_MAX_PCT = 2;   // (a book followed off the mark must have both sides, this near to each other: one far quote alone is not a price, anybody can leave it there)
 const closeRef = ({ side, mark, markSince, bid, ask, capBps, now }) => {
   const book = side === 0 ? num(ask) : num(bid);
   if (!(mark > 0) || !(book > 0) || !(markSince > 0) || now - markSince < STALE_MARK_MS) return { px: mark, from: 'mark', gapPct: null, blocked: false };
   const gapPct = (book / mark - 1) * 100;
   const reaches = side === 0 ? mark * (1 + capBps / 1e4) >= book : mark * (1 - capBps / 1e4) <= book;
   if (reaches) return { px: mark, from: 'mark', gapPct, blocked: false };
-  if (Math.abs(gapPct) > STALE_CLOSE_MAX_PCT) return { px: mark, from: 'mark', gapPct, blocked: true };
+  if (Math.abs(gapPct) > STALE_CLOSE_MAX_PCT || !(num(bid) > 0 && num(ask) > 0 && (num(ask) / num(bid) - 1) * 100 <= STALE_BOOK_MAX_PCT)) return { px: mark, from: 'mark', gapPct, blocked: true };
   return { px: book, from: 'book', gapPct, blocked: false };
 };
 /** An order's limit: its reference price (closeRef's px) with the step's cap, rounded to the tick away from the mark.
@@ -531,7 +532,7 @@ async function run() {
   const sizing = Object.assign({ mode: 'fixed', size: 200, ratio: 10 }, cfg.sizing || {});
   // the hard limits are never off: left out (or null) they take the defaults, whatever the sizing mode
   const defaulted = [];
-  for (const k of ['maxOrderUsd', 'maxPositionUsd', 'maxPriceDeviationPct']) if (risk[k] == null) { risk[k] = LIMITS[k]; defaulted.push('risk.' + k); }
+  for (const k of ['maxOrderUsd', 'maxPositionUsd', 'maxPriceDeviationPct', 'maxOpensPerDay']) if (risk[k] == null) { risk[k] = LIMITS[k]; defaulted.push('risk.' + k); }
   if (ex.maxFillAgeMs == null) { ex.maxFillAgeMs = LIMITS.maxFillAgeMs; defaulted.push('execution.maxFillAgeMs'); }
   // a fixed-size copy follows the leader's adds in proportion, so a leader who opens small and scales in would make a
   // position any multiple of `size`; without a per-market cap of your own, five times the size is the most one gets
@@ -556,14 +557,14 @@ async function run() {
   // the leaders' sizes the last run knew: what a leader did while the agent was down is mirrored at start (resync)
   const savedLeaderPos = saved.leaderPos && typeof saved.leaderPos === 'object' ? saved.leaderPos : {};
   const S = { dry: DRY, startedAt: Date.now(), paused: !!saved.paused, tripped: damaged ? { t: Date.now(), why: `${damaged}${saved.tripped ? '; the stop it had: ' + saved.tripped.why : ''}: check the positions and resume` } : saved.tripped || null, signer: w.address, owner: sa.account, subaccountId: SID, subaccountName: sub, leaders: cfg.leaders, sizing, risk, execution: ex,
-    books: saved.books || {}, marketOwner: saved.marketOwner || {}, own: (DRY && saved.virtual) || {}, virtualCash: (DRY && saved.virtualCash) || 0, mark: {}, equity: null, balance: 0, notional: 0, upnl: 0, unsettled: 0, ownAt: 0, equityDayStart: saved.equityDayStart || null, dayKey: saved.dayKey || null, dayBaseAt: saved.dayBaseAt || null, ...restorePeak(saved, serverNow()), flowsDay: 0, flowsSinceStart: 0, orders: (saved.orders || []).slice(0, 1000), events: [], errors: 0, lastError: null, ws: 'closed', reconnects: 0, leaderPos: {}, leaderPosAt: {}, resyncAt: {}, carry: saved.carry || {}, owedAt: saved.owedAt || {}, cuts: saved.cuts || {}, more: {}, fillAt: {}, leaderSeeded: {}, signerExpiresAt: signer ? num(signer.expiresAt) : null, clockOffset: offset, orphans: [], missed: [], closing: saved.closing || {}, flowsLast: saved.flowsLast || null, asking: null };
+    opens: saved.opens || {}, books: saved.books || {}, marketOwner: saved.marketOwner || {}, own: (DRY && saved.virtual) || {}, virtualCash: (DRY && saved.virtualCash) || 0, mark: {}, equity: null, balance: 0, notional: 0, upnl: 0, unsettled: 0, ownAt: 0, equityDayStart: saved.equityDayStart || null, dayKey: saved.dayKey || null, dayBaseAt: saved.dayBaseAt || null, ...restorePeak(saved, serverNow()), flowsDay: 0, flowsSinceStart: 0, orders: (saved.orders || []).slice(0, 1000), events: [], errors: 0, lastError: null, ws: 'closed', reconnects: 0, leaderPos: {}, leaderPosAt: {}, resyncAt: {}, carry: saved.carry || {}, owedAt: saved.owedAt || {}, cuts: saved.cuts || {}, more: {}, fillAt: {}, leaderSeeded: {}, signerExpiresAt: signer ? num(signer.expiresAt) : null, clockOffset: offset, orphans: [], missed: [], closing: saved.closing || {}, flowsLast: saved.flowsLast || null, asking: null };
   let persistErr = null, onDiskGood = !damaged;   // a damaged file must not become the backup
   // a baseline or peak saved by an agent that counted equity gross is moved onto the net basis at the first reading
   // (toNetBasis); until then a save keeps saying it is gross, so a stop in between cannot skip the move
   let grossBasis = !saved.equityNet && (S.equityDayStart != null || S.equityPeak != null);
   const persist = () => {
     try {
-      fs.writeFileSync(statePath + '.tmp', JSON.stringify({ mode: DRY ? 'dry' : 'live', subaccountId: SID, ...(DRY ? { virtual: S.own, virtualCash: S.virtualCash } : {}), owedAt: S.owedAt, cuts: S.cuts, paused: S.paused, tripped: S.tripped, books: S.books, marketOwner: S.marketOwner, carry: S.carry, equityDayStart: S.equityDayStart, dayKey: S.dayKey, dayBaseAt: S.dayBaseAt, equityPeak: S.equityPeak, peakSince: S.peakSince, equityNet: !grossBasis, closing: S.closing, flowsLast: S.flowsLast, leaderPos: S.leaderPos, leaderPosAt: S.leaderPosAt, held: Object.fromEntries(Object.entries(S.own).map(([pid, o]) => [pid, o.size])), orders: S.orders.slice(0, 1000), savedAt: Date.now() }));
+      fs.writeFileSync(statePath + '.tmp', JSON.stringify({ mode: DRY ? 'dry' : 'live', subaccountId: SID, ...(DRY ? { virtual: S.own, virtualCash: S.virtualCash } : {}), owedAt: S.owedAt, opens: S.opens, cuts: S.cuts, paused: S.paused, tripped: S.tripped, books: S.books, marketOwner: S.marketOwner, carry: S.carry, equityDayStart: S.equityDayStart, dayKey: S.dayKey, dayBaseAt: S.dayBaseAt, equityPeak: S.equityPeak, peakSince: S.peakSince, equityNet: !grossBasis, closing: S.closing, flowsLast: S.flowsLast, leaderPos: S.leaderPos, leaderPosAt: S.leaderPosAt, held: Object.fromEntries(Object.entries(S.own).map(([pid, o]) => [pid, o.size])), orders: S.orders.slice(0, 1000), savedAt: Date.now() }));
       // written whole beside it and swapped in: a crash or a full disk mid-write leaves the last good file, never half of one
       if (onDiskGood && fs.existsSync(statePath)) fs.copyFileSync(statePath, statePath + '.bak');
       fs.renameSync(statePath + '.tmp', statePath); persistErr = null; onDiskGood = true;
@@ -1037,6 +1038,13 @@ async function run() {
     if (fit.cut) { note('leader', `${prod.displayTicker} ${kind}: ${(q * mark).toFixed(0)} USD cut to ${room.toFixed(0)} USD by the size limits`, { leader: name }); q = fit.q; why += ' (cut to the size limit)'; }
     const no = allowed(prod, q * mark, l.sid);
     if (no) { note('skip', `${prod.displayTicker} ${kind}: ${no}`, { leader: name }); return; }
+    // every opening costs the copier fees and up to slippageBps, both ways, whatever the leader makes of it: one who goes in
+    // and out all day (or trades against his own second account, which fills the copies) would take the daily loss in minutes
+    if (kind !== 'add') {
+      const opens = S.opens[l.sid] = (S.opens[l.sid] || []).filter((t) => Date.now() - t < 864e5);
+      if (opens.length >= risk.maxOpensPerDay) { const msg = `${name} has opened ${opens.length} positions within 24 hours, the limit (risk.maxOpensPerDay): no more of its openings are copied until older ones are a day old; closes still are`; missed({ leader: name, sid: l.sid, pid: prod.id, ticker: prod.displayTicker, kind, q: g.q, px: ctxL.leaderPx, t: g.t || null, why: 'more openings within 24 hours than risk.maxOpensPerDay' }); push('Copy agent: a leader opens too often', msg, 'opens-' + l.sid); return; }
+      opens.push(Date.now());
+    }
     // too small for an order of its own: kept, and sent with the leader's next pieces or adds there once it is enough (an order
     // that filled in forty small pieces was never copied, each of them being below the minimum)
     if (tooSmall(prod, q, mark)) { if (!missing) note('leader', `${prod.displayTicker} ${kind}: ${(q * mark).toFixed(2)} USD is too small for an order; kept until the leader's next ones there make it enough`, { leader: name }); S.more[prod.id] = { sid: l.sid, q }; unowe(prod.id); persist(); return; }

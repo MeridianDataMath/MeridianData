@@ -180,8 +180,10 @@ test('csvCell(): quoting, and text that a spreadsheet would run as a formula is 
   assert.equal(U.csvCell('+1 555'), "'+1 555");
   assert.equal(U.csvCell('@SUM(A1)'), "'@SUM(A1)");
   assert.equal(U.csvCell('-2+3'), "'-2+3");
-  assert.equal(U.csvCell('\tcmd'), "'\tcmd");
-  assert.equal(U.csvCell('\r=1'), '"\'\r=1"');
+  assert.equal(U.csvCell('\tcmd'), "' cmd");
+  assert.equal(U.csvCell('\r=1'), "' =1");
+  // a line break or the other separator inside a text cannot begin a cell of its own
+  assert.equal(U.csvCell('Rain?\r\n=1+1'), 'Rain? =1+1'); assert.equal(U.csvCell('Rain?;=1+1'), '"Rain?,=1+1"'); assert.equal(U.csvCell('Rain?;=1+1', ';'), '"Rain?;=1+1"');
   for (const n of ['-12.5', '-0.000001', '+3', '0', '1.5e+21', '-.5']) assert.equal(U.csvCell(n), n, n);
   assert.equal(U.csvCell(-3), '-3'); assert.equal(U.csvCell(0), '0');
   assert.equal(U.csvCell('BTC-USD'), 'BTC-USD'); assert.equal(U.csvCell('a, b'), '"a, b"'); assert.equal(U.csvCell(null), ''); assert.equal(U.csvCell(undefined), '');
