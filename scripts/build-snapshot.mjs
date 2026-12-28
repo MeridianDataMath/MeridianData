@@ -1731,11 +1731,27 @@ async function buildPerps() {
   // row built minutes later was off by hundreds of dollars on a 0.3 % move): one read shared by the rows of that minute
   let pricesAt = Date.now(), pricesP = Promise.resolve(prices);
   const livePrices = () => { if (Date.now() - pricesAt > 60000) { pricesAt = Date.now(); const was = pricesP; pricesP = A.marketPrices(ref.active.map((p) => p.id), ctx).catch(() => was); } return pricesP; };
+  // An account that holds nothing, has not traded for 30 days and still has the balance, equity and total volume of its last row gets
+  // that row again after three small reads instead of 33: its figures cannot have changed (28 Dec 2026: the same in 286 of 286 such
+  // rows half an hour later; the 287th had a new balance and is read in full). Once every UTC day each is read in full (row.fullAt):
+  // a day more in its all-time Sharpe, and anything the three reads would not show. Its copy costs stay those of that build: with no
+  // trade for 30 days it is never offered as Copyable (AN.copyScore)
+  const lastRow = new Map(); for (const p of prevs) for (const r of (p && p.rows) || []) if (r && !lastRow.has(r.sid)) lastRow.set(r.sid, r);
+  const dayNow = Math.floor(Date.now() / U.DAY); let quietN = 0;
+  const quietRow = async (sa, signal) => {
+    const was = lastRow.get(sa.id), s30 = was && was.stats && was.stats['30d'];
+    if (!s30 || was.carried || was.soft || was.inactive || was.openCount || s30.volume !== 0 || s30.siteVolume !== 0 || Math.floor((was.fullAt || 0) / U.DAY) !== dayNow) return null;
+    const o = { signal }, [balances, open, vol] = await Promise.all([A.balances(sa.id, o), A.openPositions(sa.id, o), A.totalVolume(sa.id, o)]);
+    if (open.length || vol !== was.volumeAll) return null;
+    const acct = AN.accountState({ balances, positions: [], ref, prices: await livePrices() });
+    if (acct.balance !== was.balance || acct.equity !== was.equity) return null;
+    quietN++; const c = was.curve; return Object.assign({}, was, c && c.length > 1 ? { curve: c.slice(0, -1).concat([[Math.round(Date.now() / 1000), c[c.length - 1][1]]]) } : null);
+  };
   // one account's row: when one of its requests fails for good the others it started stop too (they ran on unawaited while
   // the next account started, adding load while the API was refusing)
   const buildRow = async (sa) => {
     const c = new AbortController(); const onStop = () => c.abort(); stop.signal.addEventListener('abort', onStop, { once: true });   // the build's end stops it too
-    try { return await AN.buildLeaderboardRow(sa, ref, await livePrices(), Object.assign({}, ctx, { signal: c.signal })); } catch (e) { c.abort(); throw e; }
+    try { return (await quietRow(sa, c.signal)) || Object.assign(await AN.buildLeaderboardRow(sa, ref, await livePrices(), Object.assign({}, ctx, { signal: c.signal })), { fullAt: Date.now() }); } catch (e) { c.abort(); throw e; }
     finally { stop.signal.removeEventListener('abort', onStop); }
   };
   // each account's funding charges as read before: what is over 6 hours old does not change, so only the newer windows
@@ -1817,6 +1833,7 @@ async function buildPerps() {
   writeAtomic(path.join(outDir, 'leaderboard.json'), text);   // whole or not at all: a step stopped mid-write deploys no half file
   try { writeAtomic(lastLbFile, text); } catch (e) { console.warn('the leaderboard was not kept for the next run:', e.message); }
   if (text.length > 20e6) console.warn(`::warning::leaderboard.json is ${(text.length / 1e6).toFixed(1)} MB: Cloudflare takes 25 MB a file`);
+  console.log(`  ${quietN} accounts as they were (no position, no trade in 30 days, same balance and volume)`);
   const profiled = rows.filter((r) => r.copy && r.copy.driftN).length;
   console.log(`wrote ${path.join(outDir, 'leaderboard.json')}: ${rows.length} rows (${built.size} built${softN ? ` (${softN} with a part read in vain)` : ''}, ${carried} carried over, ${missing} missing; ${profiled} with fill drift, ${ctx.copy.candles.size()} candle windows${ctx.copy.candles.failed() ? ', ' + ctx.copy.candles.failed() + ' of them unread' : ''}), ${failed} failed (${failedAt.length} retried), ${skipped} skipped, ${((Date.now() - started) / 1000).toFixed(1)}s`);
   if (!built.size) process.exit(1);   // (not reached: a run that built nothing writes no file, above)

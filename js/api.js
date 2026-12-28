@@ -305,6 +305,8 @@
     month1: { ms: 30 * U.DAY, max: Infinity },
   };
   A.totalVolume = (sid, o) => A.get(A.ARCHIVE + '/v1/subaccount/total-volume' + qs({ subaccountId: sid }), { ttl: (o && o.ttl) || 0, signal: o && o.signal, want: (r) => r.volumeUsd != null }).then((r) => U.num(r.volumeUsd));
+  /** Whether any span [from, to] (to null: still open) touches the window a..b; no spans: every window is read */
+  const heldIn = (spans, a, b) => !spans || spans.some((s) => s[0] <= b && (s[1] == null || s[1] >= a));
   /** Hourly funding charges on a subaccount's positions since `start` (archive; fundingCharge: + = paid). The archive serves
    *  1 hour to 3 days per request (it rejects less or more) and floors startTime to the hour, so the windows are 71 hours
    *  each on one grid, back from the grid edge after now, a few at a time; the newest starts 2 hours back at the latest,
@@ -322,7 +324,7 @@
     const cache = end == null && o && o.cache ? o.cache : null;
     const kept0 = cache ? cache.get(sid) : null, kept = kept0 && kept0.from <= start && kept0.until > start && Array.isArray(kept0.rows) ? kept0 : null;
     const readFrom = kept ? kept.until : start;
-    const ends = []; for (let e = top; e > readFrom; e -= W) ends.push(e);
+    const ends = []; for (let e = top; e > readFrom; e -= W) if (heldIn(o && o.spans, e - W, e)) ends.push(e);
     // a window reaching the archive's clock sends no endTime, so the archive ends it there (it rejects an endTime past that).
     // It also rejects a span under an hour, and the newest window starts at the last grid edge: in the hour after an edge
     // (one in every 71) every read failed (10-26). So that window starts 2 hours back at the latest (an hour, and room for
@@ -353,7 +355,7 @@
     const cache = end == null && o && o.cache ? o.cache : null;
     const kept0 = cache ? cache.get(sid) : null, kept = kept0 && kept0.from <= start && kept0.until > start && Array.isArray(kept0.rows) ? kept0 : null;
     const readFrom = kept ? kept.until : start;
-    const ends = []; for (let e = top; e > readFrom; e -= W) ends.push(e);
+    const ends = []; for (let e = top; e > readFrom; e -= W) if (heldIn(o && o.spans, e - W, e)) ends.push(e);
     // the window reaching the archive's clock sends no endTime (it rejects one past its clock); its span is then under 5 hours
     const res = await U.pLimit(ends.map((e) => () => A.page(A.ARCHIVE, '/v1/subaccount/position-fee', { subaccountId: sid, startTime: e - W, endTime: e >= now - 2 * 60000 ? null : e, order: 'asc' }, { maxPages: 10, ttl: (o && o.ttl) || 0, signal: o && o.signal })), 6, o && o.onProgress);
     const bad = res.find((r) => !r.ok); if (bad) throw bad.error;

@@ -71,8 +71,8 @@
     const s = Math.max(0, Math.floor(start / res.ms) * res.ms - res.ms);
     const soft = (e) => { if (e && e.name === 'AbortError') throw e; return null; };   // unreadable: that part keeps the settled basis
     // read alongside the series: an account never charged a position fee asks nothing more
-    const pf = positions ? Promise.resolve(positions).then((ps) => { const from = AN.positionFeeFrom(ps, s); return from == null ? null : A.positionFeeCharges(sid, from, { signal, ttl, cache: caches.fees }).then((rows) => (rows ? { rows, from } : null)); }).catch(soft) : Promise.resolve(null);
-    const cf = charges ? A.fundingCharges(sid, s, { signal, ttl, cache: caches.funding }).catch(soft) : Promise.resolve(null);
+    const pf = positions ? Promise.resolve(positions).then((ps) => { const from = AN.positionFeeFrom(ps, s); return from == null ? null : A.positionFeeCharges(sid, from, { signal, ttl, cache: caches.fees, spans: AN.openSpans(ps, true) }).then((rows) => (rows ? { rows, from } : null)); }).catch(soft) : Promise.resolve(null);
+    const cf = charges ? Promise.resolve(positions).catch(() => null).then((ps) => A.fundingCharges(sid, s, { signal, ttl, cache: caches.funding, spans: AN.openSpans(ps) })).catch(soft) : Promise.resolve(null);
     if (late) for (const p of [pf, cf]) p.catch(() => {});   // (theirs to handle only once the series is there)
     const [balance, upnl, volume, ch, pc] = await Promise.all([
       A.history('balance', sid, { start: s, resolution, signal, ttl }),
@@ -112,6 +112,12 @@
     if (positions && positions.truncated && (from != null || U.num(owedNow) > 0.005)) from = s0;
     return from == null ? null : Math.max(from, U.num(s0), AN.POSITION_FEE_START);
   };
+
+  /** When the account's positions were open (fees: only those ever charged an mPerp position fee): [[from, to]], to null while one
+   *  is, an hour more at both ends. Outside these the archive has no charge to list, so A.fundingCharges and
+   *  A.positionFeeCharges leave those windows out. null, every window is read: the list is not there, empty, or cut short (an older position may be missing) */
+  AN.openSpans = (positions, fees) => (!Array.isArray(positions) || !positions.length || positions.truncated ? null : positions.filter((p) => !fees || U.num(p.positionFeeAccruedUsd) + U.num(p.positionFeeUsd) > 0)
+    .map((p) => [U.num(p.createdAt) - U.HOUR, U.num(p.size) !== 0 ? null : U.num(p.updatedAt) + U.HOUR]));
 
   /** The archive's unrealized PnL leaves out funding charged to open positions but not yet settled into the balance
    *  (Meridian settles it when a position is increased, reduced or closed); the live figures subtract it. This puts every
