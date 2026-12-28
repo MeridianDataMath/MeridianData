@@ -153,7 +153,7 @@
     // the note sits under its category and wraps, so the amount stays in view on a phone
     const catWrap = h('div.wrap-cells'), catInfo = h('div.dim.small', { style: { padding: '10px 14px' } });
     const renderCats = () => {
-      const rows = S.byType({ totals: LT, X: fig(), ff: fundFig(), funding: !!(D || evErr), pending: pending() });
+      const rows = S.byType({ totals: LT, X: fig(), ff: fundFig(), funding: !!(D || evErr), pending: pending(), ref });
       U.replace(catWrap, UI.table({ cols: [
         { key: 'c', label: 'Category', render: (r) => h('div', r.cat, h('div.dim.xs', { style: { whiteSpace: 'normal', maxWidth: '420px', lineHeight: '1.35', marginTop: '2px' } }, r.note)) },
         { key: 'k', label: 'Type', title: 'what the line is (a trading result, funding, a fee or a transfer); how each is treated depends on the rules that apply to you', render: (r) => h('span.dim', r.type) },

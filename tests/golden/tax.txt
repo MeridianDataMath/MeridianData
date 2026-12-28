@@ -217,7 +217,7 @@ Amounts in USD (transfer amounts in token units, the tax-tool files in USDe). On
 Summary
 The period (local and UTC), every perps total with funding received and paid, the holdings at the period's start and end, Meridian Predict under every date basis with the results decided and not claimed, the USDe lots; then gains and losses by class, the monthly and quarterly tables.
 Gains and losses by class
-Per class (crypto perps, commodity mPerps, equity-ETF mPerps): disposals, proceeds, costs, gains, losses and net, under both readings of funding and position fees; Meridian Predict under every date basis; the USDe lots. Never summed together.
+Per class (crypto perps, commodity, equity-ETF and stock mPerps): disposals, proceeds, costs, gains, losses and net, under both readings of funding and position fees; Meridian Predict under every date basis; the USDe lots. Never summed together.
 Disposals
 One row per reduction, partial close, liquidation or auto-deleverage, on its own date: quantity, average entry, exit, gross, fee shares and net, funding and position fees as separate items and inside the result, proceeds and cost, date acquired.
 Funding settlements
@@ -310,7 +310,7 @@ Each reduction of a position is booked against the position's average entry pric
 Funding
 Charged every hour while a position is open, and settled into the balance at the position's next fill (an increase, a reduction or the close), so the hourly charges between two fills settle as one amount, received or paid. Received and paid are each the sum of those settlements, per position, never netted across positions or days; each UTC day's settlements are checked against the exchange's ledger, and a day that does not add up (charges that could not be read) is netted per day, said where it happens. Funding and position fees are shown two ways side by side, and neither is marked as the one that applies: as separate items on their settlement dates, or inside each disposal's result (the settlements since the position opened, shared by the quantity closed).
 Fees
-Taker / maker trading fees on every fill (the exchange's daily fee line); a disposal carries its closing fill's fee and its share of the opening fees (the fees of the increases still open, shared by the quantity closed). Position fees on mPerp markets (XAU, XAG, SPY, QQQ), which the fee line leaves out: they are the mPerp pool's balance change that no other ledger entry explains, booked when the exchange settles them into the balance (at a fill of the position), like funding, and given to the position they belong to and to the fill that settled them: what was charged since the fill before it, from the archive's list of charges (where that list was not read, the fee of a day is shared by notional among the position's fills). Withdrawal / deposit fees are shown inside withdrawals and as their own line.
+Taker / maker trading fees on every fill (the exchange's daily fee line); a disposal carries its closing fill's fee and its share of the opening fees (the fees of the increases still open, shared by the quantity closed). Position fees on the mPerp markets (XAU, SPY, EUR), which the fee line leaves out: they are the mPerp pool's balance change that no other ledger entry explains, booked when the exchange settles them into the balance (at a fill of the position), like funding, and given to the position they belong to and to the fill that settled them: what was charged since the fill before it, from the archive's list of charges (where that list was not read, the fee of a day is shared by notional among the position's fills). Withdrawal / deposit fees are shown inside withdrawals and as their own line.
 Deposits, withdrawals, conversions
 A deposit wraps USDe into MeridianUSD 1:1 and a withdrawal unwraps it; a conversion between pools (the USD pool and an mPerp pool, internal balances of the same MeridianUSD) moves no token on chain. They move collateral, not results, and are listed so the balance reconciles; whether a deposit, withdrawal or conversion is a disposal depends on the rules that apply to you. The USDe lots card computes both readings of deposits and withdrawals, and reads a conversion as a move of its lots (their acquisition dates and cost kept), never as a disposal.
 Currency and rates
@@ -371,7 +371,7 @@ Completeness
 Generated (UTC)
 2026-12-24 12:30:00
 Site version
-2026-12-25.4
+2026-12-29.1
 > Closes
 Closes: 11 of 50 events
 2026-12-01 12:30:00 {2026-12-01 12:30:00 UTC} | position close | ETH-USD · short 1 closed | — | — | — | marker, no cash effect · whole result +$301.17 (Closed positions)

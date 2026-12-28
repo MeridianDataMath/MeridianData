@@ -102,7 +102,7 @@
     const settled = -U.num(r.p.fundingAccruedUsd), unsettled = -U.num(r.funding);
     return h('span', { title: `Settled into the balance at its fills: ${U.fmtUsd(settled, { sign: true, dp: 2 })}\nSince its last fill, not settled yet: ${U.fmtUsd(unsettled, { sign: true, dp: 2 })} (in equity and the site's net unrealized figure)` }, U.pnlEl(settled + unsettled));
   };
-  const PFEE_TITLE = 'Position fees since the position opened (paid −), as Meridian\'s app shows them: the isolated markets (XAU, XAG, SPY, QQQ) charge them, crypto perps do not. Settled into the balance at its fills, plus charged since its last fill and not settled yet (that part counts in equity). Hover or tap a cell for the split; the Position fees tab lists every charge';
+  const pfeeTitle = (ref) => 'Position fees since the position opened (paid −), as Meridian\'s app shows them: ' + AN.mperpText('the isolated markets', ref.products) + ' charge them, crypto perps do not. Settled into the balance at its fills, plus charged since its last fill and not settled yet (that part counts in equity). Hover or tap a cell for the split; the Position fees tab lists every charge';
   // an open position's mPerp position fees since it opened, as the app's Position Fee column: settled at its fills
   // (positionFeeAccruedUsd) and charged since its last fill (positionFeeUsd, the row's positionFee); positive when paid
   const pfeeCell = (r) => {
@@ -499,7 +499,7 @@
       U.replace(ttBody,
         h('div.dim.small', { style: { padding: '8px 12px 2px' } }, `${U.fmtNum(c.rows.length, 0)} ${fund ? 'hourly funding charges' : 'position-fee charges'} in the last ${CHARGE_DAYS[k]} days (newest first)`
           + (c.rows.length ? ` · paid ${U.fmtUsd(-paid)}` + (fund ? ` · received ${U.fmtUsd(got)}` : '') + ` · net ${U.fmtUsd(paid + got, { sign: true })}` : '')
-          + (fund ? '' : ' · the isolated markets (XAU, XAG, SPY, QQQ) charge them; crypto perps do not'),
+          + (fund ? '' : ' · ' + AN.mperpText('the isolated markets', ref.products) + ' charge them; crypto perps do not'),
           zero ? h('span', ' · ', UI.checkbox(`show the ${U.fmtNum(zero, 0)} charges of $0.00`, showZero, (v) => { showZero = v; chargePage[k] = 1; renderCharges(k); })) : null),
         UI.table({
           cols: [
@@ -540,7 +540,7 @@
             { key: 'tpsl', label: 'TP / SL', num: true, cls: 'cell-tight', title: TPSL_TITLE, render: tpslCell },
             { key: 'rpnl', label: 'Realized PnL', num: true, title: RPNL_TITLE, render: (r) => U.pnlEl(r.realized) },
             { key: 'fund', label: 'Funding', num: true, title: FUND_TITLE, render: fundCell },
-            { key: 'pfee', label: 'Position fee', num: true, title: PFEE_TITLE, render: pfeeCell },
+            { key: 'pfee', label: 'Position fee', num: true, title: pfeeTitle(ref), render: pfeeCell },
             { key: 'liq', label: 'Liq. price', num: true, cls: 'cell-tight', title: 'Estimated liquidation price (pool maintenance margin)', render: (r) => liqCell(r) },
             { key: 'upd', label: 'Updated', render: (r) => h('span.dim', U.fmtAgo(r.p.updatedAt)) },
           ], rows: a.positions, empty: 'No open positions', phone: { title: 'm', aside: 'upnl', hide: ['upd', 'pfee'] },
@@ -841,7 +841,7 @@
           { key: 'tpsl', label: 'TP / SL', num: true, title: TPSL_TITLE, render: tpslCell },
           { key: 'rpnl', label: 'Realized', num: true, title: RPNL_TITLE, render: (r) => U.pnlEl(r.realized) },
           { key: 'fund', label: 'Funding', num: true, title: FUND_TITLE, render: fundCell },
-          { key: 'pfee', label: 'Position fee', num: true, title: PFEE_TITLE, render: pfeeCell },
+          { key: 'pfee', label: 'Position fee', num: true, title: pfeeTitle(ref), render: pfeeCell },
           { key: 'upd', label: 'Updated', render: (r) => h('span.dim', U.fmtAgo(r.p.updatedAt)) },
         ], rows: acct.positions, empty: err.live ? 'The positions could not be read' : 'No open positions', phone: { title: 'm', aside: 'upnl', hide: ['upd', 'pfee'] },
       }));

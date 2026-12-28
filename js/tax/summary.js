@@ -1,5 +1,5 @@
-/* MeridianDataHub — Tax center summary: gains and losses by class (crypto perps, commodity mPerps, equity-ETF mPerps, any
-   other market by its ticker), each disposal on its own cash flows under both readings of funding and position fees;
+/* MeridianDataHub — Tax center summary: gains and losses by class (crypto perps, commodity, equity-ETF and stock mPerps,
+   any other market by its ticker), each disposal on its own cash flows under both readings of funding and position fees;
    Meridian Predict under every date basis; the USDe lots under both deposit readings; and the summary file with every
    total of the report; and the perps lines by type (results, costs and transfers). Sections are never summed together
    (perps, Predict and USDe lots follow different rules in most countries, and the page does not choose them). Records
@@ -10,7 +10,7 @@
   const n6 = (v) => (v == null ? '' : T.n6(v));
 
   /** the classes in the order the tables list them; any other market is 'Other · <ticker>', after them */
-  S.CLASSES = ['Crypto perps', 'Commodity mPerps', 'Equity-ETF mPerps'];
+  S.CLASSES = ['Crypto perps', 'Commodity mPerps', 'Equity-ETF mPerps', 'Stock mPerps'];
   /** A market's class: the site's own category of the market (T.fills.classOf). */
   S.classOf = (prod) => T.fills.classOf(prod);
   S.READINGS = ['separate', 'inside'];
@@ -104,7 +104,8 @@
    * The rows of 'Results, costs and transfers': [{cat, type, usd, c, note}], signed as money into (+) or out of (−) the
    * account, in USD and the report currency; usd and c are null while the trade detail loads. ctx: {totals (T.ledger's
    * totals, with .C), X (S.perpsFigures; null without the detail), ff (T.funding.figures), funding (true once the
-   * funding legs are known: the detail is in, or failed and every day is netted), pending (the note while it loads)}.
+   * funding legs are known: the detail is in, or failed and every day is netted), pending (the note while it loads), ref
+   * (its products name the markets that charge position fees)}.
    * With every amount known they add up to the balance change: deposits − withdrawals + the net result.
    */
   S.byType = (ctx) => {
@@ -118,7 +119,7 @@
       { cat: 'Funding received (gross, per settlement)', type: 'funding', usd: known ? ff.received : null, c: known ? ff.C.received : null, note: known ? 'settled into the balance at a fill of the position; the hourly charges between two of its fills settle as one amount' + fb : wait },
       { cat: 'Funding paid (gross, per settlement)', type: 'funding', usd: known ? -ff.paid : null, c: known ? -ff.C.paid : null, note: known ? 'as above, the settlements that came out negative' + fb : wait },
       { cat: 'Trading fees', type: 'fee', usd: -L.fees, c: -LC.fees, note: 'taker / maker fees on every fill' },
-      L.pfees ? { cat: 'Position fees (mPerps)', type: 'fee', usd: -L.pfees, c: -LC.pfees, note: 'charged on XAU, XAG, SPY and QQQ positions; booked when settled into the balance (at a fill of the position)' } : null,
+      L.pfees ? { cat: 'Position fees (mPerps)', type: 'fee', usd: -L.pfees, c: -LC.pfees, note: MD.analytics.mperpText('charged on positions in the isolated markets', ctx.ref && ctx.ref.products) + '; booked when settled into the balance (at a fill of the position)' } : null,
       L.wfee ? { cat: 'Withdrawal & deposit fees', type: 'fee', usd: -L.wfee, c: -LC.wfee, note: 'charged by the exchange on transfers' } : null,
       { cat: 'Deposits', type: 'transfer', usd: L.deposits, c: LC.deposits, note: 'USDe deposited, wrapped into MeridianUSD 1:1' },
       { cat: 'Withdrawals', type: 'transfer', usd: -(L.withdrawals - L.wfee), c: -(LC.withdrawals - LC.wfee), note: 'MeridianUSD unwrapped into USDe and withdrawn, net of the fees above' },
@@ -153,14 +154,16 @@
       ...(C ? [['Proceeds ' + C, (r) => n6(r.C.proceeds)], ['Costs ' + C, (r) => n6(r.C.costs)], ['Gains ' + C, (r) => n6(r.C.gains)], ['Losses ' + C, (r) => n6(r.C.losses)], ['Net ' + C, (r) => n6(r.C.net)]] : []),
     ];
   };
-  /** What the by-class figures are, for a file's methodology rows. */
-  S.classNotes = () => [
+  /** What the by-class figures are, for a file's methodology rows; products: the exchange's list, for the markets of each class. */
+  S.classNotes = (products) => [
     ['Gains and losses by class', 'each perps disposal counted once, on its own date, after its own trading fees; proceeds and costs are its cash flows (credits: a positive result, funding received when inside; debits: a negative result, fees, funding paid and position fees when inside), not notional; gains are the sum of the positive results, losses of the negative ones; both readings of funding and position fees are given, neither marked as the one that applies'],
     ['Predict in the classes', 'per result booked in the period under each date basis: proceeds are what it paid (a win\'s payout, a void\'s refund, a sale\'s price; a loss pays nothing), costs the wallet\'s own stake, collateral or average cost'],
-    ['Classes', 'by the category this site files the market under: every cross-margin market is a crypto perp (a newly listed coin included); an mPerp (isolated margin) is a commodity mPerp (gold, silver) or an equity-ETF mPerp (SPY, QQQ) by its base asset; any other market by its ticker; perps, Predict and USDe lots are never summed together'],
+    ['Classes', 'by the category this site files the market under: every cross-margin market is a crypto perp (a newly listed coin included); the isolated-margin markets are, by their base asset, '
+      + S.CLASSES.slice(1).map((c) => MD.analytics.mperpText(c[0].toLowerCase() + c.slice(1), products, (p) => S.classOf(p) === c)).join(', ')
+      + ', where one the site has no other category for is a stock; any other market by its ticker; perps, Predict and USDe lots are never summed together. In files of site version 2026-12-25.4 and older each stock was a class of its own, "Other · <ticker>"'],
   ];
   /** The 'Gains and losses by class' file (a site report). ctx: as S.classRows, plus fname and warnings. */
-  S.classFile = (ctx) => ({ name: ctx.fname('gains-losses-by-class'), sections: [{ title: 'Gains and losses by class', columns: classColumns(ctx.money), rows: S.classRows(ctx) }], warnings: (ctx.warnings || []).slice(), extra: S.classNotes() });
+  S.classFile = (ctx) => ({ name: ctx.fname('gains-losses-by-class'), sections: [{ title: 'Gains and losses by class', columns: classColumns(ctx.money), rows: S.classRows(ctx) }], warnings: (ctx.warnings || []).slice(), extra: S.classNotes(ctx.ref && ctx.ref.products) });
 
   /**
    * The summary files' parts, in an order that cannot race: the perps part first (it waits for the trade detail, and
@@ -255,6 +258,6 @@
       const split = [['Realized PnL', 'pnl'], ['Winnings', 'winGain'], ['Payouts', 'payouts'], ['Lost stakes', 'lostStakes'], ['Ledger gains', 'ledgerGains'], ['Ledger losses', 'ledgerLosses'], ['Wagered', 'wagered']];
       if (F.months.length) sections.push({ title: 'Meridian Predict by month (' + tz + '), results dated ' + PR.MODE_FILE[mode], columns: [['Month', (m) => m.label], ...split.map(([k, f]) => [k + ' USD', (m) => n6(m[f])]), ...(C ? split.map(([k, f]) => [k + ' ' + C, (m) => n6(m[f + 'C'])]) : [])], rows: F.months });
     }
-    return { name: ctx.fname('summary'), sections, warnings: (ctx.warnings || []).slice(), extra: S.classNotes() };
+    return { name: ctx.fname('summary'), sections, warnings: (ctx.warnings || []).slice(), extra: S.classNotes(ctx.ref && ctx.ref.products) };
   };
 })();

@@ -12,9 +12,9 @@
   const byTime = (a, b) => a.t - b.t || (a.id && b.id ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : 0);
 
   /** The class a market's results are summed in: by the category the site files the market under everywhere
-   *  (AN.marketCategory), so a newly listed coin needs no second list here; a market of any other category goes by its
-   *  ticker. */
-  const CLASS_OF = { crypto: 'Crypto perps', commodities: 'Commodity mPerps', indices: 'Equity-ETF mPerps' };
+   *  (AN.marketCategory), so a newly listed coin or stock needs no second list here; a market of any other category goes by
+   *  its ticker. */
+  const CLASS_OF = { crypto: 'Crypto perps', commodities: 'Commodity mPerps', indices: 'Equity-ETF mPerps', stocks: 'Stock mPerps' };
   F.classOf = (prod) => (prod && CLASS_OF[MD.analytics.marketCategory(prod)]) || 'Other · ' + ((prod && (prod.displayTicker || prod.baseTokenName)) || '?');
 
   /** One fill, from /v1/order/fill (src 'order') or /v1/position/fill (src 'position', which carries realizedPnl). */

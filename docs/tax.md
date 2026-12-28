@@ -221,8 +221,11 @@ file's methodology.
   and the opening fees on positions still open at the end (in the report currency each at the date it was paid).
 * *Gains and losses by class* (`summary.js`) – classes by the category the site files a market under
   (`AN.marketCategory`, as on the Dashboard): every cross-margin market is a crypto perp, a newly listed coin
-  included; an mPerp is a commodity (XAU, XAG) or an equity-ETF one (SPY, QQQ) by its base asset; any other market
-  `Other · <ticker>`.
+  included; an mPerp (`marginMode` ISOLATED in the exchange's product list) is by its base asset a commodity, an
+  equity-ETF or a stock one, and one the site has no other category for is a stock; a currency or a pre-IPO company
+  goes by its ticker, `Other · <ticker>` (none is listed). Files made before site version 2026-12-29.1 have each
+  stock under its ticker; the `Classes` row says so. Which markets a class holds today, and which charge position
+  fees, the texts take from the product list (`AN.mperpText`): never write their names into a text.
   Per class: disposals (with a gain / with a loss), proceeds, costs, gains (the sum of the positive results),
   losses (of the negative ones) and net, in USD and the report currency (each disposal's parts at their own dates),
   and the perps total; one table per reading of funding and position fees. Each disposal counts on its own cash

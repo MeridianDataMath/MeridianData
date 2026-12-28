@@ -188,15 +188,31 @@ test('by class: each disposal\'s credits − debits is its net under both readin
   near(assert, f.credits, 0.3 + 0.25, 1e-12); near(assert, f.debits, 2 + 1, 1e-12); near(assert, f.credits - f.debits, -2.45, 1e-12);
 });
 
-test('a market\'s class is the category the site files it under: a coin listed later is a crypto perp without a list to keep', () => {
+test('a market\'s class is the category the site files it under: a coin or a stock listed later has its class without a list to keep', () => {
   const prod = (base, marginMode) => ({ baseTokenName: base, displayTicker: base + '-USD', marginMode });
-  // the markets of today and one nobody has listed yet
+  // the markets of today, and one of each kind nobody has listed yet
   for (const b of ['BTC', 'ETH', 'SOL', 'HYPE', 'NEAR', 'ZEC', 'VVV', 'ENA', 'LIT', 'NEWCOIN']) assert.equal(S.classOf(prod(b, 'CROSS')), 'Crypto perps', b);
   assert.deepEqual(['XAU', 'XAG', 'SPY', 'QQQ'].map((b) => S.classOf(prod(b, 'ISOLATED'))), ['Commodity mPerps', 'Commodity mPerps', 'Equity-ETF mPerps', 'Equity-ETF mPerps']);
-  // a stock or a currency is neither: by its ticker; a market the product list does not have is not guessed
-  assert.deepEqual([prod('NVDA', 'ISOLATED'), prod('EUR', 'ISOLATED'), null].map(S.classOf), ['Other · NVDA-USD', 'Other · EUR-USD', 'Other · ?']);
-  const want = { crypto: 'Crypto perps', commodities: 'Commodity mPerps', indices: 'Equity-ETF mPerps' };
+  for (const b of ['ANT', 'NVDA', 'AAPL', 'NEWSTOCK']) assert.equal(S.classOf(prod(b, 'ISOLATED')), 'Stock mPerps', b);
+  // a currency is none of these: by its ticker; a market the product list does not have is not guessed
+  assert.deepEqual([prod('EUR', 'ISOLATED'), null].map(S.classOf), ['Other · EUR-USD', 'Other · ?']);
+  const want = { crypto: 'Crypto perps', commodities: 'Commodity mPerps', indices: 'Equity-ETF mPerps', stocks: 'Stock mPerps' };
   for (const b of ['BTC', 'ZEC']) assert.equal(S.classOf(prod(b, 'CROSS')), want[MD.analytics.marketCategory(prod(b, 'CROSS'))]);
+  for (const b of ['XAU', 'QQQ', 'AAPL']) assert.equal(S.classOf(prod(b, 'ISOLATED')), want[MD.analytics.marketCategory(prod(b, 'ISOLATED'))]);
+  assert.deepEqual(S.CLASSES, Object.values({ crypto: '', commodities: '', indices: '', stocks: '', ...want }), 'each has its place in the tables');
+});
+
+test('the texts about position fees and classes name the isolated markets of the product list, and none without one', () => {
+  const list = [['BTC', 'CROSS'], ['XAU', 'ISOLATED'], ['SPY', 'ISOLATED'], ['NEWSTOCK', 'ISOLATED'], ['EUR', 'ISOLATED']].map(([b, marginMode]) => ({ baseTokenName: b, displayTicker: b + '-USD', marginMode })), zero = { grossGains: 0, grossLosses: 0, fees: 0, pfees: 3, deposits: 0, withdrawals: 0, wfee: 0 };
+  assert.equal(MD.analytics.mperpText('the isolated markets', list), 'the isolated markets (XAU, SPY, NEWSTOCK, EUR)');
+  for (const none of [[], undefined, null, [list[0]]]) assert.equal(MD.analytics.mperpText('the isolated markets', none), 'the isolated markets');
+  const note = (ref) => S.byType({ totals: Object.assign({ C: zero }, zero), ref }).find((r) => /^Position fees/.test(r.cat)).note, RULE = '; booked when settled into the balance (at a fill of the position)';
+  assert.equal(note({ products: list }), 'charged on positions in the isolated markets (XAU, SPY, NEWSTOCK, EUR)' + RULE); assert.equal(note(null), 'charged on positions in the isolated markets' + RULE);
+  const classes = (products) => S.classNotes(products).find(([k]) => k === 'Classes')[1];
+  assert.match(classes(list), /commodity mPerps \(XAU\), equity-ETF mPerps \(SPY\), stock mPerps \(NEWSTOCK\), where one the site has no other category for is a stock; any other market by its ticker;/);
+  assert.match(classes(undefined), /commodity mPerps, equity-ETF mPerps, stock mPerps, where/);
+  // no list of names is left in a text of the site: a market listed tomorrow would make it wrong
+  for (const f of ['js/tax/summary.js', 'js/tax/exports.js', 'js/tax/methodology.js', 'js/tax/view-perps.js', 'js/tax/fills.js', 'js/pages/tax.js', 'js/pages/account.js', 'docs/tax.md', 'docs/metrics.md']) assert.doesNotMatch(fs.readFileSync(path.join(root, f), 'utf8'), /XAU, ?XAG|SPY(,| and|\/) ?QQQ/, f);
 });
 
 test('Predict as a class: proceeds − costs = the Realized PnL tile under every basis, gains and losses apart (G09, G11)', () => {

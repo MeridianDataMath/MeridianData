@@ -543,6 +543,13 @@
    *  isolated (mPerp) one, which follows its exchange's hours, is an index, a commodity, a currency or a pre-IPO company by
    *  its base asset, else a stock. */
   AN.marketCategory = (p) => (p && p.marginMode === 'ISOLATED' ? CAT_BY_BASE[String(p.baseTokenName || '').toUpperCase()] || 'stocks' : 'crypto');
+  /** What a text calls the isolated-margin markets (mPerps), with their names from the product list: "the isolated markets
+   *  (XAU, SPY, …)"; of: only those it holds for. The exchange lists new ones without notice: names written into a text were
+   *  wrong within weeks. */
+  AN.mperpText = (label, products, of) => {
+    const names = (products || []).filter((p) => p.marginMode === 'ISOLATED' && (!of || of(p))).map((p) => p.baseTokenName || p.displayTicker);
+    return names.length ? `${label} (${names.join(', ')})` : label;
+  };
 
   // ---------- How big a market's asset is outside Meridian (the Dashboard lists each category by it, the largest first) ----------
   // Crypto: its CoinGecko market cap (A.marketCaps), taken only when CoinGecko's price is within 25% of the mark (another

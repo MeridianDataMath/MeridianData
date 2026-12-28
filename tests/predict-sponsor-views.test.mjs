@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, near } from './_load.mjs';
 
-const MD = load(['js/util.js', 'js/router.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/predict/wallets.js', 'js/cards.js', 'js/pages/predict.js',
+const MD = load(['js/util.js', 'js/router.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/predict/wallets.js', 'js/cards.js', 'js/pages/predict.js',
   'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js', 'js/tax/predict.js', 'js/tax/summary.js', 'js/tax/methodology.js']);
 const U = MD.util, P = MD.predict, T = MD.tax, PR = T.predict, K = MD.cards.make({ U, P });
 const DAY = 86400000, HOUR = 3600000, T0 = Date.UTC(2026, 7, 3);

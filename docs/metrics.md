@@ -73,6 +73,9 @@ wording).
   funding history (`fundingCharge`) report funding as positive when *paid*, the archive's
   `realizedFunding` as positive when *received*; the UI shows positive = received (green)
   everywhere.
+* The isolated markets (mPerps) are those whose `marginMode` is ISOLATED in the exchange's product list, and the
+  only ones that charge position fees. New ones are listed without notice: a text that names them takes the names
+  from that list (`AN.mperpText`), none is written into the code.
 * The leaderboard analyses the most recent 5,000 positions per account and the Archive API's
   1-hour, 2-hour, 8-hour and daily buckets for 24h / 7d / 30d / all-time. With many hundreds of
   accounts a build takes a few minutes; the public rate limit is generous (20 000 points per window).

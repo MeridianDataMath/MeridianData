@@ -452,7 +452,7 @@
   });
   EX.define('by-class', {
     section: 'summary', kind: 'report', needs: ['summary'], grain: 'period', ccy: 'all', label: 'Gains and losses by class',
-    sub: 'Per class (crypto perps, commodity mPerps, equity-ETF mPerps): disposals, proceeds, costs, gains, losses and net, under both readings of funding and position fees; Meridian Predict under every date basis; the USDe lots. Never summed together.',
+    sub: 'Per class (crypto perps, commodity, equity-ETF and stock mPerps): disposals, proceeds, costs, gains, losses and net, under both readings of funding and position fees; Meridian Predict under every date basis; the USDe lots. Never summed together.',
     build: (c) => T.summary.classFile(c),
   });
 
