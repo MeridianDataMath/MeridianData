@@ -18,6 +18,7 @@
     "dailyLossStop": 100,
     "drawdownStopPct": 15,
     "minOrderUsd": 10,
+    "maxOpensPerDay": 20,
     "markets": { "deny": [] },
     "onTrip": "reduceOnly"
   },

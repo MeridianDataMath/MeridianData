@@ -255,7 +255,7 @@ meanwhile counts towards it (`owedAt`), as does an order that read as lost and w
 those is only tried again after the last look for it, five and a half minutes on. Risk limits, checked before every new
 or larger position: max notional per market, max open positions, max leverage on equity,
 daily loss stop and drawdown stop (a trip makes the agent reduce-only, or close everything,
-until resumed), minimum order size, denied markets; one leader per market. The three size
+until resumed), minimum order size, denied markets, openings per leader; one leader per market. The three size
 limits cut an order to what they allow rather than dropping it, so a leader scaling in is
 followed up to the cap; in the fixed modes a per-market cap of 0 is replaced by five times
 the size (logged at start), because proportional adds would otherwise make a position any
@@ -301,6 +301,14 @@ Hardening of the key-holding process:
   are counted at the exchange's mark. A leader fill more than `maxPriceDeviationPct` (3%) off
   the mark, or older than `maxFillAgeMs` (15 s), opens nothing. Closes and reductions still
   follow.
+- **Openings per leader and day.** At most `maxOpensPerDay` (20) openings of one leader are copied within 24 hours, a
+  reversal's new side included, an add not. Each costs the copier fees and up to `slippageBps`, both ways, whatever the
+  leader makes of it: one who goes in and out all day, or trades against a second account of his own that fills the
+  copies, would take the daily loss in minutes. Beyond the limit an opening is listed under *Not copied* and pushed (at
+  most every ten minutes for one leader), until older ones are a day old; closes and reductions still follow. The count
+  is in the state file, so a restart does not begin it afresh. Like the ceilings it is never off: left out it is 20, and
+  0 is refused. An agent from before 28 Dec 2026 has no such limit and stops at the name in `config.json` (one from
+  before 24 Dec passes it over): fetch `copy-agent.mjs` again with the config; the page says so when such an agent runs.
 - **Strict arguments.** A typo that reaches the agent exits. `--dry`, `--dry-run`,
   `COPY_AGENT_DRY=1` or `npm run dry` / `npm start -- --dry` select the dry run, and the mode
   is printed unmistakably. A misspelt flag typed before npm's `--` (`npm start --dyr`) stays

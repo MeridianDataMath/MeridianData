@@ -27,7 +27,8 @@ cut short; `predict-questions-page`, the tabs, filters and order, and the gap a 
 `predict-snapshot-page`, where the data comes from and the Bettors table), the copy simulator's and paper copy's sizing, cap, reductions, funding
 share, position records and cost basis (`copy-engines`), the copy agent's decisions (`agent`:
 the lines between `@pure-begin` and `@pure-end` in `agent/copy-agent.mjs`, loaded on their own
-since the agent needs ethers and a key), account analytics, the copy profile and the
+since the agent needs ethers and a key) and its page's form against them (`agent-page`: every limit the agent knows is offered,
+and nothing the page writes stops the agent), account analytics, the copy profile and the
 copyability caps (`analytics`), the API client's time limit, retries, shared requests, answers it cannot
 read, windows on the exchange's clock and the snapshot build's kept funding windows (`api`), the
 WebSocket client against a stand-in server (`stream`: subscribing again after a drop, the growing wait
