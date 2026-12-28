@@ -36,8 +36,14 @@
       } }, h('div.grow', input), subSel, h('button.btn.primary', { type: 'submit' }, 'Load'));
       // print hides the picker (a form): this line names the wallet, subaccount, Predict wallet and period in full instead
       const idLine = h('div.small.print-only', { style: { margin: '0 0 6px', overflowWrap: 'anywhere' } });
+      // the files stand at the end of a long report: the head leads there once they are in the page, the keyboard too (at
+      // once, not gliding: tables that filled in on the long way made the glide miss its end)
+      let filesCard = null;
+      const toFiles = h('button.btn.sm.no-print', { type: 'button', disabled: true, title: 'To the files of this report, further down the page: everything in one ZIP, each CSV on its own, the tax tools\' import files',
+        onclick: () => { filesCard.scrollIntoView({ block: 'start' }); U.$('button', filesCard).focus({ preventScroll: true }); } }, U.icon('download'), 'Files (CSV, ZIP)');
+      const filesIn = (card) => { filesCard = card; toFiles.disabled = false; };
       const head = h('div.card',
-        h('div.row.wrap', { style: { marginBottom: '6px' } }, h('h2', 'Tax center'), UI.chip('records · not advice', ''), h('span.grow'), MD.defsLink(), h('button.btn.sm.ghost.no-print', { onclick: () => window.print() }, U.icon('printer'), 'Print / PDF')),
+        h('div.row.wrap', { style: { marginBottom: '6px' } }, h('h2', 'Tax center'), UI.chip('records · not advice', ''), h('span.grow'), MD.defsLink(), h('span.row', U.isAddress(addr) ? toFiles : null, h('button.btn.sm.ghost.no-print', { onclick: () => window.print() }, U.icon('printer'), 'Print / PDF'))),
         h('p.muted', { style: { margin: '0 0 8px', maxWidth: '900px' } }, 'Gains, losses, costs and transfers of a Meridian wallet, perps and Predict, for any fiscal year and in your currency, with exports for accountants and tax tools.'),
         UI.explain(h('p.muted', { style: { margin: '0 0 12px', maxWidth: '900px' } }, 'Tax records for a Meridian wallet (its perps subaccount and its Meridian Predict activity): gains and losses, results, costs and transfers by type, monthly, quarterly and per-market breakdowns, every transaction, and exports for accountants and tax tools, for any fiscal year and in your reporting currency. Periods, dates and times follow the time zone chosen below (every export also carries UTC). Perps balances are MeridianUSD, minted 1:1 when USDe is deposited and burned when it is withdrawn; Meridian Predict settles in USDe; amounts are shown at 1 USDe = 1 USD (USDe lots, further down, value it otherwise on request).'), 'What these records cover'),
         idLine, picker, pickErr);
@@ -60,14 +66,18 @@
       // ---- period: fiscal-year preset + year, or a custom range, from local midnight in the chosen zone ----
       const now = U.now();
       // Predict activity can predate the perps subaccount: the year list starts at Meridian Predict's launch at the latest
-      const period = PER.resolve(route.params, { firstT: sa ? (U.num(sa.createdAt) || now) : now, now, browserZone: TZ.browser() });
+      // (a wallet without one, or with one of unknown age, counts as old: the year that has ended is not kept from it)
+      const period = PER.resolve(route.params, { firstT: (sa && U.num(sa.createdAt)) || TX.LAUNCH(), now, browserZone: TZ.browser() });
       const { mode, preset: fy, year, years, tz, start, end, label } = period;
       const ccy0 = TX.CCY.includes(route.params.ccy) ? route.params.ccy : (U.storage.get('md.tax.ccy', 'USD') || 'USD');
       const ccy = TX.CCY.includes(ccy0) ? ccy0 : 'USD';
-      // what a report defaults to is written into the link (and so into every file's "Report link" row), so a shared link
-      // reports the same thing: the zone (the same instants), the currency (USD too: the receiver's remembered one must
-      // not take its place), the fiscal year (a 2026 report's link must not open 2027 next January) and the subaccount
-      const fixed = { tz, ccy, year: mode === 'year' ? String(year) : null, sub: sid };
+      // what a report defaults to is written into the link, so a shared link reports the same thing: the wallet (the last
+      // one viewed when the link named none), the zone (the same instants), the currency (USD too: the receiver's
+      // remembered one must not take its place) and the subaccount. Not a year the page chose: a link without one asks for
+      // the report due when it is opened, and yearLine says which that is; written here it would pass for the reader's own
+      // choice, and a bookmark of this January would open the wrong year next January without a word. A file is about one
+      // year for good: its "Report link" names the year (yearUrl)
+      const fixed = { address: addr, tz, ccy, sub: sid };
       const patch = {}; for (const [k, v] of Object.entries(fixed)) if (v != null && route.params[k] !== v) patch[k] = v;
       if (Object.keys(patch).length && !ctx.signal.aborted) MD.router.setParams(patch, { silent: true });
       // PLN and CAD have their own central bank's rates by default; src=ecb (the Rate source select) picks the ECB's
@@ -78,6 +88,9 @@
       // one main place per UTC offset, searched by city, country, abbreviation or offset; the browser's own zone and the
       // one in force are added when the list has no such place (TZ.choices)
       const tzSel = UI.pick({ options: TZ.choices(tz, TZ.browser()), value: tz, label: TZ_LBL, title: TZ_LBL + ': the period, its months and quarters, and every local date and time', placeholder: 'City, country or UTC+1…', onChange: (v) => MD.router.setParams({ tz: v }) });
+      // this page's address with a year in it (route.params follow what the cards write into it, and stay this page's when
+      // the reader has gone on while a file was being made)
+      const yearUrl = (y) => MD.router.url(route.path, Object.assign({}, route.params, { year: y, from: null, to: null }));
       const yearSeg = UI.seg(years.map((y) => ({ v: y, label: PER.yearName(fy, y), title: PER.fyLabel(fy, y) })), mode === 'year' ? year : null, (y) => MD.router.setParams({ year: y, from: null, to: null }), 'sm');
       // the inputs show the period in force, never a range the link had that was refused
       const fromIn = h('input.input.sm', { type: 'date', value: period.fromKey, 'aria-label': FROM, title: FROM, style: { width: 'auto' } });
@@ -101,11 +114,20 @@
         h('button.btn.sm', { onclick: apply }, 'Apply'),
         h('span.grow'), set(CCY_LBL, ccySel), srcSel ? set(SRC_LBL, srcSel) : null, csvSel),
         h('div.dim.xs', { style: { marginTop: '8px', textAlign: 'right' } }, FX.ONLY_TEXT));
+      // the year the page chose and why, with the way to the other one (none for a year or a range in the link: the reader's own)
+      const other = years[year === years[0] ? 1 : 0], WHY = {
+        ended: [', the last one that has ended. ', ' so far'],
+        new: [` so far: this perps subaccount was opened in it, on ${TZ.fmt(U.num(sa && sa.createdAt), tz, 'short')}. Meridian Predict activity can be older. `, ''],
+        running: [' so far: half of it is over. ', ', the last one that has ended'],
+      }[period.chosen];
+      const yearLine = WHY && other != null ? h('p.small.muted.no-print', { style: { margin: '0 4px' } }, 'Showing tax year ' + PER.yearName(fy, year) + WHY[0],
+        h('a', { href: yearUrl(other), onclick: (e) => { e.currentTarget.href = U.href(yearUrl(other)); } }, 'See ' + PER.yearName(fy, other) + WHY[1])) : null;
       const notices = [
         // (the select alone hinted at it; print has it in the methodology)
         subs.length > 1 ? h('div.card.no-print', h('div.small', `This wallet has ${subs.length} perps subaccounts, and this report is about one of them, ${U.subLabel(sa, subs)}: each has its own, chosen at the top of the page. Meridian Predict belongs to the wallet and is the same in all of them, so count it once.`)) : null,
         period.badRange ? TUI.notice(`The custom range in this link (${period.from || '?'} → ${period.to || '?'}) is not a valid period; showing ${label}.`) : null,
         period.yearMissing ? TUI.notice(`No Meridian activity in ${PER.fyLabel(fy, period.reqYear)} (before Meridian Predict launched on ${TZ.fmt(TX.LAUNCH(), 'UTC', 'short')}, or not started yet); showing ${label}.`) : null,
+        yearLine,
       ].filter(Boolean);
       // a backstop: a period that ends before it starts still leaves the controls to pick another
       if (!(end > start)) { U.replace(body, controls, ...notices, h('div.card', h('div.error', 'Invalid period.'))); return; }
@@ -178,7 +200,7 @@
       };
       // a wallet with several subaccounts: the ones this report leaves out, named in its methodology
       const others = subs.filter((s) => s.id !== sid).map((s) => s.id);
-      const recCtx = (title) => ({ title, addr, sid: sa ? sa.id : null, others, pw: rep.pw, link: String(location.href), period, money, perps: !!sa, predict: predictInfo(), lots: rep.lots, rateBasis: vp ? vp.rateBasis() : null, sharedFees: vp ? vp.sharedFees() : null, warnings: allWarnings(), now: Date.now() });
+      const recCtx = (title) => ({ title, addr, sid: sa ? sa.id : null, others, pw: rep.pw, link: U.link(mode === 'year' ? yearUrl(year) : MD.router.url(route.path, route.params)), period, money, perps: !!sa, predict: predictInfo(), lots: rep.lots, rateBasis: vp ? vp.rateBasis() : null, sharedFees: vp ? vp.sharedFees() : null, warnings: allWarnings(), now: Date.now() });
       const record = (title) => M.build(recCtx(title));
       // a site report's first rows: the record, titled by the file, with the file's own completeness and describe rows
       const meth = (file, extra) => M.csvRows(record(), file.label || file.name, { warnings: file.warnings || [], extra: extra || file.extra });
@@ -249,13 +271,14 @@
         const predictOnly = h('div.card', h('div.row', h('h2', 'Meridian Predict'), UI.chip('prediction markets', 'accent')), h('div.empty', h('span.loading', h('span.spinner'), 'Loading Predict history…')));
         const sc0 = { period, tz, money };
         const runSummary = async (d) => { const sc = await summaryCtx(); const f = EX.build(d.id, sc); TUI.save(f, meth(f, f.extra)); };
-        const exportsOnly = h('div.card.no-print', h('h3', { style: { marginBottom: '4px' } }, 'Exports (CSV)'),
+        const exportsOnly = h('div.card.no-print', h('h3', { style: { marginBottom: '4px' } }, 'Files (CSV, ZIP)'),
           h('p.dim.small', { style: { margin: '0 0 12px' } }, EX.cardText({ money, tz, sections: ['summary'] }) + ' The Predict section above has its own files.'),
-          h('div.metric-list', ...EX.offered('summary', sc0).map((d) => TUI.exBtn(EX.text(d.label, sc0), EX.text(d.sub, sc0), () => runSummary(d), true)),
-            TUI.exBtn('Import notes (methodology.txt)', 'How the Meridian Predict Koinly and CoinTracking files are made (UTC, tags, the date basis), with this report\'s methodology.', importNotes, true),
-            TUI.exBtn('Download everything (ZIP)', 'Every file of this report (Meridian Predict under its card\'s date basis, the summary, holdings, the USDe lots once built), plus methodology.txt and methodology.json; it waits for the Predict data.', zipAll, true)));
+          h('div.metric-list', TUI.exBtn('Download everything (ZIP)', 'Every file of this report (Meridian Predict under its card\'s date basis, the summary, holdings, the USDe lots once built), plus methodology.txt and methodology.json; it waits for the Predict data.', zipAll, true),
+            ...EX.offered('summary', sc0).map((d) => TUI.exBtn(EX.text(d.label, sc0), EX.text(d.sub, sc0), () => runSummary(d), true)),
+            TUI.exBtn('Import notes (methodology.txt)', 'How the Meridian Predict Koinly and CoinTracking files are made (UTC, tags, the date basis), with this report\'s methodology.', importNotes, true)));
         U.replace(body, controls, ...notices, h('div.card', h('div.empty', 'This wallet has no Meridian perps subaccount, so there are no perps ledgers to report. Prediction-market activity is below.'), periodLine, fxLine), predictOnly, lotsCard, holdCard, exportsOnly,
           h('div.card', h('div.footer-note.print-keep', { style: { textAlign: 'left', padding: 0 } }, TX.DISCLAIMER), methDetails), printBlock);
+        filesIn(exportsOnly);
         hv = TX.viewHoldings.render(holdCard, hctx);
         predictReady = TX.viewPredict.render(predictOnly, pctx).catch(predictFail(predictOnly));
         TX.viewLots.render(lotsCard, lctx);
@@ -304,6 +327,7 @@
         summaryCtx, methodology: meth, zip: zipAll, importNotes,
         classExtras: () => ({ predict: rep.predict && rep.predict.prep ? { prep: rep.predict.prep, mode: rep.predictMode } : null, lots: rep.lots }) });
       U.replace(body, controls, ...notices, ...vp.cards, predictCard, lotsCard, info, printBlock);
+      filesIn(vp.exportsCard);
       vp.start();
       predictReady = TX.viewPredict.render(predictCard, pctx).catch(predictFail(predictCard));
       TX.viewLots.render(lotsCard, lctx);

@@ -105,6 +105,37 @@ test('the year list starts at Meridian Predict\'s launch at the latest; a year w
   assert.equal(PER.resolve({ year: '2026', tz: 'UTC' }, { now, firstT }).yearMissing, false);
 });
 
+test('without a year in the link: the year that has ended while the new one is under six months old, by each country\'s calendar and in its zone', () => {
+  const OLD = Date.parse('2026-09-16T12:00Z'), open = (fy, tz, at, firstT = OLD) => { const P = PER.resolve({ fy, tz }, { now: Date.parse(at), firstT }); return PER.yearName(P.preset, P.year) + ' ' + P.chosen; };
+  const table = (fy, tz, rows) => { for (const [at, want] of rows) assert.equal(open(fy, tz, at), want, [fy, tz, at].join(' ')); };
+  // the new year begins, and is half over, at local midnight: 31 December 23:30 UTC is 2027 in Berlin and Tokyo, not in New York
+  table('cal', 'Europe/Berlin', [['2026-12-30T12:00Z', '2026 running'], ['2026-12-31T22:59Z', '2026 running'], ['2026-12-31T23:30Z', '2026 ended'], ['2027-01-01T12:00Z', '2026 ended'], ['2027-01-05T12:00Z', '2026 ended'], ['2027-06-30T21:59Z', '2026 ended'], ['2027-06-30T22:00Z', '2027 running'], ['2027-07-01T12:00Z', '2027 running'], ['2028-01-05T12:00Z', '2027 ended']]);
+  table('cal', 'America/New_York', [['2026-12-31T23:30Z', '2026 running'], ['2027-01-01T04:59Z', '2026 running'], ['2027-01-01T05:00Z', '2026 ended'], ['2027-07-01T03:59Z', '2026 ended'], ['2027-07-01T04:00Z', '2027 running']]);
+  table('cal', 'Asia/Tokyo', [['2026-12-31T14:59Z', '2026 running'], ['2026-12-31T15:00Z', '2026 ended'], ['2027-06-30T14:59Z', '2026 ended'], ['2027-06-30T15:00Z', '2027 running']]);
+  // years that do not begin on 1 January: in January the United Kingdom's is past its half
+  table('uk', 'Europe/London', [['2027-01-05T12:00Z', '2026/27 running'], ['2027-04-05T22:59Z', '2026/27 running'], ['2027-04-05T23:00Z', '2026/27 ended'], ['2027-10-05T22:59Z', '2026/27 ended'], ['2027-10-05T23:00Z', '2027/28 running']]);
+  table('nz', 'Pacific/Auckland', [['2027-03-31T10:59Z', '2027 running'], ['2027-03-31T11:00Z', '2027 ended'], ['2027-09-30T10:59Z', '2027 ended'], ['2027-09-30T11:00Z', '2028 running']]);
+  table('in', 'Asia/Kolkata', [['2027-03-31T18:29Z', '2026/27 running'], ['2027-03-31T18:30Z', '2026/27 ended'], ['2027-09-30T18:30Z', '2027/28 running']]);
+  table('za', 'Africa/Johannesburg', [['2027-02-28T21:59Z', '2027 running'], ['2027-02-28T22:00Z', '2027 ended'], ['2027-08-31T22:00Z', '2028 running']]);
+  table('pk', 'Asia/Karachi', [['2027-06-30T18:59Z', '2027 running'], ['2027-06-30T19:00Z', '2027 ended'], ['2027-12-31T19:00Z', '2028 running']]);
+  // Australia's 2025/26 ended before this wallet was there; Predict may have been used in its last two days
+  table('au', 'Australia/Sydney', [['2026-12-30T12:00Z', '2026/27 new'], ['2027-01-05T12:00Z', '2026/27 running'], ['2027-07-01T12:00Z', '2026/27 ended'], ['2028-01-01T12:00Z', '2027/28 running']]);
+  assert.equal(open('au', 'Australia/Sydney', '2026-12-30T12:00Z', MD.tax.LAUNCH()), '2025/26 ended');
+});
+
+test('a wallet that began in the running year gets that one; a year or a range in the link always wins', () => {
+  const now = Date.parse('2027-01-05T12:00Z'), tz = 'Europe/Berlin', of = (params, firstT) => { const P = PER.resolve(Object.assign({ tz }, params), { now, firstT }); return [P.year, P.chosen]; }, began = Date.parse('2026-12-31T23:00Z');
+  assert.deepEqual(of({}, Date.parse('2027-01-03T12:00Z')), [2027, 'new']); assert.deepEqual(of({}, began), [2027, 'new'], 'in the year\'s first moment'); assert.deepEqual(of({}, began - 1), [2026, 'ended']);
+  assert.deepEqual(of({}), [2027, 'new'], 'nothing known of the wallet: the newest year');
+  assert.deepEqual(of({ year: '2027' }, 0), [2027, null]); assert.deepEqual(of({ year: '2026' }, now), [2026, null]);
+  const range = PER.resolve({ from: '2027-01-01', to: '2027-01-04', tz }, { now, firstT: 0 }); assert.deepEqual([range.mode, range.chosen], ['custom', null]);
+  // what cannot be shown is chosen for as if the link had asked for nothing, and said
+  const none = PER.resolve({ year: '2031', tz }, { now, firstT: 0 }); assert.deepEqual([none.year, none.chosen, none.yearMissing], [2026, 'ended', true]);
+  const bad = PER.resolve({ from: '2027-01-04', to: '2027-01-01', tz }, { now, firstT: 0 }); assert.deepEqual([bad.year, bad.chosen, bad.badRange], [2026, 'ended', true]);
+  // a file's link carries its year (PER.params), and opens the same report however late it is opened
+  const P = PER.resolve({ tz }, { now, firstT: 0 }), later = PER.resolve(PER.params(P), { now: Date.parse('2028-09-01T12:00Z'), firstT: 0 }); assert.deepEqual([later.year, later.start, later.chosen], [2026, P.start, null]);
+});
+
 test('custom ranges are local dates; an invalid or reversed one falls back to the year (B32)', () => {
   const now = Date.UTC(2026, 9, 3);
   const c = PER.resolve({ from: '2026-09-01', to: '2026-09-30', tz: 'America/New_York' }, { now });

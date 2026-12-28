@@ -21,8 +21,8 @@
    * page), methodology(file, extra) (a report's methodology rows),
    * classExtras() ({predict: {prep, mode} | null, lots: {runs, method, scope} | null}: the other sections of Gains and
    * losses by class), zip() and importNotes() (the page's ZIP of everything and the tax-tool import notes)}.
-   * Returns {cards (in page order), start(), summaryPerps(), files(), toolFiles(), warnings(), refreshClasses(),
-   * rateBasis(), sharedFees()}: start draws the chart and loads the per-fill detail, or offers to when it is big (call it once the
+   * Returns {cards (in page order), exportsCard (the one of them with the files), start(), summaryPerps(), files(),
+   * toolFiles(), warnings(), refreshClasses(), rateBasis(), sharedFees()}: start draws the chart and loads the per-fill detail, or offers to when it is big (call it once the
    * cards are in the page); summaryPerps, files and toolFiles wait for the detail (or its failure, and start it when it
    * waited to be asked for) and give the summary's perps part, every perps
    * file built, and the perps tax-tool files built; rateBasis says how the perps figures convert to the report currency
@@ -361,7 +361,13 @@
 
     // print / PDF: the pagers are hidden in print, so the tables print every row and go back to their page afterwards;
     // the balance reconciliation prints open (the opening and closing balances are in it) and closes again if it was
-    const renderAll = () => { renderTiles(); renderChecks(); renderCats(); renderClasses(); renderPeriods(); renderMarket(); renderDisp(); renderLedger(); renderTx(); renderExports(); };
+    const renderAll = () => {
+      const at = () => exportsCard.getBoundingClientRect().top, y = at();
+      renderTiles(); renderChecks(); renderCats(); renderClasses(); renderPeriods(); renderMarket(); renderDisp(); renderLedger(); renderTx(); renderExports();
+      // the tables above the files grow by thousands of pixels when the detail comes in: whoever is at the files by then
+      // (the page's head leads there), or below them, stays where they are
+      const grown = at() - y; if (grown && y < window.innerHeight) MD.router.root.scrollTop += grown;
+    };
     let reconWasOpen = false;
     const bp = () => { printAll = true; reconWasOpen = reconCard.open; reconCard.open = true; renderDisp(); renderLedger(); renderTx(); };
     const ap = () => { printAll = false; reconCard.open = reconWasOpen; renderDisp(); renderLedger(); renderTx(); };
@@ -429,11 +435,11 @@
       const c = exCtx();
       exText.textContent = EX.cardText({ money, tz });
       const btn = (d, cc) => exBtn(EX.text(d.label, cc), EX.text(d.sub, cc), () => run(d), true);
-      U.replace(exList, ...EX.offered('summary', c).map((d) => btn(d, c)), ...EX.offered('perps', c).map((d) => btn(d, c)),
-        ctx.importNotes ? exBtn('Import notes (methodology.txt)', 'How the tax-tool files are made (tags, UTC, daily rows where the detail is not available), with this report\'s methodology and what each file is missing.', ctx.importNotes, true) : null,
-        ctx.zip ? exBtn('Download everything (ZIP)', 'Every file of this report (perps, Meridian Predict under its card\'s date basis, holdings, the USDe lots once built), plus methodology.txt and methodology.json; it waits for the trade detail and the Predict data.', ctx.zip, true) : null);
+      U.replace(exList, ctx.zip ? exBtn('Download everything (ZIP)', 'Every file of this report (perps, Meridian Predict under its card\'s date basis, holdings, the USDe lots once built), plus methodology.txt and methodology.json; it waits for the trade detail and the Predict data.', ctx.zip, true) : null,
+        ...EX.offered('summary', c).map((d) => btn(d, c)), ...EX.offered('perps', c).map((d) => btn(d, c)),
+        ctx.importNotes ? exBtn('Import notes (methodology.txt)', 'How the tax-tool files are made (tags, UTC, daily rows where the detail is not available), with this report\'s methodology and what each file is missing.', ctx.importNotes, true) : null);
     };
-    const exportsCard = h('div.card.no-print', h('h3', { style: { marginBottom: '4px' } }, 'Exports (CSV)'), exText, exList);
+    const exportsCard = h('div.card.no-print', h('h3', { style: { marginBottom: '4px' } }, 'Files (CSV, ZIP)'), exText, exList);
     // the perps part of the summary and of the ZIP, once the detail is in (or failed)
     const summaryPerps = async () => { await tryEvents(); return { led, closed, D, ff: fundFig(), openAtEnd: openAtEnd.length, openUpnl: current ? openUpnl : null, monthly, quarters, closedOverYear }; };
     const files = async () => {
@@ -462,7 +468,7 @@
       txCard, exportsCard,
     ].filter(Boolean);
     return {
-      cards,
+      cards, exportsCard,
       start() {
         chartOn = true; drawChart();
         if (size.auto) { loadEvents().catch(() => {}); return; }

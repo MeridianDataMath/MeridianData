@@ -37,13 +37,17 @@
   /**
    * The report period from the URL's params (fy, year, from, to, tz). firstT: the wallet's first possible activity (its
    * subaccount's creation; Meridian Predict's launch is the floor, as Predict activity can predate the subaccount).
-   * Returns {mode, preset, year, years, tz, tzGiven, start, end, now, label, fromKey, toKey, badRange, from, to, reqYear,
-   * yearMissing, startText, endText, ongoing}: start and end are instants (end exclusive), from local midnight. A period
+   * Returns {mode, preset, year, years, chosen, tz, tzGiven, start, end, now, label, fromKey, toKey, badRange, from, to,
+   * reqYear, yearMissing, startText, endText, ongoing}: start and end are instants (end exclusive), from local midnight. A period
    * still running (ongoing) ends at the last whole hour, the one instant every read of the report ends at: ending now,
    * each read came at its own moment (the ledger up to 5 minutes older than the fills, the positions list too), today's
    * checks failed and every per-fill file was marked INCOMPLETE. (Within its first hour it ends now.) A custom range is local dates in tz, both inclusive; one that is not a real, ordered pair of
-   * days falls back to the year (badRange). A requested year with no activity is not invented: the newest year is shown
-   * and yearMissing says so.
+   * days falls back to the year (badRange). A requested year with no activity is not invented: yearMissing says so, and
+   * the year is chosen as if none had been asked for.
+   * Without a year asked for it is the last finished one while the running one is less than six months old: a year's
+   * records are needed once it is over, and on 1 January the page opened on a year a few hours old. Not when firstT is in
+   * the running year: the finished one would be empty. chosen says which it was: 'ended', 'new' (firstT is in the
+   * running year), 'running' (half of it is over, or there is no other); null when the year or the range was asked for.
    */
   PER.resolve = (params, o = {}) => {
     params = params || {};
@@ -51,16 +55,22 @@
     const preset = PER.preset(params.fy);
     const tzGiven = TZ.valid(params.tz);
     const tz = tzGiven ? params.tz : TZ.defaultFor(preset, o.browserZone);
-    const firstT = Math.min(o.firstT != null ? o.firstT : now, T.LAUNCH());
+    const began = o.firstT != null ? o.firstT : now, firstT = Math.min(began, T.LAUNCH());
     const years = PER.years({ preset, tz, firstT, now });
     const pf = params.from || null, pt = params.to || null;
     const badRange = !!(pf || pt) && !(PER.okDay(pf) && PER.okDay(pt) && pf <= pt);
     const reqYear = /^\d{4}$/.test(String(params.year == null ? '' : params.year)) ? +params.year : null;
-    let mode, year = null, start, end, label, fromKey, toKey, fullEnd;
+    let mode, year = null, chosen = null, start, end, label, fromKey, toKey, fullEnd;
     if (!badRange && pf && pt) {
       mode = 'custom'; start = dayOf(tz, pf); end = fullEnd = dayOf(tz, TZ.addDays(pt, 1)); label = pf + ' → ' + pt; fromKey = pf; toKey = pt;
     } else {
-      mode = 'year'; year = years.includes(reqYear) ? reqYear : years[0];
+      mode = 'year';
+      if (years.includes(reqYear)) year = reqYear;
+      else {
+        const p = T.PRESETS[preset], young = years.length > 1 && now < TZ.midnight(tz, years[0], p.m + 6, p.d);
+        chosen = !young ? 'running' : began < PER.fyStart(preset, years[0], tz) ? 'ended' : 'new';
+        year = years[chosen === 'ended' ? 1 : 0];
+      }
       start = PER.fyStart(preset, year, tz); fullEnd = PER.fyStart(preset, year + 1, tz); end = Math.min(fullEnd, now); label = PER.fyLabel(preset, year);
     }
     const ongoing = fullEnd >= now, hourEnd = Math.floor(now / HOUR) * HOUR;
@@ -68,7 +78,7 @@
     if (mode === 'year') { fromKey = TZ.dayKey(start, tz); toKey = TZ.dayKey(Math.max(start, end - 1), tz); }
     const text = (t) => (tz === 'UTC' ? PER.utc(t) : `${TZ.fmt(t, tz, 'datetime')} ${tz} (${PER.utc(t)})`);
     return {
-      mode, preset, year, years, tz, tzGiven, start, end, now, label, fromKey, toKey, badRange, from: pf, to: pt, reqYear,
+      mode, preset, year, years, chosen, tz, tzGiven, start, end, now, label, fromKey, toKey, badRange, from: pf, to: pt, reqYear,
       yearMissing: mode === 'year' && reqYear != null && !years.includes(reqYear),
       startText: text(start), endText: (!ongoing ? '' : end === now ? 'now, ' : end === hourEnd ? 'the last whole hour, ' : '') + text(end), ongoing,
     };

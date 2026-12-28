@@ -45,7 +45,8 @@ against what the scripts define (`names`: a mistyped or half-renamed function st
 a part loaded on demand where nothing has asked for it), the groups loaded on demand (`loader`), what keeps a page
 still while it loads (`steady`), the explanations at a tap, a hold and the keyboard's focus (`tips`), the deploy's smaller files and its look at every page (`pages-check`), formatting and routing (`util`), the bar chart's value-axis
 formatter (`charts`), the Tax center's time zones, periods and archive ledger (`tax-tz`,
-`tax-periods`, `tax-ledger`: also each pool's level at the period's instants, the part of a split
+`tax-periods`: also which year a report without one opens on, to the minute it changes, for each country's calendar;
+`tax-ledger`: also each pool's level at the period's instants, the part of a split
 day after the end left out), its exchange rates (`tax-fx`: each currency's source and
 convention, the fallbacks, the session cache, the rate and rate date on every converted amount)
 and the deploy-time rate builder (`fx-build`: parsers and checks on answers captured once from
@@ -113,4 +114,10 @@ a trading result, funding, a fee or a transfer and together the balance change, 
 the trade detail; the printed identity line in full with the period's UTC instants; no page text,
 comment or README line stating a treatment; the disclaimer in every card that prints on its own;
 the print block's A4 rules and the phone block's wrapping tables, the class tables folding Proceeds and Costs;
-every export button with its spinner and failure toast; the neutral *held > 1 yr* chip, left out of a UK report).
+every export button with its spinner and failure toast; the neutral *held > 1 yr* chip, left out of a UK report). The page
+as it opens, with the invented exchange's clock moved (`tax-page`: the year it shows when the link names none and why, on New
+Year's Eve in two zones, on 5 January, in July, for a wallet opened in the new year and for one with only Predict, and
+that this year is in the files' links and not in the address; the way from the head to the files, which stay in view
+while the tables above them fill in; the names of the isolated markets from the product list, one listed today too, in the
+report, its files and on the account page; every file of the ZIP and of its own button with market names and questions that
+would run as formulas, in both CSV styles).

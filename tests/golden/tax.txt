@@ -1,5 +1,5 @@
 Tax center
-records · not adviceHow are these calculated? <#>Print / PDF
+records · not adviceHow are these calculated? <#>Files (CSV, ZIP) {To the files of this report, further down the page: everything in one ZIP, each CSV on its own, the tax tools' import files}Print / PDF
 Gains, losses, costs and transfers of a Meridian wallet, perps and Predict, for any fiscal year and in your currency, with exports for accountants and tax tools.
 What these records cover
 Tax records for a Meridian wallet (its perps subaccount and its Meridian Predict activity): gains and losses, results, costs and transfers by type, monthly, quarterly and per-market breakdowns, every transaction, and exports for accountants and tax tools, for any fiscal year and in your reporting currency. Periods, dates and times follow the time zone chosen below (every export also carries UTC). Perps balances are MeridianUSD, minted 1:1 when USDe is deposited and burned when it is withdrawn; Meridian Predict settles in USDe; amounts are shown at 1 USDe = 1 USD (USDe lots, further down, value it otherwise on request).
@@ -212,8 +212,10 @@ Time (UTC) | Type | What | Cash effect {Money in (+) or out (−) of the account
 2026-12-01 12:30:00 {2026-12-01 12:30:00 UTC} | fill | ETH-USD · BUY 1 @ 2,900.0 · close | +$299.13 | $0.87 | $2,900.00 | maker · reduce-only · realized +$300.00
 2026-12-01 12:30:00 {2026-12-01 12:30:00 UTC} | funding | Funding · ETH-USD short | +$3.00 | — | — | received · 240 hourly charges from 2026-11-21 13:00 to 2026-12-01 12:00
 1-25 of 50Page 1 of 2 {First} {Previous} {Next} {Last}
-Exports (CSV)
+Files (CSV, ZIP)
 Amounts in USD (transfer amounts in token units, the tax-tool files in USDe). One row per event: Disposals, Funding settlements, Form 8949 statement, All transactions, Fills (trades), Deposits, withdrawals & conversions, Perps: Koinly universal CSV and Perps: CoinTracking CSV; per UTC day: Daily ledger; per position: Closed positions; period totals: Summary and Gains and losses by class. Event times in UTC; the daily ledger keeps the exchange's UTC days; the tax-tool files are in UTC (import them as UTC), a UTC day whose detail is unavailable as one daily total at 10:00 UTC. Report files start with the methodology (one key and value per row), a blank line, then the table; the tax-tool files start with the tool's own header and hold nothing else (their methodology: Import notes, and the ZIP). A file whose detail is incomplete says so in its name (-INCOMPLETE) and its Completeness row. Meridian Predict has its own Koinly and CoinTracking files in the Predict section; import both.
+Download everything (ZIP)
+Every file of this report (perps, Meridian Predict under its card's date basis, holdings, the USDe lots once built), plus methodology.txt and methodology.json; it waits for the trade detail and the Predict data.
 Summary
 The period (local and UTC), every perps total with funding received and paid, the holdings at the period's start and end, Meridian Predict under every date basis with the results decided and not claimed, the USDe lots; then gains and losses by class, the monthly and quarterly tables.
 Gains and losses by class
@@ -240,8 +242,6 @@ Perps: CoinTracking CSV
 Perps: one row per disposal fill, fee, funding and position-fee settlement and transfer, in UTC (import as UTC), oldest first (Derivatives / Futures Profit and Loss, Margin Fee, funding as Other Income / Other Fee in group Funding Rate, Deposit, Withdrawal). 1 UTC day(s) whose detail does not add up to the ledger: daily totals stamped 10:00 UTC.
 Import notes (methodology.txt)
 How the tax-tool files are made (tags, UTC, daily rows where the detail is not available), with this report's methodology and what each file is missing.
-Download everything (ZIP)
-Every file of this report (perps, Meridian Predict under its card's date basis, holdings, the USDe lots once built), plus methodology.txt and methodology.json; it waits for the trade detail and the Predict data.
 Meridian Predict
 prediction marketsResults dated at claim: claimed, paid out (default)claimable: decided, settled on Meridianverdict: source market resolved {Results dated at: the date a result is booked at (sales and matched sets are always booked on their own dates)}claim: claimed, paid out (default)
 From the wallet's predictions in the published snapshot · this wallet as the bettor · USDe
@@ -331,7 +331,7 @@ Subaccount
 Predict wallet
 0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
 Report link
-http://localhost/
+https://x.test/#/tax?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001&tz=UTC&ccy=USD&year=2026
 Period
 Tax year 2026: 2026-01-01 00:00 UTC → the last whole hour, 2026-12-24 12:00 UTC (the end is the first instant after the period)
 Fiscal year

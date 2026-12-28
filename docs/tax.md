@@ -11,29 +11,43 @@ statement (`MD.tax.DISCLAIMER`, quoted under *Not a tax adviser* below) is on th
 file's methodology.
 * *Using it* – an address in the picker (or **Tax** on an account page); a wallet with several subaccounts gets a
   select, and a report covers one subaccount plus the wallet's Predict wallet. Everything is in the link, so a
-  shared link reproduces the report:
+  shared link reproduces the report; only a year the page chose itself is not (*The year it opens on*, below):
 
   | Link parameter | What it sets | Default |
   |---|---|---|
-  | `address`, `sub` | wallet; subaccount when there are several | the last account viewed; its first subaccount (written into the link silently) |
+  | `address`, `sub` | wallet; subaccount when there are several | the last account viewed; its first subaccount (both written into the link silently) |
   | `fy` | fiscal-year preset: `uk`, `au`, `nz`, `in`, `za`, `pk` | calendar year (left out of the link) |
-  | `year` | the calendar year the fiscal year starts in | the newest year with activity (written into the link silently) |
+  | `year` | the calendar year the fiscal year starts in | the last finished year, or the running one (below); not written into the link before the reader chose it |
   | `from`, `to` | a custom range of local dates, both included | none (the fiscal year) |
   | `tz` | IANA time zone | from the preset (below), written into the link silently |
   | `ccy`, `src` | report currency; `src=ecb` takes the ECB's rates for PLN or CAD | USD, or the last one chosen in this browser (the currency is written into the link silently, USD too) |
   | `pdate` | Predict date basis: `claimable`, `verdict` | claim (left out of the link) |
   | `lot`, `lscope`, `px`, `dep` | USDe lots: method, scope (`global` whenever `lot=uk`), `market` valuation, `disposal` deposit reading | none chosen (the lots are built on request) |
 
-  The page, top to bottom: the controls (preset, year chips, custom from / to in local dates, time zone, report
-  currency, rate source for PLN and CAD; every control named for screen readers by the text it shows); notices (a
-  refused range, a year with no activity, a rate source stepped down); the perps card (period line in local time
-  and UTC, tiles, the rate line, the trade detail's progress and checks, the balance reconciliation); *Results,
-  costs and transfers*; *Gains and losses by class*; *Holdings at period start and end*; net result by month, the
-  quarterly and monthly tables; *By market*; *Disposals*; *Closed positions*; *All transactions*; *Exports*;
-  *Meridian Predict*; *USDe lots*; *What counts on Meridian* (notes, the disclaimer, the methodology on request);
-  and a print-only *Report identity and methodology* block. A wallet with no perps subaccount gets the controls, a
-  note saying so with the period and rate lines, the Predict card, the USDe lots, the holdings, an exports card
-  (summary, classes, import notes, ZIP), the disclaimer and the methodology.
+  The page, top to bottom: the head (**Files (CSV, ZIP)** leads to the files at the end of the report, with the
+  keyboard on the ZIP of everything; **Print / PDF**) and the controls (preset, year chips, custom from / to in
+  local dates, time zone, report currency, rate source for PLN and CAD; every control named for screen readers by
+  the text it shows); notices (a refused range, a year with no activity, a rate source stepped down, which year the
+  page chose); the perps card (period line in local time and UTC, tiles, the rate line, the trade detail's progress
+  and checks, the balance reconciliation); *Results, costs and transfers*; *Gains and losses by class*; *Holdings at
+  period start and end*; net result by month, the quarterly and monthly tables; *By market*; *Disposals*; *Closed
+  positions*; *All transactions*; *Files (CSV, ZIP)*; *Meridian Predict*; *USDe lots*; *What counts on Meridian*
+  (notes, the disclaimer, the methodology on request); and a print-only *Report identity and methodology* block. The
+  files card keeps its place on the screen while the tables above it fill in. A wallet with no perps subaccount gets
+  the controls, a note saying so with the period and rate lines, the Predict card, the USDe lots, the holdings, a
+  files card (ZIP, summary, classes, import notes), the disclaimer and the methodology.
+* *The year it opens on* (`PER.resolve`) – with no `year=` and no range in the link: the last finished fiscal year
+  while the running one is less than six months old, then the running one. A year's records are needed once it is
+  over; on 1 January the page used to open on a year a few hours long, and its files said so in their names only. A
+  wallet whose perps subaccount was opened in the running year gets that one (the finished one would be empty); one
+  that has only Meridian Predict, or a subaccount of unknown age, gets the finished one. Each preset's own calendar
+  and zone count: the United Kingdom's year before is shown from 6 April to 5 October. One line above the report
+  says which year is shown and why, with a link to the other; a year in the link always wins, and then there is no
+  line. The chosen year is not written into the link: a link without one asks for the report that is due when it is
+  opened, so a bookmark made in January 2027 opens 2027's in January 2028 and says so, where a year written silently
+  would pass for the reader's own choice and open the wrong one without a word. A press on a year chip, the lit one
+  too, writes `year=`, for a link that shall stay on that year. A file is about one year for good: its `Report link`
+  always names it.
 * *Periods and time zones* (`tz.js`, `periods.js`) – every instant stays UTC; only its reading is local, from the
   browser's own zone data (no DST rule is hard-coded). The **Time zone** select offers UTC and every IANA zone the
   browser knows. Its default follows the preset: the browser's own zone when it belongs to that country (any
@@ -46,8 +60,8 @@ file's methodology.
   (2026/27 for the UK, Australia and India; 2027 for a year named by its end: South Africa, New Zealand,
   Pakistan), while `year=` stays the calendar year the period starts in, so old links keep working. The year list
   starts at the subaccount's creation or Meridian Predict's launch (29 Jun 2026), whichever is earlier. A `year=`
-  with no activity shows the newest year with a note; a custom range that is not a real, ordered pair of days
-  (2026-02-30, a start after the end) falls back to the fiscal year with a note. The period line reads like `6 Apr
+  with no activity, or a custom range that is not a real, ordered pair of days (2026-02-30, a start after the end),
+  is said in a note, and the page shows the year it would have opened on. The period line reads like `6 Apr
   2026 00:00 Europe/London (2026-04-05 23:00 UTC) → …`.
 * *Dates and times* – fills, settlements, transfers, closes and Predict placements, claims and sales count by
   their exact instant against the local start and end, and their days and months are local dates. Event tables
@@ -395,7 +409,7 @@ file's methodology.
     the same progress, Cancel, pacing and cache); its fills and transfers go through `load.span`, which reuses
     what the period's trade detail read (done or still running) and reads only the months outside it, with the
     request cache on every closed part. The engine uses heaps and pointers only.
-* *Exports* (`exports.js`, one registry for the buttons, the ZIP and the exports card's text) – each file is one
+* *Files* (`exports.js`, one registry for the buttons, the ZIP and the files card's text) – each file is one
   of the site's own **reports** (the report's methodology as key, value rows, a blank line, then its tables; with
   a byte-order mark, so a spreadsheet reads UTF-8) or a tax tool's **import file** (exactly the tool's header as
   its first row and nothing else, no byte-order mark; its methodology is in **Import notes (methodology.txt)** and
@@ -461,12 +475,12 @@ file's methodology.
     of fills in an hour a boundary cuts, fees of fills in no disposal, opening fees carried in and still open),
     and is 0 on every account checked. No code E or aggregated mode, no TurboTax file (its gains columns could not
     be confirmed), no Predict rows (their classification is unsettled), no loss limit.
-  * **The exports card** says, from the registry, which files add the report currency beside each amount, which
+  * **The files card** says, from the registry, which files add the report currency beside each amount, which
     add only the net, which have none, and which are per event, per UTC day, per position or period totals.
 * *Methodology, import notes and the ZIP* (`methodology.js`, `zip.js`) – one record per report, as key, value
   rows: report, disclaimer, wallet, subaccount (its ID), the wallet's other subaccounts (their IDs: each has a report
-  of its own, and Meridian Predict, which belongs to the wallet, is the same in all of them), Predict wallet, report link, period (local and the
-  exact UTC instants), fiscal year, time zone, report currency, rate source, rate rule (with the holiday rule and
+  of its own, and Meridian Predict, which belongs to the wallet, is the same in all of them), Predict wallet, report link (with its year,
+  also where the page chose it), period (local and the exact UTC instants), fiscal year, time zone, report currency, rate source, rate rule (with the holiday rule and
   the date convention), latest rate and rate notes, how times count, USDe valuation, perps disposals, perps fees,
   proceeds and costs, funding and position fees (both readings), holding period, Meridian Predict (the basis used
   and the others computed beside it) and its data (snapshot build time or live), USDe lots (method, scope,
@@ -474,9 +488,9 @@ file's methodology.
   checks, netted or daily days, an incomplete Predict file), generated (UTC) and site version. A file's own rows
   join it (the holdings' and the lots' describe rows, the classes' and Form 8949's notes: a new key before Data
   sources, except the lots' Form 1040 fact line, right after Time zone) and its `Completeness` row is its own. It is shown on screen (*Methodology of this report*, under the notes), printed, written first in
-  every report file, and in the ZIP. **Import notes (methodology.txt)** (perps exports card and Predict card)
+  every report file, and in the ZIP. **Import notes (methodology.txt)** (files card and Predict card)
   holds the record, each tool file with what it misses, and the tools' notes (headers, tags, UTC, daily rows).
-  **Download everything (ZIP)** (stored entries, UTF-8 names, CRC-32, no dependency) waits for the trade detail,
+  **Download everything (ZIP)**, first in the files card (stored entries, UTF-8 names, CRC-32, no dependency), waits for the trade detail,
   the holdings' reads and the Predict data, and holds every file of the report (the summary and classes, every
   perps file the trade detail allows, the Predict files under the card's basis, the holdings, the USDe lots once
   built), each named as its own download, plus methodology.txt (the record, the files and what each misses, what
@@ -488,7 +502,7 @@ file's methodology.
   the Predict card with its addresses in full and the basis in force, *Not computed for this report* for lots not
   built, the disclaimer in every card that prints on its own, and the *Report identity and methodology* block.
   Tables print at 9px with text cells wrapping and amounts on one line, so every table fits an A4 page; controls,
-  buttons and the definitions link are left out. On a phone (`max-width: 720px`, screens only) the results,
+  buttons, the line about the year shown and the definitions link are left out. On a phone (`max-width: 720px`, screens only) the results,
   reconciliation, quarterly, class and holdings tables wrap their text and keep amounts on one line; the class
   tables (*Gains and losses by class* and its *Other sections*) fold Proceeds and Costs into a line under the
   name, so Disposals, Gains, Losses and Net stay in view; wider tables scroll sideways. Every export button shows a
