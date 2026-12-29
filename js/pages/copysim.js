@@ -195,7 +195,7 @@
         // the day the list first called this leader Copyable (row.since): the label was given on the trades before it, so only the ones after it test it
         const cut = lbRow && lbRow.since && lbRow.since.at > Date.parse(st.since + 'T00:00:00Z') ? lbRow.since.at : null, after = cut ? R.rows.filter((r) => r.t0 >= cut) : [], netAfter = U.sum(after, (r) => r.C.net);
         renderMargin();
-        const behind = !H.usd ? null : UI.card('Behind the result', h('div', { style: { padding: '4px 14px 12px' } }, h('div.kv', [
+        const behind = !H.usd ? null : UI.card('Behind the result', h('div', { style: { padding: '12px 16px 14px' } }, h('div.kv', [
           ['Most held at once', h('span', usd0(H.usd), note(`${many(H.by.length)}, ${U.fmtUTC(H.at)}`))],
           ['Held on average', h('span', usd0(H.avg), note(T.open ? 'over time, from the first position to now' : 'over time, from the first position to the last close'))],
           [marginName, marginEl],

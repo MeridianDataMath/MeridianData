@@ -176,8 +176,9 @@
         podium = colOf(state.sort.key).best === (state.sort.desc ? 'desc' : 'asc') ? UI.ranks(cols, state.sort) : () => false;
         const tbl = UI.table({
           rowKey: (r) => r.sid, sort: state.sort, onSort,
-          // a phone: rank, account and PnL on the first line; equity, volume, ROI, win rate, drawdown and style under them
-          phone: { lead: 'rank', title: 'account', aside: 'pnl', hide: cols.filter((x) => x.phHide).map((x) => x.key) },
+          // a phone: rank, account and PnL on the first line; equity, volume, ROI, win rate, drawdown and style under them, and
+          // whatever else the list is sorted by
+          phone: { lead: 'rank', title: 'account', aside: 'pnl', hide: cols.filter((x) => x.phHide && x.key !== state.sort.key).map((x) => x.key) },
           cols,
           rows: slice, empty: 'No accounts match the filters',
           onRow: (r) => { MD.router.go(U.accountUrl(r.account, r.sid)); },

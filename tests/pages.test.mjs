@@ -138,7 +138,8 @@ run('Leaderboard: sorted by a rate, luck and pocket money come after the others,
     assert.deepEqual(await sort('Win rate'), ['1* 2', '2* 3', '[Fewer than 10 positions closed in this interval]', '3 1', '4 4', '5 5'], '60 % of 20 before 100 % of 1; no medal for a third place that rests on nothing');
     assert.deepEqual(await sort('Sharpe'), ['1* 2', '[Not clearly above zero, or under $100 of capital]', '2 1', '3 4', '4 3', '5 5'], 'the clear loser is not second best');
     assert.deepEqual(await sort('Sharpe'), ['1 3', '[Not clearly below zero, or under $100 of capital]', '2 4', '3 2', '4 1', '5 5']);
-    assert.deepEqual((await sort('Max DD')).slice(-3), ['[Under $100 of capital in this interval]', '4 1', '5 5']);
+    const onPhone = (label) => !p.root.querySelectorAll('tbody tr').find((r) => r.children.length > 1).children[p.root.querySelectorAll('th').indexOf(head(label))].classList.contains('ph-hide'); assert.deepEqual([onPhone('Sharpe'), onPhone('Positions')], [true, false], 'a phone shows what the list is sorted by');
+    assert.deepEqual((await sort('Max DD')).slice(-3), ['[Under $100 of capital in this interval]', '4 1', '5 5']); assert.equal(onPhone('Sharpe'), false);
     assert.deepEqual(['ROI', 'Win rate', 'Sharpe', 'Max DD'].map(cells), was); assert.match(p.text(), /5 accounts · snapshot/); assert.match(p.text(), /1-5 of 5/);
     // an account searched for keeps its rank on the whole board, under the line that says why it is there
     await sort('ROI'); const box = p.root.querySelectorAll('input').find((x) => x.placeholder === 'Search by address'); box.value = '0x1111'; fire(box, 'input'); await settle(); assert.deepEqual(board(), ['[Under $100 of capital in this interval]', '4 1']);

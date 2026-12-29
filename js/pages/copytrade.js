@@ -231,7 +231,7 @@
         sc.caps.length ? h('div.small', { style: { color: 'var(--amber)' } }, 'Capped: ', sc.caps.map((x, i) => [i ? ' · ' : null, `${x.at} — ${x.why}`])) : null,
         pillars,
         UI.card('What is left for a copier', wfTbl, h('span.dim.small', `the same moves one minute later, at taker fees, with a ${usd0(c.copySize || AN.COPY_SIZE)} position; every closed position counts once`)),
-        said.length ? UI.card('What this page would have said', h('div', { style: { padding: '4px 14px 12px' } }, kv(said)), h('span.dim.small', `and what a copier with ${U.fmtUsd(AN.COPY_SIZE, { dp: 0 })} a position made since, after its costs`)) : null,
+        said.length ? UI.card('What this page would have said', h('div', { style: { padding: '4px 16px 14px' } }, kv(said)), h('span.dim.small', `and what a copier with ${U.fmtUsd(AN.COPY_SIZE, { dp: 0 })} a position made since, after its costs`)) : null,
         facts,
         h('div.footer-note', { style: { textAlign: 'left', paddingBottom: 0 } }, 'From the public Meridian API: this account\'s positions and fills, one-minute oracle candles after its most recent fills (up to 400), and the order books the snapshot builds of the last 24 hours read. Past results are not a promise of future returns. Copyability puts what an account made first, then the risk it took and how much of its result a copier could have kept; it does not say whether there will be a result.')) });
   }
