@@ -137,12 +137,15 @@
       // ---- the page ----
       const card = (title, note, body, cls) => h('div.card.tight', { class: cls || null }, h('div.card-head', h('h2', title), note), body), chart = (box) => h('div', { style: { padding: '12px' } }, box);
       maps = M.maps(ctx, { only: p }); const tapeNote = h('span'), tape = h('div.feed.tape.one.pause-hover', UI.loading('Loading trades…')), others = h('div.row.wrap.mkt-others');
-      const renderOthers = () => U.replace(others, F.sort(F.ref.active.filter((x) => x !== p).map((x) => ({ p: x, mark: F.mark(x) }))).map(({ p: x, mark }) => h('a.btn.sm', { href: '#' + U.marketPath(x.displayTicker), title: AN.marketName(x) || null }, x.displayTicker, h('span.num.dim', U.fmtPrice(mark, x.tickSize)), UI.pct(F.row(x).chg, { dp: 1 }))));
+      const renderOthers = () => U.replace(others, F.sort(F.ref.active.filter((x) => x !== p).map((x) => ({ p: x, mark: F.mark(x) }))).map(({ p: x, mark }) => h('a.btn.sm', { href: '#' + U.marketPath(x.displayTicker), title: AN.marketName(x) || null, dataset: { focusKey: 'market:' + x.id } }, x.displayTicker, h('span.num.dim', U.fmtPrice(mark, x.tickSize)), UI.pct(F.row(x).chg, { dp: 1 }))));
+      const held = h('div.grid.cols-2', card('Largest longs', longNote, longs), card('Largest shorts', shortNote, shorts)), trades = card('Latest trades', h('span.dim.small', 'click a trade to open the account that took it', tapeNote), h('div.feed-fill', tape), 'feed-card short');
+      const stopMap = card('Stop map', h('span.dim.small', 'take-profits, stop-losses and entry stops: ▼ sell / ▲ buy into the order book when the price gets there'), maps.stop), liqMap = card('Liquidation map', h('span.dim.small', 'where the open positions get liquidated: Meridian\'s liquidator takes them over, not the order book'), maps.liq);
+      // (on a phone the maps are three to four screens under the price: a tap leads there)
+      head.appendChild(h('div.ph-only', h('div.row.wrap', [['Positions', held], ['Stop map', stopMap], ['Liq. map', liqMap], ['Trades', trades]].map(([label, el]) => h('button.btn.sm', { type: 'button', onclick: () => U.scrollTo(el) }, label)))));
       U.append(root.querySelector('.stack'), [
-        h('div.grid.cols-2', card('Price, last 7 days', pxNote, chart(pxBox)), card('Funding, last 7 days', fundNote, chart(fundBox))),
-        h('div.grid.cols-2', card('Largest longs', longNote, longs), card('Largest shorts', shortNote, shorts)),
-        h('div.grid.cols-2', card('Stop map', h('span.dim.small', 'take-profits, stop-losses and entry stops: ▼ sell / ▲ buy into the order book when the price gets there'), maps.stop), card('Liquidation map', h('span.dim.small', 'where the open positions get liquidated: Meridian\'s liquidator takes them over, not the order book'), maps.liq)),
-        h('div.grid.cols-2', card('Latest trades', h('span.dim.small', 'click a trade to open the account that took it', tapeNote), h('div.feed-fill', tape), 'feed-card short'), card('Liquidations', liqNote, liqBody)),
+        h('div.grid.cols-2', card('Price, last 7 days', pxNote, chart(pxBox)), card('Funding, last 7 days', fundNote, chart(fundBox))), held,
+        h('div.grid.cols-2', stopMap, liqMap),
+        h('div.grid.cols-2', trades, card('Liquidations', liqNote, liqBody)),
         h('div.card.tight', h('div.card-head', h('h2', 'Other markets'), h('span.dim.small', 'price and its change in 24 hours · everything side by side on the ', h('a', { href: '#/dashboard' }, 'Dashboard'))), others),
       ]);
       const loadFee = async () => { if (!iso || !closed()) return; try { F.fees = await A.projectedPositionFee([p.id], ctx); renderNow(); } catch (_) {} };   // charged instead of funding while it is closed

@@ -277,6 +277,7 @@ in a year; while the market is closed the position fee charged instead), open in
 many accounts are long and how many short, what was liquidated in 7 days, and the price's range. Under them the last 7 days of
 the price and of funding (`/v1/funding`, with what a long paid or received), the largest longs and shorts with their liquidation
 prices, the stop map and the liquidation map of this market alone, its latest trades and liquidations, and the other markets.
+On a phone four buttons under the price lead to the positions, to either map and to the trades.
 
 * **The parts are the Dashboard's**, for one market: `js/markets.js` has the figures and keeps them current (`M.feed`), the tape
   (`M.tape`), the liquidations (`M.liqTable`) and both maps (`M.maps`). The holders and the levels come from `data/levels.json`;

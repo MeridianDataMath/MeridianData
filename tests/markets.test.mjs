@@ -97,6 +97,16 @@ fresh('the minute\'s read of the market does not come: its open interest says of
   hold(/\/v1\/product\?/); await pass(125); assert.match(tile(), /\$16\.12Mas of 12:30$/); let1(); await pass(62); assert.match(tile(), /of the cap$/);
 });
 
+fresh('on a phone a tap leads from the price to the positions, to either map and to the trades', async () => {
+  await go('#/market/eth-usd'); const went = [], b = root.querySelectorAll('.mkt-head .ph-only button'), to = { Positions: 'Largest longs', 'Stop map': 'Stop map', 'Liq. map': 'Liquidation map', Trades: 'Latest trades' }; assert.deepEqual(b.map((x) => x.textContent), Object.keys(to));
+  for (const [label, title] of Object.entries(to)) { const c = card(title), el = label === 'Positions' ? c.parentNode : c; el.scrollIntoView = () => went.push(label); await press(b.find((x) => x.textContent === label)); } assert.deepEqual(went, Object.keys(to));
+});
+
+fresh('who stands on another market\'s link with the keyboard stays there when its price is written anew', async () => {
+  await go('#/market/eth-usd'); const eur = () => root.querySelectorAll('.mkt-others a').find((a) => /^EUR-USD/.test(a.textContent)), was = text(eur()); eur().focus();
+  said = (t) => t.replace(/"oraclePrice":"1\.17[^"]*"/g, '"oraclePrice":"1.2345"'); await pass(62); assert.notEqual(text(eur()), was); assert.ok(document.activeElement === eur());
+});
+
 fresh('what a long paid in funding lately, or received: the last 24 hours and 7 days, in one line', async () => {
   const rates = (...l) => { said = (t) => (/"chargePerUnitUsd"/.test(t) ? JSON.stringify({ data: l.map(([ago, r]) => ({ chargedAt: NOW - ago * 3600000, fundingRate1h: r, chargePerUnitUsd: '0' })), nextCursor: null }) : t); A.clearCache(''); }, line = () => text(card('Funding, last 7 days').querySelector('.card-head'));
   rates([1, '-0.0001'], [23, '-0.0001'], [30, '0.0005']); await go('#/market/eth-usd'); assert.match(line(), /a long received 0\.0200% of its value in 24 hours, paid 0\.0300% in 7 days$/);

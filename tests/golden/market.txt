@@ -2,6 +2,7 @@ Ethereum ETH-USD
 cross margin · up to 50× · taker fee 0.03%, maker 0.0075%
 3,100.0-1.98% 24hbid 3,099.9 / ask 3,100.1 {The best bid and the best ask in the order book now}
 open 24/7connecting {No live connection (some networks block it): the prices are read once a minute}
+PositionsStop mapLiq. mapTrades
 Funding 1h {The projected rate of the next hourly charge, as Meridian's app shows it}
 -0.0020% {last hourly charge -0.0021%}
 shorts pay longs · 17.1% a year

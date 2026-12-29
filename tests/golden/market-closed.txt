@@ -2,6 +2,7 @@ Gold XAU-USD
 isolated margin · up to 25× (12× while closed) · taker fee 0.02%, maker 0.005%
 4,100.0-0.59% 24hbid 4,099.9 / ask 4,100.1 {The best bid and the best ask in the order book now}
 closed since Dec 24, 11:30 · reopens Dec 24, 14:30, in 2h 0mconnecting {No live connection (some networks block it): the prices are read once a minute}
+PositionsStop mapLiq. mapTrades
 Funding 1h {The projected rate of the next hourly charge, as Meridian's app shows it}
 Paused {Funding is paused while this mPerp market is closed (until Dec 24, 14:30): no funding is charged in the window, a position fee is charged instead (next: 0.0020% / 15m at 12:40) · last charge 0.0030%}
 position fee instead: 0.0020% / 15m at 12:40

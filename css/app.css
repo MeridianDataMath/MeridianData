@@ -833,9 +833,10 @@ a.mkt-link:hover, a.mkt-link:focus-visible { color: var(--accent); text-decorati
 
 /* One market (/market/eth-usd): its name and terms, the price now, whether it is open; the other markets as buttons */
 .mkt-head { display: grid; gap: 4px; padding: 14px 16px; }
-.mkt-head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.mkt-head > div:not(.ph-only) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
 .mkt-head .px { font-family: var(--mono); font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .mkt-head .conn { display: inline-flex; align-items: center; gap: 6px; }
+.mkt-head > .ph-only { padding-top: 6px; }
 .mkt-others { gap: 8px; padding: 12px; }
 
 /* Dashboard */
