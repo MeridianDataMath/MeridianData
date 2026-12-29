@@ -33,7 +33,21 @@ Each problem is told when it is first seen, again after six hours, then once a d
 the runs between log a warning and stay green, as GitHub mails every red run and 48 mails a day would
 be read by nobody. What was told when is kept between the runs in the Actions cache (`health.json`);
 without it every problem counts as new. With a repository secret `NTFY_TOPIC` the same text is pushed
-to ntfy, and one message more when a problem is over.
+to ntfy, and one message more when a problem is over. Anybody who knows the topic can read it: nothing private goes there.
+
+**What the site reads from others.** The same job asks now and then whether it is all still there (`scripts/check-sources.mjs`):
+- every six hours each address of Meridian's API that the pages read, with the fields they use, and its live stream;
+- once a day Polymarket, Kalshi, the exchange rates, the price of USDe, the market caps, the chains' nodes and ntfy (a recent
+  answer with the fields the site uses), and whether the site's own Content-Security-Policy lets its pages ask each of them;
+- once a day the words in which Meridian's app explains its Trade Stats, which the site shows under the same names. Other words
+  than the day before are told once, as a hint to compare the definitions; a new release of the app alone is not, although it
+  gives every file a new name;
+- once a day how near the published Predict snapshot is to the gate's limits (below): from 70% on it is told, then weekly.
+
+What stays wrong for two hours is told like any other problem; so is a part that could not be checked for a week. A service that
+never let GitHub's machines in is left out. By hand: `node scripts/check-sources.mjs` (some 60 small requests, a second apart;
+`exchange`, `services` or `app` for one part). When the pages start to read another address or field, or stop reading one, its
+lists change with them: `tests/check-sources.test.mjs` says so.
 
 Every scheduled run keeps the schedule on (`keepalive`). The perps build stops after 10 minutes whatever it waits on. A new run waits for the one in progress instead of
 cancelling it. The timer itself (`cron/`) deploys from `.github/workflows/cron.yml` when it changes.

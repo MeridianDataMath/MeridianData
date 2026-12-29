@@ -60,8 +60,10 @@ and the deploy-time rate builder (`fx-build`: parsers and checks on answers capt
 the ECB, NBP, the Bank of Canada and DefiLlama's USDe price, in `tests/fixtures/fx/`), the
 deploy's own scripts (`deploy`: the Predict snapshot gate and the accepted copy it falls back to,
 the files kept from the live site when a build fails, what the workflow's steps hand each other;
-`deploy-health`: what the health job counts as a problem and when it tells it; `page-files`: the
-files of the pages and of the markets, the 404 page and the sitemap; `site-worker`: what an address without a file gets; `timer`: the
+`deploy-health`: what the health job counts as a problem and when it tells it; `check-sources`: what counts as a
+change at the services the site reads, against a stand-in for all of them (`tests/_sources.mjs`), and that its lists name
+what `js/` reads; `page-files`: the files of the pages and of the markets, the 404 page and the sitemap; `site-worker`:
+what an address without a file gets; `timer`: the
 Cloudflare timer against a stand-in GitHub; `build-limits`: the time limits of the Predict build; `build-predict` and
 `build-perps`: whole builds against a stand-in exchange that lists too few predictions, refuses parts, leaves out a
 field or stands still; `bet-prices`: the source's price at a bet against stand-ins of Polymarket and Kalshi, and a lost price cache against a published snapshot), and its per-fill core

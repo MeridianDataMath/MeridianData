@@ -5,31 +5,35 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { root } from './_load.mjs';
+import { A1, A2, POLICY, app, json as reply, stream, world } from './_sources.mjs';
 import { judge, main, leaderboardProblem, SNAPSHOT_MAX, TIMER_MAX, LB_MAX } from '../scripts/deploy-health.mjs';
 
 const H = 3600000, M = 60000, NOW = Date.UTC(2026, 11, 24, 12, 14);
-const answer = (status, type, body) => ({ ok: status < 400, status, headers: { get: (k) => (k === 'content-type' ? type : null) }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
+const answer = (status, type, body, more = {}) => ({ ok: status < 400, status, headers: { get: (k) => (k === 'content-type' ? type : more[k] || null) }, json: async () => JSON.parse(typeof body === 'string' ? body : JSON.stringify(body)), text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
 const json = (o) => answer(200, 'application/json', o), PAGE = '<!doctype html><base href="/"><meta name="md-build" content="abc123def456"><title>The site</title><script defer src="js/app.0123456789.js"></script>';
 const LB = PAGE.replace('The site', 'Leaderboard · The site');
-/** A site in good order, `over` replacing an address: a function of the request's options, or an answer */
-const goodSite = (over = {}) => Object.assign({
-  '/': answer(200, 'text/html; charset=utf-8', PAGE), '/js/app.0123456789.js': answer(200, 'text/javascript', 'MD'), '/leaderboard': answer(200, 'text/html; charset=utf-8', LB), '/no-such-page': answer(404, 'text/html; charset=utf-8', PAGE),
-  '/data/predict-status.json': json({ builtAt: NOW - 9 * M, health: { complete: true, failed: [] } }),
-  '/data/home.json': json({ builtAt: NOW - 4 * M, lb: { builtAt: NOW - 5 * M, cov: { rows: 500, carried: 0 } } }),
+/** A site in good order at `t`, `over` replacing an address: a function of how often it was asked, or an answer */
+const goodSite = (over = {}, t = NOW) => Object.assign({
+  '/': answer(200, 'text/html; charset=utf-8', PAGE, { 'content-security-policy': POLICY }), '/js/app.0123456789.js': answer(200, 'text/javascript', 'MD'), '/leaderboard': answer(200, 'text/html; charset=utf-8', LB), '/no-such-page': answer(404, 'text/html; charset=utf-8', PAGE),
+  '/data/predict-status.json': json({ builtAt: t - 9 * M, health: { complete: true, failed: [] } }),
+  '/data/home.json': json({ builtAt: t - 4 * M, lb: { builtAt: t - 5 * M, cov: { rows: 500, carried: 0 }, books: [{ account: A1, sid: 's1' }], top: [{ account: A2, sid: 's2' }] } }),
   '/data/leaderboard.json': json({ rows: [] }), '/data/predict.json': json({ agg: {} }),
-  timer: json({ workflow_runs: [{ created_at: new Date(NOW - 3 * M).toISOString() }] }),
+  timer: json({ workflow_runs: [{ created_at: new Date(t - 3 * M).toISOString() }] }),
 }, over);
-/** One run of the script: → { code, log, pushed, asked, state } */
-const run = async (site, { args = ['--deploy', 'success', '--build', 'abc123def456'], env = {}, state, now = NOW, edge = 0 } = {}) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-health-')), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {};
+/** One run of the script: → { code, log, pushed, asked, state }. others: what the services the site reads from answer
+ *  otherwise (_sources.mjs); given, the run is one of GitHub's health job, which asks them (heard: whom it asked) */
+const run = async (site, { args = ['--deploy', 'success', '--build', 'abc123def456'], env = {}, state, now = NOW, edge = 0, others, break: broken } = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-health-')), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {}, w = others && world(now, others);
   if (state !== undefined) fs.writeFileSync(file, typeof state === 'string' ? state : JSON.stringify(state));
   const fetchImpl = async (url, opts = {}) => {
-    if (opts.method === 'POST') { pushed.push({ url, title: opts.headers.Title, text: opts.body }); return site.ntfy || answer(200, 'application/json', '{}'); }
-    const u = new URL(url), at = u.host === 'api.github.com' ? 'timer' : u.pathname; asked[at] = (asked[at] || 0) + 1;
+    const u = new URL(url); if (opts.method === 'POST' && u.host === 'ntfy.sh') { pushed.push({ url, title: opts.headers.Title, text: opts.body }); return site.ntfy || answer(200, 'application/json', '{}'); }
+    if (w && u.host !== 'meridian.thedatahub.xyz' && !u.pathname.endsWith('/runs')) return w.fetchImpl(url, opts);
+    const at = u.host === 'api.github.com' ? 'timer' : u.pathname; asked[at] = (asked[at] || 0) + 1;
     const a = site[at]; return typeof a === 'function' ? a(asked[at]) : a || answer(200, 'text/html', PAGE);   // the host answers an unknown address with the page
   };
-  const code = await main(['--state', file].concat(args), { env: Object.assign({ GH_TOKEN: 't', GITHUB_REPOSITORY: 'o/r', NTFY_TOPIC: 'topic' }, env), fetchImpl, pause: 0, edge, now, log: (s) => log.push(s) });
-  return { code, log: log.join('\n'), pushed, asked, state: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null };
+  const code = await main(['--state', file].concat(args), { env: Object.assign({ GH_TOKEN: 't', GITHUB_REPOSITORY: 'o/r', NTFY_TOPIC: 'topic' }, w && { GITHUB_JOB: 'health' }, env), fetchImpl, pause: 0, edge, now, log: (s) => { if (broken && broken.test(s)) throw new Error('unheard of'); log.push(s); }, others: { pace: 0, WebSocketImpl: stream() } });
+  return { code, log: log.join('\n'), pushed, asked, heard: w && w.asked, state: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null };
 };
 const down = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
 
@@ -228,4 +232,42 @@ test('the script the live page names is the one asked for: by its content now, b
   assert.equal(old.code, 0, old.log); assert.equal(old.asked['/js/app.js'], 1); assert.equal(old.asked['/js/app.0123456789.js'], undefined);
   const none = await run(goodSite({ '/': answer(200, 'text/html', PAGE.replace(/<script.*/, '')) })); assert.equal(none.code, 1); assert.match(none.log, /index\.html names no js\/app/);
   const gone = await run(goodSite({ '/js/app.0123456789.js': answer(404, 'text/plain', 'Not found') })); assert.equal(gone.code, 1); assert.match(gone.log, /js\/app\.0123456789\.js: /);
+});
+
+test('what the site reads from others: asked by GitHub\'s health job alone, when due; a change there is told once it has lasted two hours', async () => {
+  const all = await run(goodSite(), { others: {} }); assert.equal(all.code, 0, all.log); assert.deepEqual([all.pushed, all.state.open], [[], {}]); assert.ok(all.heard.length > 60); assert.ok(!/::(error|warning)::/.test(all.log), all.log); assert.equal(all.state.seen.exchange, NOW);
+  const at = (h, state, others = {}, o = {}) => run(goodSite({}, NOW + h * H), { others, state, now: NOW + h * H, ...o }), next = await at(0.5, all.state); assert.deepEqual([next.code, next.heard], [0, []]); assert.deepEqual(next.state.seen, all.state.seen);
+  // the snapshot machine, and any other job; what was asked when is kept for the job that asks
+  const mac = await at(0, { v: 1, open: {}, seen: { since: 5 } }, {}, { args: ['--push'], env: { GITHUB_JOB: '' } }); assert.deepEqual([mac.code, mac.heard, mac.state.seen], [0, [], { since: 5 }]); assert.deepEqual((await at(0, {}, {}, { env: { GITHUB_JOB: 'deploy' } })).heard, []);
+  const gone = { 'api /v1/position/liquidation': () => reply({}, 410), '1rpc.io': () => reply({}, 500) }; let r = await at(24, all.state, gone); assert.equal(r.code, 0, r.log); assert.deepEqual(r.pushed, []); assert.match(r.log, /::warning::no alarm this time: Meridian's \/v1\/position\/liquidation no longer answers as the pages read it: HTTP 410/);
+  for (const h of [24.5, 25, 25.5]) { r = await at(h, r.state, gone); assert.deepEqual([r.code, r.pushed], [0, []], h + '\n' + r.log); assert.ok(r.heard.length < 12 && r.heard.includes('api /v1/position/liquidation'), 'only what is open: ' + r.heard); }
+  r = await at(26, r.state, gone); assert.equal(r.code, 1, r.log); assert.equal(r.pushed.length, 1); const said = r.pushed[0].text.split('\n').sort(); assert.equal(said.length, 2); assert.match(said[0], /^1rpc\.io no longer answers .* \(first seen 2\.0 h ago\)$/); assert.match(said[1], /^Meridian's \/v1\/position\/liquidation .* \(first seen 2\.0 h ago\)$/);
+  r = await at(26.5, r.state); assert.equal(r.code, 0); assert.deepEqual([r.pushed[0].title, r.pushed[0].text.split('\n').sort()], ['MeridianDataHub: fine again', ['Meridian\'s /v1/position/liquidation (after 2.5 h)', 'the service 1rpc.io (after 2.5 h)']]);
+  // the live site's own policy, unless what is live is an older version (DEPLOY_REF) or not this run's
+  const bare = { '/': answer(200, 'text/html; charset=utf-8', PAGE) }, policy = async (o) => Object.keys((await run(goodSite(bare), { others: {}, ...o })).state.open).includes('policy');
+  assert.deepEqual([await policy(), await policy({ env: { DEPLOY_REF: 'v1' } }), await policy({ args: ['--deploy', 'failure'] })], [true, false, false]);
+  // away for a run or two: nothing to anybody
+  r = await at(24, all.state, gone); r = await at(24.5, r.state, gone); r = await at(25, r.state); assert.deepEqual([r.pushed, r.state.open], [[], {}]);
+});
+
+test('other words in Meridian\'s app are a hint: pushed once under a title of its own; with no phone to take it the run is red once', async () => {
+  const first = (await run(goodSite(), { others: {} })).state, others = { app: app('bbbb2222', ['Net gain of the period, fees counted.', 'A closed position that breaks even counts as a win.']) }, at = (h, state, o = {}) => run(Object.assign(goodSite({}, NOW + h * H), o.site), { others, state, now: NOW + h * H, env: o.env });
+  const r = await at(24, first); assert.equal(r.code, 0, r.log); assert.deepEqual(r.pushed.map((p) => p.title), ['MeridianDataHub: please compare']); assert.match(r.pushed[0].text, /in other words than before; new: "Net gain of the period, fees counted\."; gone: "Net gain of the period, fees and funding counted\."/); assert.match(r.log, /::notice::Meridian's app/); assert.deepEqual((await at(48, r.state)).pushed, []);
+  const mail = await at(24, first, { env: { NTFY_TOPIC: '' } }); assert.equal(mail.code, 1); assert.match(mail.log, /::error::Meridian's app describes/); assert.equal((await at(24.5, mail.state, { env: { NTFY_TOPIC: '' } })).code, 0);
+  assert.equal((await at(24, first, { site: { ntfy: answer(500, 'text/plain', '') } })).code, 1);
+});
+
+test('a Predict snapshot near its limits is told at once, then weekly: there are weeks to act', async () => {
+  const others = { 'api.github.com': () => ({ tree: [{ path: 'predict.json', size: 114e6 }] }) }, told = []; let state;
+  for (let d = 0; d < 15; d++) { const now = NOW + d * 24 * H, r = await run(goodSite({}, now), { others, state, now }); state = r.state; if (r.code) { told.push(d); assert.match(r.log, /::error::the Predict snapshot has reached 76 % of a limit \(114\.0 of 150\.0 MB\)/); } }
+  assert.deepEqual(told, [0, 7, 14]);
+});
+
+test('what the site reads from others hides nothing when its check breaks off; a message too long for a phone is cut', async () => {
+  const site = goodSite({ '/data/home.json': answer(500, 'text/plain', '') });
+  const w = await run(site, { others: {}, break: /addresses asked/ }); assert.match(w.log, /::warning::Meridian's API: not checked, unheard of/); assert.match(w.log, /::error::the live home\.json was not read/); assert.ok(!w.state.seen.exchange && w.state.seen.services, 'asked again at the next run');
+  const lost = await run(site, { others: { 'app.meridian.xyz': () => reply({}, 403) }, break: /: not checked, / }); assert.match(lost.log, /::warning::what the site reads from others was not checked: unheard of/); assert.match(lost.log, /::error::the live home\.json was not read/);
+  // sixty problems due at once: ntfy takes 4,096 bytes, and makes a file of more
+  const failed = Array.from({ length: 60 }, (_, i) => 'step ' + i), many = await run(goodSite({ '/data/predict-status.json': json({ builtAt: NOW, health: { failed } }) }), { state: { v: 1, open: Object.fromEntries(failed.map((p) => ['part ' + p, { since: NOW - 7 * H, said: 0, n: 0 }])) } });
+  assert.equal(many.log.match(/::error::/g).length, 60); assert.ok(Buffer.byteLength(many.pushed[0].text) < 4096); assert.match(many.pushed[0].text, /\nand more: the log of the run has all of it$/);
 });

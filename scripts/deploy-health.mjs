@@ -18,11 +18,13 @@
  * it names answers as JavaScript, /leaderboard is a page of its own and an address that is none a 404, leaderboard.json, the
  * light one and predict.json answer as JSON; and whether the deploy refused the newest Predict snapshot (scripts/check-snapshot.mjs) and
  * published the last accepted one instead.
+ * And a few times a day, in GitHub's health job only, whether what the site reads from others is still there: Meridian's API,
+ * the other services, the definitions in Meridian's app, the snapshot's size (scripts/check-sources.mjs).
  * A problem is told when it is first seen, again after 6 hours, then once a day while it lasts; the runs between only log
  * it and stay green (GitHub mails every red run, and 48 mails a day are read by nobody). What was told when is kept between
  * the runs in --state (the deploy's cache); without it every problem counts as new. With NTFY_TOPIC set (a repository
  * secret) the same text is pushed there too, and once more when a problem is over. One that comes and goes is told at most
- * every 6 hours.
+ * every 6 hours. Anybody who knows the topic can read it, as anybody can the log: no address in full, nothing private.
  *   node scripts/deploy-health.mjs [--site https://…] [--deploy success] [--build <id>] [--state health.json]
  *   (GH_TOKEN, GITHUB_REPOSITORY, NTFY_TOPIC, NTFY_SERVER, SNAPSHOT_REFUSED, DEPLOY_REF)
  * The snapshot machine runs it as well, from outside GitHub, with --push: there the push is the only way it is told, so one
@@ -31,10 +33,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { watch } from './check-sources.mjs';
 
 const MIN = 60000, H = 60 * MIN;
 export const SNAPSHOT_MAX = 2 * H, TIMER_MAX = 75 * MIN, LB_MAX = 2 * H, CARRIED_SHARE = 0.5, AHEAD_MAX = 10 * MIN, PART_MAX = 6 * H, TURNS_MAX = 7 * 24 * H;
-export const AGAIN = 6 * H, DAILY = 24 * H;
+export const OUTAGE = 2 * H;
+export const AGAIN = 6 * H, DAILY = 24 * H, WEEKLY = 7 * DAILY;
 const SLACK = 10 * MIN;   // the runs come half an hour apart, give or take a few minutes: due now rather than half an hour late
 const ago = (ms) => (ms >= 2 * H ? `${(ms / H).toFixed(1)} h` : `${Math.round(ms / MIN)} min`);
 /** The perps leaderboard as the live home.json sums it up (lb: builtAt, cov) → { age, what } when it is stale: not rebuilt
@@ -59,14 +63,23 @@ export const leaderboardProblem = (lb, now) => {
 
 /** The problems open in a state file as it was read ({} for none, or one that cannot be read) */
 const openOf = (state) => (state && state.v === 1 && state.open && typeof state.open === 'object' ? state.open : {});
-// what a check is called once it is fine again (a part of the Predict build by its own name)
-const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy', pages: 'the check of every page before a deploy' };
+// what a check is called once it is fine again
+const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy', pages: 'the check of every page before a deploy',
+  api: 'Meridian\'s API', stream: 'Meridian\'s stream', policy: 'the site\'s Content-Security-Policy', size: 'the size of the Predict snapshot' };
+// (a check with a name of two parts by the first: a part of the Predict build, and what scripts/check-sources.mjs asks)
+const KINDS = { part: 'the Predict build\'s part', api: 'Meridian\'s', archive: 'Meridian\'s', tradingview: 'Meridian\'s', stream: 'Meridian\'s stream', service: 'the service', blind: 'the check of' };
+const called = (name) => NAMES[name] || name.replace(/^\w+/, (kind) => KINDS[kind] || kind);
+/** How long a check has to be wrong before it is told: a part of the Predict build recovers on its own, and what is somebody
+ *  else's may be down for an hour */
+const patience = (name) => (/^part /.test(name) ? PART_MAX : /^(api|archive|tradingview|stream|service|policy)\b/.test(name) ? OUTAGE : 0);
+/** How long after it was told for the nth time it is told again: weekly where there are weeks to act */
+const repeat = (name, n) => (/^(size|blind)\b/.test(name) ? WEEKLY : n === 1 ? AGAIN : DAILY);
 /**
  * What this run says about what it found, and the state the next run goes by. `found`: check → the problem in words, or
  * null when it is in order; a check that could not be made is left out, and a problem open there stays open, unsaid either
  * way. `prev`: the last run's state ({ v: 1, open: { check: { since, said, n } } }: seen since, last told at, how often);
- * without a readable one every problem is new. A problem is told when it is first seen (a part of the Predict build once it
- * has failed for PART_MAX), again after AGAIN, then every DAILY. One that is over stays in the state (over: when) until AGAIN
+ * without a readable one every problem is new. A problem is told when it is first seen (some once they have lasted, patience),
+ * again after AGAIN, then every DAILY (some every WEEKLY, repeat). One that is over stays in the state (over: when) until AGAIN
  * after it was last told: back before then it is not told as new (one bad run in four was fifty messages in two days), nor is
  * its next end. → { alarm, quiet, over, state }, the first three in words
  */
@@ -77,12 +90,12 @@ export function judge(prev, found, now) {
   for (const [name, what] of Object.entries(found)) {
     const e = was[name] && was[name].since <= now && kept(was[name]) ? was[name] : null, n = e && e.n > 0 && e.said <= now ? e.n : 0;
     if (!what) {
-      if (n && !e.over && !e.back) over.push(`${NAMES[name] || 'the Predict build\'s ' + name} (after ${ago(now - e.since)})`);
+      if (n && !e.over && !e.back) over.push(`${called(name)} (after ${ago(now - e.since)})`);
       if (n) { const o = Object.assign({ over: now }, e); if (kept(o)) open[name] = o; }
       continue;
     }
     const since = e && !e.over ? e.since : now;
-    const due = n ? now - e.said >= (n === 1 ? AGAIN : DAILY) - SLACK : now - since >= (/^part /.test(name) ? PART_MAX - SLACK : 0);
+    const due = n ? now - e.said >= repeat(name, n) - SLACK : now - since >= patience(name) - SLACK;
     open[name] = due ? { since, said: now, n: n + 1 } : Object.assign({ since, said: n ? e.said : 0, n }, n && (e.over || e.back) ? { back: true } : {});
     (due ? alarm : quiet).push(what + (now - since >= MIN ? ` (first seen ${ago(now - since)} ago)` : ''));
   }
@@ -179,28 +192,34 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
 }
 
 /** → the exit code: 1 when this run raises an alarm. The rest is for the tests: a stand-in fetch, no pauses, a clock */
-export async function main(argv, { env = process.env, fetchImpl = globalThis.fetch, pause = 5000, edge = 75000, now = Date.now(), log = console.log } = {}) {
+export async function main(argv, { env = process.env, fetchImpl = globalThis.fetch, pause = 5000, edge = 75000, now = Date.now(), log = console.log, others = {} } = {}) {
   const at = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
   const stateFile = at('--state', ''); let prev = null;
   if (stateFile) try { prev = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (_) { log('no state from an earlier run: every problem counts as new'); }
   if (env.DEPLOY_REF) log(`::warning::DEPLOY_REF is set: the site's code stays at ${oneLine(env.DEPLOY_REF)}, and nothing pushed since goes out until the variable is deleted`);
-  const deploy = at('--deploy', '');
+  const deploy = at('--deploy', ''), was = openOf(prev), seen = prev && prev.seen, site = String(at('--site', 'https://meridian.thedatahub.xyz')).replace(/\/+$/, '');
+  // what the site reads from others, when it is due: in GitHub's health job only (the runner names the job), as the snapshot
+  // machine runs this script too and one asker is enough
+  const sources = env.GITHUB_JOB !== 'health' ? null : watch({ site, was, seen: seen || {}, now, policy: deploy === 'success' && !env.DEPLOY_REF, token: env.GH_TOKEN, log, fetchImpl, ...others }).catch((e) => { log(`::warning::what the site reads from others was not checked: ${oneLine(e.message)}`); return null; });
   const found = await checkSite({
-    site: String(at('--site', 'https://meridian.thedatahub.xyz')).replace(/\/+$/, ''), deploy, build: at('--build', ''),
+    site, deploy, build: at('--build', ''),
     refused: deploy === 'success' ? oneLine(env.SNAPSHOT_REFUSED || '') : '',   // (a deploy that failed published nothing in its place)
     unchecked: oneLine(env.PAGES_UNCHECKED || ''),
     runsUrl: env.GITHUB_REPOSITORY && `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/pages.yml/runs?event=workflow_dispatch&per_page=1`, token: env.GH_TOKEN,
-    was: openOf(prev), now, fetchImpl, pause, edge, log,
-  });
+    was, now, fetchImpl, pause, edge, log,
+  }), heard = await sources;
+  if (heard) Object.assign(found, heard.found);
   for (const name of String(at('--skip', '')).split(',')) delete found[name.trim()];
-  const { alarm, quiet, over, state } = judge(prev, found, now);
+  const { alarm, quiet, over, state } = judge(prev, found, now), hints = heard ? heard.hints : [];
+  if (heard || seen) state.seen = heard ? heard.seen : seen;
   for (const b of quiet) log(`::warning::no alarm this time: ${b}`);
   for (const b of over) log(`fine again: ${b}`);
   for (const b of alarm) log(`::error::${b}`);
   const push = async (title, tag, lines) => {
     if (!env.NTFY_TOPIC || !lines.length) return true;
+    const text = lines.join('\n'), body = text.length > 3500 ? text.slice(0, 3500) + '…\nand more: the log of the run has all of it' : text;   // (ntfy makes a file of what is over 4,096 bytes)
     try {
-      const r = await fetchImpl(`${String(env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '')}/${encodeURIComponent(env.NTFY_TOPIC)}`, { method: 'POST', body: lines.join('\n'), headers: { Title: title, Tags: tag }, signal: AbortSignal.timeout(15000) });
+      const r = await fetchImpl(`${String(env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, '')}/${encodeURIComponent(env.NTFY_TOPIC)}`, { method: 'POST', body, headers: { Title: title, Tags: tag }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return true;
     } catch (e) { log(`::warning::ntfy did not take the message: ${oneLine(e.message)}`); return false; }
@@ -209,7 +228,9 @@ export async function main(argv, { env = process.env, fetchImpl = globalThis.fet
   // (on GitHub the red run is mailed whatever ntfy does)
   if (argv.includes('--push') && !(told && closed)) return 1;
   if (stateFile) try { fs.writeFileSync(stateFile, JSON.stringify(state)); } catch (e) { log(`::warning::the state was not kept (${e.message}): the next run tells every problem again`); }
-  return alarm.length ? 1 : 0;
+  // said once, and no problem of the site's: a message of its own where there is a phone to take it, else the mail of a red run
+  const noted = !hints.length || (!!env.NTFY_TOPIC && await push('MeridianDataHub: please compare', 'mag', hints)); for (const h of hints) log(`::${noted ? 'notice' : 'error'}::${h}`);
+  return alarm.length || !noted ? 1 : 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { console.error(`::error::${e.message}`); process.exitCode = 1; });

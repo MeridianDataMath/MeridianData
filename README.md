@@ -114,7 +114,7 @@ scripts/check-snapshot.mjs  the deploy's gate for the Predict snapshot: publishe
                         and no step back; a refused one is replaced by the last accepted one
 scripts/keep-live.mjs   the deploy: what a build failed to write (the leaderboard, the levels, an exchange-rate source) from the live site
 scripts/deploy-health.mjs  after the deploy: fails the run when the live site does not answer as it should, or its data or the timer
-                        has stopped: when first seen, after six hours, then daily
+                        has stopped, or a source has changed (scripts/check-sources.mjs): when first seen, after six hours, then daily
 scripts/minify.mjs      the deploy: the scripts and stylesheets of dist/ made smaller, a source map beside each script
 scripts/build-pages.mjs the deploy: a file for every page (the list of them) and every market at its own address, 404.html, sitemap.xml, data/leaderboard-lite.json
 scripts/check-pages.mjs the deploy: opens every page of the finished dist/ in Chrome; a broken one stops the run
