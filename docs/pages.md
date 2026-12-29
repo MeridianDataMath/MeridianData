@@ -169,7 +169,8 @@ exchange's own subaccount 0x1598… (it took over a liquidated trader's position
 the mPerps position fees; `AN.EXCHANGE`) is tagged *exchange account*.
 
 Sorted by a rate, the accounts with too little behind it (small capital, few closed positions, a Sharpe within chance)
-come after the others, under a line that says so ([metrics.md](metrics.md), *Ranked by a rate*).
+come after the others, under a line that says so ([metrics.md](metrics.md), *Ranked by a rate*). Coming back to the page shows
+the snapshot read before at once, and a newer one as soon as it is here.
 
 ## Dashboard
 

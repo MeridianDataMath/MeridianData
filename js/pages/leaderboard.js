@@ -73,10 +73,10 @@
     },
     async mount(root, route, ctx) {
       MD.setTopbar(h('h1.title.with-ic', h('span.ic-gold', U.icon('trophyFill')), h('span.t', 'Leaderboard')));
-      // the published snapshot takes seconds on a weak line: say so while it comes, rather than a blank page
-      if (P._remote === undefined) U.replace(root, h('div.page', h('div.card', UI.loading('Loading the leaderboard…'))));
-      await P.loadRemote(false, true);
-      if (ctx.signal.aborted) return;
+      // the published snapshot takes seconds on a weak line: say so while it comes, rather than a blank page. One read before
+      // is shown at once, and a newer one when it is here (`look` below): Back from an account waited for the answer
+      const asked = P.loadRemote(false, true);
+      if (!P._remote) { U.replace(root, h('div.page', h('div.card', UI.loading('Loading the leaderboard…')))); await asked; if (ctx.signal.aborted) return; }
       // the view is kept in the link (silently), so Back from an account returns to the same page, order and search, and
       // the scroll position the router restores lands on the same rows; a hand-edited value that is not one falls back
       const pr = route.params;
@@ -193,13 +193,14 @@
       }
       // keep the page current: re-check the published snapshot every minute, tick the age label every 30 s
       let shownBuiltAt = 0;
-      const tickStop = U.every(30000, async () => {   // (not while the tab is hidden)
+      const look = async () => {
         if (ctx.signal.aborted) return;
         await P.loadRemote(false, true);
+        if (ctx.signal.aborted) return;   // (a table drawn now would write its view into the next page's address)
         const c = P.cache(true);
         if (c && c.builtAt !== shownBuiltAt && !building) renderTable(); else renderSummary(c);
-      });
-      ctx.onCleanup(tickStop);
+      };
+      asked.then(look); ctx.onCleanup(U.every(30000, look));   // (not while the tab is hidden)
 
       async function build(force) {
         if (building) return;

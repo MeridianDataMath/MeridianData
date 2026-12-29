@@ -53,6 +53,19 @@ test('Copy trading keeps the place of its leaders and of the line over them unti
   await p.go();
 });
 
+test('Back on the Leaderboard the rows read before stand at once, and a newer snapshot as soon as it is here; one that comes when the visitor has gone on is written into no other page\'s address', async () => {
+  const LB = MD.router.pages.leaderboard, LITE = 'data/leaderboard-lite.json', was = [LB._remote, LB._remoteAt], media = globalThis.matchMedia, { setParams } = MD.router, at = Date.now(); let written = 0;
+  const row = (i, pnl) => ({ sid: 's' + i, account: '0x' + String(i).repeat(40), equity: 10, stats: { all: { pnl, roi: 1, volume: 5 } } }), ranked = (p) => p.all('tbody tr').map((r) => (r.textContent.match(/0x(\d)/) || [])[1]).join('');
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  try {
+    [LB._remote, LB._remoteAt] = [undefined, 0]; const n = await open('leaderboard'); assert.ok(n.one('.card .loading'), 'the first time: that it is coming'); await n.go();
+    [LB._remote, LB._remoteAt] = [{ builtAt: at - 40 * 60000, remote: true, lite: true, rows: [row(1, 50)] }, at - 5 * 60000]; const p = await open('leaderboard'); assert.equal(ranked(p), '1', 'before any answer'); assert.deepEqual(asked, [LITE]);
+    await answer({ [LITE]: { builtAt: at, rows: [row(1, 50), row(2, 900)] } }); assert.equal(ranked(p), '21', 'not only at the next look, in half a minute'); await p.go();
+    const q = await open('leaderboard'); assert.equal(ranked(q), '21'); assert.deepEqual(asked, [], 'once a minute'); mock.timers.tick(30000); mock.timers.tick(31000); await settle(); assert.deepEqual(asked, [LITE]); const late = [...waiting]; await q.go();
+    MD.router.setParams = () => { written++; }; files = { [LITE]: { builtAt: at + 60000, rows: [row(2, 900)] } }; for (const f of late) f(); await settle(); assert.equal(LB._remote.builtAt, at + 60000); assert.equal(written, 0);
+  } finally { globalThis.matchMedia = media; MD.router.setParams = setParams; [LB._remote, LB._remoteAt] = was; files = {}; }
+});
+
 test('Predict puts its tiles in even rows as it draws them, not a moment later', async () => {
   const p = await open('predict'); assert.deepEqual(balanced, []);
   await answer({ 'data/predict.json': { v: 1, builtAt: Date.now(), agg: MD.predict.aggregate([]) } });
