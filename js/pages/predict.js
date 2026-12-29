@@ -746,7 +746,7 @@
         { key: 'p', label: 'Pays', num: true, render: (n) => ((n.decided && !n.won && !n.nd) || appPending(n) === 'lost' ? h('span', { title: `Missed payout ${cents(n.pool)}: the stake plus the maker's collateral, which goes to the market maker` }, cents(0)) : usd(n.pool)) },
         { key: 'm', label: 'Maker', render: (n) => bettorLink(n.counterparty, 3) },
         { key: 'r', label: 'State', render: predState },
-      ], rows: preds, empty: 'No predictions', onRow: (n) => openPrediction(n, ctx) })),
+      ], rows: preds, phone: { wide: ['legs'] }, empty: 'No predictions', onRow: (n) => openPrediction(n, ctx) })),
       h('div.footer-note', { style: { textAlign: 'left' } }, 'A combo pays only if every leg resolves in the bettor\x27s favour; one leg resolved against it loses the whole stake even while the others are still open. The bold leg is this question. Click a prediction for its details.')); };
     render();
     if (legIds.length) R.load(legIds, { signal: ctx.signal, deep: false }).then(() => { if (!open()) return; render(); return R.load(legIds, { signal: ctx.signal, deep: true }); }).then(() => { if (open()) render(); }).catch(() => {});

@@ -115,6 +115,7 @@ test('a question opens over the page, from its row and by its address: its chanc
   try {
     await visit(list, {}, async (p) => {
       p.table('Question').rows[1].click(); await settle(); assert.equal(dialogs().length, 1); assert.match(box().textContent, /^Bitcoin above 100k\?37%Chance of YESthe middle of Polymarket's order book, read 0s ago/, box().textContent.slice(0, 200)); assert.match(box().textContent, /1 prediction on this question.*Copy link.*\$40\.00/s);
+      assert.match(box().querySelector('.ph-wide').textContent, /^YES Bitcoin above 100k\? /, 'on a phone the legs have two thirds of a line: in one third a question took six lines');
       mid = '0.52'; const n = asked.length; await seconds(95); assert.ok(asked.length > n, 'asked again while it is open'); assert.match(box().textContent, /^Bitcoin above 100k\?52%Chance of YES/); UI.closeModals(); const m = asked.length; await seconds(29); assert.equal(asked.length - m <= 1, true, 'the list alone asks on');
       p.table('Question').rows[0].click(); await settle(); assert.match(box().textContent, /^Lakers win\?61%Chance of YESPolymarket's last price, read \d+[sm] ago/); UI.closeModals();
     });
