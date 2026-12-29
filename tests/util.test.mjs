@@ -47,7 +47,7 @@ test('percent, drawdown and durations', () => {
   assert.equal(U.fmtDd(null), '—');
   assert.equal(U.fmtDuration(90 * 1000), '2m');
   assert.equal(U.fmtDuration(3 * 3600000), '3.0h');
-  assert.equal(U.fmtCountdown(26 * 3600000 + 5 * 60000), '1d 2h');
+  assert.equal(U.fmtCountdown(26 * 3600000 + 5 * 60000), '1d 2h'); assert.deepEqual([61000, 59000, 0].map(U.fmtCountdown), ['1m', '<1m', '<1m'], 'the last minute is not "in 0m"');
 });
 
 test('dates: schedules drop the current year', () => {
