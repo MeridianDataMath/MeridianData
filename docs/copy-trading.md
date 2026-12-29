@@ -301,9 +301,11 @@ Hardening of the key-holding process:
   are counted at the exchange's mark. A leader fill more than `maxPriceDeviationPct` (3%) off
   the mark, or older than `maxFillAgeMs` (15 s), opens nothing. Closes and reductions still
   follow.
-- **Openings per leader and day.** At most `maxOpensPerDay` (20) openings of one leader are copied within 24 hours, a
-  reversal's new side included, an add not. Each costs the copier fees and up to `slippageBps`, both ways, whatever the
-  leader makes of it: one who goes in and out all day, or trades against a second account of his own that fills the
+- **Openings per leader and day.** At most `maxOpensPerDay` (20) openings of one leader are copied within 24 hours. What
+  counts is what the copier pays for: an order that filled and started a copy (a reversal's new side too), or built one up
+  again that had been made smaller, whatever the leader's own trade was; an add to a copy that was only ever built up does
+  not count, nor an order that bought nothing. Each costs fees and up to `slippageBps`, both ways, whatever the
+  leader makes of it: one who goes in and out all day, or trades against a second account of their own that fills the
   copies, would take the daily loss in minutes. Beyond the limit an opening is listed under *Not copied* and pushed (at
   most every ten minutes for one leader), until older ones are a day old; closes and reductions still follow. The count
   is in the state file, so a restart does not begin it afresh. Like the ceilings it is never off: left out it is 20, and
@@ -328,7 +330,7 @@ Hardening of the key-holding process:
 - **Linking.** The page's link step shows the signer it is about to authorise, and warns when it
   differs from the running agent's.
 - **Checksum.** The SHA-256 of `copy-agent.mjs` as published is
-  `8ef9ddc6417861410b2593659232196b34c1827ae0f9be051ebb219558cf2284` (`tests/agent.test.mjs` fails when this line is
+  `bd8831eeb3e7dea4751eb5da910dd9ca0af19f6032f0611fc8f7e15c1f9efa1e` (`tests/agent.test.mjs` fails when this line is
   stale). Check a download with `certutil -hashfile copy-agent.mjs SHA256` (Windows) or
   `shasum -a 256 copy-agent.mjs`; the page points here, a channel apart from the site that serves the file.
 - **Requests.** Each has a time limit (15 s for reads, 10 s for orders). Reads are tried again

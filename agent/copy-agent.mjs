@@ -216,7 +216,7 @@ const closeSteps = (slipBps, capBps) => {
  * last oracle price while its underlying market is shut, and its book trades on) and the book's best price on the side
  * the close hits lies beyond the cap from it: then that price, when it is within STALE_CLOSE_MAX_PCT of the mark (a stub
  * quote further out is never followed: blocked). side 0 buy (a short's close, against the asks), 1 sell (a long's, the
- * bids). → { px, from: 'mark' | 'book', gapPct, blocked }
+ * bids). → { px, from: 'mark' | 'book', gapPct, blocked, thin (blocked for a book without two sides near each other) }
  */
 const STALE_MARK_MS = 5 * 60000, STALE_CLOSE_MAX_PCT = 10, STALE_BOOK_MAX_PCT = 2;   // (a book followed off the mark must have both sides, this near to each other: one far quote alone is not a price, anybody can leave it there)
 const closeRef = ({ side, mark, markSince, bid, ask, capBps, now }) => {
@@ -225,7 +225,8 @@ const closeRef = ({ side, mark, markSince, bid, ask, capBps, now }) => {
   const gapPct = (book / mark - 1) * 100;
   const reaches = side === 0 ? mark * (1 + capBps / 1e4) >= book : mark * (1 - capBps / 1e4) <= book;
   if (reaches) return { px: mark, from: 'mark', gapPct, blocked: false };
-  if (Math.abs(gapPct) > STALE_CLOSE_MAX_PCT || !(num(bid) > 0 && num(ask) > 0 && (num(ask) / num(bid) - 1) * 100 <= STALE_BOOK_MAX_PCT)) return { px: mark, from: 'mark', gapPct, blocked: true };
+  const far = Math.abs(gapPct) > STALE_CLOSE_MAX_PCT;
+  if (far || !(num(bid) > 0 && num(ask) > 0 && (num(ask) / num(bid) - 1) * 100 <= STALE_BOOK_MAX_PCT)) return { px: mark, from: 'mark', gapPct, blocked: true, thin: !far };
   return { px: book, from: 'book', gapPct, blocked: false };
 };
 /** An order's limit: its reference price (closeRef's px) with the step's cap, rounded to the tick away from the mark.
@@ -732,7 +733,7 @@ async function run() {
     };
     const submit = (o) => (DRY ? api('/v1/order/dry-run', { method: 'POST', body: { data: Object.assign({}, o.data, { sender: sa.account }) } }) : api('/v1/order', { method: 'POST', body: { data: o.data, signature: o.signature } }));
     let ord = await signed();
-    const rec = { t: Date.now(), leader, leaderSid: leaderSid || null, leaderPx: leaderPx || null, leaderT: leaderT || null, leaderNow: (S.leaderPos[leaderSid] || {})[prod.id] || 0, kind: kind || (close ? 'close' : reduceOnly ? 'reduce' : 'open'), cid: ord.data.clientOrderId, pid: prod.id, ticker: prod.displayTicker, side: side === 0 ? 'BUY' : 'SELL', qty: q, close, dust: dust || undefined, reduceOnly: ro, type, px: px || null, capBps: dust ? undefined : bps, mark, why, status: 'sent', before, fills: [], resync: !!resync, ref: cr.from === 'book' ? 'book' : undefined, gapPct: cr.gapPct != null ? Math.round(cr.gapPct * 100) / 100 : undefined, blocked: cr.blocked || undefined };
+    const rec = { t: Date.now(), leader, leaderSid: leaderSid || null, leaderPx: leaderPx || null, leaderT: leaderT || null, leaderNow: (S.leaderPos[leaderSid] || {})[prod.id] || 0, kind: kind || (close ? 'close' : reduceOnly ? 'reduce' : 'open'), cid: ord.data.clientOrderId, pid: prod.id, ticker: prod.displayTicker, side: side === 0 ? 'BUY' : 'SELL', qty: q, close, dust: dust || undefined, reduceOnly: ro, type, px: px || null, capBps: dust ? undefined : bps, mark, why, status: 'sent', before, fills: [], resync: !!resync, ref: cr.from === 'book' ? 'book' : undefined, gapPct: cr.gapPct != null ? Math.round(cr.gapPct * 100) / 100 : undefined, blocked: cr.blocked || undefined, thin: cr.thin || undefined };
     S.orders.unshift(rec); if (S.orders.length > 1000) S.orders.length = 1000;
     // the exchange refused the order's time: the clock is measured again and the order signed afresh and sent once more
     const send = async () => {
@@ -804,7 +805,7 @@ async function run() {
       if (!o || !FINAL.has(o.status)) { if (i < waits.length - 1) look(i + 1); else note('order', `${prod.displayTicker} ${rec.side}: still not on the exchange after 5 minutes: lost`); return; }
       rec.lateFound = true; rec.id = o.id; rec.orderStatus = o.status; rec.filled = num(o.filled);
       if (!(rec.filled > 0)) { note('order', `${prod.displayTicker} ${rec.side}: on the exchange after all, unfilled (${o.status})`); persist(); return; }
-      rec.status = 'late'; await refreshOwn().catch(() => {});
+      rec.status = 'late'; if (rec.opening) opened(leaderSid); await refreshOwn().catch(() => {});
       const unowed = rec.reduceOnly && !rec.close;   // carried as owed when it read as lost; refreshOwn has taken it off
       const own = S.own[prod.id];
       if (!rec.reduceOnly && leaderSid && own && Math.sign(own.size) === (side === 0 ? 1 : -1) && !S.marketOwner[prod.id]) {
@@ -829,7 +830,8 @@ async function run() {
   const closedOut = (pid) => { delete S.closing[pid]; unowe(pid); delete S.more[pid]; for (const b of Object.values(S.books)) delete b[pid]; delete S.marketOwner[pid]; };
   /** How the last order of a close or a reduction ended, and what the owner can do when the book is out of reach */
   const howItEnded = (last) => (last ? last.status + (last.reason ? ' · ' + last.reason : last.error ? ' · ' + last.error : '') : 'not sent: no mark price');
-  const outOfReach = (last) => (last && last.blocked ? `; the book is ${Math.abs(last.gapPct).toFixed(1)}% from a mark that has not moved for a while (its market is likely closed), further than a close is ever priced: close it by hand if it must go now` : '');
+  const outOfReach = (last) => (!last || !last.blocked ? '' : last.thin ? `; the mark has not moved for a while (its market is likely closed), and the book has no two sides within ${STALE_BOOK_MAX_PCT}% of each other: a price like that is nobody's market, so a close does not follow it; close it by hand if it must go now`
+    : `; the book is ${Math.abs(last.gapPct).toFixed(1)}% from a mark that has not moved for a while (its market is likely closed), further than a close is ever priced: close it by hand if it must go now`);
   async function closePosition(pid, why, args) {
     const prod = byId[pid]; if (!prod) return null;
     let last = null;
@@ -864,12 +866,16 @@ async function run() {
   const moreOf = (pid, sid) => (S.more[pid] && S.more[pid].sid === sid ? S.more[pid].q : 0);
   /** A reduction of `share` of what is held, plus whatever earlier reductions of that market still owe (see place), less
    *  what earlier adds were too small to buy. */
+  const shrunk = {};   // markets where a copy was made smaller since it was last bought (the limit on openings)
+  /** One more opening of this leader that filled */
+  const opened = (sid) => { (S.opens[sid] = S.opens[sid] || []).push(Date.now()); };
   const reduceBy = async (pid, share, args) => {
     const o = S.own[pid]; if (!o || !o.size) return null;
     const sid = S.marketOwner[pid], carried = S.carry[pid] || 0, owed = Math.min(carried - moreOf(pid, sid), Math.abs(o.size)); delete S.carry[pid]; delete S.more[pid];
     const qty = reduceQty(o.size, share, owed);   // the share applies to what should be held, i.e. without what is still owed
     if (!(qty > 1e-12)) { unowe(pid); if (qty < -1e-12) S.more[pid] = { sid, q: -qty }; return null; }
     const r = await place(Object.assign({ prod: byId[pid], side: o.size > 0 ? 1 : 0, qty, reduceOnly: true }, args, carried && share ? { why: args.why + ` + ${carried} carried` } : {}));
+    if (r && num(r.filled) > 0) shrunk[pid] = true;
     if (S.carry[pid] > 0 && S.own[pid]) S.owedAt[pid] = Math.abs(S.own[pid].size); else unowe(pid);
     return r;
   };
@@ -1039,17 +1045,20 @@ async function run() {
     const no = allowed(prod, q * mark, l.sid);
     if (no) { note('skip', `${prod.displayTicker} ${kind}: ${no}`, { leader: name }); return; }
     // every opening costs the copier fees and up to slippageBps, both ways, whatever the leader makes of it: one who goes in
-    // and out all day (or trades against his own second account, which fills the copies) would take the daily loss in minutes
-    if (kind !== 'add') {
-      const opens = S.opens[l.sid] = (S.opens[l.sid] || []).filter((t) => Date.now() - t < 864e5);
+    // and out all day (or trades against a second account of their own, which fills the copies) would take the daily loss in minutes.
+    // What counts is what the copier pays for: each order that fills and starts a copy, or builds one up again that was made
+    // smaller, whatever the leader calls it (one who opened with 0.001 and added the rest was past the limit)
+    const opening = !ownNow || !!shrunk[prod.id];
+    if (opening) {
+      const opens = S.opens[l.sid] = (S.opens[l.sid] || []).filter((t) => Math.abs(Date.now() - t) < 864e5);   // (one from a clock that was ahead would count until then)
       if (opens.length >= risk.maxOpensPerDay) { const msg = `${name} has opened ${opens.length} positions within 24 hours, the limit (risk.maxOpensPerDay): no more of its openings are copied until older ones are a day old; closes still are`; missed({ leader: name, sid: l.sid, pid: prod.id, ticker: prod.displayTicker, kind, q: g.q, px: ctxL.leaderPx, t: g.t || null, why: 'more openings within 24 hours than risk.maxOpensPerDay' }); push('Copy agent: a leader opens too often', msg, 'opens-' + l.sid); return; }
-      opens.push(Date.now());
     }
     // too small for an order of its own: kept, and sent with the leader's next pieces or adds there once it is enough (an order
     // that filled in forty small pieces was never copied, each of them being below the minimum)
     if (tooSmall(prod, q, mark)) { if (!missing) note('leader', `${prod.displayTicker} ${kind}: ${(q * mark).toFixed(2)} USD is too small for an order; kept until the leader's next ones there make it enough`, { leader: name }); S.more[prod.id] = { sid: l.sid, q }; unowe(prod.id); persist(); return; }
     delete S.more[prod.id]; unowe(prod.id);   // both are in this order's quantity
     const r = await place(Object.assign({ prod, side, qty: q, why, leader: name }, ctxL, { kind: kind === 'reverse' ? 'open' : kind }));
+    if (opening && r) { if (num(r.filled) > 0) { opened(l.sid); delete shrunk[prod.id]; } else r.opening = true; }   // (unfilled: it may still go in, lateLook)
     if (r && S.own[prod.id] && Math.sign(S.own[prod.id].size) === (side === 0 ? 1 : -1)) { S.marketOwner[prod.id] = l.sid; book[prod.id] = book[prod.id] || { k: q / leaderDelta, openedAt: Date.now() }; }
     persist();
   }

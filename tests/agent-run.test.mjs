@@ -194,11 +194,46 @@ agent('a leader who goes in and out all the time costs his copier twenty opening
   assert.ok(X.pushes.some((p) => /openings|a day/i.test(p)), 'it is said: ' + X.pushes.join(' | '));
 });
 
+agent('opening with next to nothing and adding the rest is no way around that limit', async (E) => {
+  const { X } = E, A = await E.start(dir, await E.folder(dir, AGENT)); X.bid = 99.86; X.ask = 100.14; const b0 = X.balance;
+  for (let i = 0; i < 40; i++) { E.leaderTrades(0.001); await E.wait(5000); E.leaderTrades(0.12); await E.wait(5000); E.leaderTrades(-X.leader.size); await E.wait(5000); }
+  // (a copy of the full size each time: the opening's $200, then the add up to the market's $1,000)
+  assert.equal(X.orders.filter((o) => o.side === 'SELL' && o.filled > 0).length, 20, 'round trips copied'); assert.equal((await A.status()).tripped, null, 'lost ' + (b0 - X.balance).toFixed(2)); near(X.own.size, 0, 1e-9);
+  assert.ok(X.pushes.some((p) => /opens too often/.test(p)), 'it is said: ' + X.pushes.join(' | '));
+});
+
+agent('nor is cutting nearly all of a position and buying it again; one that is only built up goes on', async (E) => {
+  const { X } = E, A = await E.start(dir, await E.folder(dir, AGENT, (c) => { c.sizing = { mode: 'ratio', ratio: 10 }; })); X.bid = 99.86; X.ask = 100.14;
+  E.leaderTrades(20); await E.wait(5000); for (let i = 0; i < 30; i++) { E.leaderTrades(1); await E.wait(5000); }
+  near(X.own.size, 5, 0.11, 'thirty adds, all of them followed'); assert.equal((await A.status()).missed.length, 0);
+  const buys = () => X.orders.filter((o) => o.side === 'BUY' && o.filled > 0).length, had = buys();
+  for (let i = 0; i < 40; i++) { E.leaderTrades(-45); await E.wait(5000); E.leaderTrades(45); await E.wait(5000); }
+  assert.equal(buys() - had, 19, 'bought again after a cut, with the opening twenty'); assert.ok(X.own.size >= 0 && X.own.size < 0.6, 'the cuts are followed to the end: ' + X.own.size); assert.ok((await A.status()).missed.length > 0);
+});
+
+agent('an opening that bought nothing is not one of the twenty, nor is one from a clock that was ahead', async (E) => {
+  const { X } = E, A = await E.start(dir, await E.folder(dir, AGENT)); X.bid = 99.4; X.ask = 100.6;   // out of reach of 15 bps
+  for (let i = 0; i < 22; i++) { E.leaderTrades(1); await E.wait(5000); E.leaderTrades(-1); await E.wait(5000); }
+  assert.equal(X.orders.filter((o) => o.filled > 0).length, 0); X.bid = 99.99; X.ask = 100.01; await E.wait(3000);
+  E.leaderTrades(1); await E.wait(8000); near(X.own.size, 2, 1e-9, 'the first one that can be bought'); E.leaderTrades(-1); await E.wait(8000); near(X.own.size, 0, 1e-9);
+  const f = path.join(dir, 'state-11111111.json'); fs.writeFileSync(path.join(dir, 'kept.json'), fs.readFileSync(f));
+}, async (E) => {
+  const { X } = E, f = path.join(dir, 'state-11111111.json'), s = JSON.parse(fs.readFileSync(path.join(dir, 'kept.json'), 'utf8')); assert.equal(s.opens[E.LEADER].length, 1);
+  s.opens[E.LEADER] = Array.from({ length: 20 }, (_, i) => E.clock() + 30 * 864e5 + i * 1000); fs.writeFileSync(f, JSON.stringify(s));   // the computer's clock was a month ahead
+  await E.start(dir, await E.folder(dir, AGENT)); E.leaderTrades(1); await E.wait(8000); near(X.own.size, 2, 1e-9);
+});
+
+agent('an opening that is found on the exchange later counts as well', async (E) => {
+  const { X } = E, A = await E.start(dir, await E.folder(dir, AGENT)); X.lose = 12000; E.leaderTrades(1); await E.wait(400000); near(X.own.size, 2, 1e-9);
+  assert.equal(((await A.status()).opens || {})[E.LEADER].length, 1);
+});
+
 agent('a price that stands still beside a single far bid is not sold to', async (E) => {
   const { X } = E, A = await E.start(dir, await E.folder(dir, AGENT, (c) => { c.sizing.size = 1000; }));
   X.still = true; E.leaderTrades(10); await E.wait(6 * 60000); near(X.own.size, 10, 1e-9);
   X.bid = 90.1; X.ask = 100.01; E.leaderTrades(-10); await E.wait(60000);
   near(X.own.size, 10, 1e-9, 'sold at 90.1 with the mark at 100'); assert.ok((await A.status()).equity > 990); assert.ok(X.pushes.some((p) => /clos/i.test(p)), 'it is said: ' + X.pushes.join(' | '));
+  assert.ok(X.pushes.some((p) => /two sides|other side/.test(p) && !/further than a close is ever priced/.test(p)), 'and why: ' + X.pushes.join(' | '));
   X.still = false; X.bid = 99.98; X.ask = 100.02; await E.wait(5 * 60000); near(X.own.size, 0, 1e-9, 'closed once the book is back');
 });
 
