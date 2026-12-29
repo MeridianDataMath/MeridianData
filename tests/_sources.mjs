@@ -10,11 +10,11 @@ const iso = (t) => new Date(t).toISOString(), sec = (t) => Math.floor(t / 1000);
 export const json = (body, status = 200, headers = { 'access-control-allow-origin': '*' }) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
 /** The start page of a made-up app and its scripts, as a build leaves them. release: goes into the file names and into every
- *  short name; words: the sentences of its Trade Stats */
-export const app = (release = 'aaaa1111', words = ['Net gain of the period, fees and funding counted.', 'A closed position that breaks even counts as a win.']) => ({
-  '/': `<!doctype html><script>boot()</script><script type="module" crossorigin="" src="/assets/index-${release}.js"></script><link rel="modulepreload" href="/assets/vendor-${release}.js">`,
-  [`/assets/index-${release}.js`]: `const ${release.slice(0, 4)}=["assets/trade-stats.lazy-${release}.js"];import("./trade-stats.lazy-${release}.js");`,
-  [`/assets/trade-stats.lazy-${release}.js`]: `!function(){try{e._sentryDebugIds[n]="${release}-dead-beef"}catch{}}();import{t as ${release.slice(0, 4)}}from"./vendor-${release}.js";function ${release.slice(4)}(e){return{label:"Return",tip:\`${words[0]}\`,b:'${words[1]}',c:\`Largest fall: \${e.maxDrawdown===null?"none":\`\${${release.slice(0, 4)}(e.maxDrawdown)} of the equity\`} so far\`,className:"text-loss flex",v:e.pnlUsd,w:e.winRate}}`,
+ *  short name; words: the sentences of its Trade Stats; folder: the release's own, where it has one ('dpl_…/') */
+export const app = (release = 'aaaa1111', words = ['Net gain of the period, fees and funding counted.', 'A closed position that breaks even counts as a win.'], folder = '') => ({
+  '/': `<!doctype html><script>boot()</script><script type="module" crossorigin="" src="/assets/${folder}index-${release}.js"></script><link rel="modulepreload" href="/assets/${folder}vendor-${release}.js">`,
+  [`/assets/${folder}index-${release}.js`]: `const ${release.slice(0, 4)}=["assets/${folder}trade-stats.lazy-${release}.js"];import("./trade-stats.lazy-${release}.js");`,
+  [`/assets/${folder}trade-stats.lazy-${release}.js`]: `!function(){try{e._sentryDebugIds[n]="${release}-dead-beef"}catch{}}();import{t as ${release.slice(0, 4)}}from"./vendor-${release}.js";function ${release.slice(4)}(e){return{label:"Return",tip:\`${words[0]}\`,b:'${words[1]}',c:\`Largest fall: \${e.maxDrawdown===null?"none":\`\${${release.slice(0, 4)}(e.maxDrawdown)} of the equity\`} so far\`,className:"text-loss flex",v:e.pnlUsd,w:e.winRate}}`,
 });
 
 /** → { fetchImpl, asked: every request made (its line of the list for the exchange, else host and path), urls: the same in

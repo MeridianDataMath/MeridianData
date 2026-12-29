@@ -134,6 +134,8 @@ test('Meridian\'s app: a new release says nothing, other words about its figures
   const words = await day(3, release.seen, 'cccc3333', ['Net gain of the period, fees and funding counted.', 'A closed position that breaks even counts as a loss.']); assert.equal(words.hints.length, 1);
   assert.match(words.hints[0], /in other words than before; new: "A closed position that breaks even counts as a loss\."; gone: "A closed position that breaks even counts as a win\."\. Please compare the definitions with the site's \(docs\/metrics\.md\)/);
   assert.deepEqual((await day(4, words.seen, 'dddd4444', ['Net gain of the period, fees and funding counted.', 'A closed position that breaks even counts as a loss.'])).hints, [], 'once');
+  const own = await run({ app: app('ffff6666', ['Net gain of the period, fees and funding counted.', 'A closed position that breaks even counts as a loss.'], 'dpl_Ff66/') }, { only: 'app', seen: { ...words.seen, tried: 0 }, now: NOW + 5 * DAY });
+  assert.deepEqual([own.hints, own.asked.length, own.seen.trade.main, own.seen.trade.words], [[], 3, '/assets/dpl_Ff66/index-ffff6666.js', words.seen.trade.words], 'a release whose scripts lie in a folder of its own is read in the same way');
   const moved = app('eeee5555'); moved['/assets/index-eeee5555.js'] = 'import("./account-eeee5555.js")'; const lost = await run({ app: moved }, { only: 'app', seen: { ...words.seen, tried: 0 }, now: NOW + 5 * DAY }); assert.match(lost.hints[0], /no longer has its Trade Stats where this check looks/);
   assert.deepEqual((await run({ app: moved }, { only: 'app', seen: { ...lost.seen, tried: 0 }, now: NOW + 6 * DAY })).hints, []);
 });

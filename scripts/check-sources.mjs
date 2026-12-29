@@ -294,10 +294,11 @@ export const definitions = (js) => [...new Set([
  *  { main, file, words }). → { is: what to keep, hint: what changed, in words, or '' } */
 export async function askApp(was, { fetchImpl, stop, log }) {
   const get = async (url) => { const r = await fetchImpl(url, { signal: AbortSignal.any([AbortSignal.timeout(30000), stop]) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); };
-  const main = (/<script[^>]*\ssrc="(\/assets\/[\w.-]+\.js)"/.exec(await get(APP + '/')) || [])[1]; if (!main) throw new Error('its start page names no script');
+  // (since 29 Dec 2026 a release's scripts lie in a folder named after it, all in the same one: the Trade Stats' own is looked for beside the main one)
+  const main = (/<script[^>]*\ssrc="(\/assets\/(?:[\w.-]+\/)*[\w.-]+\.js)"/.exec(await get(APP + '/')) || [])[1]; if (!main) throw new Error('its start page names no script');
   if (was && was.main === main) return { is: was, hint: '' };
   const file = (/\/(trade-stats[\w.-]*\.js)/.exec(await get(APP + main)) || [])[1] || '';
-  const words = !file ? [] : was && was.file === file ? was.words : definitions(await get(`${APP}/assets/${file}`)), is = { main, file, words };
+  const words = !file ? [] : was && was.file === file ? was.words : definitions(await get(new URL(file, APP + main).href)), is = { main, file, words };
   log(`Meridian's app: ${file ? `${words.length} labels, sentences and fields about the figures of its Trade Stats` : 'no Trade Stats script in it'}`);
   const fresh = was ? words.filter((w) => !was.words.includes(w)) : [], gone = was ? was.words.filter((w) => !words.includes(w)) : []; if (!fresh.length && !gone.length) return { is, hint: '' };
   const some = (what, l) => (l.length ? `; ${what}: ${l.slice(0, 3).map((w) => `"${w.slice(0, 140)}"`).join(', ')}${l.length > 3 ? ` and ${l.length - 3} more` : ''}` : '');
