@@ -67,6 +67,8 @@
   /** A prediction's result from one side (the bettor's unless asMaker). "Unclaimed" is shown only where that side has
    *  something to collect (its win, or a void's refund): a loss is simply lost, whether or not the winner has claimed. */
   const resultChip = (n, asMaker, held = 1, claims = true) => { const r = P.resultFor(n, asMaker, held, claims); return h('span.chip', { class: r.tone, title: r.title || '' }, r.label); };
+  /** Why the snapshot's figures leave out bets that are marked so (n.privateTaker, P.publicTakers) */
+  const privateWhy = (it) => `Only a private wallet took ${it}: one that takes bets from fewer than ${P.MAKER_BETTORS} bettors. Two wallets of one person can bet against each other at any odds, for nothing.`;
   const vigTone = (v) => (v > 0.02 ? 'neg' : v < -0.02 ? 'pos' : '');
   const vigCell = (v, n) => (v == null ? h('span.dim', { title: n.unpriced ? 'The next snapshot brings the source market\'s price at the moment of this bet (published every 30 minutes)' : 'The source market\'s price at the moment of this bet is not known for every leg' }, '—') : h('span', { class: vigTone(v) }, pp(v), n.sameEvent ? h('span.dim.xs', { title: 'Legs on the same match or asset: fair assumes independence, so this includes correlation pricing' }, ' corr.') : null));
   // An average vig rests on the predictions with a price at the bet for every leg: agg.vig.coverage counts them for the
@@ -924,7 +926,8 @@
           UI.stat('Vig', n.vig == null || self ? '—' : pp(n.vig), self ? 'not counted: one wallet on both sides' : n.unpriced ? 'priced with the next snapshot' : 'odds vs the source market at bet time' + (n.sameEvent ? ' · some legs on one match or asset' : ''))),
         h('div.kv', { style: { marginBottom: '14px' } },
           kv('Bettor', who(n.predictor)), kv(makerRow && P.isMarketMaker(makerRow.n) ? 'Market maker' : 'Counterparty', n.counterparty ? who(n.counterparty) : null),
-          kv('Note', self ? 'Self-matched: the same wallet is the bettor and the market maker, so it nets to zero. It is left out of the Predict figures (totals, leaderboards, vig, the wallet\'s own page and the Questions page).' : null),
+          kv('Note', self ? 'Self-matched: the same wallet is the bettor and the market maker, so it nets to zero. It is left out of the Predict figures (totals, leaderboards, vig, the wallet\'s own page and the Questions page).'
+            : n.privateTaker ? privateWhy('it') + ' So it is left out of the totals, the leaderboards and the vig; it counts on the wallet\'s own page.' : null),
           kv('Placed', U.fmtDateTimeS(n.t) + ' · ' + U.fmtAgo(n.t)),
           kv('Settled', decidedAt ? h('span', { title: 'When the slip settled on Meridian, claimed or not: a win when its last leg settled, a loss when the first leg settled against the bettor (each leg at Meridian\'s own settlement time where known, else its Polymarket resolution or listed end)' }, U.fmtDateTime(decidedAt)) : null),
           n.won || n.nd ? kv('Paid out', tc === true ? 'not claimed yet' + (claimedAt ? ` (settled on Meridian ${claimedAt}, the winning tokens still held)` : '')
@@ -1106,7 +1109,7 @@
       // often the maker itself, is not said)
       const sold = own.soldAll ? (!n.decided ? ' · the bettor has sold its tokens' : n.won ? ' · the bettor had sold its tokens: the payout goes to the buyer' : ' · the bettor had sold its tokens before the verdict')
         : own.soldPart ? ` · the bettor ${n.decided ? 'had' : 'has'} sold ${own.soldPct} of its tokens` : '';
-      const selfNote = !self ? '' : n.decided ? ' · self-matched: the same wallet was the market maker, so it nets to $0 and is left out of the Predict figures' : ' · self-matched: the same wallet is the market maker';
+      const selfNote = !self ? (n.privateTaker ? h('span', { title: privateWhy('it') }, ' · taken only by a private wallet: left out of the Predict figures') : null) : n.decided ? ' · self-matched: the same wallet was the market maker, so it nets to $0 and is left out of the Predict figures' : ' · self-matched: the same wallet is the market maker';
       const ownLabel = own.ownPnl != null ? ' · the bettor\'s PnL, incl. selling its tokens' : '';
       // (sold before the verdict: the picks' result is not the bettor's)
       const lostK = own.ownPnl != null && own.soldAll ? 'Cashed out before the loss' : own.ownPnl != null && own.soldPart ? 'Lost · part cashed out' : 'Lost';
@@ -1147,7 +1150,7 @@
         h('div.slip-hero', { title: srcTitle },
           h('div.k', heroK),
           h('div.v', { class: heroCls }, heroV),
-          h('div.s', heroS + selfNote)),
+          h('div.s', heroS, selfNote)),
         h('div.slip-strip',
           cell('Stake', cents(n.stake)),
           cell('Multiplier', mult(n.multiple), 'Payout ÷ stake'),
@@ -1894,7 +1897,7 @@
       ]).catch((e) => { if (isAbort(e)) throw e; refused = e; return null; });
     if (got) {
       const [acct, raw, openPos, tf, claimRaw] = got;
-      const all = raw.map(P.norm); P.priceFromFile(all, tf && tf.predictions);
+      const all = raw.map(P.norm); P.fillFromFile(all, tf && tf.predictions);
       const norms = all.filter((n) => (n.predictor === addr || n.counterparty === addr) && !P.selfMatch(n) && !P.excluded(n));   // a bet against itself moves no money
       P.markTokenClaims(norms);   // decided predictions a claim on the same token already paid
       // the exchange's figures count a self-match (both sides of its volume, pending until its verdict); the site leaves it out
@@ -2119,6 +2122,7 @@
     const exclTitle = [selfN ? `${selfN} self-matched prediction${selfN === 1 ? '' : 's'}: this wallet on both sides, which moves no money, so the site leaves ${selfN === 1 ? 'it' : 'them'} out of every figure` : null,
       pre ? `${pre.n} launch-day test prediction${pre.n === 1 ? '' : 's'}, dated on-chain before ${LAUNCH_DAY}, which the snapshot leaves out` : null].filter(Boolean).join('; ') + '. Meridian\'s app counts them.';
     const exclEl = (extra) => (exclText ? h('span', { title: exclTitle + (extra || '') }, exclText) : null);
+    const privN = mine.filter((n) => n.privateTaker).length;   // (counted here, and left out of the boards)
     // the app's Claimable Payout and the site's share of it (P.applyClaims), where the balances were read. Where they were
     // not (the read failed, or an older snapshot), the wins Meridian does not mark as claimed stand in for them, and the
     // tile says that this is not the amount: tokens the wallet bought are missing there, a win already paid through another
@@ -2418,7 +2422,7 @@
       };
     })() : null;
     U.replace(el, h('div.stack',
-      h('div.row.wrap', !mine.length && L.trades.length ? UI.chip('secondary-market trader', 'blue') : isMaker ? UI.chip(marketMaker ? 'market maker' : 'one-off counterparty', 'blue') : UI.chip('bettor', 'accent'), ownerEl, h('span.dim.small', { title: m.live || m.refused ? null : offlineNote }, F.fromSnap ? [`${nPred(agg.n)} · the tables show the ${loaded}; the figures below cover all of them, from the snapshot built `, U.agoEl(agg.at), UI.staleNote(agg.at), m.refused ? ' · ' + refusedNote : null] : m.live ? `${nPred(mine.length)} · figures from Meridian's own account history` : [`${nPred(agg ? agg.n : mine.length)} · snapshot `, U.agoEl(m.builtAt), UI.staleNote(m.builtAt), m.refused ? ' · ' + refusedNote : null], exclText ? [' · ', exclEl()] : null), h('span.grow'), h('button.btn.sm', { title: 'This wallet\'s PnL card, to download, copy or post', onclick: openFlex }, U.icon('trophy'), 'Equity curve flex'), h('a.btn.sm.ghost', { href: P.APP_URL, target: '_blank', rel: 'noopener' }, U.icon('external'), 'Predict app')),
+      h('div.row.wrap', !mine.length && L.trades.length ? UI.chip('secondary-market trader', 'blue') : isMaker ? UI.chip(marketMaker ? 'market maker' : 'one-off counterparty', 'blue') : UI.chip('bettor', 'accent'), ownerEl, h('span.dim.small', { title: m.live || m.refused ? null : offlineNote }, F.fromSnap ? [`${nPred(agg.n)} · the tables show the ${loaded}; the figures below cover all of them, from the snapshot built `, U.agoEl(agg.at), UI.staleNote(agg.at), m.refused ? ' · ' + refusedNote : null] : m.live ? `${nPred(mine.length)} · figures from Meridian's own account history` : [`${nPred(agg ? agg.n : mine.length)} · snapshot `, U.agoEl(m.builtAt), UI.staleNote(m.builtAt), m.refused ? ' · ' + refusedNote : null], exclText ? [' · ', exclEl()] : null, privN ? [' · ', h('span', { title: privateWhy(privN > 1 ? 'them' : 'it') + ` So ${privN > 1 ? 'they count' : 'it counts'} here, and not on the Bettors page, in the totals or among the winning bettors.` }, `${U.fmtNum(privN, 0)} taken only by a private wallet`)] : null), h('span.grow'), h('button.btn.sm', { title: 'This wallet\'s PnL card, to download, copy or post', onclick: openFlex }, U.icon('trophy'), 'Equity curve flex'), h('a.btn.sm.ghost', { href: P.APP_URL, target: '_blank', rel: 'noopener' }, U.icon('external'), 'Predict app')),
       tiles,
       // offline, a truncated file's curve and daily volume are the snapshot's, from every prediction; say what is shown when they are not
       h('div.grid.cols-2', h('div.card', h('div.row', { style: { marginBottom: '10px' } }, h('h3', { 'aria-level': 2 }, 'Cumulative PnL'), h('span.grow'), pnlNote ? h('span.dim.xs', pnlNote) : null), noCurve ? h('div.empty.small', 'This wallet has more predictions than its file holds; its curve comes with the next snapshot') : h('div.chart-box.sm', cPnl)), h('div.card', h('div.row', { style: { marginBottom: '10px' } }, h('h3', { title: volTitle, 'aria-level': 2 }, 'Stakes per day (UTC)'), h('span.grow'), h('span.dim.xs', { title: volTitle }, (volNote ? volNote + ' · ' : '') + 'excl. token trades')), h('div.chart-box.sm', cVol))),

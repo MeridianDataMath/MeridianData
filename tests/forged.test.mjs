@@ -78,6 +78,8 @@ test('a bettor who bets against a second wallet of his own is no winning bettor,
   assert.deepEqual(out.bettors.map((b) => b.address), ['0x' + '77'.repeat(20)], 'only the one who won against a market maker');
   assert.equal(out.ideas.length, 0); assert.equal(agg.totals.privateBets, 13); assert.ok(!agg.bigWins.some((x) => x.p === W));
   assert.ok(!agg.makers.some((m) => m.address === C), 'nor is his second wallet a market maker');
+  // and their own records say so, wherever they are shown
+  const kept = all.map((n) => P.unslim(JSON.parse(JSON.stringify(P.slim(n))))); assert.deepEqual(kept.filter((n) => n.privateTaker).map((n) => n.id), own.concat(slip).map((n) => n.id)); assert.ok(!('pv' in JSON.parse(JSON.stringify(P.slim(all[0])))));
 });
 
 test('odds far under the source market\'s price do not make a record: the chance is the better of the two', () => {

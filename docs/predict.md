@@ -116,6 +116,9 @@
     December). A settlement time is never dated from a listed end before the bet.
   - The self-matched prediction (one wallet on both sides) says so: *Wallet PnL* $0, no vig,
     and a note that it is left out of the Predict figures.
+  - So does a bet only a private wallet took, one that takes bets from fewer than 20 bettors (a second wallet of the
+    same person could take it at any odds): it counts on its bettor's own page, whose head names the number, and is left
+    out of the totals, the boards and the ideas. Data status names both counts. On 28 December 2026: one bet, of $1.
   - *Secondary market*: when only other wallets traded the tokens on these picks, it says this
     bettor sold none; where the bettor's own trading is unknown (a maker's page), a lost
     prediction claims no payout for a buyer.
@@ -173,7 +176,7 @@
   whoever placed the same bets would have made: the ideas' rule, see [copy-trading.md](copy-trading.md)), and `agg.vig`
   the price of a bet as a share of its stake (`cost`, `costLo`, `costHi` in each of its groups, `singles` and `combos`
   in a week, `d30`, `same`: *Vig & edge*). A snapshot without them has the points alone: the pages then show those,
-  under their name.
+  under their name. A record has `pv` where only a private wallet took the bet (`P.publicTakers`, `totals.privateBets`).
 * *Bettors* – every bettor ranked by net PnL with ROI, win rate, bets won against the number its odds implied,
   average odds, combo share, average vig paid, best win and last bet; click through to a bettor page. The count line
   says what is filtered (*364 of 733 bettors · 3+ predictions*; the page opens on every
@@ -445,7 +448,7 @@
   won / lost at the verdict (its cumulative PnL equals the sum of every decided prediction's result, claimed or not), so a
   bettor page takes both as the exchange reports them; from a snapshot file it counts them from
   the predictions. The exchange's answers carry no price at the bet: live, the history's *Vig* and a dialog's *Source
-  at bet* come from the wallet's snapshot file, loaded for its token trades anyway (`P.priceFromFile`), and a bet newer
+  at bet* come from the wallet's snapshot file, loaded for its token trades anyway (`P.fillFromFile`), and a bet newer
   than that file has a dash which says so. The page loads a wallet's newest 300 predictions (600 in a snapshot
   file); beyond that (every market maker, heavy bettors), and from a market maker's snapshot file whatever its size, the record, win rate, ROI, open count,
   open stake (less the open positions it sold out of, all of which the file holds) and unclaimed

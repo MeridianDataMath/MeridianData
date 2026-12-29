@@ -90,6 +90,23 @@ test('the vig of each bet stands there live as well, from the wallet\'s file; a 
   live({ list: [['new', { t: NOW - 60000, stake: 10, cp: 10 }]] }); await page({}, (p) => assert.match(seen(p)[0][1], /^The next snapshot brings /));
 });
 
+test('a bet only a private wallet took counts on the wallet\'s own page, and says that the figures over everyone leave it out', async () => {
+  const id = '0x' + 'ab'.repeat(32), list = OF.concat([[id, { t: NOW - DAY, stake: 1, cp: 9, verdict: WON, counterparty: OTHER }]]), kept = of(list); kept[0].privateTaker = true; const f = file({}, kept);
+  const heads = (p) => p.root.querySelectorAll('[title]').filter((e) => /^1 taken only by a private wallet$/.test(e.textContent) && /^Only a private wallet took it: one that takes bets from fewer than 20 bettors\..* So it counts here, and not on the Bettors page/.test(e.title)).length;
+  const dialog = async (p) => { p.table('Vig').rows[0].click(); await settle(); const t = document.querySelector('.modal').textContent; document.querySelector('.modal-bg').remove(); return t; };
+  const both = async (p) => { assert.equal(heads(p), 1); assert.equal(p.tile('Net PnL').v, U.fmtUsd(PNL + 9, { sign: true, dp: 0 })); assert.match(await dialog(p), /NoteOnly a private wallet took it: .* So it is left out of the totals, the leaderboards and the vig; it counts on the wallet's own page\./); };
+  await page(f, both); live({ list, history: [[T, 191, PNL + 9, 2, 1, 5]] }); await page({ ['bettors/' + ME + '.json']: f }, both);
+  await page(file(), async (p) => { assert.equal(heads(p), 0); assert.doesNotMatch(await dialog(p), /private wallet/); });
+  // its slip page
+  const was = globalThis.fetch;
+  try {
+    for (const pv of [1, undefined]) {
+      globalThis.fetch = async (u) => { assert.match(String(u), /slips\/ab\.json$/); return new Response(JSON.stringify({ builtAt: NOW, slips: { [id]: Object.assign({}, f.predictions[0], { pv }) } })); };
+      const p = await open('/predict/p/' + id), said = p.root.querySelector('.slip-hero .s').textContent; p.close(); assert.equal(said.endsWith(' · taken only by a private wallet: left out of the Predict figures'), !!pv, said);
+    }
+  } finally { globalThis.fetch = was; }
+});
+
 test('a wallet with more predictions than are loaded: its figures cover all of them, and the page says which ones its tables show', async () => {
   const row = { address: ME, n: 900, wagered: 50000, pnl: -1234, won: 300, lost: 590, appWon: 280, appLost: 580, appV: P.APP_V, open: 10, openPos: 8, openWagered: 700, unclaimedWon: 20, unclaimedPayout: 900, roi: -2.5, avgOdds: 0.4, avgLegs: 2, first: T - 60 * DAY, last: T };
   const cut = file({ truncated: true, total: 900, newest: 4, aggRow: { role: 'bettor', row }, curve: [[(T - 60 * DAY) / 1000, 0], [T / 1000, -1234]], daily: [[Math.floor(T / DAY) * DAY - DAY, 40000], [Math.floor(T / DAY) * DAY, 10000]] });

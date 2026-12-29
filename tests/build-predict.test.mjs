@@ -85,3 +85,9 @@ test('a few predictions short (some arrive while it reads): counted, but no part
   assert.equal(status.health.missing, 10); assert.ok(!status.health.failed.includes('predictions')); assert.equal(asked.Preds, asked.windows);
   assert.equal(build(Array.from({ length: 3 }, (_, i) => node(i, 7200, true)), 0).status.health.missing, 0);
 });
+
+test('a bet only a private wallet took: the status file counts it beside the self-matched ones, and its record says so', () => {
+  const nodes = Array.from({ length: 24 }, (_, i) => Object.assign(node(i, 7200 + i * 600, true), { predictor: hex(5000 + i, 40) })); nodes[3].counterparty = hex(9000, 40); nodes[5].counterparty = nodes[5].predictor;
+  const { status, slips } = build(nodes, 0); assert.deepEqual([status.predictions, status.selfMatched, status.privateBets, status.bettors], [24, 1, 1, 22]);
+  assert.deepEqual(Object.values(slips.slips).filter((x) => x.pv).map((x) => x.id), [nodes[3].predictionId]);
+});

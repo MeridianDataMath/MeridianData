@@ -606,8 +606,9 @@
     // making; counted in its figures it made its wallet a "market maker" with one prediction
     const selfMatched = norms.filter(P.selfMatch).length;
     if (selfMatched) norms = norms.filter((n) => !P.selfMatch(n));
-    // (and a bet only a private wallet took, or a token sale to one, is worth no more than a self-match)
-    const takers = P.publicTakers(norms), privateBets = takers.size ? norms.filter((n) => !takers.has(n.counterparty)).length : 0;
+    // (and a bet only a private wallet took, or a token sale to one, is worth no more than a self-match; its record says so)
+    const takers = P.publicTakers(norms), aside = takers.size ? norms.filter((n) => !takers.has(n.counterparty)) : [], privateBets = aside.length;
+    for (const n of aside) n.privateTaker = true;
     if (privateBets) norms = norms.filter((n) => takers.has(n.counterparty));
     if (takers.size && trades) trades = P.openTrades(trades, takers);
     // a maker's totals (predictions, collateral, record, result) count every bet it took, as the exchange does
@@ -992,13 +993,14 @@
   // tc: P.compact's (the winner still holds its winning tokens, where the balances were read); tk: claimed with its token's
   // claim (P.markTokenClaims: st 1, while the API still calls it unsettled)
   // sp: what a sponsor paid of the stake s, where one did (a record from before it was kept reads as the bettor's own)
+  // pv: only a private wallet took it, so the snapshot's figures leave it out (P.publicTakers, totals.privateBets)
   // pa (with o.stx): when a win's payout arrived (n.paid, P.matchPayouts): 1 with the transaction that settled it, else
   // [ms, tx]; left out where no payout was found or looked up
   const paOf = (n) => (!n.paid ? undefined : n.settled && n.stx && lc(n.stx) === lc(n.paid.tx) ? 1 : [n.paid.t, n.paid.tx || undefined]);
   const legResult = (k) => (k.settled ? (k.nonDecisive ? 2 : k.resolvedToYes ? 1 : 0) : null);
   function slimLegs(n, ids, vt) { return n.picks.map((k) => { const a = [k.q, k.yes ? 1 : 0, k.ep, k.endTime, k.cat, (ids || !n.settled) && k.id ? k.id : null, k.priceAtBet == null ? null : r4(k.priceAtBet), n.picks.length > 1 ? k.event || null : null, legResult(k), k.settled && k.settledAt ? Math.round(k.settledAt / 1000) : null, vt && k.verdictAt ? Math.round(k.verdictAt / 1000) : null]; while (a.length > 5 && a[a.length - 1] == null) a.pop(); return a; }); }
   P.slim = (n, o) => ({ id: n.id, t: n.t, sa: n.settledAt, p: n.predictor, c: n.counterparty, s: r4(n.stake), cp: r4(n.cp), st: n.settled ? 1 : 0, pc: n.pcTraded ? n.pc : undefined, dv: n.decided && !n.settled ? (n.won ? 1 : n.nd ? 2 : 0) : undefined, r: n.result, tx: n.tx, cat: n.cat, da: n.decidedAt || undefined, k: slimLegs(n, !!(o && o.ids), !!(o && o.vt)), stx: o && o.stx && n.stx ? n.stx : undefined,
-    pk: o && o.stx && !n.pcTraded && n.pc ? n.pc : undefined, tc: tcOf(n), tk: n.viaToken ? 1 : undefined, sp: spOf(n), pa: o && o.stx ? paOf(n) : undefined });
+    pk: o && o.stx && !n.pcTraded && n.pc ? n.pc : undefined, tc: tcOf(n), tk: n.viaToken ? 1 : undefined, sp: spOf(n), pv: n.privateTaker ? 1 : undefined, pa: o && o.stx ? paOf(n) : undefined });
   P.unslim = function (s) {
     if (s.picks) return s;                               // already a full record
     const stake = s.s || 0, cp = s.cp || 0, pool = stake + cp, sponsored = Math.min(stake, s.sp || 0);
@@ -1016,18 +1018,20 @@
       paid: s.pa === 1 ? { t: s.sa, tx: s.stx || null } : Array.isArray(s.pa) ? { t: s.pa[0], tx: s.pa[1] || null } : null,
       // big wins: a traded position (its bets on the same picks, counted together) and its sales (P.aggregate's bigList)
       group: s.gp || null, cashOut: s.co || null };
+    if (s.pv) n.privateTaker = true;
     if (s.tk) n.viaToken = true;   // a file from before tk: every claimed record reads as the API's own claim
     return P.applyAtBet(n, picks.map((k) => k.priceAtBet));
   };
-  /** What the exchange's answers do not carry: each leg's price when the bet was placed. kept: the records of the wallet's
-   *  published file (P.slim, the newest first). A bet's legs never change and stand in the same order on both sides (P.norm);
-   *  not told by their text, which Meridian words anew at times. A bet placed after the newest record is marked unpriced: its
-   *  price comes with the next snapshot. */
-  P.priceFromFile = function (norms, kept) {
-    const by = new Map((kept || []).map((s) => [s.id, s.k || []])), newest = kept && kept.length ? kept[0].t : 0;
+  /** What the exchange's answers do not carry: each leg's price when the bet was placed, and that only a private wallet took
+   *  it. kept: the records of the wallet's published file (P.slim, the newest first). A bet's legs never change and stand in
+   *  the same order on both sides (P.norm); not told by their text, which Meridian words anew at times. A bet placed after
+   *  the newest record is marked unpriced: its price comes with the next snapshot. */
+  P.fillFromFile = function (norms, kept) {
+    const by = new Map((kept || []).map((s) => [s.id, s])), newest = kept && kept.length ? kept[0].t : 0;
     const same = (p, x) => (!x[5] || x[5] === p.id) && !!x[1] === p.yes;   // (a claimed bet's file record has no ids)
     for (const n of norms) {
-      const k = by.get(n.id); if (!k) { n.unpriced = n.t > newest; continue; }
+      const s = by.get(n.id); if (!s) { n.unpriced = n.t > newest; continue; }
+      const k = s.k || []; if (s.pv) n.privateTaker = true;
       if (k.length !== n.picks.length || !n.picks.every((p, i) => same(p, k[i]))) continue;
       n.picks.forEach((p, i) => { p.event = k[i][7] || null; }); P.applyAtBet(n, k.map((x) => x[6]));
     }

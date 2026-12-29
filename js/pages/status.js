@@ -127,7 +127,7 @@
           if (!s) await MD.need('predict').catch(() => {});   // (P.loadSnapshot is in the Predict pages' scripts)
           if (!s && MD.predict && MD.predict.loadSnapshot) {
             U.replace(predict, UI.loading('No status file yet: reading the Predict snapshot itself…'));
-            try { const p = await MD.predict.loadSnapshot({ signal: ctx.signal }); const cov = p && p.agg && p.agg.vig ? p.agg.vig.coverage : null; if (p && p.remote) s = { builtAt: p.builtAt, source: p.source, predictions: p.predictions, apiTotal: p.apiTotal, preLaunch: p.preLaunch, bettors: p.agg && p.agg.bettors.length, makers: p.agg && MD.predict.splitMakers(p.agg.makers).makers.length, questions: p.questionsWithOi && p.questionsWithOi.length, recentFrom: p.recentFrom, selfMatched: p.agg && p.agg.totals.selfMatched, vigCoverage: cov ? cov.withAtBet : null, vigTotal: cov ? cov.total : null, vigClean: cov ? cov.clean : null, vigSameEvent: cov ? cov.sameEvent : null, requests: p.requests, retries: p.retries, durationMs: p.durationMs }; } catch (e) { if (isAbort(e)) return; }
+            try { const p = await MD.predict.loadSnapshot({ signal: ctx.signal }); const cov = p && p.agg && p.agg.vig ? p.agg.vig.coverage : null; if (p && p.remote) s = { builtAt: p.builtAt, source: p.source, predictions: p.predictions, apiTotal: p.apiTotal, preLaunch: p.preLaunch, bettors: p.agg && p.agg.bettors.length, makers: p.agg && MD.predict.splitMakers(p.agg.makers).makers.length, questions: p.questionsWithOi && p.questionsWithOi.length, recentFrom: p.recentFrom, selfMatched: p.agg && p.agg.totals.selfMatched, privateBets: p.agg && p.agg.totals.privateBets, vigCoverage: cov ? cov.withAtBet : null, vigTotal: cov ? cov.total : null, vigClean: cov ? cov.clean : null, vigSameEvent: cov ? cov.sameEvent : null, requests: p.requests, retries: p.retries, durationMs: p.durationMs }; } catch (e) { if (isAbort(e)) return; }
           }
           if (ctx.signal.aborted) return;
           const [state, cls] = s && s.error ? ['failed', 'red'] : ageState(s && s.builtAt);
@@ -135,6 +135,7 @@
           // (its own count of what it read, or, in a file that lacks it, more than 50 short of what the API counts; a count of
           // the missing ones, where the build made one, names them itself: over 10 are a part that failed)
           const missing = (s && s.health && s.health.missing) || 0, counted = !!s && !!s.health && s.health.missing != null;
+          const leftOut = [s && s.selfMatched ? `${s.selfMatched} self-matched (one wallet on both sides)` : null, s && s.privateBets ? `${s.privateBets} taken only by a private wallet (no market maker)` : null].filter(Boolean).join(' and ');
           const short = !!s && ((s.health && s.health.complete === false) || (!counted && s.apiTotal && s.predictions < s.apiTotal - (s.preLaunch || 0) - 50));
           U.replace(predict, h('div.row.wrap', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Predict snapshot'), UI.chip(state, cls), failed && failed.length ? UI.chip(failed.length === 1 ? '1 part failed' : failed.length + ' parts failed', 'amber') : null, differs ? UI.chip('differs from Meridian', 'amber') : null),
             s ? kvL([
@@ -144,7 +145,7 @@
               check ? ['Compared with Meridian', check, differs ? 'neg' : ''] : null,
               ['Builder', s.source === 'pc' ? 'the site owner\'s computer' : s.source === 'github-actions' ? 'GitHub Actions' : s.source || '—'],
               s.error ? ['Error', s.error, 'neg'] : null,
-              s.predictions != null ? ['Predictions', `${U.fmtNum(s.predictions, 0)}` + (s.preLaunch ? ` · ${s.preLaunch} dated before launch (29 Jun 2026) left out` : '') + (s.selfMatched ? ` · ${s.selfMatched} self-matched (one wallet on both sides) left out of the Predict figures` : '') + (missing ? ` · ${U.fmtNum(missing, 0)} more counted by the exchange, not read yet` : ''), short || missing > 10 ? 'neg' : ''] : null,
+              s.predictions != null ? ['Predictions', `${U.fmtNum(s.predictions, 0)}` + (s.preLaunch ? ` · ${s.preLaunch} dated before launch (29 Jun 2026) left out` : '') + (leftOut ? ` · ${leftOut} left out of the Predict figures` : '') + (missing ? ` · ${U.fmtNum(missing, 0)} more counted by the exchange, not read yet` : ''), short || missing > 10 ? 'neg' : ''] : null,
               short ? ['', 'Fewer predictions than the API counts: some are missing from this snapshot', 'neg'] : null,
               s.bettors != null ? ['Bettors · market makers', `${U.fmtNum(s.bettors, 0)} · ${U.fmtNum(s.makers || 0, 0)}`] : null,
               // the tail is the questions of recently settled predictions (a lost combo's other legs may not be settled yet), not recently settled questions
