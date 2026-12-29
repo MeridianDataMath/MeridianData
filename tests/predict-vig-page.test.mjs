@@ -105,8 +105,8 @@ test('Vig & edge: a bet\'s price is a share of its stake, for singles and combos
   snapshot(full, { vig: PRICE });
   await on('/predict/vig', (p) => {
     const said = (l) => { const t = p.tile(l); return [t.v, t.sub]; };
-    assert.deepEqual(said('Price of a bet'), ['11.0%', 'of the stake · last 30 days 9.5% · 95% range 8.4% to 13.6% · 7,679 of 16,133 predictions · Jun 25 to Dec 24, 2026']);
-    assert.deepEqual(said('Price of a single'), ['4.9%', 'of the stake · last 30 days 7.4% · 95% range 3.9% to 6.0% · 5,793 predictions']);
+    assert.deepEqual(said('Price of a bet'), ['11.0%', 'of the stake · 95% range 8.4% to 13.6% · last 30 days 9.5% · 7,679 of 16,133 predictions · Jun 25 to Dec 24, 2026']);
+    assert.deepEqual(said('Price of a single'), ['4.9%', 'of the stake · 95% range 3.9% to 6.0% · last 30 days 7.4% · 5,793 predictions']);
     assert.deepEqual(said('Price of a combo'), ['19.3%', 'of the stake · 95% range 17.1% to 24.4% · 5,118 predictions'], 'its last 30 days are a handful of bettors: no range, not said');
     assert.match(p.tile('Price of a combo').title, /divided by the locked odds.* In percentage points: \+4\.0 pp on average, median \+3\.0 pp\./); assert.match(p.tile('Combos · legs on one match or asset').sub, /^of the stake · 5,313 predictions/); assert.equal(p.tile('Combos · legs on one match or asset').v, '27.8%');
     for (const l of ['Avg vig', 'Stake-weighted', 'Median', 'Singles', 'Combos · different matches']) assert.equal(p.tile(l), null, l);
@@ -121,6 +121,8 @@ test('Vig & edge: a bet\'s price is a share of its stake, for singles and combos
     // the numbers: the price first, its range, then the points
     p.press('The numbers'); const t = p.table('Price'); assert.deepEqual(t.rows.map((r) => r.children.slice(0, 4).map((c) => c.textContent).join(' | ')), ['All | 7,679 | 11.0% (8.4 to 13.6) | +3.3 pp', 'Singles | 5,793 | 4.9% (3.9 to 6.0) | +2.8 pp', 'Combos · different matches | 5,118 | 19.3% (17.1 to 24.4) | +4.0 pp', 'Last 30 days | 1,400 | 9.5% (7.6 to 17.8) | +5.3 pp', 'Last 30 days · singles | 532 | 7.4% (5.2 to 10.5) | +4.0 pp', 'Last 30 days · combos | 12 | 21.7% | +6.1 pp', 'Combos · legs on one match or asset | 5,313 | 27.8% (18.6 to 36.1) | +8.0 pp']);
   });
+  // (the Overview's tile has the range in its tooltip)
+  await on('/predict', (p) => { const t = p.tile('Price of a bet'); assert.match(t.sub, /^of the stake · last 30 days 9\.5% · singles 4\.9%, combos 19\.3% · /); assert.match(t.title, /median \+2\.3 pp\. 95% range 8\.4% to 13\.6%, measured between bettors\. Combos with legs/); });
   // the chart's note is about what it shows: no such sentence where the odds and the price do not go together
   snapshot(full, { vig: Object.assign({}, PRICE, { byOddsBucket: PRICE.byOddsBucket.slice(0, 2).reverse() }) }); await on('/predict/vig', (p) => assert.doesNotMatch(p.text(), /The lower the odds, the more/));
 });

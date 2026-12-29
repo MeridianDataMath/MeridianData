@@ -90,7 +90,7 @@
    *  last 30 days: their own average, or their count where it is what makes the tile grey. The tooltip (vigTitle) says
    *  the rest. */
   const vigLine = (cov, n, money) => [`${U.fmtNum(n, 0)} of ${U.fmtNum(cov.total, 0)} predictions`, cov.from && cov.to ? daySpan(cov.from, cov.to) : null, vigNow(cov) === false ? `${U.fmtNum(cov.d30.clean, 0)} of ${U.fmtNum(cov.d30.total, 0)} in the last 30 days` : !money && cov.d30 && cov.d30.avg != null ? 'last 30 days ' + pp(cov.d30.avg) : null].filter(Boolean).join(' · ');
-  const vigTitle = (cov, g) => (g ? `What the odds took of every dollar staked: locked odds minus ${srcPrice(cov)} at the moment of the bet${srcNote(cov)}, divided by the locked odds, over the predictions that have that price for every leg. In percentage points: ${pp(g.avg)} on average, median ${pp(g.median)}.`
+  const vigTitle = (cov, g) => (g ? `What the odds took of every dollar staked: locked odds minus ${srcPrice(cov)} at the moment of the bet${srcNote(cov)}, divided by the locked odds, over the predictions that have that price for every leg. In percentage points: ${pp(g.avg)} on average, median ${pp(g.median)}.${g.costLo == null ? '' : ` ${U.capitalize(costSpan(g))}, measured between bettors.`}`
     : `Locked odds minus ${srcPrice(cov)} at the moment of the bet${srcNote(cov)}, averaged over the predictions that have that price for every leg.`) + ' Combos with legs on the same match or asset are left out.'
     + (cov && cov.kalshi ? ` ${U.fmtNum(cov.kalshi, 0)} of the predictions counted have a leg priced on Kalshi.` : '')
     + (cov && cov.d30 ? ` Of the ${U.fmtNum(cov.d30.total, 0)} predictions placed in the 30 days before the snapshot, ${U.fmtNum(cov.d30.clean, 0)} are counted` + (cov.d30.sameEvent ? ` and ${U.fmtNum(cov.d30.sameEvent, 0)} are such combos` : '') + (vigNow(cov) === false ? ': too few, so the average is mostly about older bets and is shown in grey.' : cov.d30.avg != null ? `; the average of those counted is ${pp(cov.d30.avg)}.` : '.') : '');
@@ -101,10 +101,10 @@
   // else: the pages then show those, under their name
   const costSpan = (g) => (g.costLo == null ? null : `95% range ${pct(g.costLo)} to ${pct(g.costHi)}`);
   /** It as a tile: g, the same group in the last 30 days (said where enough bettors are behind it for a range of its own,
-   *  and never where the tile is grey for want of them), and what else its second line says. */
-  const priceStat = (label, g, cov, d30, ...said) => { const old = vigNow(cov) === false, tip = (x) => h('span', { title: vigTitle(cov, g) }, x);
+   *  and never where the tile is grey for want of them); span: with its 95% range; and what else its second line says. */
+  const priceStat = (label, g, cov, d30, span, ...said) => { const old = vigNow(cov) === false, tip = (x) => h('span', { title: vigTitle(cov, g) }, x);
     if (g.cost == null) return UI.stat(label, '—', 'no such bets with a price yet');
-    return UI.stat(label, tip(pct(g.cost)), tip(['of the stake', !old && d30 && d30.costLo != null ? 'last 30 days ' + pct(d30.cost) : null, ...said].filter(Boolean).join(' · ')), old ? 'muted' : ''); };
+    return UI.stat(label, tip(pct(g.cost)), tip(['of the stake', span ? costSpan(g) : null, !old && d30 && d30.costLo != null ? 'last 30 days ' + pct(d30.cost) : null, ...said].filter(Boolean).join(' · ')), old ? 'muted' : ''); };
   /** A bettor's or a maker's own average: vigN of its n predictions, the last of them placed at vigTo (an older snapshot
    *  has no vigTo, one from before October no vigN) */
   const rowVigEl = (r, cov) => { const ok = enough(r.vigN, r.n); return avgVigEl(r.avgVig, ok, r.vigN == null ? null : `Average of ${U.fmtNum(r.vigN, 0)} of ${U.fmtNum(r.n, 0)} predictions` + (r.vigTo ? `, the last of them placed on ${dayUTC(r.vigTo)}` : '') + `: those with ${srcPrice(cov)} at bet time for every leg, combos with legs on the same match or asset left out` + (ok === false ? '. Fewer than half of them, so it is shown in grey' : '')); };
@@ -351,7 +351,7 @@
         UI.stat('Bettor win rate', winCell(T), P.rowRecord(T).app ? 'of decided predictions, as Meridian\'s app counts them' : 'of decided predictions'),
         UI.stat('Bettor net result', usd(T.bettorPnl, { sign: true }), (withSec ? 'decided, claimed or not · incl. positions sold on the secondary market' : 'decided, claimed or not · secondary-market sales not counted') + (own ? ` · their own money: sponsors paid ${usd(T.sponsored, { compact: true })} of the stakes` : ''), U.pnlClass(T.bettorPnl)),
         UI.stat('Combos', T.n ? U.fmtPct((T.combos / T.n) * 100, { dp: 0 }) : '—', 'of predictions are multi-leg'),
-        a.vig.overall.cost != null ? priceStat('Price of a bet', a.vig.overall, vigCov, a.vig.d30.overall, a.vig.singles.n && a.vig.combosOnly.n ? `singles ${pct(a.vig.singles.cost)}, combos ${pct(a.vig.combosOnly.cost)}` : null, vigLine(vigCov, a.vig.overall.n, true))
+        a.vig.overall.cost != null ? priceStat('Price of a bet', a.vig.overall, vigCov, a.vig.d30.overall, false, a.vig.singles.n && a.vig.combosOnly.n ? `singles ${pct(a.vig.singles.cost)}, combos ${pct(a.vig.combosOnly.cost)}` : null, vigLine(vigCov, a.vig.overall.n, true))
           : vigStat('Avg vig paid', a.vig.overall.avg, vigCov, a.vig.overall.avg == null ? `odds vs ${srcPrice(vigCov)} at bet time` : vigLine(vigCov || { total: T.n }, a.vig.overall.n)));
       // Claiming is only the cash step: PnL and the category and combo win rates count a prediction at its verdict, so
       // unclaimed wins change none of them, nor the Bettor win rate, which is the app's (recTitle). They get
@@ -1655,7 +1655,7 @@
           // the counterparties' records as Meridian's app counts them, added up
           UI.stat('Maker win rate', h('span', { title: recTitle(rec.app, rec.vWon, rec.vLost) }, rec.won + rec.lost ? winPct((rec.won / (rec.won + rec.lost)) * 100) : '—'), rec.app ? 'of decided predictions, as Meridian\'s app counts them' : null),
           vigStat('Avg vig quoted', a.vig.overall.avg, a.vig.coverage, a.vig.coverage ? vigLine(a.vig.coverage, a.vig.coverage.clean) : 'locked odds vs Polymarket at bet time'),
-          a.vig.overall.cost != null ? priceStat('Price of a bet', a.vig.overall, a.vig.coverage, a.vig.d30.overall, 'same predictions, every dollar alike') : vigStat('Stake-weighted vig', a.vig.weighted, a.vig.coverage, 'same predictions · big bets count more')),
+          a.vig.overall.cost != null ? priceStat('Price of a bet', a.vig.overall, a.vig.coverage, a.vig.d30.overall, false, 'same predictions, every dollar alike') : vigStat('Stake-weighted vig', a.vig.weighted, a.vig.coverage, 'same predictions · big bets count more')),
         h('div.card.tight', tbl, oneOffNote),
         reconcile,
         h('div.card', h('h3', { style: { marginBottom: '10px' } }, 'Maker PnL'), h('div.chart-box.sm', cv)));
@@ -1817,9 +1817,9 @@
           vigNow(cov) === false ? h('p.small', { style: { margin: '6px 0 0' } }, h('b', 'Mostly older bets.'), ` Of the ${U.fmtNum(cov.d30.total, 0)} predictions of the last 30 days only ${U.fmtNum(cov.d30.clean, 0)} are in the vig figures, so these say little about today's margin and are shown in grey.`) : null,
           h('div.dim.small', { style: { marginTop: '8px' } }, snapNoteEl(snap))),
         bettorNote(v.realized),
-        h('div.stats', money ? [priceStat('Price of a bet', v.overall, cov, v.d30.overall, costSpan(v.overall), vigLine(cov, v.overall.n, true)),
+        h('div.stats', money ? [priceStat('Price of a bet', v.overall, cov, v.d30.overall, true, vigLine(cov, v.overall.n, true)),
           same ? ((l) => UI.stat('Really ' + l.word, l.x, ['of the stakes', l.span, `the ${U.fmtNum(same.overall.n, 0)} of these bets decided so far; their odds had priced in ${pct(same.overall.cost)}`].filter(Boolean).join(' · '), l.tone))(lostOf(same.overall)) : null,
-          [['Price of a single', 'singles'], ['Price of a combo', 'combosOnly']].map(([label, k]) => priceStat(label, v[k], cov, v.d30[k], costSpan(v[k]), U.fmtNum(v[k].n, 0) + ' predictions'))]
+          [['Price of a single', 'singles'], ['Price of a combo', 'combosOnly']].map(([label, k]) => priceStat(label, v[k], cov, v.d30[k], true, U.fmtNum(v[k].n, 0) + ' predictions'))]
           : [vigStat('Avg vig', v.overall.avg, cov, vigLine(cov, v.overall.n)), vigStat('Stake-weighted', v.weighted, cov, 'big bets count more'), vigStat('Median', v.overall.median, cov), vigStat('Singles', v.singles.avg, cov, U.fmtNum(v.singles.n, 0) + ' predictions'), vigStat('Combos · different matches', v.combosOnly.avg, cov, U.fmtNum(v.combosOnly.n, 0) + ' predictions')],
         UI.stat('Above fair', v.overall.share == null ? '—' : U.fmtPct(v.overall.share * 100, { dp: 0 }), 'of predictions', vigNow(cov) === false ? 'muted' : ''), v.combosSameEvent && v.combosSameEvent.n ? UI.stat('Combos · legs on one match or asset', money ? h('span', { title: pp(v.combosSameEvent.avg) + ' on average, in percentage points' }, pct(v.combosSameEvent.cost)) : pp(v.combosSameEvent.avg), (money ? 'of the stake · ' : '') + U.fmtNum(v.combosSameEvent.n, 0) + ' predictions · includes correlation pricing, not in the headline', vigNow(cov) === false ? 'muted' : '') : null),
         money ? chartCard('Vig per week, % of the stake', cv, 'Weeks start on Monday, 00:00 UTC. The lines are what the week\'s bets cost for every dollar staked. The bars are the predictions behind them: with few of them, or one very large one, a line can move a lot.')
