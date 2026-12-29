@@ -147,7 +147,8 @@ test('h(): an object where text belongs cannot write markup, script handlers or 
   assert.equal(a.innerHTML, ''); assert.equal(a.outerHTML, ''); assert.equal(a.srcdoc, ''); assert.deepEqual(a.attrs, {}); assert.equal(a.className, 'rules');
   const b = U.h('a', { onclick: 'alert(1)', onmouseover: 'alert(2)', OnFocus: 'alert(3)' });
   assert.equal(b.onclick, null); assert.deepEqual(b.on, {}); assert.deepEqual(b.attrs, {});
-  const fn = () => {}; assert.deepEqual(U.h('button', { onclick: fn }).on, { click: [fn] }, 'a function is still a listener');
+  const heard = [], c = U.h('button', { onclick: (e) => heard.push(e) }), e = { type: 'click', currentTarget: c };
+  assert.deepEqual(Object.keys(c.on), ['click']); for (const f of c.on.click) f(e); assert.deepEqual(heard, [e], 'a function is still a listener');
   for (const bad of ['javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'java\tscript:alert(1)', 'java\nscript:alert(1)', '\u0000javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'vbscript:msgbox(1)']) {
     const el = U.h('a', { href: bad, src: bad, action: bad, formaction: bad });
     assert.equal(el.href, '', bad); assert.equal(el.src, '', bad); assert.equal(el.action, '', bad); assert.deepEqual(el.attrs, {}, bad);

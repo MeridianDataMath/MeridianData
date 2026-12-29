@@ -801,7 +801,7 @@
     const { sa, ref } = st; const sid = sa.id;
     const status = h('span.status-dot');
     const statusTxt = h('span.dim.small', 'connecting');
-    const posBody = h('div.scroll-y.pause-hover'), ordBody = h('div.scroll-y.pause-hover'), fillBody = h('div.feed.pause-hover'), evBody = h('div.feed.pause-hover'), book = h('div.book'), bookTitle = h('span.dim.small');
+    const posBody = h('div.scroll-y'), ordBody = h('div.scroll-y'), fillBody = h('div.feed.pause-hover'), evBody = h('div.feed.pause-hover'), book = h('div.book'), bookTitle = h('span.dim.small');
     const mktTrades = h('div.feed.pause-hover', UI.loading('Loading trades…')), mktTitle = h('span.dim.small');
     const mktFill = h('div.feed-fill', mktTrades);   // the market's trade tape fills whatever height the position / order / fill cards leave beside the book
     const mkSel = h('select.input.sm', { 'aria-label': 'Market', style: { width: 'auto' }, onchange: (e) => selectMarket(e.target.value) }, ref.active.map((p) => h('option', { value: p.ticker }, p.displayTicker)));
@@ -827,7 +827,7 @@
         h('div.card.tight', h('div.card-head', h('h2', 'Orders & stops')), ordBody),
         h('div.card.tight', h('div.card-head', h('h2', 'Fills'), h('span.dim.small', 'live')), fillBody),
         h('div.card.tight', h('div.card-head', h('h2', 'Transfers & liquidations'), h('span.dim.small', 'deposits, withdrawals and conversions as their status changes, and a liquidation the moment it happens')), evBody)),
-      h('div.card.tight.feed-card', h('div.card-head', h('h2', 'Order book'), mkSel), h('div.book-bar', h('div.center', bookTitle), bookSeg, h('div.paused.hover', 'paused while hovering'), h('div.paused.focus', 'paused while a row has the focus')), h('div', { style: { flex: 'none' } }, book), bookNote,
+      h('div.card.tight.feed-card', h('div.card-head', h('h2', 'Order book'), mkSel), h('div.book-bar', h('div.center', bookTitle), bookSeg), h('div', { style: { flex: 'none' } }, book), bookNote,
         h('div.card-head', { style: { borderTop: '1px solid var(--border-2)', flex: 'none' } }, h('h2', 'Market trades'), mktTitle), mktFill));
 
     const marks = {}; // ticker -> {mark, bid, ask}
@@ -867,20 +867,21 @@
           { key: 'fund', label: 'Funding', num: true, title: FUND_TITLE, render: fundCell },
           { key: 'pfee', label: 'Position fee', num: true, title: pfeeTitle(ref), render: pfeeCell },
           { key: 'upd', label: 'Updated', render: (r) => h('span.dim', U.fmtAgo(r.p.updatedAt)) },
-        ], rows: acct.positions, empty: err.live ? 'The positions could not be read' : 'No open positions', phone: { title: 'm', aside: 'upnl', hide: ['upd', 'pfee'] },
+        ], rows: acct.positions, rowKey: (r) => r.p.id, empty: err.live ? 'The positions could not be read' : 'No open positions', phone: { title: 'm', aside: 'upnl', hide: ['upd', 'pfee'] },
       }));
     };
     // an order read that failed keeps the orders read before, and says so; with none read before, the failure and a Retry
     const renderOrd = () => U.replaceLive(ordBody, err.orders && !ordersRead ? failNote('The orders', err.orders, reload) : [
       err.orders ? h('div.small', { style: { color: 'var(--amber)', padding: '6px 12px' }, title: String(err.orders.message || err.orders) }, 'The latest read of the orders failed: these are the orders read before') : null,
-      UI.table({ cols: orderCols(ref, orders), phone: { title: 'm', aside: 'value', hide: ['flags'] }, rows: U.sortBy(orders, (o) => o.createdAt, true), empty: err.live ? 'The orders could not be read' : 'No open orders or stops' })]);
-    const fillRow = (f, flash) => h('div.it', { class: flash ? 'flash' : '' }, h('span.t', U.fmtFeedTime(f.createdAt)), h('span.m', tickerOf(ref, f.productId)), U.sideEl(f.side), h('span.num', U.fmtQty(f.filled, lotOf(ref, f.productId)) + ' @ ' + U.fmtPrice(f.price, tickOf(ref, f.productId))), h('span.grow'), h('span.num.dim', U.fmtUsd(U.num(f.filled) * U.num(f.price))), h('span.xs.dim', f.isMaker ? 'maker' : 'taker'));
+      UI.table({ cols: orderCols(ref, orders), phone: { title: 'm', aside: 'value', hide: ['flags'] }, rows: U.sortBy(orders, (o) => o.createdAt, true), rowKey: (o) => o.id, empty: err.live ? 'The orders could not be read' : 'No open orders or stops' })]);
+    const fillRow = (f, flash) => h('div.it', { class: flash ? 'flash' : '', dataset: { focusKey: 'fill:' + f.id } }, h('span.t', U.fmtFeedTime(f.createdAt)), h('span.m', tickerOf(ref, f.productId)), U.sideEl(f.side), h('span.num', U.fmtQty(f.filled, lotOf(ref, f.productId)) + ' @ ' + U.fmtPrice(f.price, tickOf(ref, f.productId))), h('span.grow'), h('span.num.dim', U.fmtUsd(U.num(f.filled) * U.num(f.price))), h('span.xs.dim', f.isMaker ? 'maker' : 'taker'));
     const renderFills = () => U.replaceLive(fillBody, fills.length ? fills.slice(0, 40).map((f, i) => fillRow(f, f._new && i < 5)) : err.fills ? failNote('The fills', err.fills, loadFills) : UI.empty('No fills yet'));
     let events = [];
+    const evAt = (e) => ({ class: e._new ? 'flash' : '', dataset: { focusKey: 'ev:' + e.id + ':' + e.st } });   // (a transfer whose status changed is a new row, which flashes)
     const evRow = (e) => (e.kind === 'liq'
-      ? h('div.it', { class: e._new ? 'flash' : '' }, h('span.t', U.fmtFeedTime(e.t)), UI.chip('Liquidated', 'red'),
+      ? h('div.it', evAt(e), h('span.t', U.fmtFeedTime(e.t)), UI.chip('Liquidated', 'red'),
         h('span.small', e.positions.map((p) => { const prod = ref.byTicker[p.ticker]; return (prod ? prod.displayTicker : p.ticker) + ' ' + (p.sz < 0 ? 'short ' : 'long ') + U.fmtQty(Math.abs(p.sz), prod && prod.lotSize) + ' at the mark ' + U.fmtPrice(p.px, prod && prod.tickSize); }).join(' · ')))
-      : h('div.it', { class: e._new ? 'flash' : '' }, h('span.t', U.fmtFeedTime(e.t)), UI.chip(e.typ, e.typ === 'DEPOSIT' ? 'green' : e.typ === 'WITHDRAW' ? 'red' : 'blue'),
+      : h('div.it', evAt(e), h('span.t', U.fmtFeedTime(e.t)), UI.chip(e.typ, e.typ === 'DEPOSIT' ? 'green' : e.typ === 'WITHDRAW' ? 'red' : 'blue'),
         h('span.num', U.fmtNum(e.amt, 2) + ' ' + (e.token || '') + (e.toToken ? ' → ' + e.toToken : '')), e.eid ? h('span.xs.dim', '→ ' + U.lzChainName(e.eid)) : null, U.num(e.fee) ? h('span.xs.dim', 'fee ' + U.fmtNum(e.fee, 2)) : null, h('span.grow'),
         h('span.xs', { class: e.st === 'COMPLETED' ? 'pos' : e.st === 'REJECTED' ? 'neg' : '' }, String(e.st || '').toLowerCase()), e.tx ? h('a.xs', { href: U.explorerTx(e.tx), target: '_blank', rel: 'noopener', title: e.tx }, 'tx') : null));
     const renderEvents = () => U.replaceLive(evBody, events.length ? events.slice(0, 20).map(evRow) : err.events ? failNote('The transfers', err.events, loadEvents) : UI.empty('No transfers yet'));
@@ -932,7 +933,7 @@
     const throttledPos = U.throttle(renderPos, 1000);
     cx.onCleanup(A.ws.onStatus(say)); cx.onCleanup(U.every(5000, say));
     cx.onCleanup(U.every(60000, () => { const off = A.ws.status !== 'open'; if (off || behind) reload(); if (off) { loadFills(); loadEvents(); const prod = ref.byTicker[curMarket]; if (prod) loadTrades(curMarket, prod); } }));
-    for (const p of ref.active) cx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { const d = m.data; marks[d.s] = { mark: U.num(d.markPx), bid: U.num(d.bidPx), ask: U.num(d.askPx) }; if (positions.some((x) => ref.byId[x.productId] && ref.byId[x.productId].ticker === d.s)) throttledPos(); if (d.s === curMarket) renderBook(); }));
+    for (const p of ref.active) cx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { const d = m.data; marks[d.s] = { mark: U.num(d.markPx), bid: U.num(d.bidPx), ask: U.num(d.askPx) }; if (positions.some((x) => ref.byId[x.productId] && ref.byId[x.productId].ticker === d.s)) throttledPos(); if (d.s === curMarket) drawBook(); }));
     cx.onCleanup(A.ws.subscribe('PositionUpdate', sid, () => reloadThrottled()));
     cx.onCleanup(A.ws.subscribe('OrderUpdate', sid, () => reloadThrottled()));
     cx.onCleanup(A.ws.subscribe('OrderFill', sid, (m) => {
@@ -1011,7 +1012,7 @@
     // this account's resting orders as of its last reload (OrderUpdate), in place of the read's: they are fresher
     const ordersNow = () => (l3 ? l3.orders.filter((o) => o.sid !== sid).concat(AN.restingOrders(orders, () => sa.account || st.addr)) : []);
     const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
-    const setNote = (text, button) => { noteText.textContent = text; again.hidden = !button; again.disabled = !!l3Busy; };
+    const setNote = (text, button) => { U.replaceLive(noteText, text); again.hidden = !button; again.disabled = !!l3Busy; };
     function renderNote() {
       const prod = ref.byTicker[curMarket];
       if (!prod || !lb.loaded) { setNote('', false); return; }
@@ -1051,6 +1052,7 @@
     function renderBook() {
       const prod = ref.byTicker[curMarket]; if (!prod || !lb.loaded) return;
       const tick = prod.tickSize, lot = prod.lotSize, unit = baseOf(prod), full = bookMode !== 'top', byOrder = bookMode === 'orders' && !!l3;
+      const now = centerNext || byOrder !== book.classList.contains('pause-hover');   // the market or the view the visitor chose, or the orders once they are read: shown at once
       book.classList.toggle('full', full); book.classList.toggle('pause-hover', byOrder);
       const all = (m, asc) => Array.from(m.entries()).filter(([, q]) => q > 0).sort((x, y) => (asc ? x[0] - y[0] : y[0] - x[0]));
       const a = all(asks, true), b = all(bids, false);
@@ -1074,7 +1076,7 @@
           + (o.createdAt ? ' · placed ' + U.fmtDateTime(o.createdAt) : '') + (o.expiresAt ? ' · expires ' + U.fmtDateTime(o.expiresAt) : '')
           + (o.postOnly ? ' · post-only' : '') + (o.reduceOnly ? ' · reduce-only' : '') + (o.account ? ' · account ' + o.account : '') + ' · subaccount ' + o.sid;
         const who = (o) => (o.sid === sid ? h('span.own', 'this account') : o.account ? h('a', { href: U.accountUrl(o.account, o.sid, 'live') }, U.shortAddr(o.account, 4)) : h('span.dim', '—'));
-        const row = (o) => h('div.lvl.ord', { class: (o.side === 'a' ? 'ask' : 'bid') + (o.sid === sid ? ' mine' : ''), title: tip(o) },
+        const row = (o) => h('div.lvl.ord', { class: (o.side === 'a' ? 'ask' : 'bid') + (o.sid === sid ? ' mine' : ''), title: tip(o), dataset: { focusKey: 'ord:' + o.id } },
           h('i', { style: { width: ((o.qty * o.price) / maxUsd) * 100 + '%' } }), h('span', U.fmtPrice(o.price, tick)), h('span', U.fmtQty(o.qty, lot)), h('span', who(o)), h('span', o.createdAt ? U.fmtAgo(o.createdAt).replace(' ago', '') : '—'));
         head = h('div.hdr.ord', h('span', 'Price'), h('span', 'Size (' + unit + ')'), h('span', 'Account'), h('span', 'Age'));
         upper = sellO.length ? sellO.map(row) : [h('div.book-empty', 'No resting sell orders')];
@@ -1087,7 +1089,7 @@
         const max = Math.max(rowsA.length ? rowsA[rowsA.length - 1].c : 0, rowsB.length ? rowsB[rowsB.length - 1].c : 0, 1e-9);
         const lvl = (r) => {
           const mineQ = own[r.side].get(r.p);
-          return h('div.lvl', { class: (r.side === 'a' ? 'ask' : 'bid') + (mineQ ? ' mine' : ''), title: `From the touch to this level: ${U.fmtQty(r.c, lot)} ${unit}, worth ${U.fmtUsd(r.usd)} (each level at its own price)` + (mineQ ? `\nThis account: ${U.fmtQty(mineQ, lot)} of the ${U.fmtQty(r.q, lot)} at this price` : '') },
+          return h('div.lvl', { class: (r.side === 'a' ? 'ask' : 'bid') + (mineQ ? ' mine' : ''), title: `From the touch to this level: ${U.fmtQty(r.c, lot)} ${unit}, worth ${U.fmtUsd(r.usd)} (each level at its own price)` + (mineQ ? `\nThis account: ${U.fmtQty(mineQ, lot)} of the ${U.fmtQty(r.q, lot)} at this price` : ''), dataset: { focusKey: 'lvl:' + r.side + r.p } },
             h('i', { style: { width: (r.c / max) * 100 + '%' } }), h('span', U.fmtPrice(r.p, tick)), h('span', U.fmtQty(r.q, lot)), h('span', U.fmtQty(r.c, lot)));
         };
         head = h('div.hdr', h('span', 'Price'), h('span', 'Size (' + unit + ')'), h('span', { title: 'The size from the touch out to the level, as Meridian\'s order book shows it; hover or tap a level for its USD value' }, 'Total (' + unit + ')'));
@@ -1095,22 +1097,23 @@
         lower = rowsB.length ? rowsB.map(lvl) : [h('div.book-empty', 'No bids')];
       }
       // a full book scrolls in its own box: keep the spread where the viewer left it while levels come and go above it
-      const oldMid = full && !centerNext ? book.querySelector('.mid') : null;
-      const off = oldMid ? oldMid.offsetTop - book.scrollTop : null;
-      U.replaceLive(book, head, upper, mid, lower);
-      if (full && book.contains(mid)) {
-        if (centerNext) { book.scrollTop = Math.max(0, mid.offsetTop - (book.clientHeight - mid.offsetHeight) / 2); centerNext = false; }
-        else if (off != null) book.scrollTop = Math.max(0, mid.offsetTop - off);
-      }
-      bookTitle.textContent = prod.displayTicker + ' · mid ' + (bm.mid != null ? U.fmtPrice(bm.mid, tick) : '—') + ' · mark ' + (m && m.mark ? U.fmtPrice(m.mark, tick) : '—');
+      const at = () => (full ? book.querySelector('.mid') : null), was = centerNext ? null : at(), off = was ? was.offsetTop - book.scrollTop : null;
+      (now ? U.replaceNow : U.replaceLive)(book, head, upper, mid, lower);
+      const is = at();
+      if (is && centerNext) book.scrollTop = Math.max(0, is.offsetTop - (book.clientHeight - is.offsetHeight) / 2);
+      else if (is && off != null) book.scrollTop = Math.max(0, is.offsetTop - off);
+      centerNext = false;
+      U.replaceLive(bookTitle, prod.displayTicker + ' · mid ' + (bm.mid != null ? U.fmtPrice(bm.mid, tick) : '—') + ' · mark ' + (m && m.mark ? U.fmtPrice(m.mark, tick) : '—'));
       renderNote();
     }
+    // (a busy market's book moves many times a second: twice is what an eye follows)
+    const drawBook = U.throttle(renderBook, 500);
     bookHook = renderBook;
     const onShow = () => { if (!document.hidden && bookMode === 'orders') renderBook(); };
     document.addEventListener('visibilitychange', onShow);
     cx.onCleanup(() => document.removeEventListener('visibilitychange', onShow));
     let unsubTrades = null, mktRows = [];
-    const mktRow = (t, flash) => h('div.it', { class: (flash ? 'flash ' : '') + (t.mine ? 'mine' : '') }, h('span.t', U.fmtFeedTime(t.t)), U.sideEl(t.side), h('span.num', U.fmtQty(t.size, t.lot) + ' @ ' + U.fmtPrice(t.price, t.tick)), h('span.grow'), h('span.num.dim', U.fmtUsd(U.num(t.size) * U.num(t.price))), t.mine ? UI.chip(t.mine, 'accent') : null);
+    const mktRow = (t, flash) => h('div.it', { class: (flash ? 'flash ' : '') + (t.mine ? 'mine' : ''), dataset: { focusKey: 'mkt:' + t.id } }, h('span.t', U.fmtFeedTime(t.t)), U.sideEl(t.side), h('span.num', U.fmtQty(t.size, t.lot) + ' @ ' + U.fmtPrice(t.price, t.tick)), h('span.grow'), h('span.num.dim', U.fmtUsd(U.num(t.size) * U.num(t.price))), t.mine ? UI.chip(t.mine, 'accent') : null);
     const renderMkt = () => U.replaceLive(mktTrades, mktRows.length ? mktRows.slice(0, 80).map((t, i) => mktRow(t, t._new && i < 5)) : err.mkt ? failNote('The trades', err.mkt, () => selectMarket(curMarket)) : UI.empty('No trades yet'));
     // the market's latest trades over REST, merged by id with what the socket delivered meanwhile (again after a reconnect)
     function loadTrades(ticker, prod) {
@@ -1142,7 +1145,7 @@
       };
       const onBook = (m) => {
         if (curMarket !== ticker) return;
-        lb.apply(m.data || {}); renderBook();
+        lb.apply(m.data || {}); drawBook();
         if (lb.behind && !resubTimer) resubTimer = setTimeout(askAgain, Math.max(0, lastResub + 10000 - Date.now()));
       };
       unsubBook = A.ws.subscribe('L2Book', ticker, onBook);

@@ -8,10 +8,25 @@ class N {
   get nextSibling() { const k = this.parentNode ? this.parentNode.childNodes : []; return k[k.indexOf(this) + 1] || null; }
   get previousSibling() { const k = this.parentNode ? this.parentNode.childNodes : []; return k[k.indexOf(this) - 1] || null; }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
 }
-class T extends N { constructor(t) { super(); this.textContent = String(t); } }
+class T extends N { constructor(t) { super(); this.data = String(t); } get nodeType() { return 3; } get nodeName() { return '#text'; } get textContent() { return this.data; } set textContent(t) { this.data = String(t); } }
+/** An element's style: each property under the name it was set by, and all of them as the text of the attribute */
+class Style {
+  setProperty(k, v) { this[k] = v; }
+  get cssText() { return Object.entries(this).filter(([, v]) => v != null && v !== '').map(([k, v]) => k + ': ' + v).join('; '); }
+  set cssText(t) { for (const k of Object.keys(this)) delete this[k]; for (const p of String(t).split(';')) { const i = p.indexOf(':'); if (i > 0) this[p.slice(0, i).trim()] = p.slice(i + 1).trim(); } }
+}
+let over = null, keys = false;   // the element under the pointer, and whether the focus came by the keyboard (page().pointer, page().byKeys)
+const PSEUDO = { disabled: (el) => el.disabled, hover: (el) => !!over && el.contains(over), 'focus-visible': (el) => keys && document.activeElement === el };
+const dataName = (k) => (k.startsWith('data-') ? k.slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase()) : null);
 class E extends N {
-  constructor(tag) { super(); Object.assign(this, { tagName: String(tag).toUpperCase(), childNodes: [], attrs: {}, dataset: {}, style: { setProperty(k, v) { this[k] = v; } }, on: {}, hidden: false, disabled: false, value: '', scrollLeft: 0, scrollTop: 0 }); }
+  #style = new Style();
+  constructor(tag) { super(); Object.assign(this, { tagName: String(tag).toUpperCase(), childNodes: [], attrs: {}, dataset: {}, on: {}, value: '', scrollLeft: 0, scrollTop: 0 }); }
+  get nodeType() { return 1; } get nodeName() { return this.tagName; }
+  get style() { return this.#style; } set style(v) { this.#style.cssText = v; }
+  get tabIndex() { return 'tabindex' in this.attrs ? +this.attrs.tabindex : -1; } set tabIndex(v) { this.attrs.tabindex = String(v); }
+  get previousElementSibling() { let n = this.previousSibling; while (n && !(n instanceof E)) n = n.previousSibling; return n; }
   get className() { return this.attrs.class || ''; } set className(v) { this.attrs.class = String(v); }
   get classList() {
     const has = () => new Set(this.className.split(/\s+/).filter(Boolean)), put = (s) => { this.className = [...s].join(' '); };
@@ -25,15 +40,18 @@ class E extends N {
   get options() { return this.querySelectorAll('option'); }
   cloneNode(deep) { const c = new E(this.tagName); Object.assign(c.attrs, this.attrs); Object.assign(c.dataset, this.dataset); if (deep) for (const k of this.childNodes) c.appendChild(k instanceof E ? k.cloneNode(true) : new T(k.textContent)); return c; }
   removeChild(c) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parentNode = null; if (c instanceof E && c.contains(document.activeElement)) document.activeElement = document.body; return c; }
-  contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
-  setAttribute(k, v) { this.attrs[k] = String(v); } removeAttribute(k) { delete this.attrs[k]; } hasAttribute(k) { return k in this.attrs; }
-  getAttribute(k) { const d = k.startsWith('data-') ? this.dataset[k.slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase())] : undefined; return d !== undefined ? String(d) : k in this.attrs ? this.attrs[k] : null; }
+  setAttribute(k, v) { const d = dataName(k); if (d) this.dataset[d] = String(v); else if (k === 'style') this.style = v; else this.attrs[k] = String(v); }
+  removeAttribute(k) { const d = dataName(k); if (d) delete this.dataset[d]; else if (k === 'style') this.style = ''; else delete this.attrs[k]; }
+  hasAttribute(k) { return this.getAttribute(k) != null; }
+  getAttribute(k) { const d = dataName(k); if (d) return this.dataset[d] === undefined ? null : String(this.dataset[d]); if (k === 'style') return this.style.cssText || null; return k in this.attrs ? this.attrs[k] : null; }
+  getAttributeNames() { return [...Object.keys(this.attrs), ...Object.keys(this.dataset).map((k) => 'data-' + k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())), 'style'].filter((k) => this.hasAttribute(k)); }
+  get attributes() { return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) })); }
   matches(sel) {
     const one = (el, s) => {
       for (const [, tag, id, cls, attr, val, not, pseudo] of s.matchAll(/([a-z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="((?:\\.|[^"\\])*)")?\]|:not\(([^)]*)\)|:([\w-]+)/gi)) {
         if (tag && el.tagName !== tag.toUpperCase()) return false; if (id && el.id !== id) return false; if (cls && !el.classList.contains(cls)) return false;
         if (attr && (val === undefined ? el.getAttribute(attr) == null : el.getAttribute(attr) !== val.replace(/\\(.)/g, '$1'))) return false;
-        if (not && one(el, not)) return false; if (pseudo && !(pseudo === 'disabled' && el.disabled)) return false;
+        if (not && one(el, not)) return false; if (pseudo && !(PSEUDO[pseudo] && PSEUDO[pseudo](el))) return false;
       }
       return true;
     };
@@ -49,6 +67,7 @@ class E extends N {
   getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }; }
 }
 for (const k of ['id', 'href', 'title', 'type', 'name', 'placeholder']) Object.defineProperty(E.prototype, k, { get() { return this.attrs[k] || ''; }, set(v) { this.attrs[k] = String(v); } });
+for (const k of ['hidden', 'disabled']) Object.defineProperty(E.prototype, k, { get() { return k in this.attrs; }, set(v) { if (v) this.attrs[k] = ''; else delete this.attrs[k]; } });
 
 /** An event at an element: from the document down to it for who listens on the way (capture), then up again. */
 export function fire(el, type, props) {
@@ -74,6 +93,10 @@ export function page() {
     otherTab(key, value) { if (key === null) store.clear(); else if (value === undefined) store.delete(key); else store.set(key, JSON.stringify(value)); fire(win, 'storage', { key }); },
     /** the tab goes to the background, or comes back */
     hide(on) { document.hidden = on; for (const fn of [...(document.on.visibilitychange || [])]) fn({}); },
+    /** the pointer moves onto an element (null: off the page) */
+    pointer(el) { const was = over; over = el; if (was) fire(was, 'mouseleave'); },
+    /** the reader's focus is the keyboard's from now on, or not */
+    byKeys(on) { keys = on; },
     /** the window changes its size: a phone's address bar or its keyboard comes or goes */
     resize() { fire(win, 'resize'); },
   };

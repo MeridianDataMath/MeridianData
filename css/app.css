@@ -736,10 +736,6 @@ table.tbl tr.few td, table.tbl tr.few :is(.pos, .neg, .muted, .addr) { color: va
 .book-note { padding: 6px 10px 8px; flex: none; line-height: 1.45; text-align: center; }
 .book-note .btn { margin-left: 2px; vertical-align: baseline; }
 .book-note .btn[hidden] { display: none; }
-/* the Orders list holds still under the pointer or the keyboard focus (U.replaceLive); its bar says so */
-.book-bar .paused { display: none; font-size: 11px; color: var(--text-3); }
-.card:has(.book.pause-hover:hover) .book-bar .paused.hover { display: block; }
-.card:has(.book.pause-hover :focus-visible):not(:has(.book.pause-hover:hover)) .book-bar .paused.focus { display: block; }
 .feed { max-height: 380px; overflow: auto; }
 /* a feed that fills its grid row: the card adds no height of its own (the feed is absolutely placed inside the
    flex filler), so the row is as tall as the neighbouring column and the feed scrolls only inside that height */
@@ -748,19 +744,12 @@ table.tbl tr.few td, table.tbl tr.few :is(.pos, .neg, .muted, .addr) { color: va
 .feed-card .feed-fill { flex: 1; min-height: 420px; position: relative; }
 .feed-card .feed-fill > * { position: absolute; inset: 0; max-height: none; overflow: auto; }
 .feed-card.short .feed-fill { min-height: 280px; }   /* (eight rows: one market's latest trades) */
-/* a tape or a table holds still under the pointer (see U.replaceLive); the title over it says so */
-.card:has(> .pause-hover:not(.book, .mkt-body):hover) > .card-head::after, .card-head:has(+ .feed-fill .pause-hover:hover)::after { content: 'paused while hovering'; margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
-.card:has(> .pause-hover:not(.book, .mkt-body):hover) > .card-head > .grow, .card-head:has(+ .feed-fill .pause-hover:hover) > .grow { display: none; }
-/* (the Markets table's head has no room beside its hint: the note stands in its place) */
-.card:has(> .mkt-body:hover) > .card-head .wide-only { font-size: 0; }
-.card:has(> .mkt-body:hover) > .card-head .wide-only::after { content: ' · paused while hovering'; font-size: 12px; }
-/* …and while a row has the keyboard focus (U.replaceLive holds it then too) */
-.card:has(> .pause-hover:not(.book) :focus-visible):not(:has(.pause-hover:hover)) > .card-head::after, .card-head:has(+ .feed-fill .pause-hover :focus-visible):not(:has(+ .feed-fill .pause-hover:hover))::after { content: 'paused while a row has the focus'; margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
-.card:has(> .pause-hover:not(.book) :focus-visible) > .card-head > .grow, .card-head:has(+ .feed-fill .pause-hover :focus-visible) > .grow { display: none; }
-/* over a tape that fills its card the note lies on the title's line and changes no height: the title of the Dashboard's
-   trades wrapped for it on a laptop, and the tape jumped away from under the pointer and back, again and again */
-.card-head:has(+ .feed-fill) { position: relative; }
-.card-head:has(+ .feed-fill .pause-hover:hover)::after, .card-head:has(+ .feed-fill .pause-hover :focus-visible)::after { position: absolute; right: 0; top: 0; bottom: 0; display: grid; place-items: center; margin: 0; padding: 0 14px 0 36px; background: linear-gradient(90deg, transparent, var(--bg-2) 28px); border-radius: var(--radius); }
+/* a feed that holds still under the pointer or the keyboard's focus (U.replaceLive) says so on the title over it, and of
+   when its rows are. The note lies on the title's line and changes no height: a title wrapped for it, and the tape jumped
+   away from under the pointer and back, again and again */
+[data-paused] { position: relative; }
+[data-paused]::after { content: attr(data-paused); position: absolute; right: 0; top: 0; bottom: 0; display: grid; place-items: center; padding: 0 14px 0 36px; font-size: 11px; color: var(--text-3); white-space: nowrap; background: linear-gradient(90deg, transparent, var(--bg-2) 28px); border-radius: var(--radius); }
+.book-bar[data-paused]::after { left: 0; bottom: auto; padding: 5px 0; background: var(--bg-2); }   /* (in the place of its prices, which go on) */
 .feed .it.click { cursor: pointer; }
 .feed .it.click:hover { background: var(--bg-4); }
 .feed .it.mine { background: var(--accent-dim); }

@@ -127,7 +127,7 @@
   - Any page change closes them all: a link, Back or a notification.
   - The top dialog takes the keyboard focus, and the page behind it is inert. Focus returns
     where it was when the dialog closes.
-  - Live tapes hold still while a row has the keyboard focus.
+  - Live tapes hold still under the pointer or while a row has the keyboard focus, and say since when.
 * *Slips* (`/predict/p/<predictionId>`, Meridian's own path, so a link from the app works with the
   domain swapped). One prediction as a card like Meridian's shared-prediction page:
   - size, payout, max gain (or the result, with who collects when the bettor sold its tokens),

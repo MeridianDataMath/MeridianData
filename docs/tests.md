@@ -48,7 +48,7 @@ folds, the keyboard's place when a page is drawn again or the window changes its
 screen reader (`a11y`: charts in words, what is said and what is not, tabs, rows, boxes that scroll, contrast, less motion), every member of the global `MD` that a script uses
 against what the scripts define (`names`: a mistyped or half-renamed function stops the deploy, and so does the use of
 a part loaded on demand where nothing has asked for it), the groups loaded on demand (`loader`), what keeps a page
-still while it loads (`steady`), the stops and liquidation prices the build publishes (`levels`: the same as a visitor's own reading
+still while it loads (`steady`), live tables that go on under a resting pointer, a click and a selection (`redraw`, and as pages `live`), the stops and liquidation prices the build publishes (`levels`: the same as a visitor's own reading
 gives, whose they are, and when no file is written), the maps drawn from them and a market's page (`markets`: before the
 exchange has answered for one account, then no account read that holds nothing; without the file; every name of a market, and
 one no file of the site has), the explanations at a tap, a hold and the keyboard's focus (`tips`), the deploy's smaller files and its look at every page (`pages-check`), formatting and routing (`util`), the bar chart's value-axis

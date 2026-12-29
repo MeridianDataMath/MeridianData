@@ -12,13 +12,12 @@
       // the tiles with their labels and lines of the usual length until the first figures: nothing below them moves then
       const soon = (k, sub) => UI.stat(k, h('span.dim', '…'), sub ? h('span.soon', sub) : null);
       const tiles = h('div.stats', soon('Active markets'), soon('24h volume'), soon('Trading fees 24h', 'takers 0.0175% · makers 0.0025%'), soon('Open interest', 'long + short · one side $1.00M'), soon('Accounts', 'newest 10m ago'), soon('Points distributed', 'updated 10d ago'));
-      // the live tables hold still while the pointer is over them (U.replaceLive), so a tooltip can be read
-      const mktBody = h('div.mkt-body.pause-hover.tall-list', UI.loading('Loading markets…'));
+      const mktBody = h('div.mkt-body.tall-list', UI.loading('Loading markets…'));
       const tradesBody = h('div.feed.tape.pause-hover', UI.loading('Loading trades…')), tapeNote = h('span');
       const liqBody = h('div', UI.loading('Loading…'));
       const gapBody = h('div', UI.loading('Loading…'));
-      const fundBody = h('div.pause-hover');
-      const pfBody = h('div.pause-hover');   // the Funding card's mPerp position fees, under the funding table
+      const fundBody = h('div');
+      const pfBody = h('div');   // the Funding card's mPerp position fees, under the funding table
       const conn = M.liveLine();
       const mktOld = h('span.small', { hidden: true }), fundOld = h('span.small', { hidden: true });   // of when the figures are that the stream does not bring (asOf)
       const catSel = h('span.seg-box');   // the Markets' category buttons (renderCatSel); a phone scrolls them sideways
@@ -111,7 +110,7 @@
             { key: 'wk', label: 'Last weekend', num: true, title: 'The charges of the last weekend closure added up: about the share of a position\'s value it cost, long or short alike; hover or tap a figure for the window and the dollars per unit', render: lastCell },
             { key: 'im', label: 'Initial margin open → closed', num: true, title: 'The initial margin Meridian\'s product data sets while the market is open and while it is closed (a mark-price gap), as a share of a position\'s value', render: (r) => imCell(r.p) },
             { key: 'cum', label: 'Since launch / unit', num: true, title: 'Position fee paid by a one-unit position held through every closure since launch, long or short alike: the sum of the per-unit charges, as Meridian\'s product data reports it', render: (r) => h('span', { title: r.p.positionFeeUpdatedAt ? 'Last charged ' + U.fmtWhen(r.p.positionFeeUpdatedAt) : null }, U.fmtUsd(r.p.cumulativePositionFeeUsd, { dp: 4 }) + ' / ' + (r.p.baseTokenName || 'unit')) },
-          ], rows, phone: { title: 'm', aside: 'wk', hide: ['cum'] } }),
+          ], rows, rowKey: (r) => r.p.id, phone: { title: 'm', aside: 'wk', hide: ['cum'] } }),
           h('div.footer-note', 'Meridian charges a position fee on mPerp positions while their reference market is closed (the mark-price gaps listed under Market closures): ' + (cads.length === 1 ? 'every ' + cads[0] + ' minutes' : 'every few minutes') + ', on longs and shorts alike, by position size, paid to the exchange rather than between longs and shorts; funding is paused meanwhile. Each charge has its own rate, worked out with Meridian\'s estimate of the move over the closure (', h('a', { href: 'https://docs.meridian.xyz/trading/perpetual-futures/position-fees', target: '_blank', rel: 'noopener' }, 'Meridian\'s docs'), ').')));
       }
       const loadPf = async () => {
@@ -143,7 +142,7 @@
           UI.stat('Open interest', U.fmtUsd(oi, { compact: true }), asOf(['', read.products]) || 'long + short · one side ' + U.fmtUsd(oi / 2, { compact: true })),
           UI.stat('Accounts', subs ? String(subs.length) : '—', subs && subs.length ? 'newest ' + U.fmtAgo(Math.max(...subs.map((s) => s.createdAt))) : null), UI.stat('Points distributed', points ? U.fmtCompact(points.totalPoints) : '—', points ? 'updated ' + U.fmtAgo(points.updatedAt) : null));
       }
-      const sparks = {}, sparkName = (p) => p.displayTicker + ', price over the last 7 days';
+      const sparkName = (p) => p.displayTicker + ', price over the last 7 days';
       const { rateEl } = M, { projEl, lastAprEl } = F;   // the funding cells
       // Markets by category, as Hyperliquid groups them (AN.MARKET_CATS: Crypto, Stocks, Indices, Commodities, FX, Pre-IPO),
       // each under a header with its count and totals (a category Meridian has no market in, one line saying so); the
@@ -177,8 +176,7 @@
         U.replace(catSel, UI.seg([{ v: 'all', label: label('All', rows.length) }].concat(AN.MARKET_CATS.map(([k, name]) => ({ v: k, label: label(name, n[k] || 0), title: n[k] ? null : 'No ' + name + ' markets on Meridian yet' }))), mktCat,
           (v) => { mktCat = v; U.storage.set(CAT_KEY, v); renderMarkets(true); }, 'sm'));
       };
-      // now: a sort or a category the visitor chose, shown at once (U.replaceNow); the live updates wait while the pointer is
-      // over a table (U.replaceLive)
+      // now: a sort or a category the visitor chose, shown at once (U.replaceNow, U.replaceLive)
       function renderMarkets(now) {
         const put = now ? U.replaceNow : U.replaceLive;
         const rows = ref.active.map(F.row);
@@ -201,9 +199,9 @@
             { key: 'fr', label: 'Funding 1h', num: true, sortVal: 1, title: 'Projected rate for the next hourly charge, as Meridian\'s app shows it · positive = longs pay · hover or tap a rate for the last charge · Paused: an mPerp market inside a closure, when no funding is charged. It moves as the hour\'s samples come in: this page reads it every minute, Meridian\'s app every 5 minutes, so the two can differ in the last digit for a few minutes', render: (r) => projEl(r.f, r.p) },
             { key: 'oi', label: 'Open interest', num: true, sortVal: 1, title: 'Long and short positions added together, as Meridian reports open interest; one side is half of it', render: (r) => U.fmtUsd(r.oiUsd, { compact: true }) },
             { key: 'vol', label: '24h volume', num: true, sortVal: 1, title: '24 h traded quantity (base units) × current mark price', render: (r) => U.fmtUsd(r.volUsd, { compact: true }) },
-            { key: 'spark', label: '7d', render: (r) => { const c = sparks[r.p.ticker] || (sparks[r.p.ticker] = h('canvas.spark', { width: 110, height: 30, role: 'img', 'aria-label': sparkName(r.p) })); return c; } },
+            { key: 'spark', label: '7d', render: (r) => h('canvas.spark', { width: 110, height: 30, role: 'img', 'aria-label': sparkName(r.p), dataset: { focusKey: 'spark:' + r.p.ticker } }) },   // (by its key the one drawn on stays: drawSparks)
             { key: 'note', label: 'Status', cls: 'cell-tight', render: (r) => closureNote(r.p) || h('span.xs.dim', r.p.marginMode === 'CROSS' ? '24/7' : 'open') },
-          ], groups, sort: mktSort,
+          ], groups, sort: mktSort, rowKey: (r) => r.p.id,
           // a phone: the market and its price on the first line, the figures under them, no bid/ask or sparkline
           phone: { title: 'm', aside: 'px', hide: ['ba', 'spark'] },
           // a new column sorts the largest first (the market name A to Z); the same column again reverses it
@@ -212,7 +210,7 @@
         const fundGroups = AN.MARKET_CATS.map(([k, name]) => ({ name, list: U.sortBy(rows.filter((r) => r.cat === k), FUND_SORTS[fundSort.key] || FUND_SORTS.cap, fundSort.desc) }))
           .filter((g) => g.list.length).map((g) => ({ head: catHead(g.name, g.list), rows: g.list }));
         put(fundBody, UI.table({
-          groups: fundGroups, sort: fundSort,
+          groups: fundGroups, sort: fundSort, rowKey: (r) => r.p.id,
           phone: { title: 'm', aside: 'apr', hide: ['base', 'cum', 'upd'] },   // a phone: the rates only
           onSort: (k) => { fundSort = { key: k, desc: fundSort.key === k ? !fundSort.desc : k !== 'm' }; renderMarkets(true); },
           cols: [
@@ -235,7 +233,7 @@
         await Promise.all(ref.active.map(async (p) => { try { const c = await A.candles(p.ticker, '240', U.now() - 7 * U.DAY, U.now(), 42, ctx); sparkData[p.ticker] = c.map((x) => x.c); } catch (_) {} }));
         drawSparks();
       }
-      function drawSparks() { for (const p of ref.active) { const cv = sparks[p.ticker], v = sparkData[p.ticker]; if (v && cv && cv.isConnected && !cv.__chart) C.sparkline(cv, v, { name: sparkName(p), fmt: (x) => U.fmtPrice(x, p.tickSize) }); } }
+      function drawSparks() { for (const cv of mktBody.querySelectorAll('canvas')) { const p = ref.byTicker[cv.dataset.focusKey.slice(6)], v = p && sparkData[p.ticker]; if (v && !cv.__chart) C.sparkline(cv, v, { name: sparkName(p), fmt: (x) => U.fmtPrice(x, p.tickSize) }); } }
       const renderMarketsThrottled = U.throttle(M.whileSeen(ctx, () => { renderMarkets(); renderTiles(); }), 1500);
       renderTiles(); renderMarkets(); loadSparks(); loadPf();
       F.start({ tick: renderMarketsThrottled, status: () => conn.show(F), rest: () => { renderMarketsThrottled(); renderSpecs(); }, gaps: () => { renderGaps(); renderMarketsThrottled(); },
@@ -291,7 +289,7 @@
             { key: 'imp', label: 'Funding impact size', num: true, title: 'The order size funding reads the order book at: the average price of selling (the impact bid) and of buying (the impact ask) this many dollars at once, against the mark price, sampled through the hour (Meridian\'s docs: Funding Rates)', render: (r) => impS(r.p) },
             { key: 'feed', label: 'Pyth feed', num: true, title: 'The id of the Pyth price feed the market\'s oracle price comes from', render: (r) => (r.p.pythFeedId != null ? '#' + r.p.pythFeedId : '—') },
             { key: 'listed', label: 'Listed', title: 'When the market was listed (a link to the Robinhood Chain block it was registered in), its id on-chain and the engine type it was registered with', render: (r) => listedS(r.p) },
-          ], groups, phone: { title: 'm', aside: 'lev', hide: ['tl', 'px'], wide: ['oi'] },
+          ], groups, rowKey: (r) => r.p.id, phone: { title: 'm', aside: 'lev', hide: ['tl', 'px'], wide: ['oi'] },
         }), h('div.footer-note', asOf(['', read.products]) ? ['From Meridian\'s product data, ', asOf(['', read.products])] : 'From Meridian\'s product data, refreshed every minute', '; open interest at the mark price. Funding reads the order book at the impact size (', h('a', { href: 'https://docs.meridian.xyz/trading/perpetual-futures/funding-rates', target: '_blank', rel: 'noopener' }, 'Meridian\'s docs'), ').')));
       };
       renderSpecs();

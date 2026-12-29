@@ -37,6 +37,16 @@
   // object in the second argument is taken for attributes, so these must not be reachable from it at all
   const NO_KEYS = new Set(['html', 'innerhtml', 'outerhtml', 'srcdoc']);
   const URL_KEYS = new Set(['href', 'src', 'action', 'formaction', 'poster', 'xlink:href']);
+  // An element's handlers stand on the element itself, behind one listener a type: a live redraw keeps the element and hands
+  // it the newest ones (U.replaceLive), so that a click on a row acts on the row's newest data. A handler finds its element
+  // as e.currentTarget: the one it was made with may never have come onto the page.
+  const heard = (e) => { const f = e.currentTarget.__on[e.type]; if (f) f(e); };
+  U.hear = (el, type, fn) => {
+    const on = el.__on || (el.__on = {}), was = on[type];
+    on[type] = was ? (e) => { was(e); fn(e); } : fn;
+    el.addEventListener(type, heard);
+    return el;
+  };
   /** h('div.cls#id', {attr: v, onclick: fn}, children...) */
   U.h = function h(tag, attrs, ...children) {
     const m = /^([a-z0-9-]+)?((?:[.#][\w-]+)*)$/i.exec(tag) || [];
@@ -56,7 +66,7 @@
         if (k === 'class' || k === 'className') el.className += (el.className ? ' ' : '') + v;
         else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
         else if (k === 'dataset') Object.assign(el.dataset, v);
-        else if (lk.startsWith('on')) { if (typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v); }   // a string would become an inline handler
+        else if (lk.startsWith('on')) { if (typeof v === 'function') U.hear(el, lk.slice(2), v); }   // a string would become an inline handler
         else if (k in el && k !== 'list' && k !== 'form') { try { el[k] = v; } catch (_) { el.setAttribute(k, v); } }
         else el.setAttribute(k, v === true ? '' : v);
       }
@@ -103,7 +113,8 @@
     return { sig, tag: a.tagName, i: same.indexOf(a), caret };
   };
   const focusBack = (el, f) => {
-    if (!f || el.contains(document.activeElement)) return;
+    const a = document.activeElement;
+    if (!f || (el.contains(a) && !a.disabled)) return;
     let to = null;
     if (f.key) { if (window.CSS && CSS.escape) to = el.querySelector('[data-focus-key="' + CSS.escape(f.key) + '"]'); }
     else if (f.i >= 0) to = Array.from(el.querySelectorAll(f.tag)).filter((x) => focusSig(x) === f.sig)[f.i] || null;
@@ -113,60 +124,137 @@
       if (f.caret && to.value === f.caret.v) try { to.setSelectionRange(f.caret.s, f.caret.e); } catch (_) {}
     }
   };
+  const focusWas = (el) => {
+    const want = el.__focusWant; el.__focusWant = null;
+    return focusIn(el) || (want && Date.now() - want.at < 10000 && typeof document !== 'undefined' && document.activeElement === document.body ? want.f : null);
+  };
   /** The keyboard's place in el, and giving it to what took that place in what was drawn since (the router's keepPlace) */
   U.focusAt = focusIn; U.focusBack = focusBack;
   U.replace = (el, ...children) => {
     const own = { l: el.scrollLeft, t: el.scrollTop };
     const inner = Array.from(el.querySelectorAll(SCROLLERS)).map((s) => ({ l: s.scrollLeft, t: s.scrollTop }));
-    const want = el.__focusWant; el.__focusWant = null;
-    const f = focusIn(el) || (want && Date.now() - want.at < 10000 && typeof document !== 'undefined' && document.activeElement === document.body ? want.f : null);
+    const f = focusWas(el);
+    if (el.__late) wait(el, []);   // (a live redraw still waiting is older than this)
     U.clear(el); U.append(el, children);
     if (own.l || own.t) { el.scrollLeft = own.l; el.scrollTop = own.t; }
     if (inner.some((s) => s.l || s.t)) el.querySelectorAll(SCROLLERS).forEach((s, i) => { const p = inner[i]; if (p && (p.l || p.t)) { s.scrollLeft = p.l; s.scrollTop = p.t; } });
     focusBack(el, f);
     return el;
   };
-  /** For containers that re-render on every tick: skip a render while the reader is selecting text inside it or
-   *  holding the mouse button over it, so copying a price or an address is possible; the next tick catches up. */
-  let pointerDown = false;
-  if (typeof document !== 'undefined') {   // the snapshot builder loads this file in Node, where there is no document
-    document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
-    document.addEventListener('pointerup', () => { pointerDown = false; }, true);
-    document.addEventListener('pointercancel', () => { pointerDown = false; }, true);
-  }
-  const canHover = () => !window.matchMedia || window.matchMedia('(hover: hover)').matches;
-  U.replaceLive = (el, ...children) => {
-    const sel = document.getSelection ? document.getSelection() : null;
-    const selecting = sel && !sel.isCollapsed && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer);
-    // tapes (class pause-hover) hold still while the pointer is over them, so a row cannot slide away under a click, and
-    // while the keyboard focus is inside them (a focused row would vanish); whatever arrived meanwhile is applied when the
-    // pointer leaves or the focus moves out
-    const pauses = el.classList.contains('pause-hover');
-    // keyboard focus only (:focus-visible): a row clicked with the mouse, or given the focus back by a closing dialog,
-    // must not freeze the tape
-    const focusIn = () => { const a = document.activeElement; return a !== el && el.contains(a) && !!a.matches && a.matches(':focus-visible'); };
-    // (the pointer only where it can hover: a phone keeps :hover after a tap, which held a tape until the next tap elsewhere)
-    // nothing to hold still while it shows only a failure (its Retry was just pressed, under the pointer) or an empty or
-    // loading note: what replaces it is what the visitor is waiting for
-    const placeholder = el.children.length === 1 && !!el.firstElementChild.matches && el.firstElementChild.matches('.error, .empty');
-    const held = !placeholder && (selecting || (pauses && ((canHover() && el.matches(':hover')) || focusIn())) || (pointerDown && el.matches(':hover')));
-    if (held) {
-      el.__pending = children;
-      if (!el.__catchUp) {
-        el.__catchUp = true;
-        // (the class is read when it runs: an element can start or stop pausing after its first held render)
-        const catchUp = () => { if (el.classList.contains('pause-hover') && ((canHover() && el.matches(':hover')) || focusIn())) return; const p = el.__pending; el.__pending = null; if (p && !(document.getSelection && !document.getSelection().isCollapsed)) U.replace(el, ...p); };
-        el.addEventListener('mouseleave', () => setTimeout(catchUp));
-        el.addEventListener('focusout', () => setTimeout(catchUp));   // after the focus has landed: still inside means stay
-      }
-      return el;
-    }
-    el.__pending = null;
-    return U.replace(el, ...children);
+  // ---- Live redraws: what a page draws again on every tick is compared with what stands there, and only the difference is
+  // changed. A row under the pointer, with the focus or with its tooltip open stays the same element and gets the newest
+  // figures and handlers. (All of it was thrown away and built anew, so a table waited until the pointer and the focus had
+  // left it: the prices under a resting mouse stood still and went on looking live.) A row is known by its data-focus-key
+  // (UI.table's rowKey), anything else by its kind (tag and first class) and its place among those. What is drawn is made
+  // anew each time and its handlers come from U.h or U.hear: an element a page keeps to write to later has no place in it. ----
+  const keyOf = (n) => (n.nodeType === 1 && n.dataset.focusKey) || null;
+  const alike = (x, n) => {
+    if (x.nodeName !== n.nodeName) return false; if (n.nodeType !== 1) return true;
+    const c = x.getAttribute('class') || '', d = n.getAttribute('class') || ''; return c === d || c.split(' ')[0] === d.split(' ')[0];
   };
-  /** A render the visitor asked for (a sort, a category) in a container U.replaceLive feeds: applied at once, even under
-   *  the pointer or the keyboard focus, and a held live render still waiting (the order before it) is dropped */
-  U.replaceNow = (el, ...children) => { el.__pending = null; return U.replace(el, ...children); };
+  /** b's children, each with the child of a that goes on as it (null: it is new). Without a key a failure to be said (role
+   *  alert) is always new, for a screen reader says what appears, and so is a chart: it is drawn on the canvas just made. */
+  const paired = (a, b) => {
+    const keyed = new Map(), rest = []; let i = 0;
+    for (const n of a.childNodes) { const k = keyOf(n); if (k) keyed.set(k, n); else rest.push(n); }
+    return Array.from(b.childNodes, (n) => {
+      const k = keyOf(n); let o = null;
+      if (k) { o = keyed.get(k); keyed.delete(k); return [o && o.nodeName === n.nodeName ? o : null, n]; }
+      if (n.nodeType !== 1 || (n.nodeName !== 'CANVAS' && n.getAttribute('role') !== 'alert')) for (let j = i; j < rest.length && !o; j++) if (alike(rest[j], n)) { o = rest[j]; i = j + 1; }
+      return [o, n];
+    });
+  };
+  const canHover = () => !window.matchMedia || window.matchMedia('(hover: hover)').matches;
+  // left as they are on an element: the name of an open explanation (js/tips.js), and the title of what is under a mouse (its
+  // tooltip closed at every tick)
+  const own = (a, k) => (k === 'title' ? a.matches(':hover') && canHover() : k === 'aria-describedby' && /tip-box/.test(a.getAttribute(k)));
+  /** Gives a the attributes and the handlers of b, and what the site notes on an element (an age's __t) */
+  const dress = (a, b) => {
+    if (a.nodeName !== 'DIV' || !a.matches(SCROLLERS)) {   // (on a box that scrolls ui.js marks what it finds)
+      const names = b.getAttributeNames();
+      for (const k of names) { const v = b.getAttribute(k); if (a.getAttribute(k) !== v && !own(a, k)) { if (k === 'style') a.style.cssText = v; else a.setAttribute(k, v); } }   // (cssText: the page's policy blocks the attribute)
+      if (a.attributes.length > names.length) for (const k of a.getAttributeNames()) if (!b.hasAttribute(k) && !own(a, k)) a.removeAttribute(k);
+    }
+    for (const k of Object.keys(b)) if (k.startsWith('__')) a[k] = b[k];
+    if (a.__on) { if (!b.__on) a.__on = {}; for (const t of Object.keys(a.__on)) a.addEventListener(t, heard); }
+  };
+  const FIELDS = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
+  /** Makes a what b is. w.holds(n): whether something in n is in the reader's hand and must not be moved or rewritten under
+   *  it; w.late: the places that wait for it, with what they become; w.still: inside such a place only figures go on */
+  const patch = (a, b, w) => {
+    if (a.nodeType !== 1) { if (a.data !== b.data) { if (w.holds(a)) w.late.push([a, b]); else a.data = b.data; } return; }
+    if (a.nodeName === 'CANVAS') return;   // (what it shows is drawn on it)
+    dress(a, b); kids(a, b, w);
+    if (FIELDS.has(a.nodeName) && a !== document.activeElement) { if (a.value !== b.value) a.value = b.value; if (a.checked !== b.checked) a.checked = b.checked; }
+  };
+  const kids = (a, b, w) => {
+    const x = a.firstChild, y = b.firstChild;
+    if (!x && !y) return;
+    if (x && y && x.nodeType === 3 && y.nodeType === 3 && !x.nextSibling && !y.nextSibling) { patch(x, y, w); return; }   // (a figure alone, as most are)
+    const list = paired(a, b);
+    if (list.length !== a.childNodes.length || list.some(([o], i) => o !== a.childNodes[i])) {   // (some come, go or change places)
+      if (w.still || w.holds(a)) { if (!w.still) w.late.push([a, b]); w = { holds: w.holds, late: [], still: true }; } else {
+        const stay = new Set(list.map(([o]) => o)); stay.delete(null);
+        for (const n of Array.from(a.childNodes)) if (!stay.has(n)) a.removeChild(n);
+        // in another order all of them go in again: with the others moved around one that stays, the browser held the view by
+        // that one, and the page jumped to where it had gone (scroll anchoring)
+        if (Array.from(stay).some((o, i) => o !== a.childNodes[i])) for (const o of stay) a.appendChild(o);
+        let at = a.firstChild; for (const [o, n] of list) if (o) at = o.nextSibling; else a.insertBefore(n, at);
+      }
+    }
+    for (const [o, n] of list) if (o) patch(o, n, w);
+  };
+  // what the reader has in hand: the element a pointer's button is down on, and a selected text (a price or an address to
+  // copy). The selection is read when it changes: asked at every tick, the browser laid the page out for each answer
+  let pressed = null, selected = null;
+  /** Whether something in n, itself in el, is in the reader's hand. (A selection from before el to behind it, Ctrl+A, is not) */
+  const inHand = (el, n) => (!!pressed && n.contains(pressed)) || (!!selected && (el.contains(selected.startContainer) || el.contains(selected.endContainer)) && selected.intersectsNode(n));
+  /** A feed (class pause-hover) holds still as a whole, so that no row slides away under a click: under the pointer, where
+   *  one can hover (a phone keeps :hover after a tap), and while the keyboard's focus is in it (:focus-visible: not a row
+   *  clicked with the mouse, or given the focus back by a closing dialog). Not while it shows only a failure or a loading
+   *  note: what replaces that is what the visitor waits for. */
+  const paused = (el) => {
+    if (!el.classList.contains('pause-hover')) return false;
+    const one = el.children.length === 1 ? el.firstElementChild : null, a = document.activeElement;
+    return !(one && one.matches('.error, .empty')) && ((el.matches(':hover') && canHover()) || (a !== el && el.contains(a) && a.matches(':focus-visible')));
+  };
+  const titleOver = (el) => { for (let x = el; x && !x.matches('.card'); x = x.parentElement) for (let s = x.previousElementSibling; s; s = s.previousElementSibling) if (s.matches('.card-head, .book-bar')) return s; return null; };
+  const waiting = new Set();   // the containers in which something waits (__late: the places, and what they become)
+  const wait = (el, late) => {
+    el.__late = late; if (late.length) waiting.add(el); else waiting.delete(el);
+    // a feed whose rows wait says so on the title over it, and of when the ones it shows are (css [data-paused])
+    const on = el.classList.contains('pause-hover') && late.some(([a]) => a === el);
+    if (!on && el.__over) { delete el.__over.dataset.paused; el.__over = null; }
+    if (on && !el.__over && (el.__over = titleOver(el))) el.__over.dataset.paused = 'paused, as of ' + U.fmtTime(U.now());
+  };
+  const draw = (el, todo, now) => {
+    const w = { late: [], holds: now ? () => false : (n) => inHand(el, n) }, f = focusWas(el);
+    for (const [a, b] of todo) (a.nodeType === 1 ? kids : patch)(a, b, w);
+    wait(el, w.late); focusBack(el, f);
+    return el;
+  };
+  const drawn = (el, children) => [[el, U.append(document.createElement('div'), children)]];
+  /** For containers that re-render on every tick. What is in the reader's hand waits until it is let go: rows change places
+   *  only while no button is down in them and no text in them is selected (their figures go on meanwhile), and a feed holds
+   *  still as a whole (paused). */
+  U.replaceLive = (el, ...children) => { const todo = drawn(el, children); if (!paused(el)) return draw(el, todo); wait(el, todo); return el; };
+  /** A render the visitor asked for (a sort, a category) in a container U.replaceLive feeds: all of it at once */
+  U.replaceNow = (el, ...children) => draw(el, drawn(el, children), true);
+  if (typeof document !== 'undefined') {   // the snapshot builder loads this file in Node, where there is no document
+    const on = (type, fn) => document.addEventListener(type, fn, true); let up;
+    const catchUp = () => {
+      for (const el of Array.from(waiting)) {
+        if (!el.isConnected) wait(el, []);   // (its page was left)
+        else if (!paused(el) && !el.__late.some(([a]) => inHand(el, a))) draw(el, el.__late);
+      }
+    };
+    const soon = () => { if (waiting.size) setTimeout(catchUp, 0); };   // (after the focus has landed: still inside means stay)
+    on('pointerdown', (e) => { clearTimeout(up); pressed = e.button ? null : e.target; });
+    for (const type of ['pointerup', 'pointercancel']) on(type, () => { clearTimeout(up); up = setTimeout(() => { pressed = null; catchUp(); }, 50); });   // (a phone sends a tap's click a moment after)
+    on('mouseleave', (e) => { if (!e.buttons) pressed = null; soon(); });   // (a button let go outside the window is not heard)
+    on('focusout', soon);
+    on('selectionchange', () => { const s = document.getSelection(); selected = s && !s.isCollapsed && s.rangeCount ? s.getRangeAt(0) : null; soon(); });
+  }
   /** Re-render a container without losing the keyboard focus: fn() replaces what is inside el, and when an element in it
    *  had the focus, the one that replaced it (the same data-focus-key) gets it back. */
   U.keepFocus = (el, fn) => {

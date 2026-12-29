@@ -47,6 +47,28 @@ test('the Live tab, one read failed at an event: the position stays, the card sa
   x.positions = async () => []; await seconds(60); assert.match(p.text('.live .scroll-y'), /No open positions/); assert.match(head(p), /live$/); x.positions = async () => [long]; await p.go();
 });
 
+// a pointer that can hover (the page's stand-in is a phone otherwise)
+const mouse = async (f) => { const was = globalThis.matchMedia; globalThis.matchMedia = (q) => ({ matches: q === '(hover: hover)', addEventListener() {}, removeEventListener() {} }); try { await f(); } finally { tab.pointer(null); globalThis.matchMedia = was; } };
+const tick = (ticker, px) => ws.say('Ticker', ticker, { data: { s: ticker, markPx: String(px), bidPx: String(px - 1), askPx: String(px + 1), markPx24h: '50000', vol24h: '10', fr1h: '0' } });
+
+test('a pointer resting on the Dashboard\'s Markets table while prices change: the row under it shows each of them', () => mouse(async () => {
+  const p = await open('dashboard'), row = () => p.all('.mkt-body tbody tr').find((r) => /^BTC-USD/.test(r.textContent)), cell = () => row().querySelectorAll('td')[p.all('.mkt-body th').findIndex((e) => e.textContent === 'Mark price')], px = () => cell().textContent, seen = []; tick('BTCUSD', 50000); await seconds(3); assert.match(px(), /50,000/);
+  const under = row(), chart = under.querySelector('canvas'); tab.pointer(cell()); assert.ok(p.all('.mkt-body')[0].matches(':hover'));
+  for (const n of [50100, 50200, 50300, 50400, 50500]) { tick('BTCUSD', n); await seconds(2); seen.push(px().replace(/\D/g, '')); }
+  assert.deepEqual(seen, ['50100', '50200', '50300', '50400', '50500'], 'ten seconds under a resting mouse'); assert.equal(row(), under, 'the row is the same element, so its tooltip and a click stay'); assert.equal(row().querySelector('canvas'), chart, 'and its line is not drawn again');
+  assert.equal(p.all('.card-head').filter((e) => e.dataset.paused).length, 0, 'nothing is held back');
+  // the focus in a row, by the keyboard, holds nothing back either
+  tab.pointer(null); const th = p.all('.mkt-body th').find((e) => e.dataset.focusKey); th.focus(); tab.byKeys(true); tick('BTCUSD', 50600); await seconds(2); assert.match(px(), /50,600/); assert.equal(tab.document.activeElement.dataset.focusKey, th.dataset.focusKey); tab.byKeys(false); th.blur(); await p.go();
+}));
+
+test('the pointer on the Live tab: the positions go on under it; the tape holds still, says since when, and catches up', () => mouse(async () => {
+  const p = await live(), mark = () => p.all('.live .scroll-y')[0].querySelectorAll('tbody td')[4].textContent.replace(/\D/g, ''); tick('BTCUSD', 50000); await seconds(2); tab.pointer(p.all('.live .scroll-y')[0].querySelectorAll('tbody td')[4]); const seen = [];
+  for (const n of [50100, 50200, 50300]) { tick('BTCUSD', n); await seconds(2); seen.push(mark()); } assert.deepEqual(seen, ['50100', '50200', '50300']);
+  const tape = p.all('.live .feed-fill .feed')[0], title = p.all('.live .card-head').find((e) => /^Market trades/.test(e.textContent)), first = () => tape.children[0].textContent; const sold = (id, n) => ws.say('TradeFill', 'BTCUSD', { t: Date.now(), data: { t: Date.now(), d: [{ id, sd: 1, sz: '2', px: String(n), sids: ['x', 'y'] }] } });
+  sold('w1', 50400); await seconds(1); assert.match(first(), /50,400/); tab.pointer(tape.children[0]); assert.equal(title.dataset.paused, undefined); sold('w2', 50500); await seconds(1); const at = title.dataset.paused; assert.match(at, /^paused, as of \d\d:\d\d:\d\d$/); assert.match(first(), /50,400/);
+  await seconds(30); sold('w3', 50600); await seconds(1); assert.equal(title.dataset.paused, at, 'as of the moment its rows are from'); tab.pointer(title); await seconds(1); assert.match(first(), /50,600/); assert.equal(title.dataset.paused, undefined); await p.go();
+}));
+
 test('the Dashboard\'s trades: orders looked up only for the rows in sight; without a stream read every minute; none read is not "none"', async () => {
   ws.status = 'closed'; x.orders = x.trades = 0; let p = await open('dashboard'); await seconds(2); const card = () => p.all('.feed-card')[0].textContent;
   assert.ok(x.orders >= 10 && x.orders <= 18, x.orders + ' order look-ups for five rows and what was under way, not 120'); assert.match(card(), /no live connection: read once a minute, last at 1/); assert.equal(x.trades, 2);

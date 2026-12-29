@@ -14,7 +14,7 @@
   const refocus = (el, act) => {
     const had = document.activeElement === el; const key = el.dataset.focusKey;
     act();
-    if (!had || el.isConnected || !key || !(window.CSS && CSS.escape)) return;
+    if (!had || (el.isConnected && !el.disabled) || !key || !(window.CSS && CSS.escape)) return;
     const to = document.querySelector('[data-focus-key="' + CSS.escape(key) + '"]');
     if (to && to.disabled) { const alt = to.parentNode && to.parentNode.querySelector('button:not([disabled])'); if (alt) alt.focus({ preventScroll: true }); return; }
     if (to) to.focus({ preventScroll: true });
@@ -24,9 +24,8 @@
   const opensHint = () => { if (!U.$('#opens-hint')) document.body.appendChild(h('span', { id: 'opens-hint', hidden: true }, 'Enter opens it')); return 'opens-hint'; };
   UI.opens = (el, open) => {
     el.tabIndex = 0; if (!el.title) el.setAttribute('aria-describedby', opensHint());
-    el.addEventListener('click', (e) => { if (!e.target.closest('a,button,.copy')) open(); });
-    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === el) { e.preventDefault(); open(); } });
-    return el;
+    U.hear(el, 'click', (e) => { if (!e.target.closest('a,button,.copy')) open(); });
+    return U.hear(el, 'keydown', (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); open(); } });
   };
   /** Which rows are ranked by the column `sort` names (a function of a row). A column may ask that something stands behind its
    *  figure, enough(row, desc): 500 % made on $2, or a 100 % win rate over one position, took the first places */
@@ -47,8 +46,8 @@
         // reachable with Tab and sorted with Enter or Space too, its order announced (aria-sort)
         th.tabIndex = 0; th.setAttribute('aria-sort', on ? (o.sort.desc ? 'descending' : 'ascending') : 'none');
         th.dataset.focusKey = 'sort:' + sig + ':' + c.key;
-        th.addEventListener('click', () => refocus(th, () => o.onSort(c.key)));
-        th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); refocus(th, () => o.onSort(c.key)); } });
+        U.hear(th, 'click', (e) => refocus(e.currentTarget, () => o.onSort(c.key)));
+        U.hear(th, 'keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); refocus(e.currentTarget, () => o.onSort(c.key)); } });
       }
       return th;
     })));
@@ -119,7 +118,7 @@
     const pages = Math.max(1, Math.ceil(total / pageSize));
     const from = total ? (page - 1) * pageSize + 1 : 0, to = Math.min(total, page * pageSize);
     // (each keeps the focus across the page change; a button now disabled at an end passes it to the pager's next one)
-    const b = (icon, disabled, target, title) => { const el = h('button.btn.sm.icon', { disabled, title, 'aria-label': title, dataset: { focusKey: 'pager:' + title }, onclick: () => refocus(el, () => onPage(target)) }, U.icon(icon)); return el; };
+    const b = (icon, disabled, target, title) => h('button.btn.sm.icon', { disabled, title, 'aria-label': title, dataset: { focusKey: 'pager:' + title }, onclick: (e) => refocus(e.currentTarget, () => onPage(target)) }, U.icon(icon));
     return h('div.pager', h('span', `${from}-${to} of ${total}`), h('span.grow'), h('span', `Page ${page} of ${pages}`), b('first', page <= 1, 1, 'First'), b('chevL', page <= 1, page - 1, 'Previous'), b('chevR', page >= pages, page + 1, 'Next'), b('last', page >= pages, pages, 'Last'));
   };
   /** cursor pager for server-side pages */
@@ -181,12 +180,11 @@
   };
   // A failure is said at once (role alert). The same one drawn again beside or in place of the last, by a page's own
   // refresh, is not said a second time; after a Retry it is
-  let failure = null;   // the last one: { text, el }
+  let failure = null;   // the last one's words
   UI.error = (err, retry) => {
-    const text = String((err && err.message) || err || 'Error'), again = !!failure && failure.text === text && failure.el.isConnected;
-    const el = h('div.error', { role: again ? null : 'alert' }, h('div', text), retry ? h('div', { style: { marginTop: '8px' } }, h('button.btn.sm', { onclick: (e) => { failure = null; retry(e); } }, 'Retry')) : null);
-    failure = { text, el }; wait = null;
-    return el;
+    const text = String((err && err.message) || err || 'Error'), again = failure === text && U.$$('.error').some((e) => e.firstChild && e.firstChild.textContent === text);
+    failure = text; wait = null;
+    return h('div.error', { role: again ? null : 'alert' }, h('div', text), retry ? h('div', { style: { marginTop: '8px' } }, h('button.btn.sm', { onclick: (e) => { failure = null; retry(e); } }, 'Retry')) : null);
   };
   UI.empty = (text) => h('div.empty', U.kid(text));
 
@@ -365,11 +363,13 @@
   };
   UI.scrollStops = scrollStops;
   window.addEventListener('resize', () => { clearTimeout(scrollStops._t); scrollStops._t = setTimeout(scrollStops, 60); });
-  new MutationObserver(() => {
+  // (a live table's figures change where they stand, U.replaceLive: only one that got longer can need more room)
+  new MutationObserver((changes) => {
+    if (!changes.some((c) => c.type === 'childList' || c.target.data.length > c.oldValue.length)) return;
     clearTimeout(scrollStops._t); scrollStops._t = setTimeout(scrollStops, 60);
     clearTimeout(fitTabs._t); fitTabs._t = setTimeout(UI.fitTabs, 50);
     clearTimeout(balanceStats._m); balanceStats._m = setTimeout(balanceStats, 50);
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, characterDataOldValue: true });
 
   /** Inline warning when a published snapshot is older than it should be (the publishers run every 30 minutes). */
   UI.STALE_MS = 2 * 3600000;

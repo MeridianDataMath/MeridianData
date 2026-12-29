@@ -500,8 +500,6 @@ Oct 6 12:30DEPOSIT8,000.00 USDcompletedtx <https://robinhoodchain.blockscout.com
 Order book
 BTC-USDETH-USDXAU-USDSPY-USDEUR-USD
 Top 12 {The 12 price levels nearest the spread on each side}All levels {Every price level with a resting limit order, on both sides}Orders {Every resting limit order on its own row, with the account that placed it}
-paused while hovering
-paused while a row has the focus
 Loading order book…
 Market trades
 BTC-USD · all accounts

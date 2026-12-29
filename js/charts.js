@@ -88,8 +88,8 @@
   // was on; a responsive chart whose canvas has left the page also keeps observers on the whole document. So every
   // chart is kept here: the router destroys them all on a page change (destroyAll), and a chart whose canvas has been
   // off the page for 15 s (a tab switched away, a dialog closed, a panel redrawn with a new canvas) is destroyed by the
-  // sweep, run on each new chart and every 20 s. (The wait: a canvas drawn before it is attached, or held back by
-  // U.replaceLive while the reader hovers, is not mistaken for one that has gone.)
+  // sweep, run on each new chart and every 20 s. (The wait: a canvas drawn before it is attached is not mistaken for one
+  // that has gone.)
   const live = new Set();
   const kill = (ch) => { const cv = ch.canvas; live.delete(ch); try { ch.destroy(); } catch (_) {} if (cv && cv.__chart === ch) cv.__chart = null; };   // (destroy() drops ch.canvas)
   C.destroy = (canvas) => { if (canvas && canvas.__chart) kill(canvas.__chart); };

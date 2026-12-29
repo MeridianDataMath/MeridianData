@@ -32,7 +32,7 @@ function open(at, { local = false, wrong = false } = {}) {
   const E = Object.getPrototypeOf(main), of = (k) => ({ configurable: true, get() { return this.attrs.href == null ? '' : new URL(this.attrs.href, local ? url() : SITE)[k]; } });
   Object.defineProperties(E, { origin: of('origin'), pathname: of('pathname'), search: of('search'), hash: of('hash'), target: { configurable: true, get() { return this.attrs.target || ''; }, set(v) { this.attrs.target = v; } } });
   document.addEventListener = (t, f, capture) => { if (t === 'click' && capture) down.push(f); };
-  const click = (el, o) => { const e = Object.assign({ type: 'click', target: el, button: 0, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, stopPropagation() { e.stopped = true; } }, o); for (const f of down) f(e); for (let x = el; x && !e.stopped; x = x.parentNode) for (const f of [...((x.on && x.on.click) || [])]) f(e); return e; };
+  const click = (el, o) => { const e = Object.assign({ type: 'click', target: el, button: 0, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, stopPropagation() { e.stopped = true; } }, o); for (const f of down) f(e); for (let x = el; x && !e.stopped; x = x.parentNode) for (const f of [...((x.on && x.on.click) || [])]) { e.currentTarget = x; f(e); } return e; };
   delete globalThis.MD; const MD = load(['js/util.js', 'js/router.js']), U = MD.util, R = MD.router;
   for (const name of ['home', 'leaderboard', 'status', 'notfound', 'account', 'predict', 'tax']) R.pages[name] = { mount: (root, route) => { mounted.push(name + ' ' + route.path + (Object.keys(route.params).length ? ' ' + JSON.stringify(route.params) : '')); } };
   R.loadAhead = async () => {};

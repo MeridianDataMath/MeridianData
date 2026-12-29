@@ -69,6 +69,19 @@ and so does a live re-render (`U.replace`, by `data-focus-key` or name). The foc
 palest there is for words; red words on a red ground are `--red-ink`). Who asks their system for less motion gets none, scrolling
 to a place on the page included (`U.scrollTo`).
 
+**Live tables and feeds.** A page draws a live part whole at every tick and hands it to `U.replaceLive` (`js/util.js`), which
+changes only what differs. A row under the pointer, with the focus or with its tooltip open stays the same element and shows the
+newest figures, and a click on it acts on the newest data. A new live part keeps to four rules:
+
+* its rows have a key (`rowKey` of `UI.table`; `data-focus-key` on a row of a feed);
+* its handlers come from `U.h` or `U.hear`, never from `addEventListener`, and find their element as `e.currentTarget`;
+* it is made anew at every draw: an element kept to write to later has no place in it;
+* a feed, whose rows slide away under a click, has the class `pause-hover`: it holds still under the pointer or the keyboard's
+focus, and the title over it says so ("paused, as of 14:03:22").
+
+Rows change places only while no button is pressed on them and no text in them is selected. The account page's order book draws at
+most twice a second.
+
 ## Home
 
 The search, large; a card of the top wallets (traders, by all-time PnL)
