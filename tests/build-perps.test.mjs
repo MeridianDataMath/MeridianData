@@ -78,11 +78,11 @@ test('an account that paid in and out again without trading: what that cost it i
 
 test('the build\'s own count: a price that has moved is no difference, money paid in since the exchange\'s answer and a ledger it cannot count with are none either, and figures that are 0 for everybody are not published', async () => {
   // the exchange worked its figures out at 1,050 of equity; the price is 1.5 % lower by now (0.5 of a coin at 49,350: 325 under its entry)
-  const [moved, bare, paid, zero] = await Promise.all([build({ '/v1/product/market-price': [{ productId: 'p1', oraclePrice: '49350', bestBidPrice: '49349', bestAskPrice: '49351' }] }), build({ ledger: { realizedPnl: undefined } }), build({ ledger: { time: Date.now(), deposit: '3000' } }), build({ performance: { ...performance, periods: performance.periods.map((p) => ({ ...p, pnlUsd: '0' })) } })]);
+  const [moved, bare, paid, fee, zero] = await Promise.all([build({ '/v1/product/market-price': [{ productId: 'p1', oraclePrice: '49350', bestBidPrice: '49349', bestAskPrice: '49351' }] }), build({ ledger: { realizedPnl: undefined } }), build({ ledger: { time: Date.now(), deposit: '3000' } }), build({ ledger: { time: Date.now(), withdrawal: '1.004' } }), build({ performance: { ...performance, periods: performance.periods.map((p) => ({ ...p, pnlUsd: '0' })) } })]);
   assert.equal(moved.r.status, 0, moved.r.stderr); assert.equal(moved.rows[0].equity, 675); assert.deepEqual(moved.file.control.pnl, { of: 8, off: 0, max: 0 }); assert.doesNotMatch(moved.r.stderr, /::warning::/);
   assert.equal(bare.r.status, 0, bare.r.stderr); assert.ok(bare.rows.every((x) => x.stats.all.pnl === 50 && !x.carried)); assert.equal(bare.file.control.pnl.of, 0);
   // 2,000 more paid in since the exchange's answer: in the ledger, not in its equity
-  assert.equal(paid.r.status, 0, paid.r.stderr); assert.deepEqual(paid.file.control.pnl, { of: 0, off: 0, max: 0 }); assert.equal(paid.file.control.closed.of, 8); assert.doesNotMatch(paid.r.stderr, /::warning::/);
+  assert.equal(paid.r.status, 0, paid.r.stderr); assert.deepEqual(paid.file.control.pnl, { of: 0, off: 0, max: 0 }); assert.equal(paid.file.control.closed.of, 8); assert.doesNotMatch(paid.r.stderr, /::warning::/); assert.deepEqual(fee.file.control.pnl, { of: 0, off: 0, max: 0 }, 'a little over the dollar that rounding may leave');
   assert.equal(zero.r.status, 1, zero.r.stdout); assert.equal(zero.rows, null); assert.match(zero.r.stderr, /leaderboard\.json not written: the exchange gives a net PnL of 0 for 8 of 8 accounts/);
 });
 

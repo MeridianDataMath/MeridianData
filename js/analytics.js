@@ -514,8 +514,8 @@
       const pnl = (positionsOpen.length && perf.equity != null ? perf.equity : acct.balance + acct.grossUpnl) - U.sum(Array.from(last.values()), (r) => U.num(r.deposit) + U.num(r.withdrawal));
       // (what was moved after the exchange's answer is in the ledger and not in that equity: there is nothing to compare then. By
       // the hour, asked only where the two differ)
-      const moved = last.size && Math.abs(pnl - perf.all.pnl) > 1 && (await AN.loadSeries(sid, Object.assign({ start: perf.at, resolution: 'hour1', withVolume: false, withUpnl: false }, so)).catch((e) => { if (e && e.name === 'AbortError') throw e; return []; })).some((b) => b.t + U.HOUR > perf.at && (b.deposit || b.withdrawal));
-      row.own = { closed: positions.truncated ? null : ps.closed.length, won: ps.closed.filter(AN.won).length, pnl: last.size && !moved ? pnl : null, near: 1 };
+      const near = 1, moved = last.size && Math.abs(pnl - row.stats.all.pnl) > near && (await AN.loadSeries(sid, Object.assign({ start: perf.at, resolution: 'hour1', withVolume: false, withUpnl: false }, so)).catch((e) => { if (e && e.name === 'AbortError') throw e; return []; })).some((b) => b.t + U.HOUR > perf.at && (b.deposit || b.withdrawal));
+      row.own = { closed: positions.truncated ? null : ps.closed.length, won: ps.closed.filter(AN.won).length, pnl: last.size && !moved ? pnl : null, near };
     }
     row.curve = AN.compactCurve(curve.all);   // the all-time PnL line for the account's link preview card, ending at its PnL
     if (copyCtx) {
