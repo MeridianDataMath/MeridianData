@@ -176,22 +176,20 @@ test('the CSP in _headers allows index.html\'s inline scripts by their hashes, a
   assert.doesNotMatch(csp[0], /unsafe-inline|unsafe-eval/);
   assert.doesNotMatch(index, /\sstyle=|\son[a-z]+=/i, 'no inline style or handler in index.html');
   assert.deepEqual(dir['object-src'], ["'none'"]); assert.deepEqual(dir['base-uri'], ["'self'"]);   // (the published pages' <base href="/">, scripts/build-pages.mjs)
-  // every host the Tax center's rates and USDe price read from the page is named, not only allowed by 'https:'
-  // (Start-MeridianData.ps1 reads this same /* block from _headers when it starts, so the local copy sends it too)
-  const hosts = [...new Set([...fs.readFileSync(path.join(root, 'js/tax/fx.js'), 'utf8').matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => 'https://' + m[1]))];
-  assert.deepEqual(hosts, ['https://api.frankfurter.dev', 'https://coins.llama.fi']);
-  for (const x of hosts) assert.ok(dir['connect-src'].includes(x), x + ' in connect-src');
-  // and no bare 'https:': every host any page script fetches is named. A host turns up as a string the code asks
-  // (A.get / fetch / a base URL constant); the links the pages show (app, explorers, papers) are not fetched and need no entry
+  // No bare 'https:' (Start-MeridianData.ps1 reads this same /* block from _headers when it starts, so the local copy sends it
+  // too): every host a script of the page asks is named. Each host the scripts write is taken, whatever holds it, and it is
+  // either allowed or one of these, which only links lead to. (Looked for by the names of the constants, one that was called
+  // PRICES was missed: the browser refused every request to it, and a game that was called off read "no result yet".)
   assert.ok(!dir['connect-src'].includes('https:'), 'no bare https: in connect-src');
+  const LINKS = ['app.meridian.xyz', 'docs.meridian.xyz', 'meridian.thedatahub.xyz', 'x.com', 'github.com', 'polymarket.com', 'docs.polymarket.com', 'kalshi.com', 'arxiv.org', 'www.gamblingcommission.gov.uk', 'www.ifo.de', 'www.library.unlv.edu', 'www.nber.org',
+    'etherscan.io', 'arbiscan.io', 'basescan.org', 'bscscan.com', 'optimistic.etherscan.io', 'polygonscan.com', 'robinhoodchain.blockscout.com'].map((x) => 'https://' + x);
   const walk = (d) => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(d + '/' + e.name) : e.name.endsWith('.js') ? [d + '/' + e.name] : []));
-  const asked = new Set();
-  for (const f of walk('js').filter((f) => !f.startsWith('js/dev/'))) {
-    const src = fs.readFileSync(path.join(root, f), 'utf8');
-    for (const m of src.matchAll(/(?:A\.get\(|fetch\(|(?<![A-Za-z0-9_])(?:BASE|ARCHIVE|TV|URL|RPC|RPCS|GAMMA|CLOB|ENDPOINT|API)[A-Z_]*\s*=\s*\[?)\s*'(https:\/\/[a-z0-9.-]+)/g)) asked.add(m[1]);
-  }
-  for (const x of ['https://api.coingecko.com', 'https://api.meridian.xyz', 'https://gamma-api.polymarket.com']) assert.ok(asked.has(x), x + ' found as fetched');
-  for (const x of asked) assert.ok(dir['connect-src'].includes(x), x + ' in connect-src');
+  const all = walk('js').filter((f) => !f.startsWith('js/dev/')).map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n'), hosts = (re) => [...new Set([...all.matchAll(re)].map((m) => m[1]))].sort();
+  const written = hosts(/((?:https|wss):\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+)/g), allowed = dir['connect-src'].filter((x) => /^(?:https|wss):\/\//.test(x));
+  assert.deepEqual(written.filter((x) => !allowed.includes(x)), LINKS.sort(), 'a host the scripts write: one they ask belongs in connect-src of _headers, one that is only linked to in the list above'); assert.deepEqual(allowed.filter((x) => !written.includes(x)), [], 'allowed, and nothing asks it');
+  // and a link stays a link: neither written into a request nor held by a constant that is given to one
+  const held = [...all.matchAll(/\b([A-Z][A-Z_]+)\s*=\s*\[?\s*['"`](https:\/\/[a-z0-9.-]+)/g)].filter((m) => LINKS.includes(m[2])).map((m) => m[1]); assert.ok(held.includes('APP_URL') && held.includes('POLYGONSCAN'), held.join(' '));
+  for (const m of all.matchAll(/(?:\bfetch|\bA\.get|new WebSocket)\(([^,)]*)/g)) { const to = /https:\/\/[a-z0-9.-]+/.exec(m[1]); assert.ok(!to || !LINKS.includes(to[0]), m[0]); assert.ok(!held.some((x) => new RegExp('\\b' + x + '\\b').test(m[1])), m[0]); }
   assert.match(fs.readFileSync(path.join(root, 'Start-MeridianData.ps1'), 'utf8'), /\$headersFile = Join-Path \$root '_headers'/);
 });
 

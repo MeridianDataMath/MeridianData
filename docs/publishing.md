@@ -181,10 +181,11 @@ The Predict snapshot is produced on a home connection, the Mac mini's kit (see
   pages' files have the same), each allowed by its sha256. Recompute a hash when its script changes;
   `tests/cards.test.mjs` fails when they disagree.
 - `connect-src` lists the APIs the site calls (the Tax center's rate and USDe price fallbacks, frankfurter.dev and
-  DefiLlama's coins.llama.fi, included; `tests/cards.test.mjs` checks every host `js/tax/fx.js` calls is named), and no
-  other: no bare `https:`, which would let an injected script send anything anywhere. So the page's own phone pushes go
-  to ntfy.sh or a ntfy on the same machine (`AL.pageServerOk`); a self-hosted server works with the copy agent, which
-  runs outside the browser. `Start-MeridianData.ps1` reads the same block from `_headers` when it starts.
+  DefiLlama's coins.llama.fi, included), and no other: `tests/cards.test.mjs` takes every host the scripts write, and each
+  is allowed there or on the test's own list of those only links lead to. So a new API goes into `_headers` with the code
+  that asks it, or the test fails. No bare `https:`, which would let an injected script send anything anywhere. So the
+  page's own phone pushes go to ntfy.sh or a ntfy on the same machine (`AL.pageServerOk`); a self-hosted server works
+  with the copy agent, which runs outside the browser. `Start-MeridianData.ps1` reads the same block from `_headers` when it starts.
 - The share pages under `/a/` and `/p/` redirect through `js/share.js`. They avoid a meta refresh,
   because Facebook's crawler would follow it to the home page's card.
 - User-supplied links (`href`/`src`) must be relative or http(s). `U.h` never writes raw HTML, and
