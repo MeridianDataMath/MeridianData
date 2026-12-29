@@ -173,6 +173,22 @@ test('the ideas\' bettors are picked by what their bets make whoever copies them
   const other = run(12, 10).map((n) => Object.assign(n, { id: 'x' + n.id, predictor: OTHER })); assert.deepEqual(winners(run(12, 9, 50).concat(other)).map((r) => [r.address, r.pnl, r.heldPnl]), [[OTHER, 800, 800], [ME, 1200, 600]]);
 });
 
+test('fullRoi: the ROI a sponsored bettor would have, had nobody paid a part of its stakes, its token sales counted as everybody\'s', () => {
+  // decided bets (one won, one lost, one void), an open one half of which it sold, one sold before it won, one sold before it was lost
+  const day = (d) => T0 + d * DAY, bets = (sp) => [
+    pred({ id: 'w', stake: 100, cp: 150, sponsored: sp && 40, verdict: WON, claimed: true, t: day(0) }), pred({ id: 'l', stake: 80, cp: 40, sponsored: sp && 80, verdict: LOST, claimed: true, t: day(1) }),
+    pred({ id: 'v', stake: 60, cp: 20, sponsored: sp && 30, verdict: VOID, claimed: true, t: day(2) }), pred({ id: 'o', stake: 90, cp: 30, sponsored: sp && 45, t: day(3) }),
+    pred({ id: 's', stake: 50, cp: 50, sponsored: sp && 20, verdict: WON, claimed: true, t: day(4) }), pred({ id: 'x', stake: 200, cp: 600, sponsored: sp && 10, verdict: LOST, claimed: true, t: day(5) })];
+  const sales = (l) => [['o', 60, 50], ['s', 100, 70], ['x', 800, 500]].map(([id, tokens, paid]) => { const n = l.find((x) => x.id === id); return trade({ t: n.t + DAY / 4, seller: ME, buyer: OTHER, tokens, paid, n }); });
+  const row = (sp) => { const l = bets(sp); return json(P.aggregate(l, { trades: sales(l) })).bettors.find((b) => b.address === ME); }, paid = row(true), none = row(0);
+  // +150 − 80, void 0; sales: 50 for half of a 90 stake, 70 for one of 50, 500 for one of 200, on 100 + 80 + 60 + 45 + 50 + 200
+  near(assert, none.roi, (150 - 80 + 5 + 20 + 300) / 535 * 100, 1e-9); near(assert, paid.fullRoi, none.roi, 1e-9);
+  assert.ok(paid.roi > none.roi + 20, 'on its own money it is another'); assert.ok(Math.abs(paid.heldRoi - none.roi) > 50, 'and so it is without the sales');
+  assert.ok(!('fullRoi' in none), 'only where a sponsor paid'); assert.ok(!('fullAdj' in paid));
+  // everything paid by a sponsor: no return on its own money, one on the full stakes
+  const all = json(P.aggregate([pred({ id: 'a', stake: 20, cp: 10, sponsored: 20, verdict: LOST, claimed: true })])).bettors[0]; assert.deepEqual([all.roi, all.fullRoi], [null, -100]);
+});
+
 test('a wallet\'s history and the tax rows go by its own money', () => {
   const all = market();
   const H = P.historyFromPredictions(all.filter((n) => n.predictor === ME), ME, false), HM = P.historyFromPredictions(all.filter((n) => n.counterparty === MAKER), MAKER, true);

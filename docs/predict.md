@@ -173,7 +173,8 @@
   return's 95% range (`roiLo`, `roiHi`): without them the Vig & edge figures say less and are not coloured.
   Since 29 December 2026 a bettor's row also has `heldPnl`, `heldStake` and `heldRoi`: what its decided bets, void
   ones left out, make at the full stake when held to the verdict, whoever paid the stake and whatever was sold (what
-  whoever placed the same bets would have made: the ideas' rule, see [copy-trading.md](copy-trading.md)), and `agg.vig`
+  whoever placed the same bets would have made: the ideas' rule, see [copy-trading.md](copy-trading.md)), a sponsored one
+  `fullRoi`: the ROI it would have, had nobody paid a part of its stakes, its token sales counted; and `agg.vig`
   the price of a bet as a share of its stake (`cost`, `costLo`, `costHi` in each of its groups, `singles` and `combos`
   in a week, `d30`, `same`: *Vig & edge*). A snapshot without them has the points alone: the pages then show those,
   under their name. A record has `pv` where only a private wallet took the bet (`P.publicTakers`, `totals.privateBets`).
@@ -201,9 +202,10 @@
     the verdict, so its stake joins the base); a dash where those are under half a cent (a sponsor paid
     them all). A bettor page counts it the same way, and a maker's
     page reads the maker's own row (ROI on its committed collateral, Avg odds = its bettors' odds). On this board
-    only, a bettor with a sponsored stake shows the return of the same bets at the full stake, held to the verdict
-    (`heldRoi`), and its own money's in the tooltip: by its own the board was led by +3,379%, made on $4 of a
-    bettor's money by bets that had lost 53% of $299 (28 December 2026).
+    only, a bettor with a sponsored stake shows the return on its full stakes, as if nobody had paid a part of them
+    (`fullRoi`), and its own money's in the tooltip: by its own the board was led by +3,379%, made on $4 of a
+    bettor's money by bets that had lost 53% of $299 (28 December 2026). Token sales count in it as in every other row:
+    without them a bettor up $7,474 stood at −1%, for $50 a sponsor had paid of $53,702.
   - *Sorted by ROI or win rate*, bettors with under 10 decided bets (`P.IDEAS.minDecided`, counted as `rec` counts them)
     come after the others whichever way the column is sorted: greyed, without a medal, under a line that says why.
     Nobody leaves the board and no figure changes. By ROI, 19 of the first 25 had had fewer than 5 decided

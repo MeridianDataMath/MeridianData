@@ -675,9 +675,10 @@
       // with the balances, what this row has to claim is what its winning tokens still held pay
       if (claimBal) s.unclaimedPayout = U.sum(Array.from(s.claimKeys || []), (k) => claimBal.get(addr + '|' + k) || 0);
       // sponsored: what a sponsor paid of the stakes its PnL and ROI count (decided, and the sold share of open ones); on a
-      // row that has any only
-      if (s.paid > 0) s.sponsored = s.paid;
-      for (const k of ['oddsSum', 'oddsN', 'vigSum', 'legs', 'legsN', 'rBets', 'catW', 'soldOpen', 'soldWon', 'soldLost', 'openNs', 'claimKeys', 'paid']) delete s[k]; return s; };   // vigN stays: how many predictions avgVig covers, the last of them placed at vigTo
+      // row that has any only, with fullRoi: the ROI it would have, had nobody paid a part of its stakes, its token sales as
+      // they were (the Bettors board's, so that a column says the same of every row)
+      if (s.paid > 0) { s.sponsored = s.paid; s.fullRoi = P.roiOf(s.heldPnl + (s.fullAdj || 0), s.wagered - s.openWagered, s.soldOpen || 0, s.decided > 0); }
+      for (const k of ['oddsSum', 'oddsN', 'vigSum', 'legs', 'legsN', 'rBets', 'catW', 'soldOpen', 'soldWon', 'soldLost', 'openNs', 'claimKeys', 'paid', 'fullAdj']) delete s[k]; return s; };   // vigN stays: how many predictions avgVig covers, the last of them placed at vigTo
     // The record against the odds (bettors): rec = { n bets, of them won, expected wins (the sum of their locked chances),
     // luck, predictions }, luck = P.luckOf: how likely that many wins or more would be if every bet's true chance were
     // exactly its locked odds. Counted in wins, not money: one 50× long shot that hit weighs one win, not fifty.
@@ -723,6 +724,7 @@
     let secondary = null;
     const ledgerOf = Object.create(null);   // wallet → its ledger's byPrediction (the wallets that traded)
     const ledgerAll = Object.create(null);  // wallet → its whole ledger (big wins: its positions, P.positions)
+    const inFull = (n) => (n.sponsored > 0 ? Object.assign({}, n, { sponsored: 0, pnl: heldPnl(n) }) : n);   // the bet as if nobody had paid a part of it
     if (trades && trades.length) {
       const tradedPc = new Set(trades.map((t) => t.pc).filter(Boolean));
       const decidedBy = {}; for (const n of norms) if (n.decided) (decidedBy[n.predictor] || (decidedBy[n.predictor] = [])).push(n);   // each bettor's decided predictions (its best win)
@@ -737,6 +739,7 @@
         const row = b && (!m || b.n >= m.n) ? b : m;
         if (row) { row.pnl += L.adj; row.secondary = (row.secondary || 0) + L.adj; if (row === b) { totals.bettorPnl += L.adj; secondary.toBettors += L.adj; } else secondary.toMakers += L.adj; }
         else secondary.toOthers += L.adj;
+        if (b && row === b) b.fullAdj = byW[w] && byW[w].some((n) => n.sponsored > 0) ? P.ledger(byW[w].map(inFull), trades, w).adj : L.adj;   // the adjustment to what its bets made at the full stake (finish: fullRoi)
         // a won prediction whose tokens were sold is not this wallet's to claim any more (with the balances, finish counts
         // what is still held)
         if (row && !claimBal) for (const n of byW[w] || []) { const bp = L.byPrediction[n.id]; if (!bp || !n.unclaimed) continue; const ownWin = row === b ? n.won : n.lost; if (ownWin && bp.held < 1) { row.unclaimedPayout -= n.pool * (1 - bp.held); if (bp.held < 1e-6) row.unclaimedWon--; } }

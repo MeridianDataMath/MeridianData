@@ -46,10 +46,11 @@
   const ownPnlEl = (r) => (sponsored(r.sponsored) ? h('span', { title: sponsorTitle(r) }, pnlEl(r.pnl)) : pnlEl(r.pnl));
   const ownRoiEl = (r) => (sponsored(r.sponsored) ? h('span', { title: r.roi == null ? `A sponsor paid all of this bettor's stakes (${usd(r.sponsored)}), so there is no return on its own money` : sponsorTitle(r) }, UI.pct(r.roi, { dp: 0 })) : UI.pct(r.roi, { dp: 0 }));
   // The Bettors board's ROI: where a sponsor paid of the stakes, the return on the bettor's own few dollars says nothing about
-  // its bets (+3,379% on $4, by bets that lost half of what was staked), so the cell has theirs (heldRoi, once a snapshot has it)
-  const fullRoi = (r) => sponsored(r.sponsored) && r.heldRoi != null;
-  const boardRoi = (r) => (fullRoi(r) ? r.heldRoi : r.roi);
-  const boardRoiEl = (r) => (fullRoi(r) ? h('span', { title: `The return of its bets at the full stake, held to the verdict. A sponsor paid ${r.roi == null ? `all of it (${usd(r.sponsored)}), so there is none on its own money` : `${usd(r.sponsored)} of it; on its own money, as Net PnL counts it: ${U.fmtPct(r.roi, { sign: true, dp: 0 })}`}` }, UI.pct(r.heldRoi, { dp: 0 })) : ownRoiEl(r));
+  // its bets (+3,379% on $4, by bets that lost half of what was staked), so the cell has what it would be had nobody paid a
+  // part (fullRoi, once a snapshot has it), its token sales counted as in every other row
+  const inFull = (r) => sponsored(r.sponsored) && r.fullRoi != null;
+  const boardRoi = (r) => (inFull(r) ? r.fullRoi : r.roi);
+  const boardRoiEl = (r) => (inFull(r) ? h('span', { title: `On its full stakes, as if nobody had paid a part of them. A sponsor paid ${r.roi == null ? `all of them (${usd(r.sponsored)}), so there is no return on its own money` : `${usd(r.sponsored)} of them; on its own money, as Net PnL counts it: ${U.fmtPct(r.roi, { sign: true, dp: 0 })}`}` }, UI.pct(r.fullRoi, { dp: 0 })) : ownRoiEl(r));
   const many = (n, one) => U.fmtNum(n, 0) + ' ' + one + (n === 1 ? '' : 's');
   const bettorUrl = (a) => '#/predict/bettor?address=' + encodeURIComponent(a);
   const bettorLink = (a, n) => h('a.addr', { href: bettorUrl(a), title: a, onclick: (e) => e.stopPropagation() }, U.shortAddr(a, n || 4));
@@ -578,7 +579,7 @@
         h('div.row', h('span.dim.small', 'Top category'), h('select.input.sm', { 'aria-label': 'Top category', style: { width: 'auto' }, onchange: (e) => { st.cat = e.target.value; st.page = 1; render(); } }, h('option', { value: '' }, 'All'), cats.map((c) => h('option', { value: c, selected: c === st.cat }, c)))),
         h('span.grow'), summary));
       let rank = new Map(), enough = () => true;   // the place on the board as filtered and sorted, before the address search; whether it was won with enough behind it
-      const atFull = all.some(fullRoi);
+      const atFull = all.some(inFull);
       const cols = [
         { key: 'rank', label: '#', render: (r) => { const i = rank.get(r); return i ? UI.rank(i, BEST[st.sort.key] === (st.sort.desc ? 'desc' : 'asc') && enough(r)) : h('span.dim', { title: 'Below the Min predictions or Top category filter' }, '—'); } },
         { key: 'address', label: 'Bettor', sortVal: (r) => r.address, render: (r) => h('div.row', { style: { gap: '6px' } }, bettorLink(r.address, 5), U.copyBtn(r.address)) },
@@ -587,7 +588,7 @@
         { key: 'n', label: 'Predictions', num: true, sortVal: (r) => r.n, render: (r) => { const o = r.openPos != null ? r.openPos : r.open; return h('span', U.fmtNum(r.n, 0), o ? h('span.dim.xs', { title: r.openPos != null ? `${o} open position${o === 1 ? '' : 's'} as Meridian counts them: one per pick configuration and side with tokens still held (bets on the same picks share one; a position sold out is none)` + (r.open !== r.openPos ? ` · ${r.open} undecided prediction${r.open === 1 ? '' : 's'}` : '') : 'Undecided predictions' }, ' (' + o + ' open)') : null); } },
         { key: 'wagered', label: 'Wagered', num: true, sortVal: (r) => r.wagered, render: (r) => usd(r.wagered, { compact: true }) },
         { key: 'pnl', label: 'Net PnL', num: true, sortVal: (r) => r.pnl, render: ownPnlEl },
-        Object.assign({ key: 'roi', label: 'ROI', num: true, sortVal: boardRoi, title: 'Net PnL ÷ its own stakes on decided predictions (claimed or not), plus the sold share of open predictions\' stakes' + (atFull ? '. Where a sponsor paid part of them: the return of the same bets at the full stake, held to the verdict' : '') + RATE_NOTE, render: boardRoiEl }, rate),
+        Object.assign({ key: 'roi', label: 'ROI', num: true, sortVal: boardRoi, title: 'Net PnL ÷ its own stakes on decided predictions (claimed or not), plus the sold share of open predictions\' stakes' + (atFull ? '. Where a sponsor paid part of them: the return on the full stakes, as if nobody had' : '') + RATE_NOTE, render: boardRoiEl }, rate),
         // (as the app: a prediction whose tokens it sold before the verdict is not in it, its sale is in Net PnL)
         Object.assign({ key: 'winRate', label: 'Win rate', num: true, sortVal: (r) => P.rowRecord(r).winRate, title: WIN_COL_TITLE + '. What it sold them for is in Net PnL' + RATE_NOTE, render: winCell }, rate),
         // (by the difference, a count: by the ratio one long shot that hit, 1 / 0.1, stood above every record of hundreds of bets)

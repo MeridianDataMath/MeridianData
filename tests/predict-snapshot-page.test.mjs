@@ -81,17 +81,17 @@ test('Bettors by ROI or win rate: under 10 decided bets come after the others, g
   await bettors({ sort: 'roi' }, (p) => { assert.equal(p.root.querySelectorAll('.medal').length, 0); assert.equal(p.places()[0], '1'); }, rows.filter((_, i) => !enough(i)));
 });
 
-test('Bettors: a sponsored bettor\'s ROI is that of its bets at the full stake; its own money\'s stands in the tooltip', async () => {
+test('Bettors: a sponsored bettor\'s ROI is the one on its full stakes, as if nobody had paid a part; its own money\'s stands in the tooltip', async () => {
   // 129 bets, $299 staked, $295 of it by a sponsor: the bets lost $160, the bettor made $135 on $4
-  const rows = board().bettors.slice(0, 3); Object.assign(rows[0], { roi: 3379.2, sponsored: 295, heldPnl: -160, heldStake: 299, heldRoi: -53.4 }); Object.assign(rows[1], { roi: null, sponsored: 50, heldRoi: 10 }); Object.assign(rows[2], { roi: 5, heldRoi: 8, sponsored: undefined });
+  const rows = board().bettors.slice(0, 3); Object.assign(rows[0], { roi: 3379.2, sponsored: 295, heldRoi: -60, fullRoi: -53.4 }); Object.assign(rows[1], { roi: null, sponsored: 50, heldRoi: 3, fullRoi: 10 }); Object.assign(rows[2], { roi: 5, heldRoi: 8, sponsored: undefined });
   const cells = (p) => p.table('Bettor').col('ROI').map((c) => [c.textContent, (c.querySelector('[title]') || {}).title]);
   await bettors({ sort: 'roi' }, (p) => {
     assert.deepEqual(p.list(), [who(1), who(2), who(0)], 'by the figure shown'); const c = cells(p); assert.deepEqual(c.map((x) => x[0]), ['+10%', '+5%', '-53%'], 'nobody paid for the second: its own');
-    assert.match(c[2][1], /at the full stake, held to the verdict\. A sponsor paid \$295 of it; on its own money, as Net PnL counts it: \+3,379%$/); assert.match(c[0][1], /A sponsor paid all of it \(\$50\.00\), so there is none on its own money$/); assert.equal(c[1][1], undefined);
-    assert.match(p.table('Bettor').el.querySelectorAll('th').find((x) => x.textContent === 'ROI').title, /Where a sponsor paid part of them: the return of the same bets at the full stake/);
+    assert.match(c[2][1], /^On its full stakes, as if nobody had paid a part of them\. A sponsor paid \$295 of them; on its own money, as Net PnL counts it: \+3,379%$/); assert.match(c[0][1], /A sponsor paid all of them \(\$50\.00\), so there is no return on its own money$/); assert.equal(c[1][1], undefined);
+    assert.match(p.table('Bettor').el.querySelectorAll('th').find((x) => x.textContent === 'ROI').title, /Where a sponsor paid part of them: the return on the full stakes, as if nobody had/);
   }, rows);
-  for (const r of rows) delete r.heldRoi;   // a snapshot from before
-  await bettors({ sort: 'roi' }, (p) => { const c = cells(p); assert.deepEqual(c.map((x) => x[0]), ['+3,379%', '+5%', '—']); assert.match(c[0][1], /count its own money only/); assert.doesNotMatch(p.titles(), /at the full stake/); }, rows);
+  for (const r of rows) delete r.fullRoi;   // a snapshot from before
+  await bettors({ sort: 'roi' }, (p) => { const c = cells(p); assert.deepEqual(c.map((x) => x[0]), ['+3,379%', '+5%', '—']); assert.match(c[0][1], /count its own money only/); assert.doesNotMatch(p.titles(), /full stakes/); }, rows);
 });
 
 test('Bettors: the line to the ideas says how the published ideas file picks its bettors: by the bets at the full stake, before 29 December 2026 by what they made', async () => {
