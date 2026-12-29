@@ -82,7 +82,9 @@ export function page() {
   const document = Object.assign(new E('document'), { documentElement: html, body, readyState: 'loading', hidden: false, activeElement: body, createElement: (t) => new E(t), createElementNS: (_, t) => new E(t), createTextNode: (t) => new T(t), getSelection: () => null, elementFromPoint: () => null });
   document.querySelectorAll = (s) => html.querySelectorAll(s); document.querySelector = (s) => html.querySelector(s);
   class Watcher { observe() {} unobserve() {} disconnect() {} }
-  Object.assign(globalThis, { window: globalThis, document, Node: N, MutationObserver: Watcher, ResizeObserver: Watcher, IntersectionObserver: Watcher, CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') },
+  // what is on the screen: all a page watches, until sight() below takes it off
+  const eyes = new Set(); class Eye { constructor(f) { this.f = f; this.on = new Set(); eyes.add(this); } observe(el) { this.on.add(el); queueMicrotask(() => { if (this.on.has(el)) this.f([{ target: el, isIntersecting: true }]); }); } unobserve(el) { this.on.delete(el); } disconnect() { this.on.clear(); eyes.delete(this); } }
+  Object.assign(globalThis, { window: globalThis, document, Node: N, MutationObserver: Watcher, ResizeObserver: Watcher, IntersectionObserver: Eye, CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') },
     addEventListener: (t, fn) => win.addEventListener(t, fn), removeEventListener: (t, fn) => win.removeEventListener(t, fn), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), innerWidth: 1200,
     location: { hash: '#/', origin: 'https://x.test', pathname: '/', search: '' }, history: { state: null, replaceState(s, _, u) { this.state = s; if (u) globalThis.location.hash = u; }, pushState() {} }, localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); }, key: (i) => [...store.keys()][i] ?? null, get length() { return store.size; } } });
   // timers that outlive a test (the ages, a page's minute) shall not hold the test process open
@@ -97,6 +99,8 @@ export function page() {
     pointer(el) { const was = over; over = el; if (was) fire(was, 'mouseleave'); },
     /** the reader's focus is the keyboard's from now on, or not */
     byKeys(on) { keys = on; },
+    /** an element the page watches is scrolled off the screen, or back onto it */
+    sight(el, on) { for (const e of [...eyes]) if (e.on.has(el)) e.f([{ target: el, isIntersecting: on }]); },
     /** the window changes its size: a phone's address bar or its keyboard comes or goes */
     resize() { fire(win, 'resize'); },
   };

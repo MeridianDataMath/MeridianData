@@ -338,7 +338,7 @@
     const lmLadder = h('div.smap.lm'), lmSide = h('div.lmap-side', lmSel, lmBands, lmPool, lmLadder), lmTable = h('div');
     const BANDS = [1, 2, 5];   // percent from the mark
     // how far a reading is, in both cards beside what is shown meanwhile; what came of a Rescan is said too
-    const busyEls = [h('span'), h('span')]; let counts = [];
+    const busyEls = [h('span.scan-now'), h('span.scan-now')]; let counts = [];
     const againBtn = (line) => h('button.btn.sm', { type: 'button', disabled: true, title: only ? 'Reads the accounts with a position or a stop in this market again' : 'Reads every account, about a minute: also positions opened since that list was made, and the entry stops of accounts without a position', onclick: () => (only ? mine() : load(true)).then(() => { if (!ctx.signal.aborted) UI.say(line.textContent); }) }, U.icon('refresh'), only ? 'Read again' : 'Rescan');
     const smAgain = againBtn(smSummary), lmAgain = againBtn(lmSummary);
     const progress = (what) => { smAgain.disabled = lmAgain.disabled = !!what; counts = busyEls.map((el) => { const n = h('span'); U.replace(el, what ? h('span.loading', S ? ' · ' : null, h('span.spinner'), what, n) : null); return n; }); };
@@ -348,7 +348,7 @@
     const lmBody = body(lmSummary, busyEls[1], lmAgain, lmTiles, lmCtl, lmMap, lmLegend, lmSide, lmTable, 'positions, the nearest liquidations, the liquidator\'s pools');
 
     // ---- the reading ----
-    let F = null, busy = false, drawn = false, onDraw = () => {};
+    let F = null, busy = false, drawn = false, tried = 0, onDraw = () => {};   // tried: when the last reading ended, also one that failed
     let L = [];   // every level of what is known (AN.accountLevels: TP / SL / entry stops and liquidation prices, with what each does to the market: its flow)
     const draw = () => {
       L = Array.from(S.by.values()).flatMap((e) => (U.isExcluded(e.sa.account) ? [] : AN.accountLevels(e.sa, e.r, { ref: F.ref, mark: F.mark }))); drawn = true;
@@ -412,7 +412,7 @@
       try { await f(); } catch (e) {
         if (isAbort(e)) return;
         failure = e.message; if (!S) for (const el of [smMap, lmMap]) U.replace(el, UI.error('The accounts could not be scanned: ' + e.message, () => (only ? mine() : load(true))));
-      } finally { busy = false; progress(null); if (failure) for (const el of busyEls) U.replace(el, h('span.neg', S ? ' · ' : null, 'scan failed: ' + failure)); }
+      } finally { busy = false; tried = U.now(); progress(null); if (failure) for (const el of busyEls) U.replace(el, h('span.neg', S ? ' · ' : null, 'scan failed: ' + failure)); }
     };
     /** Brings both up to date: the file, when a newer one may be there, then the accounts in it again; every account when asked
      *  (all), and without a file from the last two hours. A market's page takes the file alone: mine() reads its accounts */
@@ -434,7 +434,7 @@
       const at = only ? Math.max(S.at, S.mine[only.id] || 0) : S.at, a = S.all;
       if (S.full && a && a.at === at) return `${a.ok} of ${a.total} accounts checked${a.skipped ? ` (${a.skipped} skipped: empty and never traded in the last snapshot)` : ''} · at ${U.fmtTime(at)}`;
       const again = at > S.whole ? `, read again at ${U.fmtTime(at)}` : null;
-      return h('span', { title: 'Every half hour the site reads which accounts hold a position, and their orders. ' + (only ? '"Read again" asks the exchange for those in this market now.' : 'While a map is open those are read again every two minutes, with every account seen trading since.') + ' Not in it: a position opened by another account since, and the entry stops of accounts without a position' + (only ? '.' : ' (Rescan finds both).') },
+      return h('span', { title: 'Every half hour the site reads which accounts hold a position, and their orders. ' + (only ? '"Read again" asks the exchange for those in this market now.' : 'While a map is open and on the screen those are read again every two minutes, with every account seen trading since.') + ' Not in it: a position opened by another account since, and the entry stops of accounts without a position' + (only ? '.' : ' (Rescan finds both).') },
         S.full ? 'every account checked at ' : 'accounts with an open position at ', U.fmtHM(S.whole), again || [' (', U.agoEl(S.whole), ')', UI.staleNote(S.whole, 'the levels were read ' + U.fmtDateTime(S.whole))]);
     };
     const usdC = (x) => U.fmtUsd(x, { compact: true });
@@ -762,8 +762,9 @@
     return { stop: smBody, liq: lmBody, load, mine, positions, whose: () => (S ? whose() : null),
       /** The feed (M.feed) the maps go by; drawnFn after each time they are drawn from newly read levels */
       start: (feed, drawnFn) => { F = feed; if (drawnFn) onDraw = drawnFn; smAgain.disabled = lmAgain.disabled = false; },
-      /** On opening a map: what was read under two minutes ago as it is, else load() */
-      open: () => { if (!(S && U.now() - S.at < RECENT)) return load(); if (!drawn) draw(); },
+      /** For a map that is looked at: what was read under two minutes ago as it is, else load(). Asked every few seconds, it reads
+       *  every two minutes (also when the exchange does not answer) */
+      open: () => { if (U.now() - Math.max(S ? S.at : 0, tried) >= RECENT) return load(); if (S && !drawn) draw(); },
       /** The same levels at the marks now; not while a reader is in them (an open level, the pointer or the keyboard on them) */
       redraw: () => { if (S && F && drawn && !busy && ![smBody, lmBody].some((b) => b.matches(':hover') || b.contains(document.activeElement) || b.querySelector('.lmap-detail, [aria-expanded="true"]'))) draw(); },
       /** The markets in their order again, once their sizes have arrived (F.caps) */

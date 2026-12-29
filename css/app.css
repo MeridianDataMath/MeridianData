@@ -263,7 +263,7 @@ button.card-head.toggle-head { width: 100%; background: transparent; border: 0; 
 /* Show / Hide stands at the end of the title's line in every folded card: a long note takes its second line beside the title,
    on a phone under it (three cards in a row had the word at three places) */
 .toggle-head > .toggle-hint { flex: none; }
-@media screen and (min-width: 721px) { .card-head.toggle-head { flex-wrap: nowrap; } .toggle-head > .small:not(.toggle-hint) { min-width: 0; } }
+@media screen and (min-width: 721px) { .card-head.toggle-head, .smap-body > .card-head { flex-wrap: nowrap; } .toggle-head > .small:not(.toggle-hint) { min-width: 0; } }
 .toggle-head .chev { display: inline-grid; place-items: center; color: var(--text-3); transition: transform .15s; }
 .toggle-head .chev svg { width: 14px; height: 14px; }
 .collapsible.open > .toggle-head .chev { transform: rotate(90deg); }
@@ -961,6 +961,7 @@ table.tbl tbody tr.sel { background: var(--accent-dim); }
 /* the map and the chosen market's levels side by side when the card holds both; under 1000px of card (a phone, a narrow
    window) the levels go under the map */
 .smap-body { container: smapw / inline-size; }
+.scan-now { display: inline-block; min-width: 34ch; }   /* (its place is kept while nothing is read: the page below moved down and up again every 2 minutes) */
 @container smapw (max-width: 1000px) { .smap-wrap { grid-template-columns: minmax(0, 1fr); } .smap-wrap > .lmap-main { border-right: 0; border-bottom: 1px solid var(--border-2); } }
 .mkt-row .sub { color: var(--text-3); font-size: 11px; }
 .closure { font-size: 11.5px; color: var(--amber); }

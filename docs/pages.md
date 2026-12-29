@@ -227,9 +227,10 @@ Meridian force-closes winning positions: `AN.bankruptcyPrice`, `AN.liquidatorDra
 cards stay closed until opened. Over each stands whose levels it shows and of when: at once those of the accounts with an
 open position from `data/levels.json`, which the snapshot build writes every half hour ([publishing.md](publishing.md));
 then those accounts and every one seen trading since are read again, up to four requests each, and so every two minutes while
-a map is open. *Rescan* reads every account (over a thousand requests, more than a minute): it also finds a position another
-account has opened since and the entry stops of accounts without a position. Without the file, or with one over two hours old,
-a map reads every account as well: those with a position in the leaderboard's snapshot first, drawn before the others are read.
+a map is open and on the screen. *Rescan* reads every account (over a thousand requests, more than a minute): it also finds
+a position another account has opened since and the entry stops of accounts without a position. Without the file, or with one
+over two hours old, a map reads every account as well: those with a position in the leaderboard's snapshot first, drawn before
+the others are read.
 An account counts as checked only when its orders, positions and balances were all read (`AN.readExits`); one that
 could not be is counted in amber on both cards and keeps its levels from the reading before.
 Without a live connection (some networks block WebSockets) the prices are read over REST once a

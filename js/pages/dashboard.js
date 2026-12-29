@@ -239,17 +239,15 @@
       F.start({ tick: renderMarketsThrottled, status: () => conn.show(F), rest: () => { renderMarketsThrottled(); renderSpecs(); }, gaps: () => { renderGaps(); renderMarketsThrottled(); },
         last: loadPf });   // the next position fee changes every charge; the last weekend's figure only after a new weekend
 
-      // ---- the maps: read only while one of them is open, at once on opening it, then every 2 minutes; closing both stops the
-      // reading and keeps what was found ----
-      let smT = null;   // the readings' stop (U.every: none while the tab is hidden, one when it shows again)
+      // ---- the maps: read only while one of them is open and on the screen (the page can stay open all day, scrolled
+      // elsewhere): at once on opening it or on coming back to it, then every 2 minutes (maps.open knows when one is due).
+      // What was found stays meanwhile ----
+      const inSight = new Map(), eye = window.IntersectionObserver && new IntersectionObserver((seen) => { for (const s of seen) inSight.set(s.target, s.isIntersecting); scanOpen(); });
       maps.start(F);
-      scanOpen = () => {
-        if (smT) smT(); smT = null;
-        if (!stopCard.classList.contains('open') && !liqCard.classList.contains('open')) return;
-        maps.open(); smT = U.every(120000, () => maps.load());
-      };
-      ctx.onCleanup(() => { if (smT) smT(); Object.assign(MAPS, { stop: stopCard.classList.contains('open'), liq: liqCard.classList.contains('open'), left: Date.now() }); });
-      scanOpen();   // one opened while the page was still loading, or kept open from the last visit
+      scanOpen = () => { if ([stopCard, liqCard].some((c) => c.classList.contains('open') && (!eye || inSight.get(c)))) maps.open(); };
+      if (eye) { eye.observe(stopCard); eye.observe(liqCard); }
+      ctx.onCleanup(() => { if (eye) eye.disconnect(); Object.assign(MAPS, { stop: stopCard.classList.contains('open'), liq: liqCard.classList.contains('open'), left: Date.now() }); });
+      scanOpen(); ctx.onCleanup(U.every(5000, () => scanOpen()));   // one opened while the page was still loading, or kept open from the last visit; then whenever one is due (U.every: none while the tab is hidden)
 
       // ---- market specs (the card under Funding): every market's limits and settings from its product data, by category
       // in the Markets table's order; redrawn with the products every minute while open ----

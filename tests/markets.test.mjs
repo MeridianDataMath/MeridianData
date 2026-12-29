@@ -54,6 +54,22 @@ fresh('the Dashboard\'s maps are closed at first and read nothing; opened, they 
   asked = []; await pass(125); assert.ok(reads().n > 0 && reads().n <= 4 * HELD.length + 1, 'again every two minutes, the same ones'); assert.ok(!reads().of.has(NONE)); await press(card('Stop map').querySelector('.toggle-head')); asked = []; await pass(130); assert.equal(reads().n, 0, 'closed again: nothing');
 });
 
+fresh('an open map reads again every two minutes while it is on the screen, and nothing while nobody sees it', async () => {
+  const trade = (...sids) => A.ws.route({ e: 'TradeFill', t: U.now(), data: { s: 'ETHUSD', t: U.now(), d: [{ id: 'm' + U.now(), sd: 0, sz: '1', px: '3100', sids }] } });
+  const LQ = MD.analytics.LIQUIDATOR_SID, who = () => [...reads().of].filter((x) => x !== LQ).sort(), next = async (s = 124) => { asked = []; await pass(s); return who(); }, same = HELD.slice().sort();
+  await go('#/dashboard'); const c = card('Stop map'), line = () => text(map('Stop map').querySelector('.card-head')); await press(c.querySelector('.toggle-head')); await pass(2); const found = levels('Stop map');
+  // what is known stays to be read meanwhile, with its time, and how far the new reading is stands behind it
+  hold(/\/v1\/position\?/); assert.deepEqual(await next(), same); assert.match(line(), /at 12:20, read again at 12:30:0\d · reading them again…/); assert.deepEqual(levels('Stop map'), found); let1(); await pass(1); assert.match(line(), /read again at 12:32:\d\dRescan$/);
+  // who has traded since is read once more, on either side of the trade; one that cannot be read keeps its levels and is counted
+  trade(HELD[0], NONE); assert.deepEqual(await next(), [...HELD, NONE].sort()); assert.deepEqual(await next(), same);
+  url0 = (u) => (u.includes(HELD[0]) && /\/v1\/position\?/.test(u) ? 'https://api.meridian.xyz/v1/none' : u); assert.deepEqual(await next(), same); assert.match(line(), /^1 account could not be read · /); assert.deepEqual(levels('Stop map'), found); url0 = (u) => u;
+  // scrolled away, or in a hidden tab: nothing; seen again: at once, when the last reading is over two minutes old
+  tab.sight(c, false); assert.deepEqual(await next(600), []); tab.sight(c, true); assert.deepEqual(await next(2), same); assert.doesNotMatch(line(), /could not/); tab.sight(c, false); tab.sight(c, true); assert.deepEqual(await next(2), []);
+  tab.hide(true); assert.deepEqual(await next(300), []); tab.hide(false); assert.deepEqual(await next(2), same);
+  // an exchange that does not answer is asked every two minutes, not every time it is looked whether a reading is due
+  url0 = (u) => (/\/v1\/position\?/.test(u) ? 'https://api.meridian.xyz/v1/none' : u); asked = []; await pass(600); const n = asked.filter((u) => /\/v1\/position\?/.test(u)).length; assert.ok(n > 0 && n <= 5 * 3 * HELD.length, n + ' reads of positions in ten minutes'); assert.deepEqual(levels('Stop map'), found);
+});
+
 fresh('without the file the accounts that held a position in the leaderboard are read first and drawn before the others', async () => {
   files['data/leaderboard-lite.json'] = files['data/leaderboard.json']; delete files['data/leaderboard.json'];   // (who held one is in the light list too)
   delete files['data/levels.json']; await go('#/dashboard'); hold(new RegExp(NONE)); await press(card('Stop map').querySelector('.toggle-head')); await pass(1);
