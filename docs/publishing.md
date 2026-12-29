@@ -23,7 +23,10 @@ deploy fails the run, which GitHub mails, when something is wrong with the live 
   week has shown no difference;
 - the perps leaderboard (its summary in `home.json`) is over two hours old, or most of its rows have
   been carried from earlier builds for that long;
-- the Cloudflare timer has not dispatched a deploy for 75 minutes;
+- the data in one of the two have stopped though it was built lately: its newest entry (`dataAt`) is over 24 hours old in the
+  snapshot, over three hours in the leaderboard;
+- an official exchange rate of the Tax center (`data/fx/index.json`) ends over a week ago;
+- the Cloudflare timer has not dispatched a deploy for 75 minutes, or GitHub refuses to say;
 - after a deploy: the site is not the one just deployed (`index.html` with this run's build id,
   `js/app.js` as JavaScript, `/leaderboard` with a page of its own, a wrong address as a 404, the
   data files as JSON, with a minute for Cloudflare's edge), or the deploy refused the newest Predict

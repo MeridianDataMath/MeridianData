@@ -13,27 +13,29 @@ const H = 3600000, M = 60000, NOW = Date.UTC(2026, 11, 24, 12, 14);
 const answer = (status, type, body, more = {}) => ({ ok: status < 400, status, headers: { get: (k) => (k === 'content-type' ? type : more[k] || null) }, json: async () => JSON.parse(typeof body === 'string' ? body : JSON.stringify(body)), text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
 const json = (o) => answer(200, 'application/json', o), PAGE = '<!doctype html><base href="/"><meta name="md-build" content="abc123def456"><title>The site</title><script defer src="js/app.0123456789.js"></script>';
 const LB = PAGE.replace('The site', 'Leaderboard · The site');
+/** data/fx/index.json as built at `t`, a source's last day replaced by `over` (null: the source left out) */
+const fx = (t, over = {}) => json({ v: 1, files: Object.fromEntries(['ecb', 'nbp', 'boc', 'usde'].filter((id) => over[id] !== null).map((id) => [id, { file: id + '.json', to: over[id] || new Date(t - 24 * H).toISOString().slice(0, 10) }])) });
 /** A site in good order at `t`, `over` replacing an address: a function of how often it was asked, or an answer */
 const goodSite = (over = {}, t = NOW) => Object.assign({
   '/': answer(200, 'text/html; charset=utf-8', PAGE, { 'content-security-policy': POLICY }), '/js/app.0123456789.js': answer(200, 'text/javascript', 'MD'), '/leaderboard': answer(200, 'text/html; charset=utf-8', LB), '/no-such-page': answer(404, 'text/html; charset=utf-8', PAGE),
   '/data/predict-status.json': json({ builtAt: t - 9 * M, health: { complete: true, failed: [] } }),
   '/data/home.json': json({ builtAt: t - 4 * M, lb: { builtAt: t - 5 * M, cov: { rows: 500, carried: 0 }, books: [{ account: A1, sid: 's1' }], top: [{ account: A2, sid: 's2' }] } }),
-  '/data/leaderboard.json': json({ rows: [] }), '/data/predict.json': json({ agg: {} }),
+  '/data/leaderboard.json': json({ rows: [] }), '/data/predict.json': json({ agg: {} }), '/data/fx/index.json': fx(t),
   timer: json({ workflow_runs: [{ created_at: new Date(t - 3 * M).toISOString() }] }),
 }, over);
 /** One run of the script: → { code, log, pushed, asked, state }. others: what the services the site reads from answer
  *  otherwise (_sources.mjs); given, the run is one of GitHub's health job, which asks them (heard: whom it asked) */
 const run = async (site, { args = ['--deploy', 'success', '--build', 'abc123def456'], env = {}, state, now = NOW, edge = 0, others, break: broken } = {}) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-health-')), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {}, w = others && world(now, others);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-health-')), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {}, w = others && world(now, others); let github;
   if (state !== undefined) fs.writeFileSync(file, typeof state === 'string' ? state : JSON.stringify(state));
   const fetchImpl = async (url, opts = {}) => {
     const u = new URL(url); if (opts.method === 'POST' && u.host === 'ntfy.sh') { pushed.push({ url, title: opts.headers.Title, text: opts.body }); return site.ntfy || answer(200, 'application/json', '{}'); }
     if (w && u.host !== 'meridian.thedatahub.xyz' && !u.pathname.endsWith('/runs')) return w.fetchImpl(url, opts);
-    const at = u.host === 'api.github.com' ? 'timer' : u.pathname; asked[at] = (asked[at] || 0) + 1;
+    const at = u.host === 'api.github.com' ? 'timer' : u.pathname; if (at === 'timer') github = opts.headers; asked[at] = (asked[at] || 0) + 1;
     const a = site[at]; return typeof a === 'function' ? a(asked[at]) : a || answer(200, 'text/html', PAGE);   // the host answers an unknown address with the page
   };
   const code = await main(['--state', file].concat(args), { env: Object.assign({ GH_TOKEN: 't', GITHUB_REPOSITORY: 'o/r', NTFY_TOPIC: 'topic' }, w && { GITHUB_JOB: 'health' }, env), fetchImpl, pause: 0, edge, now, log: (s) => { if (broken && broken.test(s)) throw new Error('unheard of'); log.push(s); }, others: { pace: 0, WebSocketImpl: stream() } });
-  return { code, log: log.join('\n'), pushed, asked, heard: w && w.asked, state: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null };
+  return { code, log: log.join('\n'), pushed, asked, github, heard: w && w.asked, state: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null };
 };
 const down = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
 
@@ -192,7 +194,7 @@ test('parts of the Predict build: in the state from the first run on, told after
 
 test('a wallet whose PnL is not Meridian\'s own: told at once and by name, and not over because the next build compared others', async () => {
   const X = '0x' + 'ab'.repeat(20), Y = '0x' + 'cd'.repeat(20);
-  const at = (now, health) => goodSite({ '/data/predict-status.json': json({ builtAt: now - 9 * M, health: Object.assign({ complete: true, failed: [] }, health) }), '/data/home.json': json({ lb: { builtAt: now, cov: {} } }), timer: json({ workflow_runs: [{ created_at: new Date(now).toISOString() }] }) });
+  const at = (now, health) => goodSite({ '/data/predict-status.json': json({ builtAt: now - 9 * M, health: Object.assign({ complete: true, failed: [] }, health) }), '/data/home.json': json({ lb: { builtAt: now, cov: {} } }), '/data/fx/index.json': fx(now), timer: json({ workflow_runs: [{ created_at: new Date(now).toISOString() }] }) });
   const off = (...list) => ({ failed: ['exchange check'], check: { at: 1, checked: 11, off: list } }), none = { check: { at: 1, checked: 11, off: [] } };
   let r = await run(at(NOW, off({ address: X, site: 1000.5, exchange: -3 }))); assert.equal(r.code, 1, r.log);
   assert.match(r.log, /::error::the PnL the site shows is not Meridian's own for 1 of the 11 wallets the last Predict build compared: 0xabab…abab 1000\.50 here, -3\.00 there/); assert.deepEqual(Object.keys(r.state.open), ['exchange'], 'one problem, not a failed part as well');
@@ -234,6 +236,21 @@ test('the script the live page names is the one asked for: by its content now, b
   const gone = await run(goodSite({ '/js/app.0123456789.js': answer(404, 'text/plain', 'Not found') })); assert.equal(gone.code, 1); assert.match(gone.log, /js\/app\.0123456789\.js: /);
 });
 
+test('rates that stopped, data that stopped under a new build time, a timer GitHub refuses to speak of: problems; what the next run can find out is not', async () => {
+  const told = async (over, want) => { const r = await run(goodSite(over)); assert.equal(r.code, 1, want + '\n' + r.log); assert.match(r.log, want); assert.equal(r.log.match(/::error::/g).length, 1, r.log); }, fine = async (over) => { const r = await run(goodSite(over)); assert.equal(r.code, 0, r.log); return r.log; };
+  const day = (n) => new Date(NOW - n * 24 * H).toISOString().slice(0, 10), status = (h) => ({ '/data/predict-status.json': json({ builtAt: NOW - 9 * M, dataAt: NOW - h * H }) }), home = (h, built = NOW - 5 * M) => ({ '/data/home.json': json({ builtAt: NOW - 4 * M, lb: { builtAt: built, dataAt: NOW - h * H } }) });
+  await told({ '/data/fx/index.json': fx(NOW, { nbp: day(45) }) }, /::error::the Tax center has no new rates from the Polish central bank \(until 2026-11-09\): /); await told({ '/data/fx/index.json': fx(NOW, { ecb: day(8), usde: null }) }, /from the ECB \(until 2026-12-16\), DefiLlama \(the price of USDe\) \(none\)/);
+  await told({ '/data/fx/index.json': answer(404, 'text/html', PAGE) }, /::error::the live data\/fx\/index\.json was not read \(HTTP 404\)/); await fine({ '/data/fx/index.json': fx(NOW, { ecb: day(6), boc: day(6) }) });   // (over Christmas or Easter)
+  await told(status(25), /::error::the Predict snapshot on the site was built 9 min ago, but the newest entry in it is 25\.0 h old: /); await fine(status(23)); await told(home(3.2, NOW - 30 * M), /::error::the perps leaderboard on the site was built 30 min ago, but the newest entry in it is 3\.2 h old: /); await fine(home(2.9)); await fine({ '/data/home.json': json({ lb: { builtAt: NOW - 5 * M, dataAt: null } }) });   // (one that does not say is no problem)
+  // not built since: that alone, not its data's age as well. A build that stops over old data is both, one after the other, and over together
+  await told(home(3.5, NOW - 2.5 * H), /::error::the perps leaderboard on the site is 2\.5 h old: /);
+  let state; const at = async (h, over) => { const r = await run(goodSite(over, NOW + h * H), { state, now: NOW + h * H }); state = r.state; return r; }; await at(0, home(3.2)); const then = await at(2, home(3.2)), end = await at(3, home(-2.9, NOW + 2.9 * H));
+  assert.match(then.log, /::error::the perps leaderboard on the site is 2\.1 h old: /); assert.doesNotMatch(then.log, /fine again/); assert.equal(end.code, 0, end.log); assert.match(end.log, /fine again: .*the data in the perps leaderboard \(after 3\.0 h\)/); assert.match(end.log, /fine again: .*the perps leaderboard \(after 60 min\)/);
+  const { authorization, ...how } = (await run(goodSite())).github; assert.deepEqual([authorization, how['x-github-api-version']], ['Bearer t', '2026-03-10']);
+  for (const s of [401, 403, 404, 410]) await told({ timer: answer(s, 'application/json', '{}') }, new RegExp(`::error::nobody can tell whether the Cloudflare timer .* GitHub refuses the question \\(HTTP ${s}\\)`));
+  for (const a of [answer(429, 'application/json', '{}'), answer(502, 'text/html', ''), down]) assert.match(await fine({ timer: a }), /::warning::the timer's runs were not read/);
+});
+
 test('what the site reads from others: asked by GitHub\'s health job alone, when due; a change there is told once it has lasted two hours', async () => {
   const all = await run(goodSite(), { others: {} }); assert.equal(all.code, 0, all.log); assert.deepEqual([all.pushed, all.state.open], [[], {}]); assert.ok(all.heard.length > 60); assert.ok(!/::(error|warning)::/.test(all.log), all.log); assert.equal(all.state.seen.exchange, NOW);
   const at = (h, state, others = {}, o = {}) => run(goodSite({}, NOW + h * H), { others, state, now: NOW + h * H, ...o }), next = await at(0.5, all.state); assert.deepEqual([next.code, next.heard], [0, []]); assert.deepEqual(next.state.seen, all.state.seen);
@@ -263,8 +280,9 @@ test('a Predict snapshot near its limits is told at once, then weekly: there are
   assert.deepEqual(told, [0, 7, 14]);
 });
 
-test('what the site reads from others hides nothing when its check breaks off; a message too long for a phone is cut', async () => {
-  const site = goodSite({ '/data/home.json': answer(500, 'text/plain', '') });
+test('a part of the check that breaks off is a problem of its own and hides no other; a message too long for a phone is cut', async () => {
+  const site = goodSite({ '/data/home.json': answer(500, 'text/plain', '') }), r = await run(site, { break: /dispatched by the timer/ }); assert.equal(r.code, 1);
+  assert.match(r.log, /::error::the health check's own part "timer" broke off \(unheard of\)/); assert.match(r.log, /::error::the live home\.json was not read/); assert.match((await run(goodSite(), { state: r.state, now: NOW + H })).log, /fine again: the health check's own part timer/);
   const w = await run(site, { others: {}, break: /addresses asked/ }); assert.match(w.log, /::warning::Meridian's API: not checked, unheard of/); assert.match(w.log, /::error::the live home\.json was not read/); assert.ok(!w.state.seen.exchange && w.state.seen.services, 'asked again at the next run');
   const lost = await run(site, { others: { 'app.meridian.xyz': () => reply({}, 403) }, break: /: not checked, / }); assert.match(lost.log, /::warning::what the site reads from others was not checked: unheard of/); assert.match(lost.log, /::error::the live home\.json was not read/);
   // sixty problems due at once: ntfy takes 4,096 bytes, and makes a file of more

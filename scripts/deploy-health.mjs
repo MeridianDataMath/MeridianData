@@ -12,8 +12,11 @@
  *     by turns, every few days, so this is told at once, by name, and is over when a week has shown no difference
  *   - the perps leaderboard live on the site (its summary in home.json) is over 2 hours old (the build fails on every run
  *     and the published file goes out again), or most of its rows have been carried from earlier builds for that long
+ *   - the data in one of the two have stopped though it was built lately: its newest entry (dataAt) is over 24 hours old in
+ *     the snapshot, over 3 hours in the leaderboard
+ *   - an official exchange rate of the Tax center (data/fx/index.json) ends over 7 days ago
  *   - the Cloudflare timer (cron/) has not dispatched the deploy for over 75 minutes (its Worker stopped, or its GitHub
- *     token expired)
+ *     token expired), or GitHub refuses to say
  * After a deploy that succeeded also, with a minute for Cloudflare's edge: index.html carries this run's build, the js/app
  * it names answers as JavaScript, /leaderboard is a page of its own and an address that is none a 404, leaderboard.json, the
  * light one and predict.json answer as JSON; and whether the deploy refused the newest Predict snapshot (scripts/check-snapshot.mjs) and
@@ -33,11 +36,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { watch } from './check-sources.mjs';
+import { github, watch } from './check-sources.mjs';
 
 const MIN = 60000, H = 60 * MIN;
 export const SNAPSHOT_MAX = 2 * H, TIMER_MAX = 75 * MIN, LB_MAX = 2 * H, CARRIED_SHARE = 0.5, AHEAD_MAX = 10 * MIN, PART_MAX = 6 * H, TURNS_MAX = 7 * 24 * H;
-export const OUTAGE = 2 * H;
+/** A central bank is closed for five days at most (Christmas, Easter), so a rate older than a week has stopped coming */
+export const RATES_MAX = 7 * 24 * H, OUTAGE = 2 * H;
+/** How old the newest entry of a file may be: hours pass without a bet, but Meridian works the accounts' figures out anew every
+ *  few minutes */
+export const STATUS_BEHIND = 24 * H, HOME_BEHIND = 3 * H;
 export const AGAIN = 6 * H, DAILY = 24 * H, WEEKLY = 7 * DAILY;
 const SLACK = 10 * MIN;   // the runs come half an hour apart, give or take a few minutes: due now rather than half an hour late
 const ago = (ms) => (ms >= 2 * H ? `${(ms / H).toFixed(1)} h` : `${Math.round(ms / MIN)} min`);
@@ -65,9 +72,9 @@ export const leaderboardProblem = (lb, now) => {
 const openOf = (state) => (state && state.v === 1 && state.open && typeof state.open === 'object' ? state.open : {});
 // what a check is called once it is fine again
 const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy', pages: 'the check of every page before a deploy',
-  api: 'Meridian\'s API', stream: 'Meridian\'s stream', policy: 'the site\'s Content-Security-Policy', size: 'the size of the Predict snapshot' };
+  rates: 'the Tax center\'s official rates', 'behind home': 'the data in the perps leaderboard', 'behind status': 'the data in the Predict snapshot', api: 'Meridian\'s API', stream: 'Meridian\'s stream', policy: 'the site\'s Content-Security-Policy', size: 'the size of the Predict snapshot' };
 // (a check with a name of two parts by the first: a part of the Predict build, and what scripts/check-sources.mjs asks)
-const KINDS = { part: 'the Predict build\'s part', api: 'Meridian\'s', archive: 'Meridian\'s', tradingview: 'Meridian\'s', stream: 'Meridian\'s stream', service: 'the service', blind: 'the check of' };
+const KINDS = { part: 'the Predict build\'s part', api: 'Meridian\'s', archive: 'Meridian\'s', tradingview: 'Meridian\'s', stream: 'Meridian\'s stream', service: 'the service', blind: 'the check of', check: 'the health check\'s own part' };
 const called = (name) => NAMES[name] || name.replace(/^\w+/, (kind) => KINDS[kind] || kind);
 /** How long a check has to be wrong before it is told: a part of the Predict build recovers on its own, and what is somebody
  *  else's may be down for an hour */
@@ -106,26 +113,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim().slice(0, 600);   // a line of the log starting with "::" is a command to GitHub
 /** One address, asked up to `tries` times with a pause between (a hiccup of the runner's network is no outage). kind: what
  *  its content type must name, as a host may answer a missing file with a page and status 200.
- *  → { body } (parsed for 'json'), or { error } in words */
+ *  → { body } (parsed for 'json'), or { error (in words), status (of an HTTP error, else 0) } */
 async function read(url, kind, { fetchImpl, pause, tries = 3, headers = {} }) {
-  let error = '';
+  let error = '', status = 0;
   for (let i = 0; i < tries; i++) {
     if (i) await sleep(pause);
     try {
       const r = await fetchImpl(url, { signal: AbortSignal.timeout(15000), headers: Object.assign({ 'cache-control': 'no-cache' }, headers) });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
       const type = (r.headers && r.headers.get('content-type')) || 'no type';
       if (!type.toLowerCase().includes(kind)) throw new Error(`${type} came back instead of ${kind}`);
       const text = await r.text(); return { body: kind === 'json' ? JSON.parse(text) : text };
-    } catch (e) { error = e.name === 'TimeoutError' ? 'no answer within 15 s' : e.cause && e.cause.code ? `no answer, ${e.cause.code}` : oneLine(e.message); }
+    } catch (e) { status = e.status || 0; error = e.name === 'TimeoutError' ? 'no answer within 15 s' : e.cause && e.cause.code ? `no answer, ${e.cause.code}` : oneLine(e.message); }
   }
-  return { error };
+  return { error, status };
 }
 
 /** Everything this run can check on the live site, side by side. → judge's `found` */
 export async function checkSite({ site, deploy, build, refused, unchecked, runsUrl, token, was = {}, now, fetchImpl, pause, edge, log }) {
   const found = {}, bad = (what) => what || null;
   const ask = (rel, kind, tries) => read(`${site}/${rel}?t=${Date.now()}`, kind, { fetchImpl, pause, tries });
+  // data that have stopped (dataAt: the time of a file's newest entry, ms; one without it says nothing), counted to now and not to
+  // the build, which may have stopped over them. A file that is old itself is told as that alone: its data are old with it
+  const behind = (name, dataAt, builtAt, max, old, what) => {
+    const age = now - dataAt; if (!(dataAt > 0) || (age > max && old)) return;
+    found['behind ' + name] = bad(age > max && `${what} was built ${ago(now - builtAt)} ago, but the newest entry in it is ${ago(age)} old: Meridian gives old data, or the build no longer reads the newest. The figures are of that time`);
+  };
   const status = async () => {
     const { body: s, error } = await ask('data/predict-status.json', 'json');
     const b = s ? Number(s.builtAt) : 0, age = now - b;
@@ -137,6 +150,7 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
     // (a refused snapshot says why the live one is old: one alarm, not two with different reasons)
     if (age < SNAPSHOT_MAX) found.age = null;
     else if (!refused) found.age = deploy && deploy !== 'success' ? `the Predict snapshot on the site is ${ago(age)} old, and this run's deploy did not succeed (${deploy}): the deploys may be what stopped, not the snapshot machine` : `the Predict snapshot on the site is ${ago(age)} old: the snapshot machine has stopped publishing (Mac mini: its launchd job, its push to MeridianData-snapshots, or the machine itself)`;
+    behind('status', s.dataAt, b, STATUS_BEHIND, age >= SNAPSHOT_MAX, 'the Predict snapshot on the site');
     // the wallets compared change from build to build: one that finds no difference takes back nothing told within TURNS_MAX
     const check = s.health && s.health.check, off = check && Array.isArray(check.off) ? check.off.filter(Boolean) : null, usd = (n) => (Number.isFinite(n) ? n.toFixed(2) : '?');
     if (off && off.length) found.exchange = `the PnL the site shows is not Meridian's own for ${off.length} of the ${Number(check.checked)} wallets the last Predict build compared: ${off.slice(0, 3).map((x) => { const a = String(x.address).replace(/\W/g, ''); return `${a.slice(0, 6)}…${a.slice(-4)} ${usd(x.site)} here, ${usd(x.exchange)} there`; }).join('; ')}${off.length > 3 ? '; and more' : ''} (a rule of the exchange may have changed: then other wallets are wrong too)`;
@@ -152,6 +166,7 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
     if (found.home) return;
     log(`perps leaderboard live: built ${ago(Math.max(0, now - lb.builtAt))} ago`);
     const p = leaderboardProblem(lb, now); found.leaderboard = p && p.what;
+    behind('home', lb.dataAt, lb.builtAt, HOME_BEHIND, !!p, 'the perps leaderboard on the site');
   };
   // after a deploy the edge may answer with the last version for some seconds: what is wrong is asked again until `edge` is up
   const live = async () => {
@@ -179,15 +194,25 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
     found.live = bad(wrong.length && `the site is not as this run deployed it: ${wrong.join('; ')}`);
     if (!wrong.length) log(`the deploy is live${build ? ': build ' + build : ''}`);
   };
+  const rates = async () => {
+    const { body: j, error } = await ask('data/fx/index.json', 'json'), files = (j && j.files) || {}, of = { ecb: 'the ECB', nbp: 'the Polish central bank', boc: 'the Bank of Canada', usde: 'DefiLlama (the price of USDe)' };
+    const old = Object.keys(of).filter((id) => !(now - Date.parse(files[id] && files[id].to) <= RATES_MAX)).map((id) => `${of[id]} (${files[id] ? 'until ' + oneLine(files[id].to) : 'none'})`);
+    found.rates = bad(error ? `the live data/fx/index.json was not read (${error}): the Tax center is without its official rates` : old.length && `the Tax center has no new rates from ${old.join(', ')}: a report for later days goes by the last one, or another source's, and says so. The deploy's step "Official exchange rates (data/fx)" says why (scripts/build-fx.mjs)`);
+  };
   const timer = async () => {
     if (!token || !runsUrl) return;
-    const { body: j, error } = await read(runsUrl, 'json', { fetchImpl, pause, headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' } });
+    const { body: j, error, status: code } = await read(runsUrl, 'json', { fetchImpl, pause, headers: github(token) });
+    // (refused, it stays refused, and a timer that stops then is seen by nobody; with GitHub in trouble the next run asks again)
+    if (error && code >= 400 && code < 500 && code !== 429) { found.timer = `nobody can tell whether the Cloudflare timer (cron/) still starts the deploys: GitHub refuses the question (${error}). Its API's version may have ended (github() in scripts/check-sources.mjs), or the health job have lost its right "actions: read"`; return; }
     if (error) { log(`::warning::the timer's runs were not read: ${error}`); return; }
     const run = ((j && j.workflow_runs) || [])[0], age = run ? now - Date.parse(run.created_at) : Infinity;
     log(`last run dispatched by the timer: ${run ? ago(Math.max(0, age)) + ' ago' : 'none'}`);
     found.timer = bad(age >= TIMER_MAX && `the Cloudflare timer (cron/) has ${run ? 'not dispatched a deploy for ' + ago(age) : 'never dispatched a deploy'}: check the meridiandatahub-cron Worker's Cron Trigger and its DISPATCH_TOKEN`);
   };
-  await Promise.all([status(), home(), live(), timer()]);
+  // (one that breaks on something nobody thought of leaves the others alone, and is a problem itself: nobody would miss it)
+  await Promise.all(Object.entries({ status, home, live, rates, timer }).map(async ([name, f]) => {
+    found['check ' + name] = null; try { await f(); } catch (e) { found['check ' + name] = `the health check's own part "${name}" broke off (${oneLine(e.message)}): nobody watches that until scripts/deploy-health.mjs is repaired`; }
+  }));
   return found;
 }
 
