@@ -362,11 +362,7 @@
     // print / PDF: the pagers are hidden in print, so the tables print every row and go back to their page afterwards;
     // the balance reconciliation prints open (the opening and closing balances are in it) and closes again if it was
     const renderAll = () => {
-      const at = () => exportsCard.getBoundingClientRect().top, y = at();
       renderTiles(); renderChecks(); renderCats(); renderClasses(); renderPeriods(); renderMarket(); renderDisp(); renderLedger(); renderTx(); renderExports();
-      // the tables above the files grow by thousands of pixels when the detail comes in: whoever is at the files by then
-      // (the page's head leads there), or below them, stays where they are
-      const grown = at() - y; if (grown && y < window.innerHeight) MD.router.root.scrollTop += grown;
     };
     let reconWasOpen = false;
     const bp = () => { printAll = true; reconWasOpen = reconCard.open; reconCard.open = true; renderDisp(); renderLedger(); renderTx(); };

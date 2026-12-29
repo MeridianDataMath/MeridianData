@@ -7,12 +7,13 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { page } from './_dom.mjs';
+import { page, fire } from './_dom.mjs';
 import { load, root as repo } from './_load.mjs';
 
 const tab = page(); mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.UTC(2026, 11, 24) }); console.warn = () => {};
 const timers = new Set(); for (const k of ['setTimeout', 'setInterval']) { const f = globalThis[k]; globalThis[k] = (...a) => { const t = f(...a); timers.add(t); return t; }; }
 Object.assign(location, { hostname: 'localhost' });
+const sized = new Map(); globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; } observe(el) { sized.set(el, this.fn); } unobserve(el) { sized.delete(el); } disconnect() { for (const [el, fn] of sized) if (fn === this.fn) sized.delete(el); } };   // (the page has no layout here: a test says that a box has grown)
 Object.assign(globalThis, { scrollTo() {}, requestAnimationFrame: (f) => setTimeout(f, 16), WebSocket: class { constructor() { this.readyState = 0; } send() {} close() {} } });
 const MD = load([...fs.readFileSync(path.join(repo, 'index.html'), 'utf8').matchAll(/<script(?: defer)? src="(js\/[^"?]+)"/g)].map((m) => m[1])), T = MD.tax, U = MD.util;
 let world = null, change = null, gate = null;   // change: what the exchange answers, rewritten; gate: {of, open} holds answers back
@@ -85,18 +86,19 @@ test('opened without a wallet, the page takes the last one viewed and writes it 
   assert.equal(inLink().address, WHO('a1')); assert.equal(MD.router.parse(meth()['Report link'].replace(/^[^#]*/, '')).params.address, WHO('a1'));
 });
 
-test('the head of the page leads to the files, the ZIP of everything first; they stay in view while the tables above them fill in', async () => {
+test('the head of the page leads to the files, the ZIP of everything first; there they stay while what is above them fills in, until the reader moves on; who only reads is left alone', async () => {
   const way = () => by('button', /^Files \(CSV, ZIP\)$/), card = () => by('h3', /^Files \(CSV, ZIP\)$/).closest('.card'), ZIP = 'Download everything (ZIP)';
   await visit('2027-01-05T12:00Z', '#/tax'); assert.equal(way(), undefined, 'no wallet, no files');
   // the ledger is in, the fills are not (wallets the page has not read yet: it keeps what it read)
-  for (const [who, top, scroll] of [['b2', 73, 13000], ['c3', 900, 9000]]) {
+  for (const [who, pressed, moved, scroll] of [['b2', true, null, 13000], ['c3', true, 'wheel', 9000], ['d4', false, null, 9000]]) {
     let open = null; gate = { of: /order\/fill/, open: new Promise((r) => { open = r; }) };
     try {
       await visit('2027-01-05T12:00Z', '#/tax?address=' + WHO(who)); assert.doesNotMatch(root.textContent, /Trade detail: /); assert.ok(!way().disabled);
-      const c = card(), rows = () => by('h2', /^Disposals/).closest('.card').querySelectorAll('tr').length, was = rows(); let went = 0; c.scrollIntoView = () => { went++; };
-      way().click(); assert.equal(went, 1); assert.equal(document.activeElement.textContent, ZIP); assert.ok(c.contains(document.activeElement)); assert.equal(c.querySelector('button').textContent, ZIP);
-      root.scrollTop = 9000; globalThis.innerHeight = 844; c.getBoundingClientRect = () => ({ top: top + (rows() > was ? 4000 : 0) });
-      open(); await pass(8); assert.match(root.textContent, /Trade detail: /); assert.ok(rows() > was); assert.equal(root.scrollTop, scroll, 'the files at ' + top + ' px of 844'); assert.ok(c.contains(document.activeElement)); assert.equal(document.activeElement.textContent, ZIP, 'the keyboard too, though the list was drawn again');
+      const c = card(), rows = () => by('h2', /^Disposals/).closest('.card').querySelectorAll('tr').length, was = rows(); let went = 0; c.scrollIntoView = () => { went++; }; root.scrollTop = 9000;
+      c.getBoundingClientRect = () => ({ top: 73 + (rows() > was ? 4000 : 0) + 9000 - root.scrollTop }); const grown = () => sized.get(c.parentNode)();
+      if (pressed) { way().click(); assert.equal(went, 1); assert.equal(document.activeElement.textContent, ZIP); assert.ok(c.contains(document.activeElement)); assert.equal(c.querySelector('button').textContent, ZIP); } if (moved) fire(root, moved);
+      grown(); assert.equal(root.scrollTop, 9000, 'nothing has grown yet'); open(); await pass(8); assert.match(root.textContent, /Trade detail: /); assert.ok(rows() > was); grown(); grown(); assert.equal(root.scrollTop, scroll, who);
+      if (pressed) { assert.ok(c.contains(document.activeElement)); assert.equal(document.activeElement.textContent, ZIP, 'the keyboard too, though the list was drawn again'); }
     } finally { gate = null; open(); }
   }
   await visit('2027-01-05T12:00Z', '#/tax?address=' + WHO('f6')); way().click(); assert.ok(card().contains(document.activeElement)); assert.equal(document.activeElement.textContent, ZIP);

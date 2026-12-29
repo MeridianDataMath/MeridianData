@@ -231,6 +231,20 @@ test('load: an ECB file older than the period needs gets its newest days from fr
   assert.match(r2.notes[0].text, /published after 2026-09-30 could not be read/);
 });
 
+test('load: a period that has ended before its last day\'s rate is out says that this day takes the rate before it; once it is out, or where none is due, nothing', async () => {
+  // Friday, 2 Oct, ended in Sydney at 14:00Z; the ECB publishes at about 14:15Z, the file is held to 16:00Z
+  const cut = JSON.parse(JSON.stringify(PUBLISHED)), ecb = cut['ecb-usd.json'] || cut[cut['index.json'].files.ecb.file], n = ecb.dates.indexOf('2026-10-01') + 1; for (const k of Object.keys(ecb)) if (Array.isArray(ecb[k]) && ecb[k].length === ecb.dates.length && k !== 'dates') ecb[k] = ecb[k].slice(0, n);
+  for (const k of Object.keys(ecb.rates || {})) if (Array.isArray(ecb.rates[k])) ecb.rates[k] = ecb.rates[k].slice(0, n); ecb.dates = ecb.dates.slice(0, n); cut['index.json'].files.ecb.fetchedAt = ecb.fetchedAt = '2026-10-02T13:40:00.000Z';
+  const load = async (o, files = cut) => { T.cache.clear(); const r = await FX.load(opts({ ccy: 'EUR', tz: 'Australia/Sydney', toKey: '2026-10-02', now: Date.parse('2026-10-02T14:10:00Z'), fetch: net({ files, ff: o.ff }).fetch, storage: store(), ...o })); return { texts: r.notes.map((x) => x.text), last: r.onKey(o.toKey || '2026-10-02').date }; };
+  const said = [['The ECB rate for 2026-10-02, the last day of this period, was not out yet when this report was made: that day is converted at the rate of 2026-10-01. A report made a day later has the final one.'], '2026-10-01'];
+  let r = await load({}); assert.deepEqual([r.texts, r.last], said); r = await load({ ff: (p) => (p.startsWith('2026-10-02..') ? { base: 'EUR', start_date: '2026-10-01', end_date: '2026-10-01', rates: { '2026-10-01': FF.rates['2026-10-01'] } } : null) }); assert.deepEqual([r.texts, r.last], said, 'asked again: not out there either');
+  r = await load({ now: NOW }, PUBLISHED); assert.deepEqual([r.texts, r.last], [[], '2026-10-02'], 'the next morning');
+  r = await load({ ff: (p) => (p.startsWith('2026-10-02..') ? FF : null) }); assert.deepEqual([r.texts, r.last], [[], '2026-10-02'], 'out already');
+  r = await load({ toKey: '2026-10-01', tz: 'Europe/Berlin' }); assert.deepEqual([r.texts, r.last], [[], '2026-10-01'], 'in Berlin a day ends after its rate is out');
+  r = await load({ toKey: '2026-10-03', now: Date.parse('2026-10-03T14:10:00Z') }, PUBLISHED); assert.deepEqual([r.texts, r.last], [[], '2026-10-02'], 'none comes for a Saturday');
+  r = await load({ ff: (p) => (p.startsWith('2026-09-12..2026-10-02') ? { base: 'EUR', start_date: '2026-09-28', end_date: '2026-10-01', rates: Object.fromEntries(Object.entries(FF.rates).filter(([d]) => d < '2026-10-02')) } : null) }, null); assert.deepEqual([r.texts, r.last], said, 'frankfurter alone');
+});
+
 test('frankfurter cache (sessionStorage): {at, raw}; a range reaching today without today\'s rate is read again after 15 minutes', async () => {
   const s = store();
   let calls = [];

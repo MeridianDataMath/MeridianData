@@ -38,9 +38,9 @@
       const idLine = h('div.small.print-only', { style: { margin: '0 0 6px', overflowWrap: 'anywhere' } });
       // the files stand at the end of a long report: the head leads there once they are in the page, the keyboard too (at
       // once, not gliding: tables that filled in on the long way made the glide miss its end)
-      let filesCard = null;
+      let filesCard = null, held = null;   // held: where on the screen the button has put them, until the reader moves on
       const toFiles = h('button.btn.sm.no-print', { type: 'button', disabled: true, title: 'To the files of this report, further down the page: everything in one ZIP, each CSV on its own, the tax tools\' import files',
-        onclick: () => { filesCard.scrollIntoView({ block: 'start' }); U.$('button', filesCard).focus({ preventScroll: true }); } }, U.icon('download'), 'Files (CSV, ZIP)');
+        onclick: () => { filesCard.scrollIntoView({ block: 'start' }); U.$('button', filesCard).focus({ preventScroll: true }); held = filesCard.getBoundingClientRect().top; } }, U.icon('download'), 'Files (CSV, ZIP)');
       const filesIn = (card) => { filesCard = card; toFiles.disabled = false; };
       const head = h('div.card',
         h('div.row.wrap', { style: { marginBottom: '6px' } }, h('h2', 'Tax center'), UI.chip('records · not advice', ''), h('span.grow'), MD.defsLink(), h('span.row', U.isAddress(addr) ? toFiles : null, h('button.btn.sm.ghost.no-print', { onclick: () => window.print() }, U.icon('printer'), 'Print / PDF'))),
@@ -49,6 +49,12 @@
         idLine, picker, pickErr);
       const body = h('div.stack');
       U.replace(root, h('div.page', h('div.stack', head, body)));
+      // what stands above the files goes on filling in for seconds, by thousands of pixels: they stay where the button has put
+      // them. (Chrome and Firefox hold what is on the screen by themselves, for every reader; Safari does not)
+      const scroller = MD.router.root, free = () => { held = null; }, MOVES = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
+      const keep = new ResizeObserver(() => { const moved = held == null ? 0 : filesCard.getBoundingClientRect().top - held; if (Math.abs(moved) >= 1) scroller.scrollTop += moved; });
+      keep.observe(body); for (const t of MOVES) scroller.addEventListener(t, free, { passive: true, capture: true });
+      ctx.onCleanup(() => { keep.disconnect(); for (const t of MOVES) scroller.removeEventListener(t, free, { capture: true }); });
 
       if (!U.isAddress(addr)) { U.replace(body, h('div.card', h('div.empty', 'Enter a wallet address above, or open any account page and press "Tax" in its header.'))); return; }
       // as the account page: a wallet the site leaves out (U.EXCLUDED) gets no report, from a link or a subaccount ID

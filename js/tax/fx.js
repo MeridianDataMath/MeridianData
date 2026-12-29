@@ -358,30 +358,40 @@
       return { meta: m, table, period: FX.covers(m, id, fromKey, needTo, tz), now: FX.covers(m, id, fromKey, today, tz) };
     };
 
+    /** A period that has ended, its rates read before its last day's was out: that day takes the rate before it, and a report made
+     *  later the one published since, so it is said. In Auckland and Sydney a year ends hours before Frankfurt publishes. to, at:
+     *  the newest date read and when it was read. (Nothing is published for a Saturday or a Sunday) */
+    const early = (id, to, at) => {
+      const S = FX.SOURCES[id], last = S.conv === 'before' ? TZ.addDays(needTo, -1) : needTo;
+      if (!past || !(new Date(TZ.keyMs(last)).getUTCDay() % 6) || FX.covers({ from: to, to, fetchedAt: at }, id, needTo, needTo, tz).tail !== 'provisional') return;
+      amber(`The ${S.short} rate for ${needTo}, the last day of this period, was not out yet when this report was made: that day is converted at the rate of ${to}. A report made a day later has the final one.`);
+    };
+
     // 1. the currency's own official source
     if (want !== 'ecb') {
       const S = FX.SOURCES[want];
       const f = await loadFile(want);
       const why = f.why || (!f.period.head ? `the file starts on ${f.meta.from}, after this period's first activity` : f.period.tail === 'stale' ? `the file ends on ${f.meta.to} (read ${f.meta.fetchedAt}), short of this period` : null);
-      if (!why) return FX.rates({ ccy, id: want, via: 'file', table: f.table, fetchedAt: f.meta.fetchedAt, notes, tz, latest: { current: f.now.tail !== 'stale' } });
+      if (!why) { early(want, f.meta.to, f.meta.fetchedAt); return FX.rates({ ccy, id: want, via: 'file', table: f.table, fetchedAt: f.meta.fetchedAt, notes, tz, latest: { current: f.now.tail !== 'stale' } }); }
       amber(`${S.short} rates: ${why}; ${ccy} is converted at the ECB's euro reference rates instead.`);
     }
 
     // 2. the ECB file, its newest days from frankfurter when it is older than the period or today needs
     const e = await loadFile('ecb');
     if (!e.why && e.period.head) {
-      let table = e.table, via = 'file', current = e.now.tail !== 'stale';
+      let table = e.table, via = 'file', current = e.now.tail !== 'stale', readAt = e.meta.fetchedAt;
       if (e.now.tail !== 'ok') {
         const next = TZ.addDays(e.meta.to, 1), from = next < todayU ? next : todayU;
         try {
           const add = FX.fromEcb(FX.fromFrankfurter(await FX.frankfurter(io, `${from}..?symbols=${syms(ccy)}`, true)), ccy);
           if (add.d.some((k) => k > e.meta.to)) { table = FX.merge(table, add); via = 'file+frankfurter'; }
-          current = true;
+          current = true; readAt = new Date(io.now).toISOString();
         } catch (err) {
           if (T.isAbort(err)) throw err;
           if (e.period.tail === 'stale') amber(`The ECB rates published after ${e.meta.to} could not be read (${err.message}); later dates use the rate of ${e.meta.to}.`);
         }
       }
+      early('ecb', table.d[table.d.length - 1], readAt);
       return FX.rates({ ccy, id: 'ecb', via, table, fetchedAt: e.meta.fetchedAt, notes, tz, latest: { current } });
     }
     if (want === 'ecb' && e.why && !indexErr) amber(`ECB rate file: ${e.why}; the rates come from frankfurter.dev instead.`);
@@ -390,6 +400,7 @@
     // latest rate when the period has ended
     const hi = needTo < todayU ? needTo : todayU, lo0 = TZ.addDays(fromKey, -LOOKBACK), lo = lo0 < hi ? lo0 : hi;
     const table = FX.fromEcb(FX.fromFrankfurter(await FX.frankfurter(io, `${lo}..${hi}?symbols=${syms(ccy)}`, hi >= todayU)), ccy);
+    if (table.d.length) early('ecb', table.d[table.d.length - 1], new Date(io.now).toISOString());
     let latest = null;
     if (past) {
       try {

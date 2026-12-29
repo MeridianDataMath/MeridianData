@@ -239,7 +239,7 @@
           oninput: (e) => {
             const v = e.target.value.trim();
             if (num && !okNum(v, a)) { e.target.classList.add('bad'); e.target.title = rangeText(a); return; }
-            e.target.classList.remove('bad'); obj[key] = num ? U.num(v) : v; save(); renderJson();
+            e.target.classList.remove('bad'); obj[key] = num && v !== '' ? U.num(v) : v; save(); renderJson();   // (emptied it stays empty: kept as 0, a reload lifted it to the field's least)
           },
           onchange: (e) => { if (e.target.classList.contains('bad')) { e.target.value = obj[key] == null ? '' : obj[key]; e.target.classList.remove('bad'); } } }, rest));
       };

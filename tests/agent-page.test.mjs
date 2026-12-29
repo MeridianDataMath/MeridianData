@@ -39,7 +39,8 @@ test('every limit the agent knows is in the config.json the page writes, in the 
 test('the limit on openings: what is typed is written, never one the agent refuses, and what an older visit kept gets the default', async () => {
   const p = await open(); assert.equal(p.field.value, 20); assert.match(p.root.textContent, /It copies at most 20 openings of a leader within 24 hours/); assert.match(p.root.textContent, /The limit on openings counts for each leader by itself/);
   for (const [typed, want] of [['5', 5], ['0', 5], ['-3', 5], ['7.9', 7], ['', 20], ['1', 1]]) { p.type(typed); assert.equal(p.written().risk.maxOpensPerDay, want, 'typed ' + JSON.stringify(typed)); assert.deepEqual(plain(AGENT.checkConfig(p.written())), []); }
-  p.leave();
+  // emptied it is 20, and still is after a reload (it was kept as 0, which a reload lifted to 1)
+  p.type(''); const kept = JSON.parse(tab.store.get('md.agent.v1')); p.leave(); const back = await open({ 'md.agent.v1': kept }); assert.equal(back.field.value, ''); assert.equal(back.written().risk.maxOpensPerDay, 20); back.leave();
   const old = await open({ 'md.agent.v1': { port: 8790, token: 'x'.repeat(32), cfg: { risk: { maxOrderUsd: 300 } } } }); assert.deepEqual([old.written().risk.maxOrderUsd, old.written().risk.maxOpensPerDay], [300, 20]); old.leave();
 });
 

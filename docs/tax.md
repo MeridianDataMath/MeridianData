@@ -33,7 +33,8 @@ file's methodology.
   period start and end*; net result by month, the quarterly and monthly tables; *By market*; *Disposals*; *Closed
   positions*; *All transactions*; *Files (CSV, ZIP)*; *Meridian Predict*; *USDe lots*; *What counts on Meridian*
   (notes, the disclaimer, the methodology on request); and a print-only *Report identity and methodology* block. The
-  files card keeps its place on the screen while the tables above it fill in. A wallet with no perps subaccount gets
+  files stay where the head's button has put them while what is above them fills in, until the reader scrolls, taps
+  or types (js/pages/tax.js; Safari holds nothing in place by itself). A wallet with no perps subaccount gets
   the controls, a note saying so with the period and rate lines, the Predict card, the USDe lots, the holdings, a
   files card (ZIP, summary, classes, import notes), the disclaimer and the methodology.
 * *The year it opens on* (`PER.resolve`) – with no `year=` and no range in the link: the last finished fiscal year
@@ -101,7 +102,9 @@ file's methodology.
     `{at, raw}`, and one that reaches today without today's rate is read again after 15 minutes with `cache:
     'no-cache'`. Locally (no `data/fx/`) the page uses frankfurter.dev, and the USDe price DefiLlama directly
     (kept for an hour). A date whose rate is not out yet (the ECB around 16:00 CET, NBP around noon in Warsaw, the
-    Bank of Canada by 16:30 in Ottawa) takes the rate before until the next deploy.
+    Bank of Canada by 16:30 in Ottawa) takes the rate before until the next deploy; where that is the last day of a
+    period that has ended (a year is over in Auckland and Sydney hours before Frankfurt publishes), a notice and the
+    files' rate notes say so.
   * **On the page and in the files**: the line under the tiles names the source, its rule and the zone, with the
     latest rate (the *last rate in period* for a period that has ended), and says that a change in USDe's own
     value in the report currency between receiving and spending it is not in these figures (the USDe lots compute
