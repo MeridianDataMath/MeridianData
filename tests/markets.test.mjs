@@ -1,0 +1,117 @@
+// A market's page (js/pages/market.js) and the two maps it shares with the Dashboard (js/markets.js), on the invented
+// exchange (tests/_world.mjs): the maps stand from data/levels.json before the exchange has answered for one account, then
+// only the accounts that hold something are read again; without the file those are read first; and a market has its page
+// under every name of it, also one the site has never heard of. What the pages say, word for word, is in tests/golden/.
+process.env.TZ = 'UTC';
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { page } from './_dom.mjs';
+import { load, root as repo } from './_load.mjs';
+import { levelsOf } from '../scripts/build-snapshot.mjs';
+import { marketPage } from '../scripts/build-pages.mjs';
+import { NOW, answer, accounts } from './_world.mjs';
+
+const tab = page(); mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: NOW }); console.warn = () => {};
+Object.assign(location, { hostname: 'localhost', href: 'http://localhost/' });
+Object.assign(globalThis, { scrollTo() {}, requestAnimationFrame: (f) => setTimeout(f, 16), WebSocket: class { constructor() { this.readyState = 0; } send() {} close() {} } });
+globalThis.history = { state: null, replaceState(s, _, u) { this.state = s; if (u) location.hash = u; }, pushState() {} };
+const MD = load([...fs.readFileSync(path.join(repo, 'index.html'), 'utf8').matchAll(/<script(?: defer)? src="(js\/[^"?]+)"/g)].map((m) => m[1])), { api: A, router: R, util: U } = MD;
+
+// the exchange: asked: every address read, held: those that get no answer for now (hold), said(json): changes what it says
+const files = {}; let asked = [], held = null, free = () => {}, said = (t) => t, url0 = (u) => u;
+globalThis.fetch = async (url, o) => {
+  const f = /^(data\/[^?]+)/.exec(String(url)); asked.push(f ? f[1] : String(url).replace(/^https:\/\/\w+\.meridian\.xyz/, '')); if (!f && held && held.re.test(String(url))) await held.until;
+  if (o && o.signal && o.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  const b = f ? files[f[1]] : answer(url0(String(url)), o), t = said(JSON.stringify(b === undefined ? null : b)); return { ok: b !== undefined, status: b === undefined ? 404 : 200, statusText: '', headers: { get: (k) => (/content-type/i.test(k) ? 'application/json' : null) }, text: async () => t, json: async () => JSON.parse(t) };
+};
+const hold = (re) => { held = { re, until: new Promise((ok) => { free = ok; }) }; }, let1 = () => { held = null; free(); };
+const turn = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); }, pass = async (s) => { for (let i = 0; i < s * 4; i++) { mock.timers.tick(250); await turn(2); } await turn(); };
+const ref = await A.ref(), rows = accounts.map((sa, i) => ({ sid: sa.id, account: sa.account, openCount: [3, 1, 1, 0, 0][i], inactive: i === 4 || undefined, stats: { all: {} } }));
+const file = Object.assign((await levelsOf(rows, ref)).file, { builtAt: NOW - 10 * 60000 }), HELD = rows.filter((r) => r.openCount).map((r) => r.sid), NONE = rows[3].sid;
+/** The reads of accounts (their orders, positions and balances) since the last look: how many, of whom */
+const reads = () => { const l = asked.filter((u) => /^\/v1\/(order|position|subaccount\/balance)\?/.test(u)); return { n: l.length, of: new Set(l.map((u) => /subaccountId=([\w-]+)/.exec(u)[1])) }; };
+
+const root = tab.document.createElement('div'); tab.document.body.appendChild(root); R.root = root; const threw = [], e0 = console.error; console.error = (e) => { if (!(e instanceof A.ApiError)) threw.push(String((e && e.stack) || e).split('\n').slice(0, 2).join(' ')); };
+const go = async (hash, s = 2) => { location.hash = hash; asked = []; R.dispatch(); await turn(); if (s) await pass(s); };
+const text = (el = root) => el.textContent.replace(/\s+/g, ' '), card = (title) => root.querySelectorAll('.card').find((c) => { const h2 = c.querySelector('h2'); return h2 && h2.textContent.trim() === title && !c.querySelector('.card'); }), map = (title) => card(title).querySelector('.smap-body'), press = async (b) => { b.click(); await turn(); };
+/** The levels a map lists, and how many dots are on it */
+const levels = (title) => [map(title).querySelectorAll('.lvl').map(text), map(title).querySelectorAll('button.ldot').length];
+/** Each test starts as a visitor does who has just opened the site: the maps know nothing yet */
+const fresh = (name, f) => test(name, async () => {
+  mock.timers.setTime(NOW); load(['js/markets.js', 'js/pages/dashboard.js', 'js/pages/market.js']); A.clearCache(''); tab.store.clear(); Object.assign(R.pages.leaderboard, { _remote: null, _remoteAt: 0, _mem: null }); files['data/leaderboard.json'] = { builtAt: NOW - 10 * 60000, rows, accounts: rows.length }; files['data/levels.json'] = file; held = null; threw.length = 0; location.hash = '#/'; R.current = null;
+  try { await f(); assert.deepEqual(threw, []); } finally { if (R.ctx) { R.ctx.abort.abort(); for (const c of R.ctx.cleanup.splice(0)) c(); R.ctx.done = true; } held = null; free(); said = (t) => t; url0 = (u) => u; U.clear(root); await turn(); }
+});
+
+fresh('the Dashboard\'s maps are closed at first and read nothing; opened, they stand before the exchange has answered for one account, and then read who holds something and nobody else', async () => {
+  await go('#/dashboard'); assert.ok(!asked.some((u) => /levels\.json/.test(u))); assert.equal(reads().n, 0); assert.ok(!card('Stop map').classList.contains('open') && !card('Liquidation map').classList.contains('open'));
+  hold(/\/v1\/(order|position|subaccount\/balance)\?/); asked = []; await press(card('Stop map').querySelector('.toggle-head'));
+  assert.match(text(map('Stop map')), /accounts with an open position at 12:20 \(10m ago\)/, 'whose levels, and of when'); const first = levels('Stop map'), liq = levels('Liquidation map'); assert.ok(first[0].length === 2 && first[1] === 2 && liq[1] === 1, JSON.stringify([first, liq]));
+  let1(); await pass(2); const r = reads(); assert.deepEqual([...r.of].filter((x) => !HELD.includes(x)), [MD.analytics.LIQUIDATOR_SID]); assert.ok(r.n <= 4 * HELD.length + 1, r.n + ' reads'); assert.match(text(map('Stop map')), /accounts with an open position at 12:20, read again at 12:30:0/);
+  assert.deepEqual(levels('Stop map'), first, 'the file says what the exchange says'); assert.deepEqual(levels('Liquidation map'), liq);
+  asked = []; await press(card('Liquidation map').querySelector('.toggle-head')); await pass(2); assert.equal(reads().n, 0, 'the other map stands on the same levels'); await press(card('Liquidation map').querySelector('.toggle-head'));
+  asked = []; await pass(125); assert.ok(reads().n > 0 && reads().n <= 4 * HELD.length + 1, 'again every two minutes, the same ones'); assert.ok(!reads().of.has(NONE)); await press(card('Stop map').querySelector('.toggle-head')); asked = []; await pass(130); assert.equal(reads().n, 0, 'closed again: nothing');
+});
+
+fresh('without the file the accounts that held a position in the leaderboard are read first and drawn before the others', async () => {
+  delete files['data/levels.json']; await go('#/dashboard'); hold(new RegExp(NONE)); await press(card('Stop map').querySelector('.toggle-head')); await pass(1);
+  assert.deepEqual([...reads().of].sort(), [...HELD, NONE, MD.analytics.LIQUIDATOR_SID].sort()); assert.match(text(map('Stop map')), /Reading the others…/); assert.ok(levels('Stop map')[1] >= 2, 'drawn while the others are read'); assert.ok(!reads().of.has(rows[4].sid), 'one that never held anything is not asked');
+  let1(); await pass(1); assert.match(text(map('Stop map')), /4 of 5 accounts checked \(1 skipped: empty and never traded in the last snapshot\)/); asked = []; await pass(125); assert.deepEqual([...reads().of].sort(), [...HELD, MD.analytics.LIQUIDATOR_SID].sort(), 'from then on those that hold something');
+});
+
+fresh('levels of over two hours ago are shown with their age, marked, and then every account is read', async () => {
+  files['data/levels.json'] = { ...file, builtAt: NOW - 3 * 3600000 }; await go('#/dashboard'); hold(/\/v1\/(order|position)\?/); await press(card('Liquidation map').querySelector('.toggle-head')); const m = map('Liquidation map');
+  assert.match(text(m), /accounts with an open position at 09:30 \(3h ago\)/); assert.equal(m.querySelector('.stale-note').hidden, false); assert.ok(levels('Liquidation map')[1] >= 1); let1(); await pass(2); assert.ok(reads().of.has(NONE)); assert.match(text(m), /4 of 5 accounts checked/);
+});
+
+fresh('a market\'s page: its own map from the file, no account read until asked; and from the Dashboard with its maps open it opens as well', async () => {
+  await go('#/dashboard'); await press(card('Stop map').querySelector('.toggle-head')); await pass(2); await go('#/market/eth-usd'); assert.match(text(), /Ethereum ETH-USD/); assert.ok(card('Stop map') && card('Largest longs')); assert.equal(reads().n, 0, 'the levels are here already');
+  assert.match(text(card('Largest longs')), /1 account · \$3,100.*0xb2b2…b2b2\$3,1003,080\.0\+\$20/); assert.equal(map('Stop map').querySelectorAll('.lmap-row').filter((x) => !x.classList.contains('axis')).length, 1, 'one market, one line'); assert.equal(map('Stop map').querySelector('.lmap-name'), null);
+  for (const t of ['Largest longs', 'Largest shorts', 'Liquidations']) assert.ok(card(t).querySelector('.tbl-wrap').classList.contains('half'), t + ' beside another card: a table on a laptop, where it fits');
+  const conn = () => text(root.querySelector('.conn')); A.ws.setStatus('closed'); assert.equal(conn(), 'connecting', 'no "closed" beside the market\'s own hours'); await pass(12); A.ws.setStatus('closed'); assert.match(conn(), /^prices at 12:30:0/);
+  asked = []; await press(map('Stop map').querySelectorAll('button').find((b) => /Read again/.test(b.textContent))); await pass(1); const r = reads(); assert.deepEqual([...r.of].sort(), [HELD[0], HELD[1], MD.analytics.LIQUIDATOR_SID].sort(), 'those with a position or a stop in this market'); assert.match(text(map('Stop map')), /read again at 12:30/);
+});
+
+fresh('a market\'s page asks for a fraction of what the Dashboard asks', async () => {
+  const count = async (hash) => { A.clearCache(''); await go(hash, 125); return asked.length; }, one = await count('#/market/eth-usd'), all = await count('#/dashboard'); assert.ok(one < all * 0.6, `${one} requests in two minutes, the Dashboard ${all}`);
+  await go('#/', 0); A.clearCache(''); await go('#/market/eth-usd', 0); assert.equal(asked.filter((u) => /\/v1\/order\/trade/.test(u)).length, 1, 'the trades of this market alone');
+});
+
+fresh('without the file a market\'s page stands all the same, says what is missing and reads the accounts with a position when asked', async () => {
+  delete files['data/levels.json']; await go('#/market/eth-usd'); assert.match(text(), /Ethereum ETH-USD.*3,100/); assert.equal(reads().n, 0); assert.match(text(card('Largest longs')), /could not be loaded/);
+  assert.match(text(map('Stop map')), /The levels the site reads every half hour could not be loaded/); await press(map('Stop map').querySelectorAll('button').find((b) => /Read them from the exchange/.test(b.textContent))); await pass(2);
+  assert.deepEqual([...reads().of].sort(), [...HELD, MD.analytics.LIQUIDATOR_SID].sort()); assert.match(text(card('Largest longs')), /1 account · \$3,100/); assert.ok(levels('Stop map')[1] >= 1);
+});
+
+fresh('one market, one address: any name of it leads there; closed for trading or unknown: said, with those that are open', async () => {
+  for (const [at, to] of [['ETH', 'eth-usd'], ['gold', 'xau-usd'], ['ETHUSD', 'eth-usd'], ['s%26p500', 'spy-usd']]) { await go('#/market/' + at); assert.equal(location.hash, '#/market/' + to, at); assert.doesNotMatch(text(), /has no market/); }
+  await go('#/market/eth-usd'); const made = marketPage({ ticker: 'ETH-USD', name: 'Ethereum' }); assert.equal(document.title, made.title + ' · MeridianDataHub (unofficial)', 'the title of its file (scripts/build-pages.mjs)'); assert.equal(U.marketPath('ETH-USD'), made.path); const links = () => root.querySelectorAll('a.mkt-link').map((a) => a.getAttribute('href'));
+  await go('#/market/nonsense'); assert.match(text(), /Meridian has no market “nonsense”\..*open for trading now/); assert.equal(links().length, ref.active.length); assert.ok(links().includes('#/market/eth-usd'));
+  said = (t) => t.replace(/("displayTicker":"EUR-USD"[^{}]*?"status":")ACTIVE/, '$1HALTED'); A.clearCache(''); await go('#/market/eur-usd'); assert.match(text(), /EUR-USD is not open for trading on Meridian now\./); assert.equal(links().length, ref.active.length - 1);
+  said = (t) => t; await go('#/market'); assert.equal(document.title, 'Markets · MeridianDataHub (unofficial)'); assert.ok(links().length >= 4);
+});
+
+fresh('the minute\'s read of the market does not come: its open interest says of when it is, until it does', async () => {
+  const tile = () => text(root.querySelectorAll('.stat').find((s) => /^Open interest/.test(s.textContent))); await go('#/market/eth-usd'); assert.match(tile(), /one side \$8\.06M · 40\.3% of the cap$/);
+  hold(/\/v1\/product\?/); await pass(125); assert.match(tile(), /\$16\.12Mas of 12:30$/); let1(); await pass(62); assert.match(tile(), /of the cap$/);
+});
+
+fresh('what a long paid in funding lately, or received: the last 24 hours and 7 days, in one line', async () => {
+  const rates = (...l) => { said = (t) => (/"chargePerUnitUsd"/.test(t) ? JSON.stringify({ data: l.map(([ago, r]) => ({ chargedAt: NOW - ago * 3600000, fundingRate1h: r, chargePerUnitUsd: '0' })), nextCursor: null }) : t); A.clearCache(''); }, line = () => text(card('Funding, last 7 days').querySelector('.card-head'));
+  rates([1, '-0.0001'], [23, '-0.0001'], [30, '0.0005']); await go('#/market/eth-usd'); assert.match(line(), /a long received 0\.0200% of its value in 24 hours, paid 0\.0300% in 7 days$/);
+  await go('#/'); rates([1, '0.0001'], [30, '0.0005']); await go('#/market/eth-usd'); assert.match(line(), /a long paid 0\.0100% of its value in 24 hours, 0\.0600% in 7 days$/); await go('#/'); rates(); await go('#/market/eth-usd'); assert.match(line(), /7 days$/); assert.match(text(card('Funding, last 7 days')), /No funding was charged in the last 7 days$/); assert.equal(card('Funding, last 7 days').querySelector('canvas'), null, 'no empty chart');
+});
+
+fresh('the last 7 days of a market that cannot be read are said with a way to try again; once there, a refresh that fails leaves the chart', async () => {
+  const f = globalThis.fetch, c = card, seven = () => c('Price, last 7 days'); let down = true; globalThis.fetch = async (url, o) => (down && /tradingview/.test(String(url)) ? { ok: false, status: 404, statusText: '', headers: { get: () => null }, text: async () => '' } : f(url, o));
+  try {
+    await go('#/market/eth-usd'); assert.equal(seven().querySelector('canvas'), null); assert.ok(seven().querySelector('.error')); assert.ok(c('Funding, last 7 days').querySelector('canvas'), 'the other one stands'); down = false; await press(seven().querySelectorAll('button').find((b) => b.textContent === 'Retry')); await pass(1); assert.ok(seven().querySelector('canvas')); assert.match(text(seven()), /oracle price, hourly/);
+    down = true; A.clearCache(''); await pass(605); assert.ok(seven().querySelector('canvas')); assert.match(text(seven()), /could not be read again/);
+  } finally { globalThis.fetch = f; }
+});
+
+fresh('a market listed after the last deploy, which no file of the site names, has its page all the same', async () => {
+  said = (t) => t.replace(/ETH/g, 'DOGE'); url0 = (u) => u.replace(/DOGE/g, 'ETH'); files['data/levels.json'] = { ...file, markets: [], rows: file.rows.map((r) => r) }; await go('#/market/doge');
+  assert.equal(location.hash, '#/market/doge-usd'); assert.match(document.title, /^DOGE-USD: price, funding, open interest · /); assert.match(text(root.querySelector('.mkt-head')), /DOGE-USD.*3,100\.0.*24h.*bid 3,099\.9 \/ ask 3,100\.1/); assert.match(text(), /Largest longs.*1 account/);
+});

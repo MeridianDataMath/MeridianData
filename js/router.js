@@ -70,7 +70,7 @@
   })().catch(async (e) => { delete groups[name]; if (CHECKED(name) && await outdated(true)) return reload(); throw e; }));
   /** route name → the script group its page is in, loaded before it mounts. The group has the route's name: index.html asks
    *  for the one of the page in the address by it, together with the page's other files. */
-  R.LAZY = { account: 'account', dashboard: 'dashboard', copytrade: 'copytrade', predict: 'predict', tax: 'tax' };
+  R.LAZY = { account: 'account', dashboard: 'dashboard', market: 'market', copytrade: 'copytrade', predict: 'predict', tax: 'tax' };
   /** The other groups' files, once the first page stands: into the browser's cache one after the other, while it has nothing
    *  better to do, so that going on to a page waits for nothing. They run when they are needed. Not where data is saved or
    *  the line is slow, and not on the site run locally, whose files are asked for again each time. A file that does not
@@ -183,8 +183,9 @@
   };
   /** fn(route) → the address of the card that shows what this page shows at that route, or null (ctx: the page's own) */
   R.shareAs = (ctx, fn) => { if (ctx === R.ctx) { share = fn; headOf(R.parse()); } };
-  // the address the host has no page for (404.html says so in its head), also one like /leaderboard/x; the two pages that
-  // take an id in their address say themselves what is wrong with it (a slip's link cut short in a chat: with a form for it)
+  // the address the host has no page for (404.html says so in its head), also one like /leaderboard/x; the three
+  // pages that take a name or an id in their address say themselves what is wrong with it (a slip's link cut short in a chat:
+  // with a form for it; a market that is not listed: with those that are)
   let nowhere = null;
 
   // the same page drawn again, by a setting (a report's year, another subaccount) or a Retry: the keyboard stays on the
@@ -199,7 +200,7 @@
     window.addEventListener('hashchange', () => { settle(); R.dispatch(); });
     if (U.paged) {
       settle(); const at = R.parse().path;
-      if (document.querySelector('meta[name="md-page"][content="none"]') && !/^\/(account|predict\/p)\//.test(at)) nowhere = at;
+      if (document.querySelector('meta[name="md-page"][content="none"]') && !/^\/(account|market|predict\/p)\//.test(at)) nowhere = at;
       window.addEventListener('popstate', () => { settle(); R.dispatch(); }); document.addEventListener('click', onClick, true);
     }
     R.dispatch().catch(() => {}).then(() => pause(2000)).then(R.loadAhead);

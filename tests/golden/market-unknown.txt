@@ -1,0 +1,10 @@
+Meridian has no market “doge-usd”.
+These are open for trading now:
+Markets
+open for trading on Meridian now · more figures on the Dashboard <#/dashboard>
+Market | Price | 24h | Funding 1h | Open interest | 24h volume
+BTC-USD <#/market/btc-usd> Bitcoin | 95,000 | -0.39% | 0.0015% {last hourly charge 0.0013%} | $29.47M | $3.80M
+ETH-USD <#/market/eth-usd> Ethereum | 3,100.0 | -1.98% | -0.0020% {last hourly charge -0.0021%} | $16.12M | $2.79M
+SPY-USD <#/market/spy-usd> S&P 500 ETF | 690.00 | -0.32% | 0.0013% {last hourly charge 0.0011%} | $262.2K | $345.0K
+XAU-USD <#/market/xau-usd> Gold | 4,100.0 | -0.59% | Paused {Funding is paused while this mPerp market is closed (until Dec 24, 14:30): no funding is charged in the window, a position fee is charged instead · last charge 0.0030%} | $180.4K | $246.0K
+EUR-USD <#/market/eur-usd> | 1.1700 | -0.05% | -0.0004% {last hourly charge -0.0004%} | $70.2K | $93.6K

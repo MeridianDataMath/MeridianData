@@ -553,6 +553,8 @@
   U.sortBy = (arr, f, desc) => arr.slice().sort((a, b) => { const x = f(a), y = f(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return desc ? (y > x ? 1 : y < x ? -1 : 0) : (x > y ? 1 : x < y ? -1 : 0); });
   U.clamp = (n, a, b) => Math.min(b, Math.max(a, n));
   U.accountUrl = (address, sid, tab) => `#/account?address=${encodeURIComponent(address || '')}${sid ? '&sub=' + encodeURIComponent(sid) : ''}${tab ? '&tab=' + tab : ''}`;
+  /** A market's page, by its ticker as the exchange shows it (ETH-USD: /market/eth-usd) */
+  U.marketPath = (ticker) => '/market/' + encodeURIComponent(String(ticker || '').toLowerCase());
   U.addrLink = (address, sid, n) => U.h('a.addr', { href: U.accountUrl(address, sid), title: address }, U.shortAddr(address, n));
   U.explorerTx = (hash) => `https://robinhoodchain.blockscout.com/tx/${hash}`;
   U.explorerAddr = (a) => `https://robinhoodchain.blockscout.com/address/${a}`;

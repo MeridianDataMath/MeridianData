@@ -45,7 +45,7 @@ again over the result (`MD_SCRIPTS=dist`). A source map beside each script (`js/
 but a browser's developer tools) shows the file there as it is in the repository, and errors with its lines.
 
 **Loaded when needed.** `index.html` loads what every page uses, with Home, Favorites, the Leaderboard and Data status. The
-pages for an account, the dashboard, copy trading, Predict and the Tax center come as groups of their own (`<template
+pages for an account, the dashboard, a market, copy trading, Predict and the Tax center come as groups of their own (`<template
 id="lazy-…">`, `MD.need` in `js/router.js`), as do Chart.js and the Favorites page's copy (`js/backup.js`): the group of the page in the address right along with the
 other scripts (the third inline script in `index.html`), the rest two seconds after the first page stands, one file after
 the other, so the next page opens at once. A browser set to save data, or on a 2g line, loads a group only when it is needed.
@@ -62,8 +62,10 @@ slow or down without holding up a deploy. A runner without Chrome only gets a wa
 search engines and link previews can read. `scripts/build-pages.mjs` makes a file of `index.html` for each page, after the
 cards: `dist/leaderboard.html` is what Cloudflare serves at `/leaderboard`, with that page's title, description and address
 and a sentence for readers without JavaScript. Its list (`PAGES`) is where a new page is entered; the page check goes by it
-too. The same step writes `404.html` (what is no page is answered with status 404 and *There is no page at this address*;
-for a mistyped id the account's or the slip's page says what is wrong with it) and `sitemap.xml`, which `robots.txt` names.
+too. Each market of the day gets one as well (`/market/eth-usd`, from the list in `data/levels.json`); a market listed since
+then has the page for all of them until the next deploy, from the Worker (`worker/site.js`). The same step writes
+`404.html` (what is no page is answered with status 404 and *There is no page at this address*; for a mistyped id or name
+the account's, the slip's or the market's page says what is wrong with it) and `sitemap.xml`, which `robots.txt` names.
 * **One form in the code.** Links are written `#/path?query` everywhere. The published pages have a `<base href="/">`,
   and that is all the scripts go by: with it `U.href`, `U.here` and `U.link` (`js/util.js`) and the router
   (`MD.router.go`) use real addresses, and a plain click on a link changes the page without loading the site again.
@@ -104,7 +106,7 @@ reloads when they differ.
 * **Cloudflare** (recommended; works from a **private** repo, free): a Worker with static assets
   named `meridiandatahub` (`wrangler.jsonc`). Its few lines of code (`worker/site.js`) run only for a
   request without a file: a missing script or data file is a 404 that nobody keeps, the address of one
-  account, wallet or slip (`/predict/p/0x…`, a share link without a preview page) gets the file of its
+  account, wallet, slip or market without a file (`/predict/p/0x…`, a share link without a preview page) gets the file of its
   page, any other the 404 page. (The free plan has 100,000 such requests a day. Past them these few
   fail until the next day; pages, scripts and data have no limit.) Create it once in the dashboard (Workers & Pages →
   Create → *Upload assets*, upload the site folder without `.git` and `data/bettors`), create an

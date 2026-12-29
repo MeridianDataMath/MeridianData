@@ -7,6 +7,9 @@
  * real (U.paged in js/util.js), and lets js/app.js be found from /predict/bettors as well. A copy opened from a folder or
  * run locally has none of this and keeps its '#/' addresses.
  *
+ * Each market of the day has a file too, /market/eth-usd (data/levels.json names them). One listed after the deploy is
+ * answered with /market's (worker/site.js), and its page gives it a title.
+ *
  * Written besides: 404.html, the site's "There is no page at this address", which the host sends with status 404, and
  * sitemap.xml, named in robots.txt. A tag this looks for in index.html and does not find stops the deploy: the page would
  * go out under the home page's name.
@@ -26,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 export const PAGES = [
   { path: '/', about: 'Every account, market and prediction on the Meridian exchange.' },
   { path: '/dashboard', title: 'Dashboard', about: 'Every market of the Meridian exchange, live: price, bid and ask, funding, open interest, volume and the latest trades, with maps of the stop orders and liquidation prices.' },
+  { path: '/market', title: 'Markets', about: 'A market of the Meridian exchange, live: price, funding, open interest, volume, the largest positions, stop orders, liquidation prices and the latest trades.', of: true },
   { path: '/leaderboard', title: 'Leaderboard', about: 'Every perps account on the Meridian exchange, ranked by PnL, ROI or volume over 24 hours, 7 days, 30 days or all time.' },
   { path: '/favorites', title: 'Favorites', about: 'The Meridian accounts you have starred, with their equity now. The list is kept in your browser only.' },
   { path: '/account', title: 'Account', about: 'A Meridian account by its wallet address: equity, open positions, orders, fills, funding, fees and PnL over time.', of: true },
@@ -41,6 +45,10 @@ export const PAGES = [
   { path: '/predict/p', title: 'Predict · Slip', about: 'A prediction on Meridian Predict: its legs with their chance now, the stake, the payout and the result.', of: true },
   { path: '/status', title: 'Data status', about: 'How old the site\'s data is, whether the Meridian exchange answers, and how the exchange is set up.' },
 ];
+/** A market's page, from its ticker and its name if it has one (data/levels.json); null for a ticker that makes no file name.
+ *  The title is the one js/pages/market.js gives the tab */
+export const marketPage = ({ ticker, name }) => (typeof ticker === 'string' && /^[a-z0-9][a-z0-9._-]{0,29}$/i.test(ticker) ? { path: '/market/' + ticker.toLowerCase(), title: `${ticker}${name ? ` (${name})` : ''}: price, funding, open interest`,
+  about: `${name ? `${name} (${ticker})` : ticker} on the Meridian exchange, live: price, funding, open interest and volume, the largest long and short positions, the stop orders and liquidation prices around the price, and the latest trades.` } : null);
 /** The file in dist/ a page's address is served from */
 export const fileOf = (p) => (p === '/' ? 'index' : p.slice(1)) + '.html';
 
@@ -69,18 +77,20 @@ export function pageFile(html, page) {
   const url = esc(siteOf(html) + page.path);
   return put(put(html, OG_URL, `<meta property="og:url" content="${url}">`), CANONICAL, `<link rel="canonical" href="${url}">`);
 }
-export const sitemap = (site) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${PAGES.filter((p) => !p.of).map((p) => `  <url><loc>${site}${p.path}</loc></url>\n`).join('')}</urlset>\n`;
+export const sitemap = (site, pages = PAGES) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.filter((p) => !p.of).map((p) => `  <url><loc>${site}${p.path}</loc></url>\n`).join('')}</urlset>\n`;
 
 export function main(argv, { log = console.log } = {}) {
   const dist = path.resolve(argv.includes('--dist') ? argv[argv.indexOf('--dist') + 1] : 'dist'), at = (f) => path.join(dist, f);
   const html = fs.readFileSync(at('index.html'), 'utf8').replace(/\r\n/g, '\n'), site = siteOf(html);
-  const files = new Map(PAGES.map((p) => [fileOf(p.path), pageFile(html, p)])); files.set('404.html', pageFile(html, null)); files.set('sitemap.xml', sitemap(site));
+  let levels = null; try { levels = JSON.parse(fs.readFileSync(at('data/levels.json'), 'utf8')); } catch (_) {}   // (none: the markets are answered with /market's file)
+  const markets = (levels && Array.isArray(levels.markets) ? levels.markets : []).map((m) => marketPage(m || {})).filter(Boolean), pages = PAGES.concat(markets);
+  const files = new Map(pages.map((p) => [fileOf(p.path), pageFile(html, p)])); files.set('404.html', pageFile(html, null)); files.set('sitemap.xml', sitemap(site, pages));
   const robots = fs.existsSync(at('robots.txt')) ? fs.readFileSync(at('robots.txt'), 'utf8') : 'User-agent: *\nAllow: /\n';
   if (!/^Sitemap:/im.test(robots)) files.set('robots.txt', `${robots.trimEnd()}\nSitemap: ${site}/sitemap.xml\n`);
   const lb = at('data/leaderboard.json');   // (without the light one the pages load the whole one: no reason to stop the deploy)
   if (fs.existsSync(lb)) try { files.set('data/leaderboard-lite.json', liteOf(fs.readFileSync(lb, 'utf8'))); } catch (e) { log(`::warning::no data/leaderboard-lite.json, the Leaderboard loads the whole file: ${e.message}`); }
   for (const [f, body] of files) { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), body); }
-  log(`${PAGES.length} pages with an address of their own, ${PAGES.filter((p) => !p.of).length} of them in sitemap.xml, and 404.html`);
+  log(`${pages.length} pages with an address of their own (${markets.length} of them a market's), ${pages.filter((p) => !p.of).length} in sitemap.xml, and 404.html`);
   return 0;
 }
 

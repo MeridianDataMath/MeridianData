@@ -349,8 +349,8 @@ test('the workflow: what one step hands to another, and the way back', () => {
     const got = fs.readdirSync(path.join(dir, 'dist'), { recursive: true }).map((f) => String(f).replace(/\\/g, '/')); assert.equal(got.includes('robots.txt'), 'robots.txt' in extra, what); for (const f of ['js/pages/copyagent.js', 'js/dev', 'data/cache']) assert.ok(!got.includes(f) || status, `${what}: ${f}`); if (!status) assert.ok(got.includes('data/home.json') && got.includes('_redirects'));
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  // the link preview cards leave room under the file limit for what the steps after them add: the pages, and scripts of earlier releases
-  const cap = Number(/\nconst FILES_MAX = (\d+);/.exec(fs.readFileSync(path.join(root, 'scripts/build-cards.mjs'), 'utf8'))[1]), stop = Number(/"\$n" -gt (\d+) \]/.exec(step('Within Cloudflare\'s file limit'))[1]); assert.ok(cap + PAGES.length + 2 + KEEP_MAX <= stop, `${cap} and what comes after it, ${stop}`);
+  // the link preview cards leave room under the file limit for what the steps after them add: the pages, those of up to 50 markets, and scripts of earlier releases
+  const cap = Number(/\nconst FILES_MAX = (\d+);/.exec(fs.readFileSync(path.join(root, 'scripts/build-cards.mjs'), 'utf8'))[1]), stop = Number(/"\$n" -gt (\d+) \]/.exec(step('Within Cloudflare\'s file limit'))[1]); assert.ok(cap + PAGES.length + 50 + 2 + KEEP_MAX <= stop, `${cap} and what comes after it, ${stop}`);
   // the accepted snapshot: one folder in all three places, restored before the gate and kept after the deploy, never published
   const kept = /--accepted (\S+)/.exec(gateStep)[1]; assert.match(kept, /^data\/cache\//); assert.ok(step('Assemble the site (dist/)').includes('rm -rf dist/data/cache'));
   for (const n of ['Restore the last accepted Predict snapshot', 'Keep the accepted Predict snapshot']) { assert.ok(step(n).includes(`path: ${kept}\n`), n); assert.match(step(n), /continue-on-error: true/); }

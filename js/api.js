@@ -66,7 +66,7 @@
     [A.BASE + '/v1/subaccount/all']: 'id account createdAt', [A.BASE + '/v1/subaccount']: 'id account',
     [A.BASE + '/v1/subaccount/balance']: 'tokenAddress amount', [A.BASE + '/v1/position']: 'productId side size cost realizedPnl fundingUsd positionFeeUsd createdAt updatedAt',
     [A.BASE + '/v1/order/fill']: 'productId side price filled feeUsd createdAt', [A.BASE + '/v1/token/transfer']: 'type amount fee createdAt',
-    [A.BASE + '/v1/points/summary']: 'season totalPoints referralPoints',
+    [A.BASE + '/v1/points/summary']: 'season totalPoints referralPoints', [A.BASE + '/v1/funding']: 'chargedAt fundingRate1h',
     [A.ARCHIVE + '/v1/subaccount/balance']: 'time tokenId balance realizedPnl realizedFunding tradingFee deposit withdrawal', [A.ARCHIVE + '/v1/subaccount/volume']: 'time volumeUsd',
     [A.ARCHIVE + '/v1/subaccount/unrealized-pnl']: 'time unrealizedPnl', [A.ARCHIVE + '/v1/subaccount/performance-history']: 'time equityUsd depositsUsd withdrawalsUsd pnlUsd', [A.ARCHIVE + '/v1/subaccount/funding']: 'time positionId fundingCharge', [A.ARCHIVE + '/v1/subaccount/position-fee']: 'time positionId positionFeeCharge',
   };
@@ -243,6 +243,9 @@
   /** The position-fee charges applied to a product in a window: [{chargedAt, cadenceMinutes, positionFeeRate,
    *  chargePerUnitUsd}], oldest first (a weekend at 15 minutes is about 190). */
   A.positionFeeApplied = (pid, start, end, o) => A.page(A.BASE, '/v1/position-fee', { productId: pid, startTime: start, endTime: end, order: 'asc' }, { ttl: 10 * 60000, maxPages: 5, signal: o && o.signal });
+  /** The hourly funding charges of a product in a window: [{chargedAt, fundingRate1h, chargePerUnitUsd}], newest first (7 days
+   *  are 168; none while an mPerp's market is closed). A window of full hours keeps to one address an hour. */
+  A.fundingRates = (pid, start, end, o) => A.page(A.BASE, '/v1/funding', { productId: pid, startTime: start, endTime: end }, { ttl: 10 * 60000, maxPages: 5, signal: o && o.signal });
   A.maintenance = (o) => A.get(A.BASE + '/v1/maintenance', { ttl: 60000, signal: o && o.signal });
   A.serverTime = (o) => A.get(A.BASE + '/v1/time', { signal: o && o.signal, want: (b) => U.num(b.time) > 0 });
   /** What each route costs in rate-limit points: [{method, path, protocol, type FIXED (fixedPoints) or PAGINATED

@@ -5,7 +5,7 @@
   const SECTIONS = [
     { title: 'Perps', items: [
       { name: 'home', path: '/', icon: 'home', label: 'Home' },
-      { name: 'dashboard', path: '/dashboard', icon: 'grid', label: 'Dashboard' },
+      { name: 'dashboard', path: '/dashboard', icon: 'grid', label: 'Dashboard', prefix: '/market' },   // (a market's page belongs to it)
       { name: 'account', path: '/account', icon: 'account', label: 'Account' },
       { name: 'favorites', path: '/favorites', icon: 'starFill', label: 'Favorites' },
       { name: 'leaderboard', path: '/leaderboard', icon: 'trophyFill', label: 'Leaderboard' },
@@ -23,7 +23,7 @@
       { name: 'predict', path: '/predict/vig', icon: 'scale', label: 'Vig & edge' },
     ] },
   ];
-  const TITLES = { home: 'Home', account: 'Account', favorites: 'Favorites', leaderboard: 'Leaderboard', dashboard: 'Dashboard', tax: 'Tax center', copytrade: 'Copy trading', predict: 'Predict', status: 'Data status' };
+  const TITLES = { home: 'Home', account: 'Account', favorites: 'Favorites', leaderboard: 'Leaderboard', dashboard: 'Dashboard', market: 'Markets', tax: 'Tax center', copytrade: 'Copy trading', predict: 'Predict', status: 'Data status' };
   const PATH_TITLES = { '/predict': 'Predict · Overview', '/predict/bettors': 'Predict · Bettors', '/predict/questions': 'Predict · Questions', '/predict/makers': 'Predict · Market makers', '/predict/vig': 'Predict · Vig & edge', '/predict/bettor': 'Predict · Bettor' };
   const X_URL = 'https://x.com/meridiandotxyz';
   const ALERTS_X_URL = 'https://x.com/LookonMeridian';   // this site's Meridian Predict alerts on X (the bot in bot/)

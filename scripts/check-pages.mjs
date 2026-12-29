@@ -44,10 +44,11 @@ export function pagesOf(dist) {
   const names = (d) => { try { return fs.readdirSync(path.join(dist, d)).sort(); } catch (_) { return []; } };
   const row = ((json('leaderboard.json') || {}).rows || []).find((r) => r.account && !r.inactive) || { account: '0x' + '1'.repeat(40), sid: '' };
   const bettor = (((json('predict.json') || {}).agg || {}).bettors || []).map((b) => b.address)[0] || row.account;
+  const market = '/market/' + String((((json('levels.json') || {}).markets || [])[0] || { ticker: 'btc-usd' }).ticker).toLowerCase();
   const slip = Object.keys((json('slips/' + names('data/slips')[0]) || {}).slips || {})[0] || '0x' + '1'.repeat(64);
   const account = '/account?address=' + row.account, share = ['a', 'p', 's'].map((d) => names(d)[0] && `/${d}/${names(d)[0]}`).filter(Boolean);
   return [...PAGES.map((p) => p.path), account, ...['live', 'performance', 'rewards', 'predict'].map((t) => account + '&tab=' + t), `/copytrade/sim?address=${row.account}&sub=${row.sid}`, '/tax?address=' + row.account,
-    '/predict/bettor?address=' + bettor, '/predict/questions?all=1', '/predict/p/' + slip, WRONG, '/leaderboard' + WRONG, ...share, '/#/leaderboard?interval=7d', '/#' + account, '/#/predict/p/' + slip, '/#' + WRONG];
+    '/predict/bettor?address=' + bettor, '/predict/questions?all=1', '/predict/p/' + slip, market, '/market/no-such-market', WRONG, '/leaderboard' + WRONG, ...share, '/#/leaderboard?interval=7d', '/#' + account, '/#/predict/p/' + slip, '/#' + WRONG];
 }
 /** An address as it is printed: wallets and slips by their first digits */
 export const shown = (page) => page.replace(/^\/(?=#)/, '').replace(/(0x[0-9a-f]{6})[0-9a-f]+/gi, '$1…').replace(/&sub=[^&]*/, '');

@@ -8,9 +8,10 @@ import { page } from './_dom.mjs';
 import { load } from './_load.mjs';
 
 const tab = page(); mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.UTC(2026, 11, 24, 12) });
-const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/charts.js', 'js/ui.js', 'js/router.js', 'js/predict/api.js', 'js/predict/wallets.js', 'js/copy/alerts.js', 'js/pages/leaderboard.js', 'js/pages/account.js', 'js/pages/dashboard.js', 'js/app.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/charts.js', 'js/ui.js', 'js/router.js', 'js/predict/api.js', 'js/predict/wallets.js', 'js/copy/alerts.js', 'js/pages/leaderboard.js', 'js/pages/account.js', 'js/markets.js', 'js/pages/dashboard.js', 'js/app.js']);
 const A = MD.api, U = MD.util, never = () => new Promise(() => {}), down = async () => { throw new Error('HTTP 503'); };
-console.warn = () => {}; console.error = () => {}; globalThis.fetch = never; MD.need = never; U.clockSoon = Promise.resolve();
+console.warn = () => {}; console.error = () => {}; let levels = null; MD.need = never;   // levels: data/levels.json, none at first (a 404)
+globalThis.fetch = (url) => (/levels\.json/.test(url) ? Promise.resolve({ ok: !!levels, status: levels ? 200 : 404, headers: { get: () => 'application/json' }, json: async () => levels }) : never()); U.clockSoon = Promise.resolve();
 Object.assign(MD.router.pages.leaderboard, { loadRemote: async () => {}, cache: () => null });
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
 const seconds = async (n) => { for (let i = 0; i < n; i++) { mock.timers.tick(1000); await new Promise((r) => setImmediate(r)); } await settle(); };

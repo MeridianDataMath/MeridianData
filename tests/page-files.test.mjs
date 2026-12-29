@@ -13,6 +13,8 @@ const SITE = 'https://meridian.thedatahub.xyz', read = (f) => fs.readFileSync(f,
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-files-')); test.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const put = (dir, files) => { for (const [f, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), body); } return dir; };
 const list = (dir) => fs.readdirSync(dir, { recursive: true }).map((f) => String(f).replace(/\\/g, '/')).filter((f) => /\.\w+$/.test(f)).sort();
+// two markets of the day, one with a name, and one whose ticker makes no file name
+const LEVELS = { 'data/levels.json': JSON.stringify({ v: 1, builtAt: 1, rows: [], markets: [{ id: 'a', ticker: 'XAU-USD', name: 'Gold' }, { id: 'b', ticker: 'ANT-USD' }, { id: 'c', ticker: '../x' }, { id: 'd' }, null] }) };
 const make = (files) => { const dir = put(tmp(), Object.assign({ 'index.html': INDEX, 'robots.txt': read(path.join(root, 'robots.txt')) }, files)), said = []; assert.equal(main(['--dist', dir], { log: (s) => said.push(s) }), 0); return { dir, said, of: (f) => read(path.join(dir, f)) }; };
 const one = (html, re) => { const all = Array.from(html.matchAll(new RegExp(re, 'g'))); assert.equal(all.length, 1, re); return all[0][1]; };
 const plain = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
@@ -53,10 +55,17 @@ test('an address that is no page has a file that says so, for no search index', 
 test('the sitemap names the pages that show something by themselves, and robots.txt names the sitemap', () => {
   const { dir, of, said } = make(), urls = Array.from(of('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g), (m) => m[1]);
   assert.deepEqual(urls, ['/', '/dashboard', '/leaderboard', '/favorites', '/copytrade', '/tax', '/predict', '/predict/bettors', '/predict/questions', '/predict/makers', '/predict/vig', '/status'].map((p) => SITE + p));
-  assert.equal(of('robots.txt'), read(path.join(root, 'robots.txt')) + `Sitemap: ${SITE}/sitemap.xml\n`); assert.match(said.join(), /^16 pages with an address of their own, 12 of them in sitemap\.xml, and 404\.html$/);
+  assert.equal(of('robots.txt'), read(path.join(root, 'robots.txt')) + `Sitemap: ${SITE}/sitemap.xml\n`); assert.match(said.join(), /^17 pages with an address of their own \(0 of them a market's\), 12 in sitemap\.xml, and 404\.html$/);
   // the copy agent's page is one of the site run locally only
   assert.deepEqual(list(dir).filter((f) => /agent/.test(f)), []); assert.ok(!PAGES.some((p) => /agent/.test(p.path)));
   const before = Object.fromEntries(list(dir).map((f) => [f, of(f)])); assert.equal(main(['--dist', dir], { log() {} }), 0); assert.deepEqual(Object.fromEntries(list(dir).map((f) => [f, of(f)])), before, 'a second run changes nothing');
+});
+
+test('each market of the day has a file and a line in the sitemap, by its ticker in small letters; without data/levels.json only the page for all of them', () => {
+  const { dir, of, said } = make(LEVELS), html = of('market/xau-usd.html'), meta = (h2, k) => plain(one(h2, `<meta ${k}" content="([^"]*)">`)), urls = Array.from(of('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g), (m) => m[1]);
+  assert.deepEqual(list(dir).filter((f) => /^market/.test(f)), ['market.html', 'market/ant-usd.html', 'market/xau-usd.html']); assert.deepEqual(urls.slice(-2), [SITE + '/market/xau-usd', SITE + '/market/ant-usd']); assert.ok(!urls.includes(SITE + '/market')); assert.match(said.join(), /^19 pages .*\(2 of them a market's\), 14 in sitemap\.xml/);
+  assert.equal(plain(one(html, '<title>([^<]*)</title>')), 'XAU-USD (Gold): price, funding, open interest · MeridianDataHub (unofficial)'); assert.match(meta(html, 'name="description'), /^Gold \(XAU-USD\) on the Meridian exchange, live: price, funding, open interest/); assert.equal(one(html, '<link rel="canonical" href="([^"]*)">'), SITE + '/market/xau-usd'); assert.equal(meta(html, 'property="og:url'), SITE + '/market/xau-usd');
+  assert.equal(plain(one(of('market/ant-usd.html'), '<title>([^<]*)</title>')), 'ANT-USD: price, funding, open interest · MeridianDataHub (unofficial)'); assert.match(html, /<base href="\/">/);
 });
 
 test('an index.html without one of the tags stops the deploy: no page goes out under another one\'s name', () => {

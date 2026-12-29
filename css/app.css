@@ -745,6 +745,7 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .feed-card .card-head { flex: none; }
 .feed-card .feed-fill { flex: 1; min-height: 420px; position: relative; }
 .feed-card .feed-fill > * { position: absolute; inset: 0; max-height: none; overflow: auto; }
+.feed-card.short .feed-fill { min-height: 280px; }   /* (eight rows: one market's latest trades) */
 /* a tape or a table holds still under the pointer (see U.replaceLive); the title over it says so */
 .card:has(> .pause-hover:not(.book, .mkt-body):hover) > .card-head::after, .card-head:has(+ .feed-fill .pause-hover:hover)::after { content: 'paused while hovering'; margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
 .card:has(> .pause-hover:not(.book, .mkt-body):hover) > .card-head > .grow, .card-head:has(+ .feed-fill .pause-hover:hover) > .grow { display: none; }
@@ -773,12 +774,14 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
   .feed.tape .it { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; gap: normal; }
   .feed.tape .it > * { white-space: nowrap; width: auto; }
   .feed.tape .it > .num { text-align: right; }
+  .feed.tape.one { grid-template-columns: repeat(2, max-content) minmax(max-content, 1fr) repeat(2, max-content); }   /* (one market's: no column for it) */
   .feed-card .feed-fill { container: tape / inline-size; }
 }
 @container tape (max-width: 540px) { .feed.tape { column-gap: 7px; } }
 /* half a laptop's window: without the links to both accounts (the row opens the one that took the trade) */
 @container tape (max-width: 515px) {
   .feed.tape { grid-template-columns: repeat(3, max-content) minmax(max-content, 1fr) max-content; }
+  .feed.tape.one { grid-template-columns: repeat(2, max-content) minmax(max-content, 1fr) max-content; }
   .feed.tape .it > .tm { display: none; }
 }
 .feed .it .t { color: var(--text-3); font-family: var(--mono); font-size: 11.5px; width: 86px; flex: none; white-space: nowrap; }   /* fits "Sep 19 19:52", the form older rows take */
@@ -824,6 +827,17 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .star-btn.on { color: var(--amber); }
 .star-btn svg { width: 14px; height: 14px; }
 
+/* a market's name that leads to its page (UI.marketLink): the text's colour and a line under it, as an address in a list */
+a.mkt-link { color: inherit; text-decoration: underline; text-decoration-color: #44444a; text-underline-offset: 3px; }
+a.mkt-link:hover, a.mkt-link:focus-visible { color: var(--accent); text-decoration-color: currentColor; }
+
+/* One market (/market/eth-usd): its name and terms, the price now, whether it is open; the other markets as buttons */
+.mkt-head { display: grid; gap: 4px; padding: 14px 16px; }
+.mkt-head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.mkt-head .px { font-family: var(--mono); font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.mkt-head .conn { display: inline-flex; align-items: center; gap: 6px; }
+.mkt-others { gap: 8px; padding: 12px; }
+
 /* Dashboard */
 .mkt-row .tick { font-weight: 600; }
 /* Stop map and liquidation map: tiles, then the map (every market on one axis) beside the chosen market's levels */
@@ -842,11 +856,12 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .sub-fold > .toggle-head h2 { font-size: 13px; }
 
 /* The map: a row a market, its track from −range to +range percent of the mark, a dot for the levels at each distance */
-.lmap-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 12px 6px; }
-.lmap-ctl .seg + .xs { margin-left: 8px; }
+.lmap-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 12px 6px; }
+.lmap-ctl > span { display: inline-flex; align-items: center; gap: 8px; }   /* (a choice wraps with its name) */
 .lmap { padding: 2px 12px 4px; container: lmap / inline-size; }
 .lmap .empty { padding: 28px 12px; }
 .lmap-row { display: grid; grid-template-columns: 86px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; border-radius: 6px; }
+.smap-body.one .lmap-row { grid-template-columns: minmax(0, 1fr); }   /* (a market's own page: its track alone) */
 .lmap-row.sel { background: var(--bg-3); box-shadow: inset 2px 0 0 var(--accent); }
 .lmap-name { background: none; border: 0; color: var(--text-1); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; padding: 8px 4px 8px 10px; cursor: pointer; white-space: nowrap; border-radius: 6px; }
 .lmap-name:hover, .lmap-row.sel .lmap-name { color: var(--accent); }
@@ -1277,7 +1292,7 @@ textarea.input:focus { border-color: var(--accent); }
   .feed .it a.xs::after, .tbl-wrap td a.ext::after, .tbl-wrap.ph td[data-l=""] a:not(.btn)::after { content: ''; position: absolute; inset: -12px -14px; }
   .tbl-wrap.ph table.tbl td:not(.ph-title) a.addr:not(:has(+ .copy)) { position: relative; padding: 4px 0 8px; margin: -4px 0 -8px; }   /* (not over its column's name, nor over a copy button that wrapped under it) */
   .topbar .brand { padding: 10px 0; }
-  .tbl-wrap.ph table.tbl td.ph-title a.addr { position: relative; padding: 11px 0; margin: -11px 0; }
+  .tbl-wrap.ph table.tbl td.ph-title :is(a.addr, a.mkt-link) { position: relative; padding: 11px 0; margin: -11px 0; }
   .tbl-wrap.ph table.tbl td.ph-title .star-btn:first-child::after { left: -14px; }
   .tbl-wrap.ph table.tbl td.ph-title .row { column-gap: 14px !important; }   /* (the rows' own 6 px hold a mouse) */
   .card-head > .grow:has(+ .seg) { display: none; }   /* two rows of choices side by side where they fit */

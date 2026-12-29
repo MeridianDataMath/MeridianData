@@ -21,9 +21,9 @@ test('a missing file is a 404 that no browser and no cache keeps, whatever kind 
   }
 });
 
-test('an address about one account, wallet or slip is answered with the file of its page, under that page\'s own address and headers', async () => {
+test('an address about one account, wallet, slip or a market without a file is answered with the file of its page, under that page\'s own address and headers', async () => {
   const A = '0x' + 'B'.repeat(40), S = '0x' + 'c'.repeat(64);
-  for (const [p, page] of [['/a/' + A, '/account'], ['/account/' + A, '/account'], ['/p/' + A.toLowerCase() + '/', '/predict/bettor'], ['/s/' + S + '?r=ABCD1234', '/predict/p'], ['/predict/p/' + S, '/predict/p'], ['/predict/p/' + S.toUpperCase().replace('0X', '0x') + '/', '/predict/p']]) {
+  for (const [p, page] of [['/a/' + A, '/account'], ['/account/' + A, '/account'], ['/p/' + A.toLowerCase() + '/', '/predict/bettor'], ['/s/' + S + '?r=ABCD1234', '/predict/p'], ['/predict/p/' + S, '/predict/p'], ['/predict/p/' + S.toUpperCase().replace('0X', '0x') + '/', '/predict/p'], ['/market/new-usd', '/market'], ['/market/ETH', '/market'], ['/market/gold/', '/market'], ['/market/1000x.b_c-usd', '/market']]) {
     const { res, asked } = await ask(p, { headers: { 'if-none-match': '"x"' } });
     assert.equal(res.status, 200, p); assert.equal(asked.length, 1, p); assert.equal(asked[0].url, 'https://meridian.thedatahub.xyz' + page, p); assert.equal(asked[0].headers.get('if-none-match'), '"x"', p);
     assert.ok(PAGES.some((x) => x.path === page && x.of), page + ' has a file');
@@ -39,7 +39,7 @@ test('only the digits of an id may be in capitals: the site itself opens no page
 });
 
 test('any other address is no page: the assets answer it, with 404.html and status 404', async () => {
-  for (const p of ['/nothing', '/Leaderboard', '/leaderboard/top10', '/copytrade/agent', '/account/me', '/a/0x12', '/s/0x' + 'c'.repeat(63), '/predict/p/0x' + 'c'.repeat(65), '/x/a/0x' + 'b'.repeat(40)]) {
+  for (const p of ['/nothing', '/Leaderboard', '/leaderboard/top10', '/copytrade/agent', '/account/me', '/a/0x12', '/s/0x' + 'c'.repeat(63), '/predict/p/0x' + 'c'.repeat(65), '/x/a/0x' + 'b'.repeat(40), '/market/', '/market/-', '/market/a/b', '/market/a%20b', '/Market/eth-usd', '/market/' + 'a'.repeat(31)]) {
     const { asked } = await ask(p); assert.equal(asked.length, 1, p); assert.equal(asked[0].url, 'https://meridian.thedatahub.xyz' + p, p + ': as it was asked for');
   }
 });

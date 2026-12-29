@@ -1,0 +1,102 @@
+Ethereum ETH-USD
+cross margin · up to 50× · taker fee 0.03%, maker 0.0075%
+3,100.0-1.98% 24hbid 3,099.9 / ask 3,100.1 {The best bid and the best ask in the order book now}
+open 24/7connecting {No live connection (some networks block it): the prices are read once a minute}
+Funding 1h {The projected rate of the next hourly charge, as Meridian's app shows it}
+-0.0020% {last hourly charge -0.0021%}
+shorts pay longs · 17.1% a year
+Open interest {Long and short positions added together, as Meridian reports open interest; one side is half of it. Meridian caps each side}
+$16.12M
+one side $8.06M · 40.3% of the cap
+24h volume {The quantity traded in 24 hours × the mark price now}
+$2.79M
+trading fees ≈$1,046
+Long / short {How many of the accounts on this site are long and how many short in this market}
+1 / 1
+accounts with a position
+Liquidated, 7 days {The value of the positions liquidated in this market}
+$0
+0 positions
+Low – high, 7 days {The lowest and the highest oracle price of the last 7 days}
+3,098.9 – 3,216.5 {3,098.9 – 3,216.5}
+oracle price
+Price, last 7 days
+oracle price, hourly
+[Price, last 7 days. From Dec 17, 2026 13:00 to Dec 24, 2026 12:00. Last 3,100.0, highest 3,216.5, lowest 3,098.9]
+Funding, last 7 days
+a long paid 0.0302% of its value in 24 hours, 0.1711% in 7 days
+[Funding, last 7 days. From Dec 17, 2026 13:00 to Dec 24, 2026 12:00. Last -0.0008%, highest 0.0030%, lowest -0.0010%]
+Largest longs
+1 account · $3,100
+Account | Notional {The position's size at the mark price now} | Entry price | Unrealized PnL {As Meridian's app: (mark price − entry) × size, before funding and fees; hover or tap a figure for the site's net figure} | Liq. price {Estimated from the account's balance and all its positions in the pool}
+0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} | $3,100 {1.0000 ETH} | 3,080.0 | +$20 {Site's net figure incl. unsettled funding and position fees: +$19.90} | none {The pool stays above its maintenance margin even at a price of zero}
+Largest shorts
+1 account · $4,650
+Account | Notional {The position's size at the mark price now} | Entry price | Unrealized PnL {As Meridian's app: (mark price − entry) × size, before funding and fees; hover or tap a figure for the site's net figure} | Liq. price {Estimated from the account's balance and all its positions in the pool}
+0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} | $4,650 {1.5000 ETH} | 3,000.0 | -$150 {Site's net figure incl. unsettled funding and position fees: -$148.40} | 11,238.1 {262.5% from the mark, as Meridian's app works it out; the exchange itself liquidates at 11,243.4}
+Stop map
+take-profits, stop-losses and entry stops: ▼ sell / ▲ buy into the order book when the price gets there
+1 order · 1 account · accounts with an open position at 12:20 (10m ago) {Every half hour the site reads which accounts hold a position, and their orders. "Read again" asks the exchange for those in this market now. Not in it: a position opened by another account since, and the entry stops of accounts without a position.}Read again {Reads the accounts with a position or a stop in this market again}
+Range
+±5% {The levels within 5% of each market's mark}±10% {The levels within 10% of each market's mark}±20% {The levels within 20% of each market's mark}±50% {The levels within 50% of each market's mark}
+Size
+All {Every level, however small}$100+ {Only levels of $100 or more, on the map and in the list of levels}$1K+ {Only levels of $1K or more, on the map and in the list of levels}$10K+ {Only levels of $10K or more, on the map and in the list of levels}
+-10%-5%mark+5%+10%
+{ETH-USD 2,810.0 (-9.4%) · 1 take-profit · buys $2,810}
+sells when the price gets therebuysring: a take-profit, which trades against the movesize: the dollars at the levelan order that cannot fire is only in the list, dimmed
+within 1%▼ $0 sells▲ $0 buys {Within 1% of the mark: $0.00 of stops below it would sell into the order book as the price falls to them (longs' stop-losses, sell entry stops) and $0.00 above it would buy as it rises (shorts' stop-losses, buy entry stops); a stop fires as a market order. Each position counts once, at the exit the price reaches first, as if it moves there step by step; a stop behind its position's liquidation never fires (the liquidation map lists those). Take-profits trade against the move and are not counted.}
+within 2%▼ $0 sells▲ $0 buys {Within 2% of the mark: $0.00 of stops below it would sell into the order book as the price falls to them (longs' stop-losses, sell entry stops) and $0.00 above it would buy as it rises (shorts' stop-losses, buy entry stops); a stop fires as a market order. Each position counts once, at the exit the price reaches first, as if it moves there step by step; a stop behind its position's liquidation never fires (the liquidation map lists those). Take-profits trade against the move and are not counted.}
+within 5%▼ $0 sells▲ $0 buys {Within 5% of the mark: $0.00 of stops below it would sell into the order book as the price falls to them (longs' stop-losses, sell entry stops) and $0.00 above it would buy as it rises (shorts' stop-losses, buy entry stops); a stop fires as a market order. Each position counts once, at the exit the price reaches first, as if it moves there step by step; a stop behind its position's liquidation never fires (the liquidation map lists those). Take-profits trade against the move and are not counted.}
+Pricevs markTypeThenNotionalAccounts
+mark 3,100.0 ETH-USD
+2,810.0-9.4%TP▲ buy$2,8101 acct {Buys when the price gets here}
+Liquidation map
+where the open positions get liquidated: Meridian's liquidator takes them over, not the order book
+1 position with a liquidation price · 1 account · accounts with an open position at 12:20 (10m ago) {Every half hour the site reads which accounts hold a position, and their orders. "Read again" asks the exchange for those in this market now. Not in it: a position opened by another account since, and the entry stops of accounts without a position.}Read again {Reads the accounts with a position or a stop in this market again}
+Range
+±5% {The levels within 5% of each market's mark}±10% {The levels within 10% of each market's mark}±20% {The levels within 20% of each market's mark}±50% {The levels within 50% of each market's mark}
+Size
+All {Every level, however small}$100+ {Only levels of $100 or more, on the map and in the list of levels}$1K+ {Only levels of $1K or more, on the map and in the list of levels}$10K+ {Only levels of $10K or more, on the map and in the list of levels}
+-10%-5%mark+5%+10%
+› {1 more liquidation price over 10% above the mark: $16,865.04}
+liquidated when the price gets there: longs left of the mark, shorts rightdashed: a stop-loss closes it first, unless a gap jumps pasta jump to here empties the liquidator's poolsize: the dollars at the level
+within 1%▼ $0 longs▲ $0 shorts {Within 1% of the mark: $0.00 of longs below it and $0.00 of shorts above it are liquidated as the price moves there, each position once (one whose stop-loss closes it first is left out, though a gap can jump past the stop). The liquidator takes them over; nothing is sold into the order book.}
+within 2%▼ $0 longs▲ $0 shorts {Within 2% of the mark: $0.00 of longs below it and $0.00 of shorts above it are liquidated as the price moves there, each position once (one whose stop-loss closes it first is left out, though a gap can jump past the stop). The liquidator takes them over; nothing is sold into the order book.}
+within 5%▼ $0 longs▲ $0 shorts {Within 5% of the mark: $0.00 of longs below it and $0.00 of shorts above it are liquidated as the price moves there, each position once (one whose stop-loss closes it first is left out, though a gap can jump past the stop). The liquidator takes them over; nothing is sold into the order book.}
+liquidator pool$0.00shared by every crypto market {What Meridian's liquidator account holds in the market's margin pool, read at the scan. It takes every liquidated position over at its bankruptcy price (where the trader's margin is gone) and pays for a jump past that price from this pool. Every crypto market shares it.}
+drained by a jump of▼ >30% ▲ >30%then winning positions are force-closed {How far the price would have to jump from the mark in one go (a gap at a reopening) for the liquidator to lose more than its pool on the positions the jump liquidates, each counted whole (a gap passes their stops too). Then Meridian auto-deleverages: it force-closes winning positions on the other side outside the order book, ETH shorts after a fall and ETH longs after a rise. As if this market moved alone: a fall across the coins drains the shared pool sooner.}
+Liq. pricevs markSideNotionalAccounts
+1 more level over 20% above the mark ($16.9K)
+mark 3,100.0 ETH-USD
+Latest trades
+click a trade to open the account that took it
+12:28:00SELL0.0968 @ 3,098.1$299.82 {Notional $299.82 · taker fee $0.0500 (0.0167%) · maker fee $0.0100}taker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} · maker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} {Open the account that took this trade}
+12:21:00BUY0.1935 @ 3,098.8$599.76 {Notional $599.76 · taker fee $0.0500 (0.0083%) · maker fee $0.0100}taker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} · maker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} {Open the account that took this trade}
+12:14:00SELL0.2903 @ 3,099.4$899.82 {Notional $899.82 · taker fee $0.0500 (0.0056%) · maker fee $0.0100}taker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} · maker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} {Open the account that took this trade}
+12:07:00BUY0.3871 @ 3,100.0$1,200.00 {Notional $1,200.00 · taker fee $0.0500 (0.0042%) · maker fee $0.0100}taker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} · maker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} {Open the account that took this trade}
+12:00:00SELL0.4839 @ 3,100.6$1,500.30 {Notional $1,500.30 · taker fee $0.0500 (0.0033%) · maker fee $0.0100}taker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} · maker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} {Open the account that took this trade}
+11:53:00BUY0.5806 @ 3,101.2$1,800.72 {Notional $1,800.72 · taker fee $0.0500 (0.0028%) · maker fee $0.0100}taker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} · maker <#/account?address=&sub=01a00030-0000-7000-8000-000000000001> {01a00030-0000-7000-8000-000000000001} {Open the account that took this trade}
+Liquidations
+latest 1
+Time | Account | Side | Notional {USD value of the position closed by the liquidation (size × liquidation fill price), as the exchange reports it; not the trader's loss} | Liq. price | Cause {What took the margin pool below its maintenance margin: a price move, a funding payment or an mPerp position fee}
+Nov 21 04:30:00 | 0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} | LONG | $34,000.00 | 3,050.0 | Price move {A mark price change took the margin pool's equity below its maintenance margin; in a cross pool the price that moved can be another market's. A liquidation closes every position in that pool. (API cause: MarkChanged)}
+Other markets
+price and its change in 24 hours · everything side by side on the Dashboard <#/dashboard>
+BTC-USD95,000-0.4% <#/market/btc-usd> {Bitcoin}SPY-USD690.00-0.3% <#/market/spy-usd> {S&P 500 ETF}XAU-USD4,100.0-0.6% <#/market/xau-usd> {Gold}EUR-USD1.1700-0.1% <#/market/eur-usd>
+> $10K+
+1 level under $10.0K not listed
+> $100+
+{ETH-USD 2,810.0 (-9.4%) · 1 take-profit · buys $2,810}
+2,810.0-9.4%TP▲ buy$2,8101 acct {Buys when the price gets here}
+> All
+> ±50%
+-50%-25%mark+25%+50%
+-50%-25%mark+25%+50%
+› {1 more liquidation price over 50% above the mark: $16,865.04}
+> open: 
+ETH-USD 2,810.0 (-9.4%) · 1 take-profit · buys $2,810 {Close}
+0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001>2,810.0take-profit · closes short · stop1.0000 · $2,810
+> open: 2,810.0-9.4%TP▲ buy$2,8101 acct
+0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001>closes short · stop1.0000 · $2,810
+> row: 2,810.0-9.4%TP▲ buy$2,8101 acct
+> row: 12:28:00SELL0.0968 @ 3,098.1$299.82taker goes to /account?sub=01a00030-0000-7000-8000-000000000001

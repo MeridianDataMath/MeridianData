@@ -3,7 +3,7 @@
 [← README](../README.md)
 
 **After a change that visitors are meant to see**, run `GOLDEN=write node --test tests/golden.test.mjs` and read the diff of
-`tests/golden/` before committing. These files hold every word, figure, tooltip and link of 20 pages, drawn from a small
+`tests/golden/` before committing. These files hold every word, figure, tooltip and link of 23 pages, drawn from a small
 invented exchange (`tests/_world.mjs`): the diff is the list of everything the commit changes for a visitor, on every page.
 A change nobody meant shows there first. When a page needs a new address of the exchange, or a rare state broke once, add it
 to `tests/_world.mjs`. The same exchange stands behind the browser check before each deploy (`scripts/check-pages.mjs`), which
@@ -47,7 +47,10 @@ folds, the keyboard's place when a page is drawn again or the window changes its
 screen reader (`a11y`: charts in words, what is said and what is not, tabs, rows, boxes that scroll, contrast, less motion), every member of the global `MD` that a script uses
 against what the scripts define (`names`: a mistyped or half-renamed function stops the deploy, and so does the use of
 a part loaded on demand where nothing has asked for it), the groups loaded on demand (`loader`), what keeps a page
-still while it loads (`steady`), the explanations at a tap, a hold and the keyboard's focus (`tips`), the deploy's smaller files and its look at every page (`pages-check`), formatting and routing (`util`), the bar chart's value-axis
+still while it loads (`steady`), the stops and liquidation prices the build publishes (`levels`: the same as a visitor's own reading
+gives, whose they are, and when no file is written), the maps drawn from them and a market's page (`markets`: before the
+exchange has answered for one account, then no account read that holds nothing; without the file; every name of a market, and
+one no file of the site has), the explanations at a tap, a hold and the keyboard's focus (`tips`), the deploy's smaller files and its look at every page (`pages-check`), formatting and routing (`util`), the bar chart's value-axis
 formatter (`charts`), the Tax center's time zones, periods and archive ledger (`tax-tz`,
 `tax-periods`: also which year a report without one opens on, to the minute it changes, for each country's calendar;
 `tax-ledger`: also each pool's level at the period's instants, the part of a split
@@ -58,7 +61,7 @@ the ECB, NBP, the Bank of Canada and DefiLlama's USDe price, in `tests/fixtures/
 deploy's own scripts (`deploy`: the Predict snapshot gate and the accepted copy it falls back to,
 the files kept from the live site when a build fails, what the workflow's steps hand each other;
 `deploy-health`: what the health job counts as a problem and when it tells it; `page-files`: the
-pages' files, the 404 page and the sitemap; `site-worker`: what an address without a file gets; `timer`: the
+files of the pages and of the markets, the 404 page and the sitemap; `site-worker`: what an address without a file gets; `timer`: the
 Cloudflare timer against a stand-in GitHub; `build-limits`: the time limits of the Predict build; `build-predict` and
 `build-perps`: whole builds against a stand-in exchange that lists too few predictions, refuses parts, leaves out a
 field or stands still; `bet-prices`: the source's price at a bet against stand-ins of Polymarket and Kalshi, and a lost price cache against a published snapshot), and its per-fill core

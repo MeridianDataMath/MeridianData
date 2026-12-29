@@ -1,10 +1,11 @@
-// The dashboard's funding and trade-size helpers, held to what Meridian's app shows (figures from the app audit).
+// The funding and trade-size helpers of the Dashboard and the markets' pages, held to what Meridian's app shows (figures
+// from the app audit).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './_load.mjs';
 
-const MD = load(['js/util.js', 'js/router.js', 'js/pages/dashboard.js']);
-const U = MD.util, D = MD.router.pages.dashboard;
+const MD = load(['js/util.js', 'js/router.js', 'js/markets.js']);
+const U = MD.util, D = MD.markets;
 const pct4 = (x) => U.fmtPct(x, { dp: 4 });
 
 test('funding rates print as the app prints them: 4 dp, a minus but no plus, 1y = projected × 8760', () => {

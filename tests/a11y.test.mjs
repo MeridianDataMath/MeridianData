@@ -113,7 +113,7 @@ test('someone who asked their system for less motion gets none: the style sheet 
   const at = css.indexOf('@media (prefers-reduced-motion: reduce)'); assert.ok(at > 0); assert.match(css.slice(at, at + 260), /\*, \*::before, \*::after \{ animation: none !important; transition: none !important; scroll-behavior: auto !important; \}/);
   const was = globalThis.matchMedia, went = [], el = { scrollIntoView: (o) => went.push(o.behavior) };
   try { U.scrollTo(el); globalThis.matchMedia = (q) => ({ matches: /reduced-motion: reduce/.test(q) }); U.scrollTo(el); } finally { globalThis.matchMedia = was; } assert.deepEqual(went, ['smooth', 'auto']);
-  for (const f of ['copytrade', 'dashboard']) assert.doesNotMatch(readFileSync(new URL(`../js/pages/${f}.js`, import.meta.url), 'utf8'), /behavior: 'smooth'/, f);
+  for (const f of ['pages/copytrade', 'pages/dashboard', 'markets', 'pages/market']) assert.doesNotMatch(readFileSync(new URL(`../js/${f}.js`, import.meta.url), 'utf8'), /behavior: 'smooth'/, f);
 });
 
 test('what the keyboard reaches on a phone, or on a wide screen at 200 %, stops above the bottom bar with its ring, not under it', () => {

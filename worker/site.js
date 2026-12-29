@@ -7,14 +7,16 @@
  * HTML, and the browser kept it as that script for a year.
  * An address about one account, wallet or slip has no file of its own unless it has a link preview: it is answered with the
  * file of its page (PAGES in scripts/build-pages.mjs), whose first script puts it in order: only the digits of an id may be
- * in capitals, as that script and js/router.js have it. Any other address is no page: the assets answer it with 404.html and
- * status 404 (not_found_handling in wrangler.jsonc).
+ * in capitals, as that script and js/router.js have it. So is a market's that has none, listed since the last deploy or
+ * written in capitals (js/pages/market.js sees to both). Any other address is no page: the assets answer it with 404.html
+ * and status 404 (not_found_handling in wrangler.jsonc).
  */
 const FILE = /^\/(?:js|css|vendor|assets|data|cards)\/|\.[a-z0-9]{1,11}$/i;
 const ABOUT = [
   [/^\/(?:a|account)\/0x[0-9a-fA-F]{40}\/?$/, '/account'],
   [/^\/p\/0x[0-9a-fA-F]{40}\/?$/, '/predict/bettor'],
   [/^\/(?:s|predict\/p)\/0x[0-9a-fA-F]{64}\/?$/, '/predict/p'],
+  [/^\/market\/[a-zA-Z0-9][\w.-]{0,29}\/?$/, '/market'],
 ];
 
 const say = (status, text, headers) => new Response(text + '\n', {

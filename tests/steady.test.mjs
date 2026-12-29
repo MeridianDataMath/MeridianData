@@ -10,7 +10,7 @@ import { load, root as repo } from './_load.mjs';
 
 const tab = page();
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.UTC(2026, 11, 24, 12) });
-const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/charts.js', 'js/ui.js', 'js/router.js', 'js/predict/api.js', 'js/predict/wallets.js', 'js/copy/alerts.js', 'js/predict/analytics.js', 'js/predict/resolution.js', 'js/cards.js', 'js/home-summary.js', 'js/pages/leaderboard.js', 'js/pages/home.js', 'js/pages/account.js', 'js/pages/dashboard.js', 'js/pages/copytrade.js', 'js/pages/predict.js', 'js/app.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/charts.js', 'js/ui.js', 'js/router.js', 'js/predict/api.js', 'js/predict/wallets.js', 'js/copy/alerts.js', 'js/predict/analytics.js', 'js/predict/resolution.js', 'js/cards.js', 'js/home-summary.js', 'js/pages/leaderboard.js', 'js/pages/home.js', 'js/pages/account.js', 'js/markets.js', 'js/pages/dashboard.js', 'js/pages/copytrade.js', 'js/pages/predict.js', 'js/app.js']);
 const css = fs.readFileSync(path.join(repo, 'css/app.css'), 'utf8'), UI = MD.ui; console.warn = () => {};
 globalThis.history = { replaceState() {}, pushState() {} }; globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 

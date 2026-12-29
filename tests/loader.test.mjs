@@ -77,7 +77,7 @@ test('the group of the page in the address is asked for with the page\'s own fil
   const load1 = (hash, protocol = 'https:', states = ['interactive', 'complete'], pathname = '/') => { let on = null; const got = [], ctx = { location: { hash, protocol, pathname }, fetch: (u) => { got.push(u); return 'the answer for ' + u; }, document: { readyState: 'loading', addEventListener: (k, f) => { assert.equal(k, 'readystatechange'); on = f; }, getElementById: (id) => (templates[id] ? { content: { querySelectorAll: () => templates[id].map((src) => ({ getAttribute: () => src })) } } : null) } };
     ctx.window = ctx; vm.runInNewContext(early, ctx); for (const s of states) { ctx.document.readyState = s; on(); } return { got, MD: ctx.MD }; };
   // every page with a group of its own, by the name the router knows it under
-  assert.deepEqual(Object.keys(MD.router.LAZY).sort(), ['account', 'copytrade', 'dashboard', 'predict', 'tax']);
+  assert.deepEqual(Object.keys(MD.router.LAZY).sort(), ['account', 'copytrade', 'dashboard', 'market', 'predict', 'tax']);
   for (const [name, g] of Object.entries(MD.router.LAZY)) { assert.equal(g, name); for (const hash of ['#/' + name, `#/${name}?address=0x1`, `#/${name}/x`]) { const r = load1(hash); assert.ok(r.got.length && r.got.length === templates['lazy-' + name].length, hash); assert.deepEqual(r.got, templates['lazy-' + name]); assert.equal(r.MD.asked[r.got[0]], 'the answer for ' + r.got[0]); } }
   for (const hash of ['', '#/', '#/leaderboard', '#/constructor', '#/accounts']) assert.deepEqual(load1(hash).got, [], hash); assert.deepEqual(load1('#/tax', 'file:').got, [], 'fetch() reads no files');
   // by its real address on the published site (index.html's first script has made it of an old #/ link by then)

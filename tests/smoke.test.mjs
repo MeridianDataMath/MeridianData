@@ -15,7 +15,7 @@ const MD = load([...readFileSync(new URL('../index.html', import.meta.url), 'utf
 
 const WALLET = '0x' + 'ab'.repeat(20), SID = '01a0b66f-1111-4222-8333-444455556666', ACCOUNT = `address=${WALLET}&sub=${SID}`;
 const TABS = ['overview', 'live', 'performance', 'rewards', 'predict'].map((t) => `#/account?${ACCOUNT}&tab=${t}`), OF_ACCOUNT = [...TABS, '#/copytrade/sim?' + ACCOUNT, '#/tax?' + ACCOUNT, '#/favorites'];
-const ALL = ['#/', '#/dashboard', '#/leaderboard', '#/copytrade', '#/copytrade/agent', '#/status', '#/account', '#/tax', ...OF_ACCOUNT, '#/predict', '#/predict/bettors', '#/predict/questions', '#/predict/makers', '#/predict/vig', '#/predict/bettor?address=' + WALLET, '#/predict/p/0x' + 'cd'.repeat(32), '#/notfound'];
+const ALL = ['#/', '#/dashboard', '#/market', '#/market/btc-usd', '#/leaderboard', '#/copytrade', '#/copytrade/agent', '#/status', '#/account', '#/tax', ...OF_ACCOUNT, '#/predict', '#/predict/bettors', '#/predict/questions', '#/predict/makers', '#/predict/vig', '#/predict/bettor?address=' + WALLET, '#/predict/p/0x' + 'cd'.repeat(32), '#/notfound'];
 const READS_NOTHING = ['#/copytrade/agent', '#/account', '#/tax', '#/notfound'];   // (without an account; the agent's page asks a program on this computer)
 
 /** answer(path, url) → [status, text], or null: no connection */
@@ -82,7 +82,7 @@ test('an account of which only the name can be read: no tab shows a figure of it
 
 test('a market\'s volume, open interest, fees or funding rate has another name: the pages that show it say so, an account\'s goes on', async () => {
   const bad = [], market = CORE['/v1/product'].data[0], list = '{"data":[],"hasNext":false}';
-  for (const [k, pages] of Object.entries({ volume24h: ['#/', '#/dashboard'], openInterest: ['#/', '#/dashboard'], takerFee: ['#/dashboard'], makerFee: ['#/dashboard'], fundingRate1h: ['#/dashboard'] })) {
+  for (const [k, pages] of Object.entries({ volume24h: ['#/', '#/dashboard', '#/market/btc-usd'], openInterest: ['#/', '#/dashboard', '#/market/btc-usd'], takerFee: ['#/dashboard', '#/market/btc-usd'], makerFee: ['#/dashboard', '#/market/btc-usd'], fundingRate1h: ['#/dashboard', '#/market/btc-usd'] })) {
     answer = (path) => (path === '/v1/product' ? [200, text(row({ ...market, [k]: undefined, [k + 'Usd']: '1' }))] : CORE[path] ? [200, text(CORE[path])] : [503, '']);
     for (const hash of pages) { const t = await visit(hash); bad.push(...wrong(hash + ' ' + k, t, () => false)); if (!says(t)) bad.push(hash + ' ' + k + ' does not say so: ' + t.slice(0, 200)); }
     answer = (path, url) => [200, path === '/v1/product' ? text(row({ ...market, [k]: undefined })) : CORE[path] ? text(CORE[path]) : /total-volume/.test(path) ? '{"volumeUsd":"0"}' : list];

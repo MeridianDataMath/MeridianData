@@ -54,15 +54,15 @@ test('a source map goes out under a name made of its content, and its script say
 
 test('the check opens every page the site has', () => {
   const js = list(path.join(root, 'js')).map((f) => read(root, 'js/' + f)).join('\n'), dir = put(tmp(), {
-    'data/leaderboard.json': { rows: [{ account: '0xaaaaaaaa01', sid: 's0', inactive: true }, { account: '0xaaaaaaaa02', sid: 's1' }] }, 'data/predict.json': { agg: { bettors: [{ address: '0xbbbbbbbb01' }] } }, 'data/slips/0a.json': { slips: { '0xcccccccc01': {} } }, 'a/0xaaaaaaaa03/index.html': 'x', 's/0xcccccccc02.html': 'x' });
+    'data/leaderboard.json': { rows: [{ account: '0xaaaaaaaa01', sid: 's0', inactive: true }, { account: '0xaaaaaaaa02', sid: 's1' }] }, 'data/predict.json': { agg: { bettors: [{ address: '0xbbbbbbbb01' }] } }, 'data/slips/0a.json': { slips: { '0xcccccccc01': {} } }, 'data/levels.json': { markets: [{ id: 'a', ticker: 'XAU-USD' }] }, 'a/0xaaaaaaaa03/index.html': 'x', 's/0xcccccccc02.html': 'x' });
   const pages = pagesOf(dir), has = (p) => assert.ok(pages.includes(p), p);
   for (const [, name] of js.matchAll(/\brouter\.pages\.(\w+) =/g)) if (name !== 'notfound') has(name === 'home' ? '/' : '/' + name);
   for (const [, t] of /const TABS = \[(.*)\];/.exec(read(root, 'js/pages/account.js'))[1].matchAll(/\['(\w+)'/g)) has('/account?address=0xaaaaaaaa02' + (t === 'overview' ? '' : '&tab=' + t));
   for (const [, p] of /const SUB = \[(.*)\];/.exec(read(root, 'js/pages/predict.js'))[1].matchAll(/\['([^']+)'/g)) has(p);
-  for (const p of ['/predict/bettor?address=0xbbbbbbbb01', '/predict/p/0xcccccccc01', '/copytrade/sim', '/a/0xaaaaaaaa03', '/s/0xcccccccc02.html', '/no-such-page', '/leaderboard/no-such-page']) has(p);
+  for (const p of ['/predict/bettor?address=0xbbbbbbbb01', '/predict/p/0xcccccccc01', '/market/xau-usd', '/market/no-such-market', '/copytrade/sim', '/a/0xaaaaaaaa03', '/s/0xcccccccc02.html', '/no-such-page', '/leaderboard/no-such-page']) has(p);
   // and a few old links: a page, one about somebody, a slip, and one to nothing
   for (const p of ['/#/leaderboard?interval=7d', '/#/account?address=0xaaaaaaaa02', '/#/predict/p/0xcccccccc01', '/#/no-such-page']) has(p);
-  assert.ok(pagesOf(tmp()).length > 20, 'without any data too'); assert.deepEqual(['/#/account?address=0xaaaaaaaa02&tab=live', '/a/0xaaaaaaaa03', '/copytrade/sim?address=0xaaaaaaaa02&sub=1'].map(shown), ['#/account?address=0xaaaaaa…&tab=live', '/a/0xaaaaaa…', '/copytrade/sim?address=0xaaaaaa…']);
+  assert.ok(pagesOf(tmp()).length > 20 && pagesOf(tmp()).includes('/market/btc-usd'), 'without any data too'); assert.deepEqual(['/#/account?address=0xaaaaaaaa02&tab=live', '/a/0xaaaaaaaa03', '/copytrade/sim?address=0xaaaaaaaa02&sub=1'].map(shown), ['#/account?address=0xaaaaaa…&tab=live', '/a/0xaaaaaa…', '/copytrade/sim?address=0xaaaaaa…']);
 });
 
 test('dist/ is served as the host serves it: the rules of _headers, a page\'s file at its address, a real 404', async () => {

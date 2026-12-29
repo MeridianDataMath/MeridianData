@@ -39,7 +39,7 @@ const visit = async (hash) => { location.hash = hash; MD.router.dispatch(); awai
 fire(doc, 'DOMContentLoaded'); await settle();
 
 const heads = () => doc.querySelectorAll('h1').map((x) => x.textContent), HEADS = {
-  '#/': 'Explore Meridian account performance', '#/dashboard': 'Dashboard', '#/leaderboard': 'Leaderboard', '#/favorites': 'Favorites', '#/status': 'Is the data current?', '#/account': 'Account', '#/tax': 'Tax center', ['#/tax?' + ACCOUNT]: 'Tax center',
+  '#/': 'Explore Meridian account performance', '#/dashboard': 'Dashboard', '#/market': 'Markets', '#/market/btc-usd': 'Markets · BTC-USD', '#/market/none': 'Markets · NONE', '#/leaderboard': 'Leaderboard', '#/favorites': 'Favorites', '#/status': 'Is the data current?', '#/account': 'Account', '#/tax': 'Tax center', ['#/tax?' + ACCOUNT]: 'Tax center',
   '#/copytrade': 'Copy trading on Meridian', ['#/copytrade/sim?' + ACCOUNT]: 'Copy trading · Simulator', '#/copytrade/agent': /./, ['#/account?' + ACCOUNT]: /^Account 0xabab…abab$/, ['#/account?' + ACCOUNT + '&tab=live']: /^Account 0xabab…abab$/,
   '#/predict': 'Predict · Overview', '#/predict/bettors': 'Predict · Bettors', '#/predict/questions': 'Predict · Questions', '#/predict/makers': 'Predict · Market makers', '#/predict/vig': 'Predict · Vig & edge', ['#/predict/bettor?address=' + WALLET]: /^Predict bettor 0xabab…abab$/, ['#/predict/p/0x' + 'cd'.repeat(32)]: 'Predict · Slip', '#/notfound': 'Page not found' };
 
@@ -53,7 +53,11 @@ test('every page has one main heading, and it names the page: an account\'s and 
 
 test('a phone\'s top bar shows the page\'s name without the section it belongs to, which only a wide screen has room for', async () => {
   const title = $('#topbar-title'), short = () => { const c = title.querySelector('.title').cloneNode(true); c.querySelectorAll('.wide-only').forEach((x) => x.remove()); return c.textContent; };
-  for (const [hash, name] of [['#/predict', 'Predict'], ['#/predict/vig', 'Vig & edge'], ['#/predict/makers', 'Market makers'], ['#/copytrade/sim?' + ACCOUNT, 'Simulator'], ['#/copytrade/agent', 'Copy agent'], ['#/tax', 'Tax center'], ['#/dashboard', 'Dashboard'], ['#/', 'Home']]) { await visit(hash); assert.equal(short(), name, hash); }
+  for (const [hash, name] of [['#/predict', 'Predict'], ['#/predict/vig', 'Vig & edge'], ['#/predict/makers', 'Market makers'], ['#/copytrade/sim?' + ACCOUNT, 'Simulator'], ['#/copytrade/agent', 'Copy agent'], ['#/tax', 'Tax center'], ['#/market/btc-usd', 'BTC-USD'], ['#/dashboard', 'Dashboard'], ['#/', 'Home']]) { await visit(hash); assert.equal(short(), name, hash); }
+});
+
+test('a page without an entry of its own in the sidebar marks the one it belongs to: a market\'s the Dashboard, the simulator Copy trading', async () => {
+  for (const [hash, label] of [['#/dashboard', 'Dashboard'], ['#/market/btc-usd', 'Dashboard'], ['#/market', 'Dashboard'], ['#/leaderboard', 'Leaderboard'], ['#/copytrade/sim?' + ACCOUNT, 'Copy trading']]) { await visit(hash); assert.deepEqual(rail.querySelectorAll('a.nav').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.dataset.label), [label], hash); }
 });
 
 test('a phone\'s bottom bar names its eight entries, each with a word of the name a screen reader says; More holds the others', async () => {

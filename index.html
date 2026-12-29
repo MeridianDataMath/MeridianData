@@ -104,7 +104,7 @@
   <script defer src="js/pages/status.js"></script>
   <script defer src="js/app.js"></script>
   <!-- loaded on first need (MD.need in js/router.js): the pages of an account (with the share cards, which the Predict
-       pages use too), Chart.js with the first chart, the Dashboard, Copy trading, the Predict pages, the copy simulator, the
+       pages use too), Chart.js with the first chart, the Dashboard, a market's page, Copy trading, the Predict pages, the copy simulator, the
        copy agent's page (the site run locally only: the deploy leaves lazy-copyagent and its script out), the Tax center,
        the copy of what a visitor entered (on the Favorites page).
        A page's group has the name of its address (#/account: lazy-account), and once the first page stands the others are
@@ -112,7 +112,8 @@
        their content like the rest -->
   <template id="lazy-account"><script src="js/cards.js"></script><script src="js/flex.js"></script><script src="js/pages/account.js"></script></template>
   <template id="lazy-charts"><script src="vendor/chart.umd.js"></script></template>
-  <template id="lazy-dashboard"><script src="js/pages/dashboard.js"></script></template>
+  <template id="lazy-dashboard"><script src="js/markets.js"></script><script src="js/pages/dashboard.js"></script></template>
+  <template id="lazy-market"><script src="js/markets.js"></script><script src="js/pages/market.js"></script></template>
   <template id="lazy-copytrade"><script src="js/pages/copytrade.js"></script></template>
   <template id="lazy-predict"><script src="js/cards.js"></script><script src="js/flex.js"></script><script src="js/predict/resolution.js"></script><script src="js/pages/predict.js"></script></template>
   <template id="lazy-copytools"><script src="js/copy/sim.js"></script><script src="js/copy/paper.js"></script><script src="js/pages/copysim.js"></script></template>

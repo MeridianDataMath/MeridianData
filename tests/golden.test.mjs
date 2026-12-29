@@ -10,6 +10,7 @@ import path from 'node:path';
 import { page } from './_dom.mjs';
 import { liteOf } from '../scripts/build-pages.mjs';
 import { load, root as repo } from './_load.mjs';
+import { levelsOf } from '../scripts/build-snapshot.mjs';
 import { NOW, D, answer, accounts, predictions, atBet, questions, matches, wallet, MAKER } from './_world.mjs';
 
 const tab = page(); mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: NOW }); console.warn = () => {}; Object.defineProperty(crypto, 'getRandomValues', { value: (b) => b.fill(7) });
@@ -26,8 +27,10 @@ const turn = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) =>
 /** The published files, made of the same exchange by the site's own builders */
 async function publish() {
   const ref = await A.ref(), prices = await A.marketPrices(ref.active.map((p) => p.id)), copy = { depth: {}, candles: AN.candleCache() }; for (const p of ref.active) copy.depth[p.id] = await A.liquidity(p.id);
-  const rows = []; for (const sa of accounts) { let row, bad; AN.buildLeaderboardRow(sa, ref, prices, { copy, control: true }).then((r) => { row = r; }, (e) => { bad = e; }); for (let i = 0; i < 4000 && !row && !bad; i++) { mock.timers.tick(5); await turn(1); } if (!row) throw bad || new Error('a leaderboard row does not come'); rows.push(row); }
+  const made = async (p) => { let out, bad; p.then((r) => { out = r; }, (e) => { bad = e; }); for (let i = 0; i < 4000 && !out && !bad; i++) { mock.timers.tick(5); await turn(1); } if (!out) throw bad || new Error('an answer does not come'); return out; };
+  const rows = []; for (const sa of accounts) rows.push(await made(AN.buildLeaderboardRow(sa, ref, prices, { copy, control: true })));
   const control = AN.controlOf(rows); for (const r of rows) { delete r.own; delete r.curve; }   // (the curves are the cards': none goes out)
+  files['data/levels.json'] = Object.assign(json((await made(levelsOf(rows, ref))).file), { builtAt: NOW - 10 * 60000 });
   Object.assign(rows[1], { carried: true, builtAt: NOW - 5 * 3600000 });   // (a favorite whose row is from an earlier build: a state that once broke the Favorites page)
   const norms = predictions.map((p) => P.norm(p)); norms.forEach((n, i) => { const at = atBet(n, i); if (at) P.applyAtBet(n, at); });
   const agg = P.aggregate(norms, { trades: [] }), health = { complete: true, missing: 0, failed: [] }, builtAt = NOW - 10 * 60000, n = norms.length;
@@ -78,7 +81,7 @@ async function visit(hash) {
 }
 
 const who = accounts[0], q = `address=${who.account}&sub=${who.id}`;
-const PAGES = { home: '#/', dashboard: '#/dashboard', leaderboard: '#/leaderboard', 'leaderboard-7d': '#/leaderboard?interval=7d', favorites: '#/favorites', account: '#/account?' + q, copytrade: '#/copytrade', simulator: '#/copytrade/sim?' + q, agent: '#/copytrade/agent', tax: '#/tax?' + q, status: '#/status',
+const PAGES = { home: '#/', dashboard: '#/dashboard', market: '#/market/eth-usd', 'market-closed': '#/market/xau-usd', 'market-unknown': '#/market/doge-usd', leaderboard: '#/leaderboard', 'leaderboard-7d': '#/leaderboard?interval=7d', favorites: '#/favorites', account: '#/account?' + q, copytrade: '#/copytrade', simulator: '#/copytrade/sim?' + q, agent: '#/copytrade/agent', tax: '#/tax?' + q, status: '#/status',
   predict: '#/predict', 'predict-bettors': '#/predict/bettors', 'predict-questions': '#/predict/questions', 'predict-makers': '#/predict/makers', 'predict-vig': '#/predict/vig', 'predict-bettor': '#/predict/bettor?address=' + wallet('a1'), 'predict-maker': '#/predict/bettor?address=' + MAKER, 'predict-slip': '#/predict/p/' + predictions[36].predictionId, notfound: '#/notfound' };
 const dir = path.join(repo, 'tests/golden'), WRITE = process.env.GOLDEN === 'write'; if (WRITE) fs.mkdirSync(dir, { recursive: true });
 test('the published files are made of the exchange', async () => { await publish(); assert.equal(files['data/leaderboard.json'].rows.length, accounts.length); });

@@ -39,8 +39,8 @@ const [shardI, shardN] = (opt('shard', '0/1').split('/').map(Number));
 const now = Number(opt('now', Date.now()));
 // Cloudflare takes 20,000 files a version, and the deploy stops at 19,500: the cards (two files each, the site card one) get
 // what the rest of dist leaves under 18,900, counted once before any card (the parent passes it to its shards). The steps
-// after this one add up to 517: a file for each page (build-pages.mjs) and the scripts of earlier releases (version-
-// assets.mjs). A busier exchange then leaves out the last cards (slips, the oldest first) instead of failing every deploy at
+// after this one add up to 518 and one for each market: a file for each page (build-pages.mjs) and the scripts of earlier
+// releases (version-assets.mjs). A busier exchange then leaves out the last cards (slips, the oldest first) instead of failing every deploy at
 // the file count. Not counted for the repo itself (no --dist): its own files are no deploy
 const FILES_MAX = 18900;
 const countFiles = (d) => { let k = 0; const walk = (p) => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(p, e.name)); else k++; } }; try { walk(d); } catch (_) {} return k; };

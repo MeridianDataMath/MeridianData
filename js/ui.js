@@ -463,6 +463,9 @@
     return m;
   };
 
+  /** A market's name as a link to its page. In a row that opens something else a click on the name goes there (UI.opens leaves
+   *  links alone), a click anywhere else on the row does what it did */
+  UI.marketLink = (ticker) => (ticker && ticker !== '—' ? h('a.mkt-link', { href: '#' + U.marketPath(ticker) }, ticker) : '—');
   UI.marketCell = (ticker, sub) => h('div.mkt-row', h('div.tick', U.kid(ticker)), sub ? h('div.sub', U.kid(sub)) : null);
   UI.chip = (text, cls) => h('span.chip', { class: cls || '' }, text);
   UI.pct = (v, opts) => (v == null || !Number.isFinite(v) ? h('span.dim', '—') : h('span', { class: 'num ' + U.pnlClass(v) }, U.fmtPct(v, Object.assign({ sign: true, dp: 1 }, opts))));

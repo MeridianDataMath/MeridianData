@@ -1,9 +1,10 @@
-# Home, accounts, leaderboard and dashboard
+# Home, accounts, leaderboard, dashboard and markets
 
 [← README](../README.md)
 
-The addresses of all pages: `/`, `/dashboard`, `/account?address=0x…`, `/favorites`, `/leaderboard`, `/copytrade`, `/copytrade/sim`,
-`/tax`, `/predict`, `/predict/bettors`, `/predict/bettor?address=0x…`, `/predict/questions`, `/predict/makers`,
+The addresses of all pages: `/`, `/dashboard`, `/market/<ticker>` (`/market/eth-usd`; `/market` lists them),
+`/account?address=0x…`, `/favorites`, `/leaderboard`, `/copytrade`, `/copytrade/sim`, `/tax`,
+`/predict`, `/predict/bettors`, `/predict/bettor?address=0x…`, `/predict/questions`, `/predict/makers`,
 `/predict/vig`, `/predict/p/<prediction id>` and `/status`. A copy run locally has the same ones behind a `#`
 (`#/leaderboard`), and one more, the copy agent's (`#/copytrade/agent`).
 
@@ -185,7 +186,7 @@ projected funding is the same `/v1/funding/projected-rate`, which it re-reads on
 minutes (`refetchInterval`), so the two can differ in the last digit while the hour's samples
 move it; the columns' tooltips say so; a minute's read that brings nothing for 20 seconds while the
 stream goes on leaves the prices live, and open interest, funding and a volume the stream has not
-brought say *as of 12:34*, in the tiles and beside the tables' titles); a **stop map** (every account's take-profit,
+brought say *as of 12:34*, in the tiles and beside the tables' titles); a **stop map** (take-profit,
 stop-loss and entry-stop orders per market as a ladder around the mark price, sized by
 notional, with the accounts behind each level; bands sum the stops within 1, 2 and 5 % of the
 mark that would sell or buy into the order book, each position once, at the exit the price
@@ -196,9 +197,14 @@ its liquidator account at the bankruptcy price instead of the order book; bands 
 and shorts liquidated within 1, 2 and 5 %; the liquidator's pool for each market, read from
 its balance, and the one-jump move that would cost it more than that pool, after which
 Meridian force-closes winning positions: `AN.bankruptcyPrice`, `AN.liquidatorDrain`); both
-cards stay closed until opened, and the account list is re-read on every scan. An account counts
-as checked only when its orders, positions and balances were all read (`AN.readExits`); one that
-could not be is counted in amber on both cards and keeps its levels from the scan before.
+cards stay closed until opened. Over each stands whose levels it shows and of when: at once those of the accounts with an
+open position from `data/levels.json`, which the snapshot build writes every half hour ([publishing.md](publishing.md));
+then those accounts and every one seen trading since are read again, up to four requests each, and so every two minutes while
+a map is open. *Rescan* reads every account (over a thousand requests, more than a minute): it also finds a position another
+account has opened since and the entry stops of accounts without a position. Without the file, or with one over two hours old,
+a map reads every account as well: those with a position in the leaderboard's snapshot first, drawn before the others are read.
+An account counts as checked only when its orders, positions and balances were all read (`AN.readExits`); one that
+could not be is counted in amber on both cards and keeps its levels from the reading before.
 Without a live connection (some networks block WebSockets) the prices are read over REST once a
 minute and the Markets card says from when they are. A trade shows in the tape once both its
 accounts are known; nothing is drawn while the tab is hidden.
@@ -260,3 +266,23 @@ cannot read makes it 1×), and for an isolated market whose `closedMarketInitial
 higher, that one while the market is closed (QQQ 100× open, 25× closed). The account page's
 return on initial margin uses the same initial margin; the maintenance margin comes from the
 product's `maintenanceMargin`, which equals the old 1 ÷ (2 × `maxLeverage`) on every market.
+
+## A market
+
+`/market/eth-usd` says what is happening in one market now. First its price, the change in 24 hours, bid and ask, and whether
+it is open (a closed one: since when, and when it reopens), then funding (the projected next charge and what that rate comes to
+in a year; while the market is closed the position fee charged instead), open interest with its share of the cap, the volume, how
+many accounts are long and how many short, what was liquidated in 7 days, and the price's range. Under them the last 7 days of
+the price and of funding (`/v1/funding`, with what a long paid or received), the largest longs and shorts with their liquidation
+prices, the stop map and the liquidation map of this market alone, its latest trades and liquidations, and the other markets.
+
+* **The parts are the Dashboard's**, for one market: `js/markets.js` has the figures and keeps them current (`M.feed`), the tape
+  (`M.tape`), the liquidations (`M.liqTable`) and both maps (`M.maps`). The holders and the levels come from `data/levels.json`;
+  accounts are read only when *Read again* is pressed, and then those with a position or a stop in this market. So the page asks
+  for less than the Dashboard does (25 requests against 49 in the first two minutes, with the tests' five markets).
+* **Every market has it**, also one listed a minute ago: any name of it leads to its address (`/market/ETH`, `/market/gold`). Those
+  known at a deploy get a file of their own with title, description and a line in the sitemap ([publishing.md](publishing.md)). A name
+  that is no market, and a market that is not open for trading, show the list of those that are, as `/market` does.
+* **Links to it**: every market's name in the Dashboard's tables and in the account page's positions (`UI.marketLink`). A click
+  elsewhere on such a row does what the row does.
+* An asset's name (*Gold* for XAU) stands in `MARKET_NAMES` (`js/analytics.js`); a market without one there shows its ticker alone.

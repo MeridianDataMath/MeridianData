@@ -20,7 +20,7 @@ directly to Meridian's public APIs, which allow cross-origin requests:
 | `https://api.meridian.xyz` | products, prices, order book, subaccounts, balances, positions, orders, fills, transfers, points, liquidations, closure windows |
 | `https://archive.meridian.xyz` | per-subaccount balance / unrealized-PnL / volume history (the charts and interval stats) |
 | `wss://ws.meridian.xyz/v1/stream` | live tickers, order book, trade tape, per-account position/order/fill events |
-| `https://tradingview.meridian.xyz` | 7-day oracle price sparklines on the dashboard |
+| `https://tradingview.meridian.xyz` | 7-day oracle prices: the dashboard's sparklines, a market's chart |
 | `https://api.predict.meridian.xyz/graphql` | Meridian Predict (Sapience): questions, predictions, positions, account stats, secondary-market trades |
 
 ## Run it
@@ -47,7 +47,7 @@ How it works, what watches it and how to go back: [docs/publishing.md](docs/publ
 
 | File | What it says |
 |---|---|
-| [docs/pages.md](docs/pages.md) | Home, account pages, Favorites, Leaderboard, Dashboard, and what every page shares (sidebar, explanations by touch, phone, keyboard and screen reader) |
+| [docs/pages.md](docs/pages.md) | Home, account pages, Favorites, Leaderboard, Dashboard, a market's page, and what every page shares (sidebar, explanations by touch, phone, keyboard and screen reader) |
 | [docs/copy-trading.md](docs/copy-trading.md) | leaders and their copyability, simulator, paper copy, alerts, the copy agent |
 | [docs/predict.md](docs/predict.md) | the Predict pages: bettors, questions, market makers, vig, the snapshot behind them |
 | [docs/tax.md](docs/tax.md) | the Tax center: methods, reports, exports, what it leaves out |
@@ -59,7 +59,7 @@ How it works, what watches it and how to go back: [docs/publishing.md](docs/publ
 ## Layout
 
 ```
-index.html              shell + script order; the pages for an account, the dashboard, copy trading, its simulator and agent,
+index.html              shell + script order; the pages for an account, the dashboard, a market, copy trading, its simulator and agent,
                         Predict and the Tax center, Chart.js and js/backup.js, in <template id="lazy-…"> groups: loaded on first need
                         (MD.need in js/router.js), or ahead of it once the first page stands
 css/app.css             theme (Meridian palette, Geist font); css/fonts.css: the fonts, from assets/fonts
@@ -87,7 +87,9 @@ js/backup.js            the Favorites page's copy of what a visitor entered: sav
 js/home-summary.js      what Home shows, cut from the snapshots (data/home.json, written by scripts/build-home.mjs)
 js/cards.js             the 1200 × 630 card of an account, a wallet or a slip and the pages behind a share link; js/flex.js draws
                         it in the browser (Flex), scripts/cards.mjs in Node, js/share.js sends a person on to the page itself
-js/pages/*.js           home, account, favorites, leaderboard, dashboard, tax, copytrade, copysim, copyagent, predict, status
+js/markets.js           what the Dashboard and a market's page share: the markets' figures kept current, the trade tape, the
+                        liquidations, the stop map and the liquidation map (from data/levels.json, then the exchange)
+js/pages/*.js           home, account, favorites, leaderboard, dashboard, market, tax, copytrade, copysim, copyagent, predict, status
 js/tax/*.js             tax center modules (MD.tax): core (presets, currencies, CSV, the disclaimer), tz (local time),
                         periods, fx (exchange rates: sources, conventions, fallbacks, money formatting), ledger (the
                         archive cut at local boundaries), load (archive and per-fill reads, cached for the tab), fills
@@ -114,7 +116,7 @@ scripts/keep-live.mjs   the deploy: what a build failed to write (the leaderboar
 scripts/deploy-health.mjs  after the deploy: fails the run when the live site does not answer as it should, or its data or the timer
                         has stopped: when first seen, after six hours, then daily
 scripts/minify.mjs      the deploy: the scripts and stylesheets of dist/ made smaller, a source map beside each script
-scripts/build-pages.mjs the deploy: a file for every page at its own address (the list of them), 404.html, sitemap.xml
+scripts/build-pages.mjs the deploy: a file for every page (the list of them) and every market at its own address, 404.html, sitemap.xml
 scripts/check-pages.mjs the deploy: opens every page of the finished dist/ in Chrome; a broken one stops the run
 scripts/version-assets.mjs  the deploy: every script and stylesheet named by its content (kept a year by browsers), the last two weeks' files kept
 js/copy/sim.js          copy simulator engine: fills → position episodes → a copier's replay
@@ -122,7 +124,7 @@ js/copy/paper.js        paper copy: a virtual account mirroring a leader live, k
 js/copy/alerts.js       leader alerts: followed accounts, WebSocket classification, toast / notification / ntfy
 robots.txt              every page may be read (without it Cloudflare serves a text of its own there); the deploy adds the sitemap
 cron/                   the timer: a Worker of its own that starts the workflow at :14 and :44 (worker.js, wrangler.jsonc)
-worker/site.js          the site's Worker, asked only for what has no file: 404 for a file, its page for one account, wallet or slip
+worker/site.js          the site's Worker, asked only for what has no file: 404 for a file, its page for one account, wallet, slip or market
 agent/copy-agent.mjs    the copy agent (runs on the user's machine): keygen, link, run [--dry], status
 agent/package.json      its one dependency (ethers 6.18.0, pinned with package-lock.json); config.example.json documents every setting
 js/dev/*                development only, not loaded by the site: sim-tax.js (a fake busy account for the tax center),
