@@ -48,9 +48,13 @@ test('build-cards makes a page and a card for every account, wallet and shared s
   const v = (f) => /og:image" content="[^"]*\/(cards\/[^"?]+)\?v=([0-9a-f]{10})"/.exec(fs.readFileSync(path.join(d, f), 'utf8')) || []; assert.equal(v('index.html')[1], 'cards/site.png', 'the home page points at its new card by version'); assert.equal(v(`a/${W('a')}.html`)[1], `cards/a/${W('a')}.png`);
   const said = [...r.said.matchAll(/cards \d\/2: (\d+) images \((\d+) accounts, (\d+) Predict wallets, (\d+) slips/g)].reduce((s, m) => s.map((x, i) => x + Number(m[i + 1])), [0, 0, 0, 0]); assert.deepEqual(said, [1 + 3 + who.length + html('s').length, 3, who.length, html('s').length], 'its own count');
   assert.match(r.said, /, 1 rows skipped \(not an address\)/); assert.ok(!/failed/.test(r.said), r.said);
+  // the leaderboard goes out without the curves its cards were drawn from, and with everything else
+  const board = (x) => JSON.parse(fs.readFileSync(path.join(x, 'data/leaderboard.json'), 'utf8')); assert.deepEqual(board(d), JSON.parse(JSON.stringify({ builtAt: now, rows: rows.concat({ ...row('not-an-address', 1, 5) }).map(({ curve, ...x }) => x) }))); assert.deepEqual(files(d, 'data').filter((f) => /tmp/.test(f)), []);
+  const one = site(), some = await run('build-cards.mjs', '--dist', one.d, '--only', W('a')); assert.equal(some.code, 0, some.said); assert.deepEqual(files(one.d, 'a'), [W('a') + '.html']); assert.ok(board(one.d).rows.every((x) => x.curve.length === 2), 'a trial with one card (--only) leaves the file as it was');
+  assert.ok(fs.readFileSync(path.join(one.d, `cards/a/${W('a')}.png`)).equals(fs.readFileSync(path.join(d, `cards/a/${W('a')}.png`))), 'and draws the same card: the curves were there until the last one was made');
   // no time left, and no room left under Cloudflare's file limit: said, not failed
   const l = site(), late = await run('build-cards.mjs', '--dist', l.d, '--deadline', '1'); assert.equal(late.code, 0); assert.match(late.said, /\d+ left out at the deadline/); assert.deepEqual(files(l.d, 'a'), []);
-  const c = site(), full = await run('build-cards.mjs', '--dist', c.d, '--max-cards', '2'); assert.match(full.said, /left out at Cloudflare's file limit/); assert.equal(files(c.d, 'a').length + files(c.d, 'p').length + files(c.d, 's').length, 2);
+  const c = site(), full = await run('build-cards.mjs', '--dist', c.d, '--max-cards', '2'); assert.match(full.said, /left out at Cloudflare's file limit/); assert.ok(board(c.d).rows.every((x) => !('curve' in x)), 'in one process too'); assert.equal(files(c.d, 'a').length + files(c.d, 'p').length + files(c.d, 's').length, 2);
 });
 
 test('keep-live, started by the deploy, puts back what a builder did not write', async () => {

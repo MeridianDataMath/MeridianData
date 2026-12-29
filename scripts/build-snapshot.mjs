@@ -1735,12 +1735,13 @@ async function buildPerps() {
   // instead of a dozen: its figures cannot have changed (28 Dec 2026: the same in 286 of 286 such rows half an hour later; the 287th had a
   // new balance and is read in full). Once every UTC day each is read in full (row.fullAt):
   // a day more in its all-time Sharpe, and anything the three reads would not show. Its copy costs stay those of that build: with no
-  // trade for 30 days it is never offered as Copyable (AN.copyScore)
+  // trade for 30 days it is never offered as Copyable (AN.copyScore). A row that is only in the published file is without its
+  // curve (scripts/build-cards.mjs) and is read in full
   const lastRow = new Map(); for (const p of prevs) for (const r of (p && p.rows) || []) if (r && !lastRow.has(r.sid)) lastRow.set(r.sid, r);
   const dayNow = Math.floor(Date.now() / U.DAY); let quietN = 0;
   const quietRow = async (sa, signal) => {
     const was = lastRow.get(sa.id), s30 = was && was.stats && was.stats['30d'];
-    if (!s30 || was.basis !== 'net' || was.carried || was.soft || was.openCount || s30.volume !== 0 || ['24h', '7d', '30d'].some((iv) => was.stats[iv].pnl !== 0) || Math.floor((was.fullAt || 0) / U.DAY) !== dayNow) return null;
+    if (!s30 || was.basis !== 'net' || was.carried || was.soft || was.openCount || s30.volume !== 0 || (was.curve === undefined && !was.inactive) || ['24h', '7d', '30d'].some((iv) => was.stats[iv].pnl !== 0) || Math.floor((was.fullAt || 0) / U.DAY) !== dayNow) return null;
     const o = { signal }, [balances, open, vol] = await Promise.all([A.balances(sa.id, o), A.openPositions(sa.id, o), A.totalVolume(sa.id, o)]);
     if (open.length || vol !== was.volumeAll) return null;
     const acct = AN.accountState({ balances, positions: [], ref, prices: await livePrices() });

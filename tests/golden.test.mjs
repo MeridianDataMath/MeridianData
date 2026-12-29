@@ -26,7 +26,7 @@ const turn = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) =>
 async function publish() {
   const ref = await A.ref(), prices = await A.marketPrices(ref.active.map((p) => p.id)), copy = { depth: {}, candles: AN.candleCache() }; for (const p of ref.active) copy.depth[p.id] = await A.liquidity(p.id);
   const rows = []; for (const sa of accounts) { let row, bad; AN.buildLeaderboardRow(sa, ref, prices, { copy, control: true }).then((r) => { row = r; }, (e) => { bad = e; }); for (let i = 0; i < 4000 && !row && !bad; i++) { mock.timers.tick(5); await turn(1); } if (!row) throw bad || new Error('a leaderboard row does not come'); rows.push(row); }
-  const control = AN.controlOf(rows); for (const r of rows) delete r.own;
+  const control = AN.controlOf(rows); for (const r of rows) { delete r.own; delete r.curve; }   // (the curves are the cards': none goes out)
   Object.assign(rows[1], { carried: true, builtAt: NOW - 5 * 3600000 });   // (a favorite whose row is from an earlier build: a state that once broke the Favorites page)
   const norms = predictions.map((p) => P.norm(p)); norms.forEach((n, i) => { const at = atBet(n, i); if (at) P.applyAtBet(n, at); });
   const agg = P.aggregate(norms, { trades: [] }), health = { complete: true, missing: 0, failed: [] }, builtAt = NOW - 10 * 60000, n = norms.length;

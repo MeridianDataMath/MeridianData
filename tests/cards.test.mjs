@@ -32,6 +32,8 @@ test('an account card: headline in the account\'s colour, its curve, no stray va
   assert.deepEqual(dip.map((x) => x[1]), ['#34d487', '#34d487', '#ef454a', '#ef454a']); assert.equal(dip[1][0], dip[2][0]); assert.ok(dip[1][0] > 0.5 && dip[1][0] < 1, 'the change is at the zero line');
   const loss = K.accountSvg(Object.assign({}, row, { stats: { all: { pnl: -2300.87, roi: -0.2, ddPct: 0.17 } }, curve: null }));
   clean(loss); assert.match(loss, />-\$2,300\.87</); assert.match(loss, /#ef454a/); assert.match(loss, /Not enough history for a curve yet/, 'no curve: said so');
+  // a row of the published leaderboard, which goes out without the curves: the account may well have a history
+  const { curve, ...published } = row, flat = K.accountSvg(published); clean(flat); assert.match(flat, />The curve is on the account&#39;s page</); assert.doesNotMatch(flat, /Not enough history|Equity curve/); assert.match(K.accountSvg({ ...published, inactive: true }), /Not enough history for a curve yet/);
   const t = K.accountText(row); assert.match(t.title, /^0x7c75…34de on Meridian: \+\$2,044\.19 all-time PnL$/);
   // drawdown reads as on the leaderboard and the account page (U.fmtDd): two decimals, '<0.01%' for a sliver, '—' for none
   assert.match(svg, />19\.38%</); assert.match(t.description, / · 19\.38% max drawdown · /);

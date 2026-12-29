@@ -197,6 +197,12 @@ test('a perps build that wrote nothing deploys the published leaderboard again; 
   fs.writeFileSync(path.join(k, 'cache', 'leaderboard-last.json'), JSON.stringify(kept));
   assert.match(await keepLeaderboard({ site, data: k, fetchImpl: fakeSite({}) }), /not read \(HTTP 404\): the last one built here \(built 2026-10-23T21:30:00\.000Z\) goes out instead/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(k, 'leaderboard.json'), 'utf8')), kept);
+  // the published file is without the curves the accounts' cards are drawn from: the same build's own copy, which has them, goes
+  // out in its place, and so does a newer one (its deploy failed); an older one does not
+  for (const [min, words, sent] of [[0, /the published one \(built 2026-10-23T22:00:00\.000Z\) goes out again/, 'k'], [20, /the last one built here \(built 2026-10-23T22:20:00\.000Z\), newer than the published one, goes out/, 'k'], [-20, /the published one \(built 2026-10-23T22:00:00\.000Z\) goes out again/, 'a']]) {
+    fs.rmSync(path.join(k, 'leaderboard.json')); fs.writeFileSync(path.join(k, 'cache', 'leaderboard-last.json'), JSON.stringify({ builtAt: live.builtAt + min * 60000, rows: [{ sid: 'k', curve: [[1, 0], [2, 5]] }] }));
+    assert.match(await keepLeaderboard({ site, data: k, fetchImpl: fakeSite({ 'data/leaderboard.json': live }) }), words); assert.equal(JSON.parse(fs.readFileSync(path.join(k, 'leaderboard.json'), 'utf8')).rows[0].sid, sent);
+  }
 });
 
 test('an exchange-rate source this run did not write comes from the live site, with its index entry', async () => {

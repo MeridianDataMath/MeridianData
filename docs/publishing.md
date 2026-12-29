@@ -8,7 +8,9 @@ repository, reads the Tax center's official exchange rates and the USDe/USD pric
 [tax.md](tax.md)), assembles `dist/` and deploys it. A builder that fails does not stop the
 deploy: its file from the live site goes out again (`scripts/keep-live.mjs`: the leaderboard, each
 exchange-rate source; a leaderboard file cut short counts as none, and a run that built no account
-writes none, so the published file goes out with its own build time). A health job after the
+writes none, so the published file goes out with its own build time). The leaderboard comes from the build's
+own copy in the Actions cache where that is no older: it has the curves the accounts' cards are drawn from,
+which the published file is without ([sharing.md](sharing.md)). A health job after the
 deploy fails the run, which GitHub mails, when something is wrong with the live site
 (`scripts/deploy-health.mjs`; each file is asked for three times, a few seconds apart):
 - `predict-status.json` or `home.json` does not answer as JSON, gives no build time or one over ten

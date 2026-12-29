@@ -15,6 +15,7 @@
  * left out (their links fall back to the site's card), slips last and the oldest of them first.
  * Needs @resvg/resvg-js (npm ci at the repo root); the TrueType fonts are in scripts/fonts (Geist, SIL OFL 1.1).
  * Rendering is deterministic, so an unchanged card is byte-identical and the deploy does not upload it again.
+ * At the end <dist>/data/leaderboard.json loses what only the cards read (lightenLeaderboard).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,6 +46,17 @@ const FILES_MAX = 18900;
 const countFiles = (d) => { let k = 0; const walk = (p) => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(p, e.name)); else k++; } }; try { walk(d); } catch (_) {} return k; };
 const maxCards = opt('max-cards', null) != null ? Number(opt('max-cards')) : dist === root ? Infinity : Math.max(0, Math.floor((FILES_MAX - countFiles(dist) - 1) / 2));
 
+/** The published leaderboard as visitors load it, once every card is made: without the accounts' curves, which only their cards are
+ *  drawn from (124 of the file's 308 KB, 28 Dec 2026). The perps build's own copy (data/cache/leaderboard-last.json) keeps them
+ *  for the next build; so do the file of the site run locally and that of a trial with one card. If this fails, or the step is
+ *  stopped before it, the file goes out as it is, which only loads slower */
+const lightenLeaderboard = () => {
+  if (local || only) return;
+  const f = path.join(dist, 'data', 'leaderboard.json'); if (!fs.existsSync(f)) return;
+  try { const lb = JSON.parse(fs.readFileSync(f, 'utf8')); for (const r of lb.rows) delete r.curve; fs.writeFileSync(f + '.tmp', JSON.stringify(lb)); fs.renameSync(f + '.tmp', f); }
+  catch (e) { console.warn('leaderboard.json keeps the curves of its cards:', e.message); fs.rmSync(f + '.tmp', { force: true }); }
+};
+
 if (jobs > 1 && !args.includes('--shard')) {
   const t0 = Date.now();
   const codes = await Promise.all(Array.from({ length: jobs }, (_, i) => new Promise((resolve) => {
@@ -52,6 +64,7 @@ if (jobs > 1 && !args.includes('--shard')) {
     c.on('error', (e) => { console.warn('shard', i, 'did not start:', e.message); resolve(1); });
     c.on('exit', (code) => resolve(code == null ? 1 : code));
   })));
+  lightenLeaderboard();
   console.log(`cards: ${jobs} processes in ${((Date.now() - t0) / 1000).toFixed(1)}s` + (codes.some((c) => c) ? `, ${codes.filter((c) => c).length} failed` : ''));
   process.exit(codes.every((c) => c) ? 1 : 0);   // some cards beat none: the step fails only when every process did
 }
@@ -172,4 +185,5 @@ if (fs.existsSync(slipDir)) {
 
 console.log(`cards${shardN > 1 ? ` ${shardI + 1}/${shardN}` : ''}: ${n} images (${accounts} accounts, ${wallets} Predict wallets, ${slips} slips${first ? ', site' : ''}) in ${((Date.now() - t0) / 1000).toFixed(1)}s`
   + (failed ? `, ${failed} failed` : '') + (bad && first ? `, ${bad} rows skipped (not an address)` : '') + (late ? `, ${late} left out at the deadline` : '') + (capped ? `, ${capped} left out at Cloudflare's file limit` : ''));
+if (!args.includes('--shard')) lightenLeaderboard();   // (of several processes the parent does it, when all are done)
 if (failed && !n) process.exit(1);

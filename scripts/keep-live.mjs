@@ -3,7 +3,7 @@
  * Run by the deploy (.github/workflows/pages.yml) after the builders: what a builder failed to write this run is taken
  * from the live site, so a failed step deploys the last good file again instead of dropping it.
  *   data/leaderboard.json   when the perps build wrote none: the published one, as it is (its builtAt says how old, and
- *                           the pages show that age)
+ *                           the pages show that age), from the build's own copy of it where that is at hand
  *   data/fx/                every exchange-rate source the FX build did not write: the published file, and its entry
  *                           in data/fx/index.json
  * What the live site does not have either stays out, as before; nothing here fails the deploy.
@@ -31,18 +31,18 @@ export async function keepLeaderboard({ site, data, fetchImpl = globalThis.fetch
   let broken = false;
   if (fs.existsSync(f)) { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); if (Array.isArray(j.rows) && j.rows.length) return null; } catch (_) {} broken = true; fs.rmSync(f, { force: true }); }
   const what = broken ? 'the perps build left a leaderboard.json that is not one' : 'the perps build wrote no leaderboard.json';
+  // the last one a build here wrote (data/cache/leaderboard-last.json, kept by the deploy's cache). It goes out where it is no older
+  // than the published one, which is without the curves the accounts' cards are drawn from (scripts/build-cards.mjs), and where
+  // that one cannot be read (an edge hiccup: none went out, the live file was removed and the pages built it in the browser)
+  const j = readJson(path.join(data, 'cache', 'leaderboard-last.json')), last = j && Array.isArray(j.rows) && j.rows.length && j.builtAt > 0 ? j : null;
+  const put = (text) => { fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(f, text); }, built = (x) => `(built ${new Date(x.builtAt).toISOString()})`;
   try {
     const { json, text } = await getLive(site, 'data/leaderboard.json', fetchImpl);
     if (!Array.isArray(json.rows) || !json.rows.length) throw new Error('it has no rows');
-    fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(f, text);
-    return `${what}: the published one (built ${new Date(json.builtAt).toISOString()}) goes out again`;
+    const said = last && last.builtAt > json.builtAt ? `the last one built here ${built(last)}, newer than the published one, goes out` : `the published one ${built(json)} goes out again`;
+    put(last && last.builtAt >= json.builtAt ? JSON.stringify(last) : text); return `${what}: ${said}`;
   } catch (e) {
-    // the last one a build here wrote (data/cache/leaderboard-last.json, kept by the deploy's cache): with the live one
-    // unreadable too (an edge hiccup), none went out, the live file was removed and the pages built it in the browser
-    try {
-      const text = fs.readFileSync(path.join(data, 'cache', 'leaderboard-last.json'), 'utf8'); const j = JSON.parse(text);
-      if (Array.isArray(j.rows) && j.rows.length) { fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(f, text); return `${what}, and the published one was not read (${e.message}): the last one built here (built ${new Date(j.builtAt).toISOString()}) goes out instead`; }
-    } catch (_) {}
+    if (last) { put(JSON.stringify(last)); return `${what}, and the published one was not read (${e.message}): the last one built here ${built(last)} goes out instead`; }
     return `${what}, and the published one was not read (${e.message}): the pages build it in the browser`;
   }
 }

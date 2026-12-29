@@ -52,8 +52,11 @@ link). A wallet or slip without a preview page yet, or an address in mixed case,
 `cards/site.png` is the card of the
 home page and of every other link. Rendering is deterministic and each image URL carries
 `?v=<hash of the card>`, so an unchanged card is not uploaded again and an unfurler that cached
-an old one fetches the new one. The leaderboard rows carry a compact all-time PnL curve
-(`row.curve`, at most 60 points) for the account cards. The step is `continue-on-error`: if it
+an old one fetches the new one. The perps build gives each leaderboard row a compact all-time PnL curve
+(`row.curve`, at most 60 points) for the account cards. Nothing else reads it, so once the cards are made the
+step takes it out of the `leaderboard.json` that goes out (`lightenLeaderboard`: 184 KB to load instead of
+308); the build's own copy, `data/cache/leaderboard-last.json`, keeps it for the next one. A card made of the
+published file says *The curve is on the account's page*. The step is `continue-on-error`: if it
 fails, the site deploys without cards and share links fall back to the site card. A card takes
 about 0.1 s of one core and there are a couple of thousand, so the step runs one process per core
 (`--jobs`) and starts no card after minute 11 of the job (`--deadline`), leaving the page check and the deploy room in

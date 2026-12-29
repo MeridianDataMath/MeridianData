@@ -164,6 +164,8 @@ ${t(W - 64, 610, (hide && o.footHidden) || o.footRight || '', 17, { anchor: 'end
       const curve = r.curve && r.curve.length >= 2 ? r.curve : null;
       return {
         kind: 'perps', address: r.account, period: 'All time', pnl: s.pnl || 0, roi: s.roi, curve,
+        // a row of the published leaderboard, which goes out without the curves (scripts/build-cards.mjs): no lack of history
+        noCurveText: r.curve === undefined && !r.inactive ? 'The curve is on the account\'s page' : null,
         periodRange: curve ? range(curve[0][0] * 1000, curve[curve.length - 1][0] * 1000) : r.createdAt ? 'since ' + date(r.createdAt) : null,
         stats: [['Win rate', r.winRate == null ? '—' : pct(r.winRate, 0)], ['Max drawdown', U.fmtDd(s.ddPct)], ['Volume', U.fmtUsd(r.volumeAll || s.volume || 0, { compact: true })], ['Positions', U.fmtPositions(r)]],
         statsHidden: [['Win rate', r.winRate == null ? '—' : pct(r.winRate, 0)], ['Max drawdown', U.fmtDd(s.ddPct)], ['Positions', U.fmtPositions(r)], ['Style', r.style && r.style !== '—' ? r.style : '—']],
