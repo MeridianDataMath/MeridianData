@@ -281,8 +281,9 @@ On a phone four buttons under the price lead to the positions, to either map and
 
 * **The parts are the Dashboard's**, for one market: `js/markets.js` has the figures and keeps them current (`M.feed`), the tape
   (`M.tape`), the liquidations (`M.liqTable`) and both maps (`M.maps`). The holders and the levels come from `data/levels.json`;
-  accounts are read only when *Read again* is pressed, and then those with a position or a stop in this market. So the page asks
-  for less than the Dashboard does (25 requests against 49 in the first two minutes, with the tests' five markets).
+  a page left open takes the next file, and accounts are read only when *Read again* is pressed: those with a position or a stop
+  in this market. So the page asks for less than the Dashboard does (25 requests against 49 in the first two minutes, with the
+  tests' five markets).
 * **Every market has it**, also one listed a minute ago: any name of it leads to its address (`/market/ETH`, `/market/gold`). Those
   known at a deploy get a file of their own with title, description and a line in the sitemap ([publishing.md](publishing.md)). A name
   that is no market, and a market that is not open for trading, show the list of those that are, as `/market` does.

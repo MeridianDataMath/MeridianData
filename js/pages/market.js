@@ -59,7 +59,7 @@
       MD.setTopbar('Markets · ' + T); tab(`${T}${name ? ' (' + name + ')' : ''}: price, funding, open interest`);
 
       // ---- its figures now ----
-      const conn = M.liveLine(), now = h('div.now.pause-hover'), when = h('div.small.when'); let liq = null, span = null, maps = null;
+      const conn = M.liveLine(), now = h('div.now'), when = h('div.small.when'); let liq = null, span = null, maps = null;
       const pm = AN.productMargin(p), terms = [iso ? 'isolated margin' : 'cross margin', `up to ${pm.lev}×` + (iso && pm.levClosed ? ` (${pm.levClosed}× while closed)` : ''), `taker fee ${M.pctT(p.takerFee)}, maker ${M.pctT(p.makerFee)}`].join(' · ');
       U.replace(head, h('div.who', h('h2', name || T, name ? h('span.dim', ' ' + T) : null), h('span.dim.small', terms)), now, when);
       const closed = () => { const g = F.gapOf(p); return g && g.startTime <= U.now() ? g : null; };
@@ -123,10 +123,13 @@
       const renderHolders = () => { const all = maps.positions(); holdersOf('long', longs, longNote, all); holdersOf('short', shorts, shortNote, all); };
 
       // ---- its latest liquidations: the exchange gives those of every market together, 200 at most ----
-      const liqBody = h('div', UI.loading('Loading…')), liqNote = h('span.dim.small'); let liqs = [], back = 0;
+      const liqBody = h('div', UI.loading('Loading…')), liqNote = h('span.dim.small'); let liqs = [], back = 0, seen = 0;   // seen: the newest one read so far, of any market
       const loadLiq = async () => {
-        let rows; try { rows = await A.liquidations(back ? 20 : 200, ctx); } catch (e) { if (!isAbort(e) && !back) U.replace(liqBody, UI.error(e, loadLiq)); return; }
-        if (!back) back = rows.length ? Math.min(...rows.map((r) => r.createdAt)) : U.now();
+        let rows; const first = () => Math.min(...rows.map((r) => r.createdAt));
+        // (in a fall a minute's 20 do not reach back to the last look: 18 came in one minute on 8 Nov 2026)
+        try { rows = await A.liquidations(back ? 20 : 200, ctx); if (back && rows.length >= 20 && first() > seen) rows = await A.liquidations(200, ctx); } catch (e) { if (!isAbort(e) && !back) U.replace(liqBody, UI.error(e, loadLiq)); return; }
+        if (!back) back = rows.length ? first() : U.now();
+        seen = Math.max(seen, ...rows.map((r) => r.createdAt));
         const known = new Set(liqs.map((r) => r.id)), fresh = rows.filter((r) => r.productId === p.id && !known.has(r.id) && !F.hidden.has(r.subaccountId));
         liqs = U.sortBy(fresh.concat(liqs), (r) => r.createdAt, true);
         const week = U.now() - DAYS * U.DAY, l = liqs.filter((r) => r.createdAt > week); liq = { n: l.length, usd: U.sum(l, (r) => U.num(r.cost)), from: rows.length >= 200 && back > week ? back : liq && liq.from };
@@ -151,7 +154,7 @@
       const loadFee = async () => { if (!iso || !closed()) return; try { F.fees = await A.projectedPositionFee([p.id], ctx); renderNow(); } catch (_) {} };   // charged instead of funding while it is closed
       maps.start(F, () => { renderHolders(); renderNow(); }); renderNow(); renderOthers(); loadDays(); loadFee(); maps.load();
       F.start({ tick: renderNowSoon, status: () => conn.show(F), rest: () => { renderNowSoon(); renderOthers(); if (maps.positions()) { maps.redraw(); renderHolders(); } }, gaps: renderNowSoon, last: loadFee });
-      ctx.onCleanup(U.every(10 * 60000, loadDays));
+      ctx.onCleanup(U.every(10 * 60000, loadDays)); ctx.onCleanup(U.every(5 * 60000, () => maps.load()));   // (the levels: asked for only once a newer file may be there)
       // the accounts, for the wallets of the liquidations and to leave out the trades of those the site does not show
       F.subs = await M.accounts(F.hidden, ctx).catch(() => null); if (ctx.signal.aborted) return;
       M.tape(ctx, F, tape, { note: tapeNote, rows: ROWS }); loadLiq(); ctx.onCleanup(U.every(60000, loadLiq));

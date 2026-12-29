@@ -73,6 +73,11 @@ fresh('a market\'s page: its own map from the file, no account read until asked;
   asked = []; await press(map('Stop map').querySelectorAll('button').find((b) => /Read again/.test(b.textContent))); await pass(1); const r = reads(); assert.deepEqual([...r.of].sort(), [HELD[0], HELD[1], MD.analytics.LIQUIDATOR_SID].sort(), 'those with a position or a stop in this market'); assert.match(text(map('Stop map')), /read again at 12:30/);
 });
 
+fresh('a market\'s page left open takes the next file of the levels, and reads no account for it', async () => {
+  await go('#/market/eth-usd'); assert.match(text(map('Stop map')), /at 12:20 \(10m ago\)/); asked = []; files['data/levels.json'] = { ...file, builtAt: NOW + 20 * 60000, rows: file.rows.slice(0, 1) };
+  for (let i = 0; i < 34; i++) { mock.timers.tick(60000); await turn(); } assert.match(text(map('Stop map')), /at 12:50 \(1\dm ago\)/); assert.match(text(map('Liquidation map')), /at 12:50/); assert.equal(asked.filter((u) => /levels\.json/.test(u)).length, 1); assert.equal(reads().n, 0);
+});
+
 fresh('a market\'s page asks for a fraction of what the Dashboard asks', async () => {
   const count = async (hash) => { A.clearCache(''); await go(hash, 125); return asked.length; }, one = await count('#/market/eth-usd'), all = await count('#/dashboard'); assert.ok(one < all * 0.6, `${one} requests in two minutes, the Dashboard ${all}`);
   await go('#/', 0); A.clearCache(''); await go('#/market/eth-usd', 0); assert.equal(asked.filter((u) => /\/v1\/order\/trade/.test(u)).length, 1, 'the trades of this market alone');
@@ -100,6 +105,21 @@ fresh('the minute\'s read of the market does not come: its open interest says of
 fresh('on a phone a tap leads from the price to the positions, to either map and to the trades', async () => {
   await go('#/market/eth-usd'); const went = [], b = root.querySelectorAll('.mkt-head .ph-only button'), to = { Positions: 'Largest longs', 'Stop map': 'Stop map', 'Liq. map': 'Liquidation map', Trades: 'Latest trades' }; assert.deepEqual(b.map((x) => x.textContent), Object.keys(to));
   for (const [label, title] of Object.entries(to)) { const c = card(title), el = label === 'Positions' ? c.parentNode : c; el.scrollIntoView = () => went.push(label); await press(b.find((x) => x.textContent === label)); } assert.deepEqual(went, Object.keys(to));
+});
+
+fresh('the price goes on under a resting mouse', async () => {
+  const media = globalThis.matchMedia; globalThis.matchMedia = (q) => ({ matches: /hover: hover/.test(q), addEventListener() {}, removeEventListener() {} });
+  try {
+    await go('#/market/eth-usd'); const now = root.querySelector('.mkt-head .now'), { matches } = now; now.matches = function (s) { return s === ':hover' || matches.call(this, s); }; assert.match(text(now), /^3,100/);
+    said = (t) => t.replace(/"oraclePrice":"3100[^"]*"/g, '"oraclePrice":"3123.4"'); await pass(62); assert.match(text(now), /^3,123\.4/);
+  } finally { globalThis.matchMedia = media; }
+});
+
+fresh('in a fall every liquidation is counted, also when more came in a minute than the minute\'s look brings', async () => {
+  const id = ref.active.find((p) => p.displayTicker === 'ETH-USD').id, one = (i) => ({ id: 'q' + i, subaccountId: NONE, productId: id, positionId: 'x' + i, liquidationPrice: '3000', cause: 'MarkChanged', cost: '1000', positionSide: 0, createdAt: NOW - 3600000 + i * 1000 });
+  let n = 2, limit = 0; url0 = (u) => { const m = /\/position\/liquidation\?limit=(\d+)/.exec(u); if (m) limit = +m[1]; return u; }; said = (t) => (/"liquidationPrice"/.test(t) ? JSON.stringify({ data: Array.from({ length: n }, (_, i) => one(i)).slice(-limit).reverse(), hasNext: n > limit }) : t);
+  const tile = () => text(root.querySelectorAll('.stat').find((x) => /^Liquidated, 7 days/.test(text(x)))), looks = () => asked.flatMap((u) => { const m = /\/position\/liquidation\?limit=(\d+)/.exec(u); return m ? [+m[1]] : []; });
+  await go('#/market/eth-usd'); assert.match(tile(), /2 positions/); n = 12; await pass(60); assert.match(tile(), /12 positions/); assert.deepEqual(looks(), [200, 20]); n = 57; await pass(60); assert.match(tile(), /57 positions/); assert.deepEqual(looks(), [200, 20, 20, 200]);
 });
 
 fresh('who stands on another market\'s link with the keyboard stays there when its price is written anew', async () => {
