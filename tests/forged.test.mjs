@@ -31,6 +31,7 @@ test('the winning half of a hedge between two accounts is not Copyable; a strang
   const leg = (long, net, o = {}) => ['p', long, o.q || 70, o.a || now - 5 * D, o.b || now - 4 * D, net];
   const share = AN.mirrorShare(new Map([['a', [leg(1, 900)]], ['b', [leg(0, -905, { a: now - 5 * D + 11000, b: now - 4 * D + 13000 })]], ['c', [leg(0, 300, { q: 20 })]], ['d', [leg(0, 300, { a: now - 5 * D + 9 * 60000 })]]]));
   assert.equal(share.get('a'), 1); assert.equal(share.get('c'), 0, 'another size'); assert.equal(share.get('d'), 0, 'nine minutes later');
+  const t = now - 5 * D; assert.equal(AN.mirrorShare(new Map([['e', [leg(1, 900, { a: t, b: t + 60000 }), leg(0, 300, { a: t + 60000, b: t + 5 * 60000 })]]])).get('e'), 0, 'one who reverses within a minute is no hedge of its own');
   const many = Array.from({ length: 12 }, (_, i) => pos(i, true, 100, 102, 20, now - (15 - i) * D, now - (15 - i) * D + 3 * H)), drift = { drift1: 1, drift5: 1, n: 24, offUsd: 0 };
   assert.equal(scoreOf(many, drift).verdict, 'Copyable'); assert.notEqual(scoreOf(many, drift, { mirror: 1 }).verdict, 'Copyable');
 });
@@ -56,6 +57,7 @@ test('how the label has done counts everybody who ever had it, also the ones who
   const row = (sid, pnl, closed) => ({ sid, basis: 'app', stats: { all: { pnl, roi: 48, ddPct: 2 } }, copy: Object.assign(AN.buildCopyProfile({ positions: Array.from({ length: closed }, (_, i) => pos(i, true, 100, 102, 20, now - (closed - i) * D, now - (closed - i) * D + 3 * H)), daily, equity: 2500, createdAt: now - 40 * D, ref, depth: book, decays: { drift1: 1, drift5: 1, n: 9, offUsd: 0 } })) });
   const first = { rows: AN.keepSince([row('a', 2000, 12), row('b', 3000, 12), row('c', 100, 12)], [], 1000) };
   assert.deepEqual(first.rows.map((r) => !!r.since), [true, true, false]);
+  const at = (t) => ({ rows: [{ sid: 'a', since: { at: t, pnl: 1, closed: 1 } }] }); for (const prevs of [[at(300), at(200)], [at(200), at(300)]]) assert.equal(AN.keepSince([row('a', 2000, 12)], prevs, 1000)[0].since.at, 200, 'the first day it had the label, whichever file has it');
   const later = AN.keepSince([row('a', 2600, 15), row('b', -500, 20), row('c', 100, 12)], [first], 2000), rec = AN.labelRecord(later);
   assert.deepEqual(rec, { called: 2, traded: 2, up: 1, median: (600 - 3500) / 2, from: 1000 });
   later[1].since.at = 5000; assert.deepEqual(AN.labelRecord(later, 4999), { called: 1, traded: 1, up: 1, median: 600, from: 1000 }, 'labels of some age only'); assert.equal(AN.labelRecord(later, 999), null);
@@ -82,6 +84,11 @@ test('a bettor who bets against a second wallet of his own is no winning bettor,
   const kept = all.map((n) => P.unslim(JSON.parse(JSON.stringify(P.slim(n))))); assert.deepEqual(kept.filter((n) => n.privateTaker).map((n) => n.id), own.concat(slip).map((n) => n.id)); assert.ok(!('pv' in JSON.parse(JSON.stringify(P.slim(all[0])))));
 });
 
+test('an open bet that a private wallet took is no idea to copy, however good its bettor', () => {
+  const H7 = '0x' + '77'.repeat(20), real = bet(H7, M, { open: true }), own = bet(H7, C, { open: true, odds: 0.1 }), all = crowd().concat(honest(), [real, own]);
+  const out = P.ideas(all, P.aggregate(all), now); assert.deepEqual(out.ideas.map((x) => String(x.id).toLowerCase()), [real.id.toLowerCase()], 'only the one a market maker took');
+});
+
 test('odds far under the source market\'s price do not make a record: the chance is the better of the two', () => {
   const gift = Array.from({ length: 12 }, () => bet(W, M, { stake: 100, odds: 0.2, fair: 0.97 })), all = crowd().concat(gift);
   const b = P.ideas(all, P.aggregate(all), now).bettors.find((x) => x.address === W); assert.ok(b, 'his profit is real: a market maker paid it'); assert.equal(b.tier, null, 'twelve favourites that won say nothing: ' + b.luck);
@@ -91,6 +98,7 @@ test('position tokens sold to a second wallet, or for more than they can ever pa
   const b = bet(W, M, { stake: 1, odds: 0.5, open: true, pc: 'pc-sold' }), trade = (buyer, paid) => [{ t: now - D, seller: W, buyer, tokens: 2, paid, pc: 'pc-sold', side: 'P', vP: null, vC: null, dAt: null, sa: null, q: 'x' }];
   const pnl = (tr) => { const a = P.aggregate(crowd().concat([b]), { trades: tr }); return (a.bettors.find((x) => x.address === W) || { pnl: 0 }).pnl; };
   assert.ok(pnl(trade(C, 5000)) < 1, 'to an own wallet'); assert.ok(pnl(trade(M, 5000)) < 1, 'at $2,500 a token'); assert.ok(pnl(trade(M, 1.5)) > 0.4, 'a real sale counts');
+  const others = Array.from({ length: 4 }, (_, i) => ({ ...trade(C, 0.5)[0], seller: '0x' + String(i + 20).repeat(20) })); assert.ok(pnl(trade(C, 1.5).concat(others)) > 0.4, 'and one to a wallet that buys from many'); assert.ok(pnl(trade(C, 1.5).concat(others.slice(1))) < 1e-9, 'from four of them it is not many');
 });
 
 // ---- the CSV files ----

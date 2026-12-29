@@ -444,6 +444,11 @@ test('a blow-up counts in full and a jackpot does not: a copier counts on the lo
   assert.equal(AN.copyKeep({ netTrimBps: 60, feesBps: 1, feeBps: 0.5, slipBps: 1, drift1: 0 }).lead, 60, 'a snapshot from before the plain average was kept');
 });
 
+test('no return is shown on capital of a dollar or less: cents would make thousands of percent', () => {
+  const roi = (deposits, pnl) => AN.periodStats({ from: T0, opening: 0, deposits, withdrawals: 0, pnl }, [], { iv: 'all', createdAt: T0, now: T0 + D }).roi;
+  assert.equal(roi(1, 40), null); assert.equal(roi(0.2, 40), null); near(assert, roi(2, 1), 50, 1e-9);
+});
+
 // ---- what the label would have been, and what a copier made since (AN.pastLabels)
 const NOW = Date.UTC(2026, 11, 24, 15, 40), today = Date.UTC(2026, 11, 24);
 const at = (days, h = 12) => today - days * D + h * 3600000;
@@ -463,6 +468,8 @@ test('what a copier made since an earlier day, by hand: every position opened si
   const got = past([opened(1, 20, 200), opened(2, 18, -50), opened(3, 10, 0, { size: '10', totalDecreaseQuantity: '0', totalDecreaseNotional: '0', unrealizedPnl: atBps(40), fundingUsd: atBps(10), positionFeeUsd: atBps(5), updatedAt: at(2) })]);
   assert.deepEqual(got.map((x) => [x.d, x.v, x.n, x.open, x.usd]), [[14, 'Copyable', 1, 1, 4], [30, 'Copyable', 3, 1, 32], [45, 'Copyable', 3, 1, 32]]);   // (25 − 5) and (195 − 55 + 20) bps of $2,000
   assert.equal(past([opened(1, 14, 100, { createdAt: at(14, 0) })])[0].n, 0, 'the day begins at 00:00 UTC, and what was opened by then was there'); assert.equal(past([opened(1, 14, 100, { createdAt: at(14, 0) + 1 })])[0].n, 1);
+  // $1,000 (this leader's size) costs 1 bps in this book, the $2,000 the result is said for 50.5: 200 less 1 of fees, 101 of slippage and 2 of delay
+  const step = { asks: [[100.01, 9.999], [101, 1e6]], bids: [[99.99, 10.001], [99, 1e6]] }, thin = past([opened(1, 20, 200)], { with: { depth: { [P_ID]: step } } }); near(assert, thin.find((x) => x.d === 30).usd, 19, 1);
 });
 
 test('the label of an earlier day knows nothing of what came after it: not a result, not a loss, not how an open position ended', () => {

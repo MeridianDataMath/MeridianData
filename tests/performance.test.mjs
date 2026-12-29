@@ -124,7 +124,8 @@ test('without the history each bucket comes from the ledger, to the cent the sam
     for (const r of rows.slice(1)) for (const k of ['equity', 'pnl', 'deposit', 'withdrawal']) near(assert, (at.get(r.t) || {})[k] ?? 0, r[k], 0.005, `${iv} ${new Date(r.t).toISOString()} ${k}`);
   }
   const renamed = exchange((u) => (last(u) === 'performance-history' ? [200, { data: world(u.href).data.map(({ pnlUsd, ...r }) => ({ ...r, pnl: pnlUsd })), hasNext: false }] : null)), sid = accounts[0].id;
-  await on(renamed, NOW, () => assert.rejects(A.performanceHistory(sid, { start: NOW - D, resolution: 'hour1' }), (e) => e instanceof A.ApiError)); assert.ok((await on(renamed, NOW, () => AN.loadRows(sid, '24h', accounts[0].createdAt, {}))).some((r) => r.pnl), 'the ledger stands in');
+  for (const build of [false, true]) { A.NO_TTL = build; try { await on(renamed, NOW, () => assert.rejects(A.performanceHistory(sid, { start: NOW - D, resolution: 'hour1' }), (e) => e instanceof A.ApiError)); } finally { A.NO_TTL = false; } }   // (the snapshot build's own reader, which judges each row, too)
+  assert.ok((await on(renamed, NOW, () => AN.loadRows(sid, '24h', accounts[0].createdAt, {}))).some((r) => r.pnl), 'the ledger stands in');
   const empty = exchange((u) => (last(u) === 'performance-history' ? [200, { data: [], hasNext: false }] : null)), sum = (rows) => U.sum(rows, (r) => r.pnl);
   near(assert, sum(await on(empty, NOW, () => AN.loadRows(sid, 'all', accounts[0].createdAt, {}))), sum(await on(exchange(), NOW, () => AN.loadRows(sid, 'all', accounts[0].createdAt, {}))), 0.02, 'an empty history is not a PnL of $0');
   let asked = 0; const counted = exchange((u) => { asked++; return last(u) === 'performance-history' ? [200, { data: [], hasNext: false }] : null; });
@@ -156,6 +157,18 @@ test('where the exchange gives none, the row says so and has the same by the sam
     for (const iv of ['24h', 'all']) { near(assert, r.stats[iv].pnl, g.stats[iv].pnl, 0.011, iv); near(assert, r.stats[iv].roi, g.stats[iv].roi, 1e-3, iv); assert.equal(r.stats[iv].closed, null); }
     assert.ok(r.stats.all.ddPct <= g.stats.all.ddPct + 1e-6, 'at its days\' ends, never deeper than at every hour\'s'); assert.equal(r.closedCount, g.closedCount, 'counted from its positions'); near(assert, r.winRate, g.winRate, 1e-3); } });
   assert.match(AN.rowNote({ basis: 'app' }), /^From an older build/); assert.match(AN.rowNote({}), /^From an older build/); assert.equal(AN.rowNote(null), null); assert.equal(AN.pnlTitle({ basis: 'net', owed: 0 }), null);
+});
+
+test('an account with more positions than the site reads: how many it had and closed is the exchange\'s count, and all-time volume its total', async () => {
+  const was = A.positions, sid = accounts[0].id, p = says(sid).all, total = exchange((u) => (last(u) === 'total-volume' ? [200, { volumeUsd: '987654.32' }] : null)); A.positions = async (...a) => Object.assign((await was(...a)).slice(0, 4), { truncated: true });
+  try {
+    const [row] = await board(total); assert.equal(row.posTrunc, true); assert.deepEqual([row.positionsCount, row.closedCount], [p.closedPositions + row.openCount, p.closedPositions]); assert.ok(row.openCount && p.closedPositions > 4); assert.equal(row.stats.all.volume, 987654.32); assert.ok(row.stats['30d'].volume < 987654);
+    const [own] = await board(exchange((u) => (last(u) === 'performance' ? [500, {}] : total(u)))); assert.equal(own.basis, 'own'); assert.equal(own.positionsCount, 4, 'without its figures the site\'s own count, marked as cut'); assert.equal(own.posTrunc, true);
+  } finally { A.positions = was; }
+});
+
+test('the copy profile does not wait for the exchange\'s figures: a row without them has one, by the site\'s own', async () => {
+  const copy = () => ({ copy: { depth: {}, candles: { at: async () => null } } }), given = await board(exchange(), copy()), own = await board(unread('performance'), copy()); given.forEach((g, i) => { assert.equal(!!own[i].copy, !!g.copy); if (g.copy) assert.equal(own[i].copy.closed, g.copy.closed); }); assert.ok(given.filter((g) => g.copy).length >= 3);
 });
 
 test('without the exchange\'s figures no interval\'s drawdown is smaller than that of a shorter one inside it', async () => {

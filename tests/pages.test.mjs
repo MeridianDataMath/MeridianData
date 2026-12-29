@@ -167,6 +167,14 @@ run('Leaderboard: a drawdown of 0 is said, one of an interval without anything i
   } finally { fail = () => false; files['data/leaderboard.json'] = file; globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }
 });
 
+run('Leaderboard: a row carried over from an older build has a win rate for all time only: no other interval shows it as its own', async (visit) => {
+  const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt, LB._mem], file = files['data/leaderboard.json'], one = { pnl: 100, volume: 5, roi: 2, ddPct: 1 }; files['data/leaderboard.json'] = () => ({ builtAt: Date.now(), rows: [{ sid: 's1', account: '0x' + '1'.repeat(40), createdAt: Date.now() - 100 * U.DAY, equity: 5000, positionsCount: 5, closedCount: 5, winRate: 50, basis: 'app', stats: { all: one, '24h': one } }] });
+  try {
+    [LB._remote, LB._remoteAt, LB._mem] = [undefined, 0, undefined]; const p = await visit('leaderboard'), cell = () => p.root.querySelectorAll('tbody tr').find((r) => /0x1111/.test(r.textContent)).children[p.root.querySelectorAll('th').findIndex((x) => x.textContent === 'Win rate')].textContent;
+    assert.equal(cell(), '50.0%'); await p.press('24h'); assert.equal(cell(), '—');
+  } finally { files['data/leaderboard.json'] = file; [LB._remote, LB._remoteAt, LB._mem] = was; }
+});
+
 run('Home: a ranking that did not load offers a Retry; only one that does not exist is to be built here', async (visit) => {
   const need = MD.need, predict = MD.predict, LB = pages.leaderboard, was = [LB._remote, LB._remoteAt]; MD.need = async () => {}; MD.predict = { loadSnapshot: async () => null, snapshotFile: async () => null };
   try {

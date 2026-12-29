@@ -220,7 +220,7 @@ test('Favorites shows what the starred bettors hold and what each made since it 
     held.rows[1].click(); await settle(); const box = tab.document.querySelectorAll('.modal').pop(); assert.match(box.textContent, /Question d\?/); assert.match(box.textContent, /Open bettor's account/); MD.ui.closeModals();
     // removed: gone at once, and with the last one the card
     for (const left of [2, 1, 0]) { p.table('PnL since').rows[0].querySelector('button[title="Remove"]').click(); await settle(); assert.equal(U.bettors.list().length, left); assert.equal(left ? p.table('PnL since').rows.length : 0, left); }
-    assert.equal(bettorsCard(p).parentNode.hidden, true);
+    assert.equal(bettorsCard(p).parentNode.hidden, true); tab.otherTab(U.bettors.KEY, [{ address: ME, addedAt: since }]); await settle(); assert.equal(bettorsCard(p).parentNode.hidden, false, 'starred in another tab');
   });
   // all of its results, for one starred before its first bet: its Net PnL, the sale of an open bet's tokens included
   const sale = { pc: 'pc-d', side: 'P', seller: ME, buyer: OTHER, tokens: 40, paid: 26, t: T + 6 * DAY }, traded = file({ trades: [sale] }, of().map((n) => (n.id === 'd' ? Object.assign(n, { pcTraded: true }) : n)));

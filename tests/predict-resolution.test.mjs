@@ -386,6 +386,9 @@ test('a market of Polymarket\'s Protocol V2: what is proposed and until when it 
     // twenty questions a request, and one that fails leaves the lines without a word about proposals
     const many = Array.from({ length: 45 }, (_, i) => bet('0xv2n' + i, { state: 'requested' })); asked.length = 0; await R.load(many, { now }); assert.deepEqual(asked.map((x) => x.length), [20, 20, 5]);
     down = true; const lost = bet('0xv2lost', { state: 'proposed', proposal }), play = bet('0xv2play', { state: 'proposed', proposal }, {}, { sportsMarketType: 'totals', gameStartTime: '2026-12-28 20:45:00+00' }); await R.load([lost, play], { now }); assert.match(say(lost), /^awaiting \| awaiting result \|/); assert.doesNotMatch(say(lost) + say(play), /propos/);
+    // resolved, and its prices do not show it yet: by what a share pays (millionths of a dollar)
+    down = false; const pays = (id, a, b) => bet(id, null, { status: 'resolved', payouts: [a, b], resolved_at: '2026-12-28T21:30:19Z' }, { outcomePrices: '["0.6", "0.4"]' }), won = pays('0xv2over1', 1000000, 0), lostIt = pays('0xv2under1', 0, 1000000), both = pays('0xv2both', 500000, 500000), part = pays('0xv2part', 420000, 580000);
+    await R.load([won, lostIt, both, part], { now }); assert.deepEqual([won, lostIt, both, part].map((id) => /Resolved (.*?) \S+ ago/.exec(say(id))[1]), ['Over', 'Under', '50/50', 'a fair price ($0.42)']);
     // settled on Meridian: a resolved V2 market's time is when it closed
     const over = bet('0xv2over', null, {}, { closed: true, acceptingOrders: false, closedTime: '2026-12-23 23:45:31.776594+00', outcomePrices: '["0", "1"]' }); await R.load([over], { now }); assert.equal(R.state({ settled: true, yes: false }, over, now).sub, 'Polymarket resolved ' + U.fmtDateTime(Date.parse('2026-12-23T23:45:31.776Z')));
   } finally { globalThis.fetch = get; }

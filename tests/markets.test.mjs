@@ -70,6 +70,11 @@ fresh('an open map reads again every two minutes while it is on the screen, and 
   url0 = (u) => (/\/v1\/position\?/.test(u) ? 'https://api.meridian.xyz/v1/none' : u); asked = []; await pass(600); const n = asked.filter((u) => /\/v1\/position\?/.test(u)).length; assert.ok(n > 0 && n <= 5 * 3 * HELD.length, n + ' reads of positions in ten minutes'); assert.deepEqual(levels('Stop map'), found);
 });
 
+fresh('a map left open is open again when the reader is back within two minutes; on a later visit both are closed, as at first', async () => {
+  const open = () => ['Stop map', 'Liquidation map'].map((t) => card(t).classList.contains('open')); await go('#/dashboard'); await press(card('Stop map').querySelector('.toggle-head')); await pass(2);
+  await go('#/market', 60); await go('#/dashboard'); assert.deepEqual(open(), [true, false]); await go('#/market', 125); await go('#/dashboard', 5); assert.deepEqual(open(), [false, false]); assert.equal(reads().n, 0);
+});
+
 fresh('without the file the accounts that held a position in the leaderboard are read first and drawn before the others', async () => {
   files['data/leaderboard-lite.json'] = files['data/leaderboard.json']; delete files['data/leaderboard.json'];   // (who held one is in the light list too)
   delete files['data/levels.json']; await go('#/dashboard'); hold(new RegExp(NONE)); await press(card('Stop map').querySelector('.toggle-head')); await pass(1);
@@ -80,6 +85,8 @@ fresh('without the file the accounts that held a position in the leaderboard are
 fresh('levels of over two hours ago are shown with their age, marked, and then every account is read', async () => {
   files['data/levels.json'] = { ...file, builtAt: NOW - 3 * 3600000 }; await go('#/dashboard'); hold(/\/v1\/(order|position)\?/); await press(card('Liquidation map').querySelector('.toggle-head')); const m = map('Liquidation map');
   assert.match(text(m), /accounts with an open position at 09:30 \(3h ago\)/); assert.equal(m.querySelector('.stale-note').hidden, false); assert.ok(levels('Liquidation map')[1] >= 1); let1(); await pass(2); assert.ok(reads().of.has(NONE)); assert.match(text(m), /4 of 5 accounts checked/);
+  // the file is asked for again half an hour later; while it is still the old one, what was read since stays
+  tab.sight(card('Liquidation map'), false); for (let i = 0; i < 40; i++) { mock.timers.tick(60000); await turn(3); } asked = []; tab.sight(card('Liquidation map'), true); await pass(3); assert.ok(asked.some((u) => /levels\.json/.test(u))); assert.match(text(m), /every account checked at 12:30, read again at 13:1/); assert.ok(!reads().of.has(NONE), 'only who holds something is read again');
 });
 
 fresh('a market\'s page: its own map from the file, no account read until asked; and from the Dashboard with its maps open it opens as well', async () => {
@@ -92,7 +99,7 @@ fresh('a market\'s page: its own map from the file, no account read until asked;
 
 fresh('a market\'s page left open takes the next file of the levels, and reads no account for it', async () => {
   await go('#/market/eth-usd'); assert.match(text(map('Stop map')), /at 12:20 \(10m ago\)/); asked = []; files['data/levels.json'] = { ...file, builtAt: NOW + 20 * 60000, rows: file.rows.slice(0, 1) };
-  for (let i = 0; i < 34; i++) { mock.timers.tick(60000); await turn(); } assert.match(text(map('Stop map')), /at 12:50 \(1\dm ago\)/); assert.match(text(map('Liquidation map')), /at 12:50/); assert.equal(asked.filter((u) => /levels\.json/.test(u)).length, 1); assert.equal(reads().n, 0);
+  for (let i = 0; i < 34; i++) { mock.timers.tick(60000); await turn(); } assert.match(text(map('Stop map')), /at 12:50 \(1\dm ago\)/); assert.match(text(map('Liquidation map')), /at 12:50/); assert.doesNotMatch(text(card('Largest longs')), /0xb2b2/, 'one that is not in it holds nothing any more'); assert.equal(asked.filter((u) => /levels\.json/.test(u)).length, 1); assert.equal(reads().n, 0);
 });
 
 fresh('a market\'s page asks for a fraction of what the Dashboard asks', async () => {

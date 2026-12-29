@@ -71,6 +71,7 @@ test('the search opens a market by its ticker, its asset or its name, in any cas
     }
     assert.deepEqual(MD.recent.list(), ['XAU-USD', 'BTC-USD', 'NVDA-USD', 'ETH-USD'], 'each once'); read = went.length = 0;
     await MD.search('0x' + 'ab'.repeat(20)); await MD.search(sub); await MD.search('0x' + 'c1'.repeat(32)); assert.deepEqual(went, ['/account ' + sub, '/account ' + sub, '/predict/p/0x' + 'c1'.repeat(32)]); assert.equal(read, 0);
+    const two = sub.replace('66f', '77f'), link = 'https://meridian.thedatahub.xyz/account?address=0x' + 'ab'.repeat(20) + '&sub='; MD.api.subaccountsOf = async () => [{ id: sub }, { id: two }]; went.length = 0; await MD.search(link + two); await MD.search(link + sub.replace('66f', '88f')); assert.deepEqual(went, ['/account ' + two, '/account ' + sub], 'the subaccount of the link, if the wallet has it');
     went.length = 0; const l = MD.recent.list(); for (const text of ['Cuba', '0x1234']) assert.match((await MD.search(text)).error, /^Nothing found\. Enter a market \(ETH or gold\), a wallet address/); assert.match((await MD.search(' ')).error, /^Enter a market, a wallet address/); refused = true; assert.equal((await MD.search('eth')).error, 'The markets could not be read: HTTP 503'); assert.deepEqual(went, []); assert.deepEqual(MD.recent.list(), l);
   } finally { [MD.api.products, MD.api.subaccountsOf, MD.api.subaccount, MD.router.navigate, globalThis.location, U.storage.get, U.storage.set] = keep; }
 });
