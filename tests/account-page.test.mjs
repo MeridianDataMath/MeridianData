@@ -23,8 +23,8 @@ test('transfers from REST and the WebSocket become one feed item; a status chang
   const ws = P.wsTransferItem({ e: 'TokenTransfer', t: 9, data: { id: 'w1', t: 8, typ: 'WITHDRAW', st: 'COMPLETED', amt: '100', fee: '1', tName: 'USD', iniTx: '0xa', finTx: '0xb', lzEid: 30101 } });
   assert.equal(ws.st, 'COMPLETED'); assert.equal(ws.tx, '0xb'); assert.equal(ws.t, 8);
   let list = [P.transferItem({ id: 'd0', type: 'DEPOSIT', status: 'COMPLETED', amount: '50', tokenName: 'USD', createdAt: 1 }), rest];
-  list = P.pushEvent(list, ws);
-  assert.equal(list.length, 2); assert.equal(list[1].id, 'w1'); assert.equal(list[1].st, 'COMPLETED'); assert.equal(list[1]._new, true);
+  const t0 = Date.now(); list = P.pushEvent(list, ws);
+  assert.equal(list.length, 2); assert.equal(list[1].id, 'w1'); assert.equal(list[1].st, 'COMPLETED'); assert.ok(list[1].newAt >= t0 && list[1].newAt <= Date.now()); assert.equal(list[0].newAt, undefined);
   const conv = P.wsTransferItem({ data: { id: 'c1', t: 10, typ: 'CONVERT', st: 'COMPLETED', amt: '20', tName: 'USD', toTName: 'XAUUSD' } });
   list = P.pushEvent(list, conv);
   assert.equal(list[0].id, 'c1'); assert.equal(list[0].toToken, 'XAUUSD'); assert.equal(list.length, 3);

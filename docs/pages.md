@@ -77,7 +77,7 @@ newest figures, and a click on it acts on the newest data. A new live part keeps
 * its handlers come from `U.h` or `U.hear`, never from `addEventListener`, and find their element as `e.currentTarget`;
 * it is made anew at every draw: an element kept to write to later has no place in it;
 * a feed, whose rows slide away under a click, has the class `pause-hover`: it holds still under the pointer or the keyboard's
-focus, and the title over it says so ("paused, as of 14:03:22").
+focus, and the title over it says so ("paused, as of 14:03:22"). A row that came in says when (`newAt`) and flashes once (`U.justIn`).
 
 Rows change places only while no button is pressed on them and no text in them is selected. The account page's order book draws at
 most twice a second.

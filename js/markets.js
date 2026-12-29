@@ -56,7 +56,7 @@
   // its fee rates, for a fill the feed sends without its fees
   const restTrade = (p, r) => ({ id: r.id, t: r.createdAt, ticker: p.displayTicker, tick: p.tickSize, lot: p.lotSize, side: r.takerSide, size: r.filled, price: r.price, takerOrder: r.takerOrderId || null, makerOrder: r.makerOrderId || null,
     takerFeeUsd: r.takerFeeUsd ?? null, makerFeeUsd: r.makerFeeUsd ?? null, takerRate: p.takerFee, makerRate: p.makerFee });
-  const wsTrades = (p, m) => { const d = m.data || {}; return (d.d || []).map((it) => ({ id: it.id, t: d.t || m.t, ticker: p.displayTicker, tick: p.tickSize, lot: p.lotSize, side: it.sd, size: it.sz, price: it.px, taker: it.sids && it.sids[0], maker: it.sids && it.sids[1], takerRate: p.takerFee, makerRate: p.makerFee, _new: true })); };
+  const wsTrades = (p, m) => { const d = m.data || {}; return (d.d || []).map((it) => ({ id: it.id, t: d.t || m.t, ticker: p.displayTicker, tick: p.tickSize, lot: p.lotSize, side: it.sd, size: it.sz, price: it.px, taker: it.sids && it.sids[0], maker: it.sids && it.sids[1], takerRate: p.takerFee, makerRate: p.makerFee, newAt: Date.now() })); };
   // when a minute's read last brought the products anew (into the rows A.ref keeps five minutes)
   let productsAt = 0;
   const M = (MD.markets = { ratePct, fundingGap, fundingOf, restTrade, wsTrades, lastLongGap, chargesSum, pctT, tradeFee, fees24h, oiUse });
@@ -200,10 +200,10 @@
       if (sid && hidden.has(sid)) sid = null;   // a left-out wallet's (U.EXCLUDED)
       if (sid) MD.router.navigate('/account', { address: '', sub: sid }); else U.toast('Account not available for this trade');
     };
-    const tradeRow = (t, flash) => {
+    const tradeRow = (t) => {
       const link = (which, label) => { const sid = t[which]; return sid || t[which + 'Order'] ? h('a', { href: sid ? U.accountUrl('', sid) : '#', title: sid || 'resolving…', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openAccount(t, which); } }, label) : h('span.dim', label); };
       const clickable = !!(t.taker || t.takerOrder);
-      const row = h('div.it', { class: (flash ? 'flash ' : '') + (clickable ? 'click' : ''), title: clickable ? 'Open the account that took this trade' : undefined, dataset: { focusKey: 'trade:' + t.id } },
+      const row = h('div.it', { class: (U.justIn(t) ? 'flash ' : '') + (clickable ? 'click' : ''), title: clickable ? 'Open the account that took this trade' : undefined, dataset: { focusKey: 'trade:' + t.id } },
         h('span.t', U.fmtFeedTime(t.t)), rows ? null : h('span.m', t.ticker), U.sideEl(t.side), h('span.num', U.fmtQty(t.size, t.lot) + ' @ ' + U.fmtPrice(t.price, t.tick)), h('span.num.dim', { title: feeTitle(t) }, U.fmtUsd(U.num(t.size) * U.num(t.price))),
         h('span.xs.tm', link('taker', 'taker'), h('span.dim', ' · '), link('maker', 'maker')));   // .tm: left out on a phone (css)
       return clickable ? UI.opens(row, () => openAccount(t, 'taker')) : row;
@@ -212,7 +212,7 @@
     const known = (t) => (t.taker || !t.takerOrder) && (t.maker || !t.makerOrder);
     const shownTrades = () => trades.filter((t) => known(t) && !hidden.has(t.taker) && !hidden.has(t.maker)).slice(0, SHOW);
     let seedErr = null;   // no market's trades could be read
-    const renderTrades = () => { const v = shownTrades(); U.replaceLive(body, v.length ? v.map((t, i) => tradeRow(t, t._new && i < 5)) : trades.length ? UI.loading('Reading the latest trades…') : seedErr ? UI.error('The trades could not be read: ' + (seedErr.message || seedErr), () => seedTrades()) : UI.empty('No trades yet')); };
+    const renderTrades = () => { const v = shownTrades(); U.replaceLive(body, v.length ? v.map(tradeRow) : trades.length ? UI.loading('Reading the latest trades…') : seedErr ? UI.error('The trades could not be read: ' + (seedErr.message || seedErr), () => seedTrades()) : UI.empty('No trades yet')); };
     const renderTradesSoon = U.throttle(M.whileSeen(ctx, renderTrades), 400);   // (a burst of fills redrew the list for each)
     // each row costs two order reads, half of all the Dashboard asks for: only what the list's box shows, more as it is scrolled
     const wanted = () => { if (rows) return rows; const row = body.querySelector('.it'), H = row ? row.offsetHeight : 0; return H ? Math.min(SHOW, Math.ceil((body.scrollTop + body.clientHeight) / H) + 5) : 5; };

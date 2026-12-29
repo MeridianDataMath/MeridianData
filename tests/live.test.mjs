@@ -69,6 +69,18 @@ test('the pointer on the Live tab: the positions go on under it; the tape holds 
   await seconds(30); sold('w3', 50600); await seconds(1); assert.equal(title.dataset.paused, at, 'as of the moment its rows are from'); tab.pointer(title); await seconds(1); assert.match(first(), /50,600/); assert.equal(title.dataset.paused, undefined); await p.go();
 }));
 
+test('a new row flashes once: when the next one comes 5 s later, only that one does', async () => {
+  const lit = (feed) => feed.children.map((e, i) => (e.classList.contains('flash') ? i : -1)).filter((i) => i >= 0), sold = (id, n) => ws.say('TradeFill', 'BTCUSD', { t: Date.now(), data: { t: Date.now(), d: [{ id, sd: 1, sz: '2', px: String(n), sids: ['a1', 'a2'] }] } });
+  const twice = async (feed, come) => { assert.deepEqual(lit(feed()), [], 'what was there is not new'); for (const n of [1, 2, 3]) { come(n); await seconds(1); assert.deepEqual(lit(feed()), [0], 'row ' + n); await seconds(4); } };
+  let p = await open('dashboard'); await seconds(2); await twice(() => p.all('.feed.tape')[0], (n) => sold('d' + n, 50000 + n)); await p.go();
+  p = await live(); await seconds(2); const feed = (name) => () => p.all('.card').find((c) => c.querySelector('h2') && c.querySelector('h2').textContent === name).querySelector('.feed');
+  await twice(() => p.all('.live .feed-fill .feed')[0], (n) => sold('l' + n, 50000 + n));
+  await twice(feed('Fills'), (n) => ws.say('OrderFill', 's1', { data: { t: Date.now(), d: [{ id: 'f' + n, oid: 'o' + n, s: 'BTCUSD', sd: 0, sz: '1', px: '50000', fee: '1', m: false, typ: 'LIMIT' }] } }));
+  await twice(feed('Transfers & liquidations'), (n) => ws.say('TokenTransfer', 's1', { data: { id: 'w' + n, t: Date.now(), typ: 'DEPOSIT', st: 'PENDING', amt: '10', fee: '0', tName: 'USDe' } }));
+  // a transfer whose status changes is news again, where it stands
+  ws.say('TokenTransfer', 's1', { data: { id: 'w1', t: Date.now(), typ: 'DEPOSIT', st: 'COMPLETED', amt: '10', fee: '0', tName: 'USDe' } }); await seconds(1); assert.deepEqual(lit(feed('Transfers & liquidations')()), [2]); await p.go();
+});
+
 test('the Dashboard\'s trades: orders looked up only for the rows in sight; without a stream read every minute; none read is not "none"', async () => {
   ws.status = 'closed'; x.orders = x.trades = 0; let p = await open('dashboard'); await seconds(2); const card = () => p.all('.feed-card')[0].textContent;
   assert.ok(x.orders >= 10 && x.orders <= 18, x.orders + ' order look-ups for five rows and what was under way, not 120'); assert.match(card(), /no live connection: read once a minute, last at 1/); assert.equal(x.trades, 2);
