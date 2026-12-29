@@ -6,6 +6,8 @@
   "name": "meridiandatahub-cron",
   "main": "worker.js",
   "compatibility_date": "2025-06-01",
+  // what was entered in the dashboard as plain text and not as a secret stays as well: a deploy would take it away without a word
+  "keep_vars": true,
   "workers_dev": false,
   "preview_urls": false,
   "triggers": { "crons": ["14,44 * * * *"] },

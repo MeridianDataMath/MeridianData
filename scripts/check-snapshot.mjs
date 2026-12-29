@@ -7,6 +7,7 @@
  * A refused snapshot does not stop the perps data and the code: the last one accepted here goes out again (--accepted, a
  * copy the deploy's cache keeps), with a warning and the reason in the step's output `refused`, which the health job tells.
  * Without such a copy the run fails (exit 1: nothing deploys, and the live site keeps what it has). Refused:
+ *   - one that is not there: its repository could not be read (the workflow then leaves no folder)
  *   - no predict.json, or one without Predict data
  *   - a predict.json naming a questions file (predict-questions.json) the snapshot lacks: the Questions page would be empty
  *   - no predict-status.json with a build time: the pages, the Data status page and the health check read the age there
@@ -15,7 +16,7 @@
  *     tampered repository must not push the deploy past Cloudflare's 20,000-file limit
  *   - one that says it is incomplete (health.complete), was built over MAX_AGE ago or in the future, names a wallet,
  *     question or slip file it lacks, or whose parts were built at different times
- *   - one built before the accepted copy kept here (renewed about every four hours, KEEP_EVERY), with over 5% fewer
+ *   - one built before the accepted copy kept here (renewed about every hour, KEEP_EVERY), with over 5% fewer
  *     predictions or bettors, without a part that copy has, or with an empty list of questions: all of it only grows, so that
  *     is an old copy or a build cut short. Where it is meant, ACCEPT_DROP=true lets it through once (the workflow's box)
  *   - one with a wallet, question or slip file that holds nothing
@@ -37,8 +38,10 @@ export const MAX_AGE = 7 * 86400000;
 /** A build time further ahead than this is a wrong clock: the pages and the health check would take it for fresh for good */
 export const AHEAD_MAX = 10 * 60000;
 export const DROP_MAX = 0.05;   // as the snapshot machine checks before its push
-/** The accepted copy is renewed once a snapshot this much newer is accepted: about six times a day, not 37 MB on every run */
-export const KEEP_EVERY = 4 * 3600000;
+/** The accepted copy is renewed once a snapshot this much newer is accepted: with a build every half hour, a few minutes early or
+ *  late, every second one, not 37 MB on every run. What goes out in place of a newest one that cannot be taken is then hardly
+ *  older than what was live */
+export const KEEP_EVERY = 50 * 60000;
 /** The parts one build writes with one build time (the wallet, question and slip files carry none) */
 const PARTS = ['predict.json', 'predict-status.json', 'predict-questions.json', 'predict-ideas.json'];
 /** The names the snapshot machine publishes, relative with forward slashes */
@@ -159,7 +162,8 @@ async function main(argv) {
   let last = null;   // what the last accepted snapshot counts
   if (kept) try { last = countsOf(JSON.parse(fs.readFileSync(path.join(kept, 'predict.json'), 'utf8'))); } catch (_) { console.log('no accepted Predict snapshot from an earlier run'); }
   let files, bad;
-  try { files = load(from); bad = problems(files, excluded, { now, last, acceptDrop }); } catch (e) { bad = [`it could not be read (${e.message})`]; }
+  if (!fs.existsSync(from)) bad = ['its repository, MeridianData-snapshots, could not be read'];
+  else try { files = load(from); bad = problems(files, excluded, { now, last, acceptDrop }); } catch (e) { bad = [`it could not be read (${e.message})`]; }
   const refused = bad.length > 0;
   if (refused) {
     // the copy has to pass the same rules, its age apart: they may have changed since it was accepted, or the cache have come

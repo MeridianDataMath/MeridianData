@@ -1,18 +1,21 @@
 // The site's timer (cron/worker.js) against a stand-in GitHub and ntfy: it starts the deploy, switches the workflow on again
-// only after GitHub's own 60-day rule, never after somebody switched it off, and tells a refusal without flooding. No network.
+// only after GitHub's own 60-day rule, never after somebody switched it off, and tells a refusal, and a token that ends soon,
+// without flooding. No network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { github } from '../scripts/check-sources.mjs';
 
 const cron = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../cron'), read = (f) => fs.readFileSync(path.join(cron, f), 'utf8');
 const { default: worker } = await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(read('worker.js')));   // (a .js file outside a "type": "module" package)
 const TITLE = 'MeridianDataHub: the timer cannot start the deploy', ENV = { DISPATCH_TOKEN: 'secret-token' };
 
 /** One run of the Worker. dispatch: GitHub's answers to each start, in order (0: no answer); state: the workflow's; topic:
- *  what ntfy holds of the topic (a string), or the status it answers with → { calls, log, pushed, waited } */
-const run = async ({ dispatch = [204], state = 'active', topic = '', env = ENV, at = Date.UTC(2026, 11, 24, 13, 14) } = {}) => {
+ *  what ntfy holds of the topic (a string), or the status it answers with; ends: when the token does, in GitHub's header
+ *  → { calls, log, pushed, waited } */
+const run = async ({ dispatch = [200], state = 'active', topic = '', env = ENV, at = Date.UTC(2026, 11, 24, 13, 14), ends } = {}) => {
   const calls = [], log = [], pushed = [], waited = [], real = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, log: console.log }; let n = 0;
   globalThis.fetch = async (url, opts = {}) => {
     const u = new URL(url), method = opts.method || 'GET'; assert.ok(opts.signal, 'a time limit on ' + url);
@@ -20,8 +23,9 @@ const run = async ({ dispatch = [204], state = 'active', topic = '', env = ENV, 
       if (method === 'POST') { pushed.push({ to: u.pathname, title: opts.headers.Title, text: opts.body }); return new Response('{}'); }
       calls.push('ntfy ' + u.pathname + u.search); return typeof topic === 'number' ? new Response('', { status: topic }) : new Response(topic);
     }
+    assert.equal(opts.headers['x-github-api-version'], github('')['x-github-api-version'], 'the version the health job asks with'); const headers = ends ? { 'github-authentication-token-expiration': ends } : {};
     const what = u.pathname.replace('/repos/MeridianDataMath/MeridianData/actions/workflows/pages.yml', ''); calls.push(method + ' ' + (what || 'workflow'));
-    if (what === '/dispatches') { const s = dispatch[Math.min(n++, dispatch.length - 1)]; if (!s) throw new TypeError('network'); return s === 204 ? new Response(null, { status: 204 }) : new Response('{"message":"GitHub\'s words"}', { status: s }); }
+    if (what === '/dispatches') { const s = dispatch[Math.min(n++, dispatch.length - 1)]; if (!s) throw new TypeError('network'); return s === 204 ? new Response(null, { status: 204, headers }) : new Response(s === 200 ? '{"workflow_run_id":1}' : '{"message":"GitHub\'s words"}', { status: s, headers }); }
     if (what === '/enable') return new Response(null, { status: 204 });
     return state === null ? new Response('{"message":"Bad credentials"}', { status: 401 }) : new Response(JSON.stringify({ id: 1, path: '.github/workflows/pages.yml', state }));
   };
@@ -33,7 +37,7 @@ const withTopic = Object.assign({ NTFY_TOPIC: 'a-secret/topic' }, ENV);
 
 test('the timer starts the deploy and asks nothing else', async () => {
   const r = await run({ env: withTopic }); assert.deepEqual(r.calls, ['POST /dispatches']); assert.equal(r.log, 'deploy started'); assert.deepEqual(r.pushed, []);
-  assert.equal((await run({ dispatch: [200] })).log, 'deploy started', 'GitHub answers 200 now, 204 before');
+  assert.equal((await run({ dispatch: [204] })).log, 'deploy started', 'GitHub answered 204 until its version of March 2026');
 });
 
 test('a workflow GitHub switched off after 60 days without a commit is switched on again; one switched off by hand stays off', async () => {
@@ -67,8 +71,20 @@ test('the brake: one message while one of the last eleven hours is still in the 
   let n = 0; for (let i = 0; i < 48; i++) n += (await on({ topic: 429, at: Date.UTC(2026, 11, 24, 0, 14) + i * 1800000 })).pushed.length; assert.equal(n, 4);
 });
 
+test('a token that ends soon is told 14 and 7 days before and daily from the third, once a day, while it still works', async () => {
+  const on = (left, o) => run(Object.assign({ ends: '2027-01-15 09:30:00 UTC', env: withTopic, at: Date.UTC(2027, 0, 15 - left, 12, 14) }, o)), told = [];
+  for (let left = 20; left >= 0; left--) if ((await on(left)).pushed.length) told.push(left); assert.deepEqual(told, [14, 7, 3, 2, 1, 0]);
+  const r = await on(3); assert.deepEqual(r.calls, ['POST /dispatches']); assert.match(r.log, /^deploy started\nthe GitHub token ends on 2027-01-15, 3 days from now\n/); assert.equal(r.pushed[0].title, 'MeridianDataHub: the timer\'s GitHub token ends soon');
+  assert.match(r.pushed[0].text, /ends on 2027-01-15, in 3 days\. After that .* set it as DISPATCH_TOKEN/); assert.match((await on(1)).pushed[0].text, /in 1 day\. /); assert.match((await on(0)).pushed[0].text, /ends on 2027-01-15, today\. /); assert.ok(!r.pushed[0].text.includes('secret'));
+  let n = 0; for (let i = 0; i < 48; i++) n += (await on(3, { at: Date.UTC(2027, 0, 12, 0, 14) + i * 1800000 })).pushed.length; assert.equal(n, 1, 'one message that day, not 48');
+  assert.equal((await on(3, { ends: '2027-01-15 02:30:00 -0700' })).pushed.length, 1, 'the other form GitHub gives the time in');
+  for (const ends of [undefined, 'never']) { const none = await on(3, { ends }); assert.equal(none.log, 'deploy started'); assert.deepEqual(none.pushed, []); }
+  const quiet = await on(3, { env: ENV }); assert.match(quiet.log, /the GitHub token ends on 2027-01-15/); assert.deepEqual(quiet.pushed, [], 'no topic: in the log');
+  const over = await on(0, { dispatch: [401], state: null }); assert.deepEqual(over.pushed.map((p) => p.title), [TITLE], 'refused, it is that message');
+});
+
 test('the Worker\'s logs are kept, and nothing can call it from outside', () => {
-  const conf = JSON.parse(read('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, ''));
+  const conf = JSON.parse(read('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')); assert.equal(conf.keep_vars, true, 'a new version of the timer leaves its settings in the dashboard alone');
   assert.deepEqual(conf.observability, { enabled: true }); assert.deepEqual(conf.triggers, { crons: ['14,44 * * * *'] });
   assert.equal(conf.workers_dev, false); assert.equal(conf.preview_urls, false); assert.equal(conf.route, undefined); assert.equal(conf.routes, undefined);
 });

@@ -13,7 +13,8 @@ The last test of `golden` names the pages that load the light leaderboard, and s
 
 `node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs"` (Node 22+, no dependencies, no network, about
 half a minute) runs before anything else in the workflow; a failure stops the job, so nothing is
-deployed. (All of them run once more first: a test that a stalling machine failed passes then, with a warning in the run; a
+deployed, unless this very version has passed them all and gone live in an earlier run ([publishing.md](publishing.md)).
+(All of them run once more first: a test that a stalling machine failed passes then, with a warning in the run; a
 real fault fails twice.) They load the site's own scripts the way the snapshot builder does and cover the money
 math: the Predict secondary-market ledger with the cases checked against the exchange
 (`predict-ledger`), the snapshot builder's reader of position-token burns against a fake RPC

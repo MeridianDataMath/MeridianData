@@ -128,6 +128,8 @@ test('data without a time, from the future, too old, or a home.json without its 
   await bad({ '/data/predict-status.json': json({ predictions: 5 }) }, /::error::the live predict-status\.json gives no build time/);
   await bad({ '/data/predict-status.json': json({ builtAt: Date.UTC(2031, 0, 1) }) }, /::error::the live predict-status\.json says it was built .* from now/);
   await bad({ '/data/predict-status.json': json({ builtAt: NOW - SNAPSHOT_MAX - 5 * M }) }, /::error::the Predict snapshot on the site is 2\.1 h old: the snapshot machine has stopped publishing/);
+  // (the snapshot machine knows of no deploy, and may be the one that works)
+  assert.match((await run(goodSite({ '/data/predict-status.json': json({ builtAt: NOW - SNAPSHOT_MAX - 5 * M }) }), { args: [] })).log, /2\.1 h old: the site's updates on GitHub no longer take the newest one \(the last run there says why\), or the snapshot machine has stopped publishing/);
   await bad({ '/data/home.json': json({ builtAt: NOW, predict: {} }) }, /::error::the live home\.json sums up no leaderboard/);
   await bad({ '/data/home.json': json({ lb: { builtAt: NOW - LB_MAX - M, cov: { rows: 5, carried: 0 } } }) }, /::error::the perps leaderboard on the site is 2\.0 h old/);
   await bad({ '/data/home.json': json({ lb: { builtAt: NOW + 3 * H, cov: { rows: 5, carried: 0 } } }) }, /::error::the perps leaderboard on the site says it was built 3\.0 h from now/);
@@ -183,6 +185,13 @@ test('a site that went out without its page check is told, once, and once when i
   const env = { PAGES_UNCHECKED: 'no Chrome here' }, a = await run(goodSite(), { env }); assert.equal(a.code, 1); assert.match(a.log, /::error::the site went out without its page check \(no Chrome here, on GitHub's runner\)/);
   const b = await run(goodSite(), { env, state: a.state, now: NOW + 10 * M }); assert.equal(b.code, 0, b.log); const c = await run(goodSite(), { state: b.state, now: NOW + 20 * M }); assert.equal(c.code, 0); assert.match(c.log, /the check of every page before a deploy/);
   assert.equal((await run(goodSite(), { args: ['--deploy', 'failure', '--build', ''], env })).log.includes('page check'), false, 'nothing went out');
+});
+
+test('a test that fails on a version that had passed it is told, with the step it is in: the data went out all the same', async () => {
+  const env = { TESTS_FAILED: 'Tests on the smaller files' }, a = await run(goodSite(), { env }); assert.equal(a.code, 1); assert.match(a.log, /::error::a test fails that the live version had passed before \(the deploy's step "Tests on the smaller files"\): the data still go out\. Until that test is repaired, push or merge nothing else: a new version that fails it is not published and holds the data back too, until it is reverted\. If the test is about figures, those on the site may be wrong/);
+  const day = { v: 1, open: { tests: { since: NOW - 30 * H, said: NOW - 24 * H, n: 2 } } }; assert.equal((await run(goodSite(), { env, state: day })).code, 1, 'told once a day while it lasts');
+  const b = await run(goodSite(), { env, state: a.state, now: NOW + 30 * M }); assert.equal(b.code, 0, b.log); const c = await run(goodSite(), { state: b.state, now: NOW + 60 * M }); assert.equal(c.code, 0); assert.match(c.log, /fine again: the tests of the version that is live/);
+  assert.ok(!/a test fails/.test((await run(goodSite(), { args: ['--deploy', 'failure', '--build', ''], env })).log), 'a new version that failed them stopped the deploy: that run says so itself');
 });
 
 test('parts of the Predict build: in the state from the first run on, told after six hours, gone when the list is', async () => {

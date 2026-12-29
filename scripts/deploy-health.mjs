@@ -22,8 +22,9 @@
  *     token expired), or GitHub refuses to say
  * After a deploy that succeeded also, with a minute for Cloudflare's edge: index.html carries this run's build, the js/app
  * it names answers as JavaScript, /leaderboard is a page of its own and an address that is none a 404, leaderboard.json, the
- * light one and predict.json answer as JSON; and whether the deploy refused the newest Predict snapshot (scripts/check-snapshot.mjs) and
- * published the last accepted one instead.
+ * light one and predict.json answer as JSON; whether the deploy refused the newest Predict snapshot (scripts/check-snapshot.mjs)
+ * and published the last accepted one instead; and whether a test failed that this version had passed before, which holds no
+ * data back.
  * And a few times a day, in GitHub's health job only, whether what the site reads from others is still there: Meridian's API,
  * the other services, the definitions in Meridian's app, the snapshot's size (scripts/check-sources.mjs).
  * A problem is told when it is first seen, again after 6 hours, then once a day while it lasts; the runs between only log
@@ -32,7 +33,7 @@
  * secret) the same text is pushed there too, and once more when a problem is over. One that comes and goes is told at most
  * every 6 hours. Anybody who knows the topic can read it, as anybody can the log: no address in full, nothing private.
  *   node scripts/deploy-health.mjs [--site https://…] [--deploy success] [--build <id>] [--state health.json]
- *   (GH_TOKEN, GITHUB_REPOSITORY, NTFY_TOPIC, NTFY_SERVER, SNAPSHOT_REFUSED, DEPLOY_REF)
+ *   (GH_TOKEN, GITHUB_REPOSITORY, NTFY_TOPIC, NTFY_SERVER, SNAPSHOT_REFUSED, TESTS_FAILED, DEPLOY_REF)
  * The snapshot machine runs it as well, from outside GitHub, with --push: there the push is the only way it is told, so one
  * that ntfy did not take is sent again by the next run. --skip age,home leaves checks out.
  */
@@ -75,7 +76,7 @@ export const leaderboardProblem = (lb, now, deploy = 'success') => {
 /** The problems open in a state file as it was read ({} for none, or one that cannot be read) */
 const openOf = (state) => (state && state.v === 1 && state.open && typeof state.open === 'object' ? state.open : {});
 // what a check is called once it is fine again
-const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', 'timer unread': 'GitHub\'s word on the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy', pages: 'the check of every page before a deploy',
+const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', 'timer unread': 'GitHub\'s word on the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy', pages: 'the check of every page before a deploy', tests: 'the tests of the version that is live',
   rates: 'the Tax center\'s official rates', 'behind home': 'the data in the perps leaderboard', levels: 'the stops and liquidation prices', 'no levels': 'the file with the stops and liquidation prices', 'behind status': 'the data in the Predict snapshot', api: 'Meridian\'s API', stream: 'Meridian\'s stream', policy: 'the site\'s Content-Security-Policy', size: 'the size of the Predict snapshot' };
 // (a check with a name of two parts by the first: a part of the Predict build, and what scripts/check-sources.mjs asks)
 const KINDS = { part: 'the Predict build\'s part', api: 'Meridian\'s', archive: 'Meridian\'s', tradingview: 'Meridian\'s', stream: 'Meridian\'s stream', service: 'the service', blind: 'the check of', check: 'the health check\'s own part' };
@@ -134,7 +135,7 @@ async function read(url, kind, { fetchImpl, pause, tries = 3, headers = {} }) {
 }
 
 /** Everything this run can check on the live site, side by side. → judge's `found` */
-export async function checkSite({ site, deploy, build, refused, unchecked, runsUrl, token, was = {}, now, fetchImpl, pause, edge, log }) {
+export async function checkSite({ site, deploy, build, refused, unchecked, tests, runsUrl, token, was = {}, now, fetchImpl, pause, edge, log }) {
   const found = {}, bad = (what) => what || null;
   const ask = (rel, kind, tries) => read(`${site}/${rel}?t=${Date.now()}`, kind, { fetchImpl, pause, tries });
   // data that have stopped (dataAt: the time of a file's newest entry, ms; one without it says nothing), counted to now and not to
@@ -153,7 +154,7 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
     log(`Predict snapshot live: built ${ago(Math.max(0, age))} ago`);
     // (a refused snapshot says why the live one is old: one alarm, not two with different reasons)
     if (age < SNAPSHOT_MAX) found.age = null;
-    else if (!refused) found.age = deploy && deploy !== 'success' ? `the Predict snapshot on the site is ${ago(age)} old, and this run's deploy did not succeed (${deploy}): the deploys may be what stopped, not the snapshot machine` : `the Predict snapshot on the site is ${ago(age)} old: the snapshot machine has stopped publishing (Mac mini: its launchd job, its push to MeridianData-snapshots, or the machine itself)`;
+    else if (!refused) found.age = deploy && deploy !== 'success' ? `the Predict snapshot on the site is ${ago(age)} old, and this run's deploy did not succeed (${deploy}): the deploys may be what stopped, not the snapshot machine` : `the Predict snapshot on the site is ${ago(age)} old: ${deploy ? '' : 'the site\'s updates on GitHub no longer take the newest one (the last run there says why), or '}the snapshot machine has stopped publishing (Mac mini: its launchd job, its push to MeridianData-snapshots, or the machine itself)`;
     behind('status', s.dataAt, b, STATUS_BEHIND, age >= SNAPSHOT_MAX, 'the Predict snapshot on the site');
     // the wallets compared change from build to build: one that finds no difference takes back nothing told within TURNS_MAX
     const check = s.health && s.health.check, off = check && Array.isArray(check.off) ? check.off.filter(Boolean) : null, usd = (n) => (Number.isFinite(n) ? n.toFixed(2) : '?');
@@ -180,6 +181,7 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
     if (deploy !== 'success') return;
     found.refused = bad(refused && `the deploy refused the newest Predict snapshot and published the last accepted one: ${refused}`);
     found.pages = bad(unchecked && `the site went out without its page check (${unchecked}, on GitHub's runner): a broken page would no longer stop a deploy`);
+    found.tests = bad(tests && `a test fails that the live version had passed before (the deploy's step "${tests}"): the data still go out. Until that test is repaired, push or merge nothing else: a new version that fails it is not published and holds the data back too, until it is reverted. If the test is about figures, those on the site may be wrong`);
     const until = Date.now() + edge;
     const settle = async (f) => { for (;;) { const wrong = await f(); if (!wrong || Date.now() >= until) return wrong; await sleep(pause); } };
     const wrong = (await Promise.all([
@@ -236,7 +238,7 @@ export async function main(argv, { env = process.env, fetchImpl = globalThis.fet
   const found = await checkSite({
     site, deploy, build: at('--build', ''),
     refused: deploy === 'success' ? oneLine(env.SNAPSHOT_REFUSED || '') : '',   // (a deploy that failed published nothing in its place)
-    unchecked: oneLine(env.PAGES_UNCHECKED || ''),
+    unchecked: oneLine(env.PAGES_UNCHECKED || ''), tests: oneLine(env.TESTS_FAILED || ''),
     runsUrl: env.GITHUB_REPOSITORY && `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/pages.yml/runs?event=workflow_dispatch&per_page=1`, token: env.GH_TOKEN,
     was, now, fetchImpl, pause, edge, log,
   }), heard = await sources;

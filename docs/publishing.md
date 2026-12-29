@@ -32,7 +32,7 @@ deploy fails the run, which GitHub mails, when something is wrong with the live 
 - after a deploy: the site is not the one just deployed (`index.html` with this run's build id,
   `js/app.js` as JavaScript, `/leaderboard` with a page of its own, a wrong address as a 404, the
   data files as JSON, with a minute for Cloudflare's edge), or the deploy refused the newest Predict
-  snapshot (below).
+  snapshot (below), or a test failed that this version had passed before.
 
 Each problem is told when it is first seen, again after six hours, then once a day while it lasts;
 the runs between log a warning and stay green, as GitHub mails every red run and 48 mails a day would
@@ -55,7 +55,19 @@ never let GitHub's machines in is left out. By hand: `node scripts/check-sources
 lists change with them: `tests/check-sources.test.mjs` says so.
 
 Every scheduled run keeps the schedule on (`keepalive`). The perps build stops after 10 minutes whatever it waits on. A new run waits for the one in progress instead of
-cancelling it. The timer itself (`cron/`) deploys from `.github/workflows/cron.yml` when it changes.
+cancelling it. The timer itself (`cron/`) deploys from `.github/workflows/cron.yml` when it changes. With a secret
+`NTFY_TOPIC` of its own it pushes when GitHub refuses a start, and from 14 days before that its GitHub token is about to end.
+
+**What does not hold the data back.** The tests run before every deploy, also when only the data are new. A version that has
+passed them all and gone live leaves an entry in the Actions cache (`tests-ok-<tree>`, git's name for all its files
+together). From then on a test that fails on it only warns: what changed is the date, the machine or Node. The data go out
+and the health job tells the test. A new version has to pass them all. So **while a test fails, push or merge nothing but its
+repair**: any other change fails it too and holds the data back with it, until it is reverted (a version taken back is the
+one from before, and its entry is still there). And look at what the test is about: if it is figures, those on the site may
+be wrong until it is repaired.
+
+Where the snapshot repository cannot be read, tried three times, the last accepted Predict snapshot goes out (below), as a rule
+half an hour older than the one that was live.
 
 **Smaller files.** `scripts/minify.mjs` takes comments, spaces and the long names inside functions out of the scripts and
 stylesheets in `dist/` (esbuild; the scripts shrink to little more than half, and a visitor downloads a good third less).
@@ -156,8 +168,9 @@ How the workflow keeps the Cloudflare token safe:
   `package-lock.json` with `npm ci --ignore-scripts`, every package with its integrity hash.
 - Once a month Dependabot proposes newer versions as pull requests (`.github/dependabot.yml`): the build
   tools, the Actions, and the copy agent's one package, none younger than two weeks. Merging one starts
-  a deploy run that tests before it publishes; if it fails, the site stays as it is. The agent's package
-  (ethers) handles the signing key and no test uses the real one: read what its release changed first.
+  a deploy run that tests before it publishes; if it fails, nothing goes out, new data included, until it is
+  reverted or repaired. The agent's package (ethers) handles the signing key and no test uses the real one: read what
+  its release changed first.
 - Nothing is checked out with stored credentials.
 - From the snapshot repository, only regular JSON files in the published layout are copied
   (`scripts/check-snapshot.mjs`), at most 8,000 files and 150 MB in all (25 MB a file). The log
@@ -166,13 +179,13 @@ How the workflow keeps the Cloudflare token safe:
   incomplete (`health.complete`), was built over a week ago or in the future, lacks what its own
   lists name (the questions file, a wallet's, a question's or a slip file), or
   whose parts were built at different times, or a file of its own that holds nothing. It also
-  refuses a step back from the accepted copy it keeps (renewed about every four hours): one built
+  refuses a step back from the accepted copy it keeps (renewed about every hour): one built
   before it, with over 5% fewer predictions or bettors, without a part that copy has, or with an
   empty list of questions.
   - The perps data and the code still go out: with the last accepted snapshot, a copy in the
-    Actions cache renewed about every four hours. The run warns and the health job tells the reason.
-  - The run fails, and the previous deploy stays live, only without such a copy, or when the
-    snapshot repository cannot be read at all.
+    Actions cache renewed about every hour. The run warns and the health job tells the reason.
+    The same when the snapshot repository cannot be read.
+  - The run fails, and the previous deploy stays live, only without such a copy.
   - Where a step back is meant, run the workflow once by hand with *accept_drop* ticked (Actions →
     Snapshot & deploy → Run workflow).
 
@@ -206,8 +219,8 @@ or a tag, not a short id.
   script there too.
 - While it is set nothing pushed goes live: every run says so in a warning.
 
-A rollback in the Cloudflare dashboard, or an old run started again, lasts at most half an hour: the
-next run publishes main. To stop every deploy, disable the workflow on its Actions page: the timer
+A rollback in the Cloudflare dashboard lasts at most half an hour: the next run publishes main. An old
+run started again is no way back: it publishes what main holds now. To stop every deploy, disable the workflow on its Actions page: the timer
 leaves a workflow somebody switched off as it is.
 
 ## Data builds and the Data status page

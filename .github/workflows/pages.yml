@@ -49,11 +49,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # No `environment:` block on purpose: environments are unavailable on private repos on the Free plan.
-    # for the health job: the build index.html now carries, and why the newest Predict snapshot was refused (empty: it was not)
+    # for the health job: the build index.html now carries, why the newest Predict snapshot was refused (empty: it was not), and
+    # the step whose tests failed though this version had passed them before
     outputs:
       build: ${{ steps.assets.outputs.build }}
       refused: ${{ steps.snapshot.outputs.refused }}
       unchecked: ${{ steps.pages.outputs.unchecked }}
+      tests: ${{ steps.tests.outcome == 'failure' && 'Tests' || steps.small.outcome == 'failure' && 'Tests on the smaller files' || '' }}
     steps:
       # the job's clock: the card step stops starting cards 11 minutes in, so the page check and the deploy still fit the
       # 15-minute limit
@@ -75,11 +77,28 @@ jobs:
           ref: ${{ vars.DEPLOY_REF || github.ref }}   # main, unless the variable names the version to go back to
           persist-credentials: false   # no GitHub token left in .git/config for the steps below
       - name: The version that goes out
+        id: version
         env:
           DEPLOY_REF: ${{ vars.DEPLOY_REF }}
         run: |
           git log -1 --format='%H, committed %cs' || true
           if [ -n "$DEPLOY_REF" ]; then echo "::warning title=DEPLOY_REF is set::this run publishes $DEPLOY_REF, not what was pushed last: delete the repository variable DEPLOY_REF to publish main again"; fi
+          files=$(git rev-parse --verify 'HEAD^{tree}' || echo "unknown-$GITHUB_RUN_ID"); echo "files=$files" >> "$GITHUB_OUTPUT"
+          mkdir -p data/cache; echo "$files" > data/cache/version
+      # whether this very version has passed all its tests and gone live in an earlier run (the entry is written after the
+      # deploy, below). Then what fails a test now is something around it: the date, the machine, a newer Node. Holding the data
+      # back mends none of that (on 26 October 2026 it held every refresh back for five hours), so such a test only warns, the
+      # health job tells it, and the data go out. A new version has to pass them all, and so has any while the cache is away.
+      # The entry is named after the version's files (git's tree) and not after its commit: a change taken back with git revert
+      # is a commit of its own, and the version from before all the same
+      - name: Whether this version has passed its tests before
+        id: tested
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: data/cache/version
+          key: tests-ok-${{ steps.version.outputs.files }}
       # no npm cache: restoring it once stalled this step for ten minutes (run 2834, 2026-10-23), and npm ci below takes
       # under half a minute without it
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
@@ -87,20 +106,23 @@ jobs:
           node-version: '24'
 
       # the money math (Predict ledger and figures, copy sizing, the agent's decisions, analytics, formatting): no network,
-      # about half a minute; a failure stops the job here, so nothing is deployed. They run on every refresh of the data, so one that
+      # about half a minute; a failure stops a new version here, so nothing is deployed. They run on every refresh of the data, so one that
       # fails is asked once more, with all the others: a machine that stalls for a moment must not hold the data back, and a
       # real fault fails twice. One that hangs is ended after half a minute and named (without both switches the step's
       # own limit cut the first run off, and there was no second)
       - name: Tests
+        id: tests
+        continue-on-error: ${{ steps.tested.outputs.cache-hit == 'true' }}
         run: |
           node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs" && exit 0
           echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
           node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs"
         timeout-minutes: 5
 
-      # the perps build's funding charges from earlier runs (data/cache/perps-funding.json): what is over 6 hours old does
-      # not change, so the build reads only the newer windows (A.fundingCharges). Kept by GitHub's cache, never deployed
-      # at most two minutes (the download that stalled for ten in run 2834): the build reads the windows itself without it
+      # what one perps build keeps for the next (data/cache/perps-funding.json, named when it held the funding charges): what
+      # orders cost in the books of the last 24 hours, and what the largest old winners gained off the market. Kept by GitHub's
+      # cache, never deployed
+      # at most two minutes (the download that stalled for ten in run 2834): without it a new day of books begins
       - name: Restore the perps cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         timeout-minutes: 2
@@ -145,9 +167,10 @@ jobs:
         timeout-minutes: 10
         continue-on-error: true
 
+      # (a second is usual, here and in the next step: a cache that hangs has to leave the deploy its time)
       - name: Keep the perps cache
         if: always()
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:
@@ -156,7 +179,7 @@ jobs:
 
       - name: Keep the last leaderboard
         if: always()
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:
@@ -166,8 +189,8 @@ jobs:
       # The Predict snapshot, built on a home connection (the Mac mini's kit) and published to a repository of its own,
       # MeridianData-snapshots: the machine that builds it holds a token for that repository only, so nothing on it can
       # change this site's code, and what it publishes is taken as data only. Required: the Predict pages cannot query the
-      # API from the site's origin, so a run that cannot read the snapshot fails here and the live deploy keeps the last
-      # one (no fallback to anything older).
+      # API from the site's origin. Where it cannot be read (GitHub in trouble, the repository renamed or private) the gate below
+      # finds no folder: the last accepted snapshot goes out instead, and the health job says so. Without one the run fails there
       # each try cut off after 90 s (a clone that stalls held the job until its 15th minute)
       - name: Fetch the Predict snapshot (MeridianData-snapshots, public)
         timeout-minutes: 6
@@ -175,9 +198,9 @@ jobs:
           for i in 1 2 3; do
             rm -rf .snap-repo
             GIT_TERMINAL_PROMPT=0 timeout 90 git clone --quiet --depth 1 https://github.com/MeridianDataMath/MeridianData-snapshots.git .snap-repo && exit 0
-            echo "clone failed (try $i of 3)"; sleep $((i * 10))
+            echo "clone failed (try $i of 3)"; [ $i = 3 ] || sleep $((i * 10))
           done
-          echo "::error::MeridianData-snapshots could not be read: nothing is deployed, the live site keeps its snapshot"; exit 1
+          rm -rf .snap-repo; echo "::warning::MeridianData-snapshots could not be read"
 
       # only regular JSON files in the published layout, within caps on their number and size, and a whole, recent snapshot
       # that does not step back from the last accepted one (scripts/check-snapshot.mjs). One it refuses is replaced by that
@@ -244,12 +267,20 @@ jobs:
         timeout-minutes: 3
 
       # the scripts and stylesheets of dist/ without comments and with short names inside their functions: a good third less
-      # to send (scripts/minify.mjs), and the tests once more on these files, the ones visitors get. Ahead of the cards, so
-      # one that does not pass stops the run early
+      # to send (scripts/minify.mjs)
       - name: Scripts and stylesheets made smaller
         run: |
           if [ ! -f scripts/minify.mjs ]; then echo "this version goes out with its files as written"; exit 0; fi
           node scripts/minify.mjs --dist dist
+        timeout-minutes: 3
+
+      # the tests once more on these files, the ones visitors get. Ahead of the cards, so that a new version that does not pass
+      # stops the run early
+      - name: Tests on the smaller files
+        id: small
+        continue-on-error: ${{ steps.tested.outputs.cache-hit == 'true' }}
+        run: |
+          if [ ! -f scripts/minify.mjs ]; then echo "tested above as written"; exit 0; fi
           MD_SCRIPTS=dist node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs" && exit 0
           echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
           MD_SCRIPTS=dist node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs"
@@ -309,7 +340,18 @@ jobs:
           wranglerVersion: ${{ steps.tools.outputs.wrangler }}   # the one package-lock.json installed above (otherwise the action installs a version of its own)
           command: deploy
 
-      # a few times a day (the gate says when), after the deploy so it holds nothing up
+      # a run comes here only once this version is live and has passed all its tests, now or before (then the entry is there).
+      # GitHub keeps it while the runs ask for it, and for a week after
+      - name: Keep that this version has passed its tests
+        if: steps.tested.outputs.cache-hit != 'true'
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: data/cache/version
+          key: tests-ok-${{ steps.version.outputs.files }}
+
+      # about once an hour (the gate says when), after the deploy so it holds nothing up
       - name: Keep the accepted Predict snapshot
         if: steps.snapshot.outputs.keep == 'true'
         timeout-minutes: 2
@@ -358,6 +400,7 @@ jobs:
           BUILD: ${{ needs.deploy.outputs.build }}
           SNAPSHOT_REFUSED: ${{ needs.deploy.outputs.refused }}
           PAGES_UNCHECKED: ${{ needs.deploy.outputs.unchecked }}
+          TESTS_FAILED: ${{ needs.deploy.outputs.tests }}
         run: node scripts/deploy-health.mjs --deploy "${{ needs.deploy.result }}" --build "$BUILD" --state health.json
       - name: Keep what this run found
         if: always()
