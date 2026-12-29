@@ -657,7 +657,9 @@ table.tbl tr.few td, table.tbl tr.few :is(.pos, .neg, .muted, .addr) { color: va
 .acct-head { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
 .acct-head > * { flex: none; }
 @media (max-width: 900px) { .acct-head .since, .acct-head .explorer { display: none; } }
-.acct-head .since { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* a date cut short ends in "…", never reads as another day */
+/* the whole date or none: where it does not fit beside the empty first item it goes to a second line, which is cut off ("si…" stood there beside a long list of subaccounts) */
+.acct-head .since { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; height: 1.5em; line-height: 1.5; overflow: hidden; }
+.acct-head .since::before { content: ''; width: 1px; height: 100%; }
 .acct-head .addr-box { display: inline-flex; align-items: center; gap: 8px; background: var(--bg-3); border: 1px solid var(--border-3); border-radius: 8px; padding: 6px 10px; font-family: var(--mono); font-size: 13px; }
 .acct-head .subsel { display: inline-flex; align-items: center; gap: 6px; background: var(--bg-3); border: 1px solid var(--border-3); border-radius: 8px; padding: 4px 6px 4px 10px; font-size: 12.5px; color: var(--text-2); }
 .acct-head .subsel select { background: transparent; border: 0; color: var(--text-1); outline: none; font-size: 12.5px; }
@@ -1293,6 +1295,7 @@ textarea.input:focus { border-color: var(--accent); }
   .feed .it:has(.grow.ellipsis) a.addr { padding-bottom: 4px; margin-bottom: -4px; }   /* (its question, on the line below, opens the prediction) */
   .feed .it a.xs, .tbl-wrap td a.ext, .tbl-wrap.ph td[data-l=""] a:not(.btn) { position: relative; }
   .feed .it a.xs::after, .tbl-wrap td a.ext::after, .tbl-wrap.ph td[data-l=""] a:not(.btn)::after { content: ''; position: absolute; inset: -12px -14px; }
+  .feed .it a.xs:last-child::after { right: -8px; }   /* (at the list's edge: the list scrolled sideways by what stuck out) */
   .tbl-wrap.ph table.tbl td:not(.ph-title) a.addr:not(:has(+ .copy)) { position: relative; padding: 4px 0 8px; margin: -4px 0 -8px; }   /* (not over its column's name, nor over a copy button that wrapped under it) */
   .topbar .brand { padding: 10px 0; }
   .tbl-wrap.ph table.tbl td.ph-title :is(a.addr, a.mkt-link) { position: relative; padding: 11px 0; margin: -11px 0; }
