@@ -26,6 +26,8 @@ test('the bettors are listed by what their bets make whoever copies them, beside
 
 test('a slip a sponsor paid part of says so', async () => {
   const c = await card(file([slip(1, { sponsored: 12.5 }), slip(2, { predictor: OTHER })])), cells = c.table('Their odds').col('Their odds').map((x) => x.textContent);
+  assert.deepEqual(c.table('Their odds').rows[0].children.filter((x) => x.classList.contains('ph-wide')).map((x) => x.textContent.replace(/^YES.*/, 'the picks')), ['the picks', 'Copy to MeridianSlip'], 'on a phone the slip and its buttons have two thirds of a line: in one third the button is cut');
+  assert.deepEqual(c.table('Their odds').rows[0].children.map((x) => x.classList.contains('cell-tight') || !!x.querySelector('.row-tight')), [true, false, false, true, true, true], 'on a laptop these take a second line, instead of pushing the buttons out of the card');
   assert.match(cells[0], /bet \$25\.00a sponsor paid \$12\.50 of it$/); assert.match(cells[1], /bet \$25\.00$/); assert.match(c.table('Their odds').col('Bettor')[0].textContent, /PnL \+\$1,200 · if copied \+\$600/); c.close();
 });
 
