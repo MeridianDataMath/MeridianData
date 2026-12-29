@@ -31,7 +31,7 @@ globalThis.fetch = async (url) => {
 console.warn = () => {}; const err = console.error; console.error = (e) => { if (!(e instanceof MD.api.ApiError)) err(e); };
 
 // index.html's frame, and the site started in it
-const $ = (s) => doc.querySelector(s), rail = h('nav.rail#rail'), main = h('main.main#main', h('div#banner')), field = h('input', { type: 'text' });
+const $ = (s) => doc.querySelector(s), rail = h('nav.rail#rail'), main = h('main.main#main', h('div#banner'), h('div.page.late', h('p', 'This page is taking long to start.'))), field = h('input', { type: 'text' });
 field.select = () => {};
 doc.body.appendChild(h('div.app', h('button.skip-link#skip-link'), rail, h('div.frame', h('header.topbar', h('a.brand', { href: '#/' }), h('div.grow#topbar-title'), h('form.search-mini#mini-search', field)), main)));
 const settle = async (n = 6) => { for (let i = 0; i < n; i++) { mock.timers.tick(500); for (let k = 0; k < 4; k++) await new Promise((r) => setImmediate(r)); } };
@@ -42,6 +42,11 @@ const heads = () => doc.querySelectorAll('h1').map((x) => x.textContent), HEADS 
   '#/': 'Explore Meridian account performance', '#/dashboard': 'Dashboard', '#/market': 'Markets', '#/market/btc-usd': 'Markets · BTC-USD', '#/market/none': 'Markets · NONE', '#/leaderboard': 'Leaderboard', '#/favorites': 'Favorites', '#/status': 'Is the data current?', '#/account': 'Account', '#/tax': 'Tax center', ['#/tax?' + ACCOUNT]: 'Tax center',
   '#/copytrade': 'Copy trading on Meridian', ['#/copytrade/sim?' + ACCOUNT]: 'Copy trading · Simulator', '#/copytrade/agent': /./, ['#/account?' + ACCOUNT]: /^Account 0xabab…abab$/, ['#/account?' + ACCOUNT + '&tab=live']: /^Account 0xabab…abab$/,
   '#/predict': 'Predict · Overview', '#/predict/bettors': 'Predict · Bettors', '#/predict/questions': 'Predict · Questions', '#/predict/makers': 'Predict · Market makers', '#/predict/vig': 'Predict · Vig & edge', ['#/predict/bettor?address=' + WALLET]: /^Predict bettor 0xabab…abab$/, ['#/predict/p/0x' + 'cd'.repeat(32)]: 'Predict · Slip', '#/notfound': 'Page not found' };
+
+test('the sentence for a browser too old to read the scripts: shown by the stylesheet alone, also where less motion is asked for, and gone once they run', () => {
+  assert.equal(main.querySelector('.late'), null); assert.ok(main.querySelector('.route'));
+  assert.match(readFileSync(new URL('../css/app.css', import.meta.url), 'utf8'), /\n\.late \{ visibility: hidden; animation: late \d+s \d+s forwards !important; \}\s*@keyframes late \{ to \{ visibility: visible; \} \}/);
+});
 
 test('every page has one main heading, and it names the page: an account\'s and a bettor\'s with the wallet', async () => {
   wide(1280); const bad = [];

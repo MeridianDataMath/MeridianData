@@ -80,10 +80,11 @@ slow or down without holding up a deploy. A runner without Chrome only gets a wa
 **An address for every page.** The published site has `/leaderboard`, `/predict/bettors` or `/account?address=0x…`, which
 search engines and link previews can read. `scripts/build-pages.mjs` makes a file of `index.html` for each page, after the
 cards: `dist/leaderboard.html` is what Cloudflare serves at `/leaderboard`, with that page's title, description and address
-and a sentence for readers without JavaScript. Its list (`PAGES`) is where a new page is entered; the page check goes by it
-too. Each market of the day gets one as well (`/market/eth-usd`, from the list in `data/levels.json`); a market listed since
-then has the page for all of them until the next deploy, from the Worker (`worker/site.js`). The same step writes
-`404.html` (what is no page is answered with status 404 and *There is no page at this address*; for a mistyped id or name
+and a sentence for readers without JavaScript. (A browser too old to read the scripts says nothing by itself: a sentence in
+`index.html` that the stylesheet shows after 8 seconds does; the router clears it away when it starts.) Its list (`PAGES`)
+is where a new page is entered; the page check goes by it too. Each market of the day gets one as well (`/market/eth-usd`,
+from the list in `data/levels.json`); a market listed since then has the page for all of them until the next deploy, from the
+Worker (`worker/site.js`). The same step writes `404.html` (what is no page is answered with status 404 and *There is no page at this address*; for a mistyped id or name
 the account's, the slip's or the market's page says what is wrong with it) and `sitemap.xml`, which `robots.txt` names.
 * **One form in the code.** Links are written `#/path?query` everywhere. The published pages have a `<base href="/">`,
   and that is all the scripts go by: with it `U.href`, `U.here` and `U.link` (`js/util.js`) and the router

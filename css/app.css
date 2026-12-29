@@ -978,6 +978,12 @@ table.tbl tbody tr.sel { background: var(--accent-dim); }
 .meter { width: 260px; max-width: 80vw; height: 4px; background: var(--bg-5); border-radius: 2px; overflow: hidden; }
 .meter i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width .2s ease-out; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* index.html's sentence for a browser too old to read the scripts, which clear it away as soon as they run: shown after 8 s.
+   !important: where less motion is asked for no animation runs, and this one moves nothing */
+.late { visibility: hidden; animation: late 0s 8s forwards !important; }
+@keyframes late { to { visibility: visible; } }
+#banner:not(:empty) ~ .late { display: none; }   /* (a file of the page did not come, and the banner says so) */
+@media (scripting: none) { .late { display: none; } }   /* (the <noscript> beside it says why) */
 .error { background: var(--red-dim); border: 1px solid rgba(239,69,74,.35); color: #ffb3b5; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
 /* the maintenance banner (index.html) shows once app.js fills it: the page may carry no inline style to hide it */
 #banner:empty { display: none; }

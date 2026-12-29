@@ -137,8 +137,8 @@ export function faultOf(method, p, { dist, own, asked }) {
 // not there "aborted", like a request the page gave up)
 const TELL = `addEventListener('securitypolicyviolation', (e) => __told(JSON.stringify([e.effectiveDirective, e.blockedURI, e.sourceFile || '', e.lineNumber, e.columnNumber])), true);
 addEventListener('error', (e) => { const u = e.target !== window && (e.target.src || e.target.href); if (u) __told(JSON.stringify(['error', u])); }, true);`;
-// what a visitor can read, without the page's "Loading…" (nor the sentence for readers without JavaScript, which is in #main
-// too), whether some of it is still to come, and whether an old link's '#/' still stands in the address
+// what a visitor can read, without the page's "Loading…" (nor the sentences for readers without JavaScript or with a browser
+// too old, which are in #main too), whether some of it is still to come, and whether an old link's '#/' still stands in the address
 const READ = `(() => { const m = document.querySelector('#main .route'); if (!m) return [0, true]; const c = m.cloneNode(true); for (const e of c.querySelectorAll('.loading')) e.remove(); return [c.textContent.trim().length, !!m.querySelector('.loading'), location.hash.startsWith('#/')]; })()`;
 /** The exchange these pages read: the small one of the tests (tests/_world.mjs), an hour like this one. Without it every page about an
  *  account said only that it could not be read, and what draws its positions, orders and charts was never run in a browser */

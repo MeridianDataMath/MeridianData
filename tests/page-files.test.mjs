@@ -31,7 +31,7 @@ test('every page has a file of its own: its title, description and address, and 
     // the page's own address, without an account, a wallet or a slip; none asks to be left out by itself
     assert.equal(one(html, '<link rel="canonical" href="([^"]*)">'), SITE + p.path); assert.equal(meta('property="og:url'), SITE + p.path); assert.doesNotMatch(html, /name="robots"|name="md-page"/);
     assert.ok(about.length > 60 && about.length < 400 && !seen.has(about), p.path); seen.add(about);
-    assert.match(html, /<main class="main" id="main">\s*<div id="banner"><\/div>\s*<noscript><div class="page"><p>[^<]+<\/p><\/div><\/noscript>\s*<\/main>/); assert.ok(plain(html).includes(`<p>${p.about} This page is drawn in your browser and needs JavaScript.</p>`));
+    assert.match(html, /<main class="main" id="main">\s*<div id="banner"><\/div>\s*<noscript><div class="page"><p>[^<]+<\/p><\/div><\/noscript>\s*<div class="page late"><p>This page is taking long to start\. [^<]*too old[^<]*<\/p><\/div>\s*<\/main>/); assert.ok(plain(html).includes(`<p>${p.about} This page is drawn in your browser and needs JavaScript.</p>`));
     // real addresses are what the <base> says, before the first script asks; nothing leads behind the '#' any more
     assert.ok(html.indexOf('<base href="/">') > 0 && html.indexOf('<base href="/">') < html.indexOf('<script')); one(html, '(<base )'); assert.doesNotMatch(html, /href="#/);
     // the same scripts as index.html's: the policy names the written ones by their content (_headers)
