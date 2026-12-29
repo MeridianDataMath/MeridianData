@@ -11,10 +11,12 @@ const SITE = 'https://site.test', A1 = '0x' + 'a1'.repeat(20), ID = '0x' + '5d'.
 /** What the page put off to a later task, one after the other until nothing is left (its longer waits are not these tests') */
 let tasks = []; const turn = async () => { do { if (tasks.length) tasks.shift()(); await new Promise((r) => setImmediate(r)); } while (tasks.length); };
 
-/** The site at an address, in a new tab. local: a copy without real addresses; wrong: the host's page for an address without one */
-function open(at, { local = false, wrong = false } = {}) {
-  const { document } = page(); tasks = []; globalThis.setTimeout = (f, ms) => { if (!ms) tasks.push(f); };
-  const win = {}, down = [], entries = [{ url: new URL(at, SITE), state: null }], mounted = []; let n = 0;
+/** The site at an address, in a new tab. local: a copy without real addresses; wrong: the host's page for an address without
+ *  one; again: a tab opened before, whose page is loaded once more (its history and its own storage are still there) */
+function open(at, { local = false, wrong = false, again = null } = {}) {
+  const { document } = page(); tasks = []; const waits = []; globalThis.setTimeout = (f, ms) => { if (!ms) tasks.push(f); else waits.push(f); };
+  const win = {}, down = [], heard = {}, entries = again ? again.entries : [{ url: new URL(at, SITE), state: null }], mounted = []; let n = again ? again.n() : 0;
+  const store = again ? again.store : {}; Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get() { if (store.blocked) throw new Error('SecurityError'); return { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }; } });
   const url = () => entries[n].url, say = (type) => (win[type] || []).forEach((f) => f({ type }));
   // a new entry or another one: told to the page in a task of its own; the hash's own event only when the hash is another
   const moved = (from) => setTimeout(() => { say('popstate'); if (from.hash !== url().hash) say('hashchange'); });
@@ -31,13 +33,14 @@ function open(at, { local = false, wrong = false } = {}) {
   // what a browser makes of a link's address, and a click: down to it from the document, then up again
   const E = Object.getPrototypeOf(main), of = (k) => ({ configurable: true, get() { return this.attrs.href == null ? '' : new URL(this.attrs.href, local ? url() : SITE)[k]; } });
   Object.defineProperties(E, { origin: of('origin'), pathname: of('pathname'), search: of('search'), hash: of('hash'), target: { configurable: true, get() { return this.attrs.target || ''; }, set(v) { this.attrs.target = v; } } });
-  document.addEventListener = (t, f, capture) => { if (t === 'click' && capture) down.push(f); };
+  document.addEventListener = (t, f, capture) => { if (t === 'click' && capture) down.push(f); else (heard[t] = heard[t] || []).push(f); };
   const click = (el, o) => { const e = Object.assign({ type: 'click', target: el, button: 0, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, stopPropagation() { e.stopped = true; } }, o); for (const f of down) f(e); for (let x = el; x && !e.stopped; x = x.parentNode) for (const f of [...((x.on && x.on.click) || [])]) { e.currentTarget = x; f(e); } return e; };
   delete globalThis.MD; const MD = load(['js/util.js', 'js/router.js']), U = MD.util, R = MD.router;
   for (const name of ['home', 'leaderboard', 'status', 'notfound', 'account', 'predict', 'tax']) R.pages[name] = { mount: (root, route) => { mounted.push(name + ' ' + route.path + (Object.keys(route.params).length ? ' ' + JSON.stringify(route.params) : '')); } };
   R.loadAhead = async () => {};
-  return { MD, U, R, main, mounted, click, document, start: async () => { R.start(main, () => {}); await turn(); return mounted.splice(0); }, seen: async () => { await turn(); return mounted.splice(0); },
-    at: () => url().href.replace(SITE, ''), entries, link: (href, o, ...kids) => main.appendChild(U.h('a', Object.assign({ href }, o), ...kids)), meta: (q) => document.head.querySelector(q) };
+  return { MD, U, R, main, mounted, click, document, entries, store, n: () => n, leave: () => say('pagehide'), later: () => { for (const f of waits.splice(0)) f(); },
+    input: (type, o) => { for (const f of heard[type] || []) f({ type, target: main, key: 'x', ...o }); }, hide(on) { document.hidden = on; this.input('visibilitychange'); }, start: async () => { R.start(main, () => {}); await turn(); return mounted.splice(0); }, seen: async () => { await turn(); return mounted.splice(0); },
+    at: () => url().href.replace(SITE, ''), link: (href, o, ...kids) => main.appendChild(U.h('a', Object.assign({ href }, o), ...kids)), meta: (q) => document.head.querySelector(q) };
 }
 
 test('the code writes one address, the site at hand has it in its own form', () => {
@@ -113,6 +116,32 @@ test('a dialog over a page has an address of its own: Back closes it and Forward
     s.R.go('#/predict/questions?question=0xc3'); await s.seen(); assert.deepEqual(shown.splice(0), ['0xc3']); assert.equal(drawn, 2); s.R.go('#/predict/questions?question=0xc3&page=2'); await s.seen(); assert.equal(drawn, 3); shown.length = 0;
     // from the dialog to another page and back: it is open again, where the reader was
     s.main.scrollHeight = 5000; s.main.clientHeight = 500; s.main.scrollTop = 420; s.R.go('#/tax'); await s.seen(); const left = ctx; history.back(); await s.seen(); assert.deepEqual(shown.splice(0), ['0xc3']); assert.equal(s.main.scrollTop, 420); assert.notEqual(ctx, left);
+  }
+});
+
+test('after a reload, or in a tab the phone had put away, the reader is back where they were, until they do something; a new link starts at the top', async () => {
+  for (const local of [false, true]) {
+    const tall = (s, h = 5000) => { s.main.scrollHeight = h; s.main.clientHeight = 500; }, load = (s) => open(null, { local, again: s });
+    const s = open(local ? '/#/leaderboard' : '/leaderboard', { local }); tall(s); await s.start(); s.main.scrollTop = 700; s.R.go('#/predict'); await s.seen(); s.main.scrollTop = 2254; s.leave();
+    // the page is as empty as a new one until its data is there
+    let t = load(s); tall(t, 500); assert.deepEqual(await t.start(), ['predict /predict']); t.later(); assert.equal(t.main.scrollTop, 0); tall(t); t.later(); assert.equal(t.main.scrollTop, 2254);
+    // a list above grows late, and the browser moves the view along with what it shows: back to the place. Moved at the same height, it was the reader
+    t.main.scrollTop = 2886; tall(t, 5632); t.later(); assert.equal(t.main.scrollTop, 2254); tall(t, 900); t.main.scrollTop = 400; t.later(); tall(t); t.later(); assert.equal(t.main.scrollTop, 2254); t.main.scrollTop = 1000; t.later(); tall(t, 5700); t.later(); assert.equal(t.main.scrollTop, 1000); t.main.scrollTop = 2254;
+    // the page before it as well; and a tab that goes to the background may be ended without another word
+    history.back(); await t.seen(); assert.equal(t.main.scrollTop, 700); history.forward(); await t.seen(); assert.equal(t.main.scrollTop, 2254); t.input('wheel'); t.main.scrollTop = 1900; t.hide(true);
+    // put away again before it had filled, or reloaded a second time: the place is not lost
+    t = load(t); tall(t, 500); await t.start(); t.hide(true); t.leave(); t = load(t); tall(t); await t.start(); assert.equal(t.main.scrollTop, 1900);
+    for (const again of [{ key: 'F5' }, { key: 'Control', ctrlKey: true }, { key: 'r', metaKey: true }]) { t = load(t); tall(t, 500); await t.start(); t.input('keydown', again); t.leave(); } t = load(t); tall(t); await t.start(); assert.equal(t.main.scrollTop, 1900);
+    // someone who has begun to read is not moved, whatever they did it with; and where they are now is what counts
+    for (const input of ['wheel', 'touchstart', 'keydown', 'pointerdown']) { t = load(t); tall(t, 500); await t.start(); t.later(); t.input(input); tall(t); t.later(); assert.equal(t.main.scrollTop, 0, input); t.main.scrollTop = 1900; t.leave(); }
+    // nor is anyone after 20 s without the page having filled, or for what comes above 5 s after it had
+    const clock = Date.now, later = (ms) => { Date.now = () => clock() + ms; t.later(); Date.now = clock; };
+    t = load(t); tall(t, 500); await t.start(); later(19000); later(21000); tall(t); t.later(); assert.equal(t.main.scrollTop, 0); t.main.scrollTop = 1900; t.leave();
+    t = load(t); tall(t); await t.start(); later(6000); t.main.scrollTop = 2500; tall(t, 5600); t.later(); assert.equal(t.main.scrollTop, 2500); t.main.scrollTop = 1900; t.leave();
+    t = load(t); tall(t); await t.start(); assert.equal(t.main.scrollTop, 1900); t.R.go('#/leaderboard'); await t.seen(); assert.equal(t.main.scrollTop, 0); t.later(); assert.equal(t.main.scrollTop, 0);
+    // an address typed into the tab is an entry of its own; without the tab's storage, or with something else in it, a page starts at the top
+    t.main.scrollTop = 300; t.leave(); t.entries[t.n()].state = null; t = load(t); tall(t); await t.start(); assert.equal(t.main.scrollTop, 0);
+    for (const bad of ['{"x":1}', 'x', '[1,2]', null]) { t.main.scrollTop = 300; t.leave(); if (bad) t.store['md.places'] = bad; else t.store.blocked = true; t = load(t); tall(t); assert.deepEqual(await t.start(), ['leaderboard /leaderboard']); assert.equal(t.main.scrollTop, 0, String(bad)); t.leave(); }
   }
 });
 

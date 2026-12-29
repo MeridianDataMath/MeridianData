@@ -112,7 +112,7 @@
     const params = Object.assign({}, r.params, patch);
     for (const k of Object.keys(params)) if (params[k] == null || params[k] === '') delete params[k];
     const u = R.url(r.path, params);
-    if (opts.silent) { R.silent = true; if (opts.push) history.pushState({ i: (curEntry = ++entrySeq), over: true }, '', U.href(u)); else history.replaceState(history.state, '', U.href(u)); R.silent = false; if (R.current) R.current.params = params; curHash = U.here(); headOf(R.parse()); }
+    if (opts.silent) { R.silent = true; if (opts.push) history.pushState({ i: (curEntry = ++entrySeq), over: true }, '', U.href(u)); else history.replaceState(history.state, '', U.href(u)); R.silent = false; if (R.current) R.current.params = params; headOf(R.parse()); }
     else R.go(u);
   };
 
@@ -128,31 +128,45 @@
     };
   };
 
-  // Scroll positions per hash, so Back returns to where the reader was instead of the top of the page.
-  // Pages fill in asynchronously, so the restore is retried for a moment until the page is tall enough (a position at the
-  // very end can be up to two pixels past what the heights say, whole numbers both: 675.2 of 674 on a screen at 125 %).
-  const scrollPos = new Map(), focusPos = new Map();
+  // Where the reader was in each entry of the history, so Back returns there instead of to the top of the page. The scroll
+  // positions are in the tab's own storage too: after a reload, or in a tab the phone had put away, every page began at the
+  // top (the browser cannot help: #main scrolls, not the document).
+  const scrollPos = new Map(), focusPos = new Map(), PLACES = 'md.places';
+  try { for (const [i, y] of JSON.parse(sessionStorage.getItem(PLACES) || '[]')) scrollPos.set(i, y); } catch (_) {}   // (storage may be blocked)
   let byKeyboard = false;   // the last input was a key (Tab, Enter), not a pointer
+  // seeking: the place a page is to go back to, while it is not tall enough for it; touched: the reader has done something since
+  let seeking = 0, touched = false;
+  const placeNow = () => (touched ? 0 : seeking) || R.root.scrollTop;
+  const keepPlaces = () => { scrollPos.set(curEntry, placeNow()); try { sessionStorage.setItem(PLACES, JSON.stringify(Array.from(scrollPos).slice(-100))); } catch (_) {} };   // (a browser's history is no longer than that)
   if (typeof document !== 'undefined') {
     document.addEventListener('keydown', (e) => { if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) byKeyboard = true; }, true);
     document.addEventListener('pointerdown', () => { byKeyboard = false; }, true);
+    const touch = (e) => { if (e.type !== 'keydown' || !(e.ctrlKey || e.metaKey || /^(F\d+|Shift|Control|Alt|Meta)$/.test(e.key))) touched = true; };   // (F5 or Ctrl+R again, before the page had filled, is no reading)
+    for (const t of ['wheel', 'touchstart', 'keydown', 'pointerdown']) document.addEventListener(t, touch, { capture: true, passive: true });
   }
   /** The keyboard to the page (the skip link, a keyboard route change): the main region, so Tab goes on into the page. */
   R.focusPage = () => { const m = R.root; if (!m) return; if (!m.hasAttribute('tabindex')) m.tabIndex = -1; m.focus({ preventScroll: true }); };
-  let curHash = null;   // curHash follows silent param updates too, so the key matches what Back returns to
   // each history entry numbered (history.state.i, from this load's time up: unique across reloads): an entry seen before
   // is reached by Back or Forward, a new one (state null) by a link. Only those restore a scroll position (Chrome fires
   // popstate on every hash change, so a link to a page seen before came back scrolled down)
   let entrySeq = Date.now(), curEntry = null;
-  const restoreScroll = (hash, ctx) => {
-    const y = scrollPos.get(hash); if (!y) return;
-    const t0 = Date.now();
-    const tick = () => { if (ctx.signal.aborted || R.ctx !== ctx) return; if (R.root.scrollHeight - R.root.clientHeight >= y - 2) { R.root.scrollTop = y; return; } if (Date.now() - t0 < 2500) setTimeout(tick, 100); };
-    tick();
+  // Pages fill in as their data comes, so the restore is tried until the page is tall enough (a position at the very end can
+  // be up to two pixels past what the heights say, whole numbers both: 675.2 of 674 on a screen at 125 %), at most 20 s, and
+  // once more whenever its height changes in the 5 s after (a list above grew by 600 px, and the browser kept to the row it
+  // showed by then). Only until the reader does something: a page does not jump away from someone who has begun to read it.
+  const restoreScroll = (ctx) => {
+    const m = R.root, y = seeking = scrollPos.get(curEntry) || 0, t0 = Date.now(); let there = 0, high = -1; touched = false;
+    const tick = () => {
+      if (ctx.signal.aborted || R.ctx !== ctx || touched) return;
+      const h = m.scrollHeight, fits = h - m.clientHeight >= y - 2;
+      if (h !== high) { high = h; if (fits) { m.scrollTop = y; seeking = 0; there = there || Date.now(); } } else if (there && fits && Math.abs(m.scrollTop - y) > 2) return;   // (moved, with nothing heard of it: a scroll bar)
+      if (Date.now() - (there || t0) < (there ? 5000 : 20000)) setTimeout(tick, 100); else seeking = 0;
+    };
+    if (y) tick();
   };
   // the element that had the focus when the page was left, by its key: retried for a moment, as the page draws late
-  const restoreFocus = (hash, ctx) => {
-    const key = focusPos.get(hash); if (!key || !(window.CSS && CSS.escape)) return;
+  const restoreFocus = (ctx) => {
+    const key = focusPos.get(curEntry); if (!key || !(window.CSS && CSS.escape)) return;
     const t0 = Date.now();
     const tick = () => { if (ctx.signal.aborted || R.ctx !== ctx) return; const el = R.root.querySelector('[data-focus-key="' + CSS.escape(key) + '"]'); if (el) { el.focus({ preventScroll: true }); return; } if (Date.now() - t0 < 2500) setTimeout(tick, 100); };
     tick();
@@ -211,6 +225,7 @@
   R.start = function (rootEl, onRoute) {
     R.root = rootEl; R.onRoute = onRoute;
     window.addEventListener('hashchange', () => { settle(); R.dispatch(); });
+    window.addEventListener('pagehide', keepPlaces); document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlaces(); });   // (a phone ends a tab in the background without another word)
     if (U.paged) {
       settle(); const at = R.parse().path;
       if (document.querySelector('meta[name="md-page"][content="none"]') && !/^\/(account|market|predict\/p)\//.test(at)) nowhere = at;
@@ -223,18 +238,17 @@
     const prev = R.current;
     const hs = typeof history !== 'undefined' ? history : null;   // (none where the tests run the router)
     const was = hs && hs.state && typeof hs.state.i === 'number' ? hs.state.i : null;
-    const fromHistory = was != null && was !== curEntry;
+    const fromHistory = was != null && was !== curEntry, left = curEntry;
     if (was == null) { try { if (hs) hs.replaceState(Object.assign({}, hs.state, { i: ++entrySeq }), ''); } catch (_) {} curEntry = entrySeq; } else curEntry = was;
     // same page + same params → nothing (another one: the card of the page left is not its card)
     const same = prev && prev.path === route.path && JSON.stringify(prev.params) === JSON.stringify(route.params);
     // only the dialog over the page is another one (R.dialog)
     const over = !same && prev && prev.path === route.path && R.ctx && R.ctx.dialog, rest = (x) => JSON.stringify(Object.assign({}, x.params, { [over.name]: undefined }));
-    if (over && rest(prev) === rest(route)) { R.current = route; curHash = U.here(); headOf(route); over.show(route.params[over.name]); return; }
+    if (over && rest(prev) === rest(route)) { R.current = route; headOf(route); over.show(route.params[over.name]); return; }
     if (!same) share = null; headOf(route); if (same) return;
     // a dialog belongs to the page it was opened on (Back, Forward, a link or a notification leave it behind otherwise)
     if (window.MD.ui && window.MD.ui.closeModals) window.MD.ui.closeModals();
-    if (prev && curHash) { scrollPos.set(curHash, R.root.scrollTop); const a = document.activeElement; focusPos.set(curHash, a && a !== document.body && R.root.contains(a) && a.dataset && a.dataset.focusKey ? a.dataset.focusKey : null); }
-    curHash = U.here();
+    if (prev) { scrollPos.set(left, placeNow()); seeking = 0; const a = document.activeElement; focusPos.set(left, a && a !== document.body && R.root.contains(a) && a.dataset && a.dataset.focusKey ? a.dataset.focusKey : null); }
     if (R.ctx) { const old = R.ctx; old.done = true; try { old.abort.abort(); } catch (_) {} for (const f of old.cleanup.splice(0)) { try { f(); } catch (_) {} } }   // one failing cleanup must not leave the others (timers, socket subscriptions) running
     const abort = new AbortController();
     // a cleanup registered once the page has been left (a timer or a subscription started after a slow read came back)
@@ -253,7 +267,7 @@
     if (R.onRoute) R.onRoute(route);
     const progress = window.MD.ui && window.MD.ui.progress;   // the thin line under the topbar, for every page change
     if (progress) progress.restart();
-    if (fromHistory) { restoreScroll(curHash, ctx); restoreFocus(curHash, ctx); }
+    if (fromHistory) { restoreScroll(ctx); restoreFocus(ctx); }
     else if (byKeyboard && prev && prev.path !== route.path) R.focusPage();
     // a page in a group not loaded yet: its scripts first (a failed load says so, with a Retry)
     const lazy = own(R.LAZY, route.name);

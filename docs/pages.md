@@ -82,6 +82,10 @@ focus, and the title over it says so ("paused, as of 14:03:22"). A row that came
 Rows change places only while no button is pressed on them and no text in them is selected. The account page's order book draws at
 most twice a second.
 
+**The reader's place.** Back, Forward, a reload and a tab that a phone had put away show a page where it was left, a new link shows
+its top (`js/router.js`, by the entry of the tab's history). Pages fill in as their data comes, so the place is looked for up to 20
+seconds, but only until the reader does something.
+
 ## Home
 
 The search, large; a card of the top wallets (traders, by all-time PnL)

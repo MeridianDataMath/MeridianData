@@ -104,4 +104,4 @@ wording).
 * What the site keeps, it keeps in this browser only: in `localStorage` what a visitor entered or chose (favorites, followed
   leaders and paper copies, the address and token of a copy agent on this computer, recent searches and the last account,
   preferences, the Tax center's currency and opening lots) and copies of published data, in `sessionStorage` the Tax center's
-  answers from frankfurter.dev and DefiLlama.
+  answers from frankfurter.dev and DefiLlama, and how far down each page of the tab was read.
