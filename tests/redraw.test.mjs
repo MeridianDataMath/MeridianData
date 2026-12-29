@@ -142,6 +142,11 @@ test('a feed holds still under the pointer or the keyboard\'s focus, says since 
   pointer(null); select(f.el.children[0].firstChild); f.draw(9, 8); assert.equal(f.text(), 'trade 8'); assert.ok(f.head.dataset.paused); select(null); assert.equal(f.text(), 'trade 9, trade 8'); assert.equal(f.head.dataset.paused, undefined); f.card.remove();
 });
 
+test('a browser that does not know :focus-visible: a feed with the focus in it holds still, and nothing stops with an error', () => {
+  const f = feed(); f.draw(2, 1); const [two] = f.el.children, { matches } = two; two.matches = function (s) { if (/focus-visible/.test(s)) throw new SyntaxError(s); return matches.call(this, s); };
+  two.focus(); f.draw(3, 2, 1); assert.equal(f.text(), 'trade 2, trade 1'); two.blur(); fire(two, 'focusout'); ms(1); assert.equal(f.text(), 'trade 3, trade 2, trade 1'); f.card.remove();
+});
+
 test('what the visitor chose shows at once; it, or another market\'s loading note, ends what waited; a page that was left is forgotten', () => {
   const f = feed(); f.draw(2, 1); pointer(f.el.children[0]); f.draw(3, 2, 1); assert.ok(f.head.dataset.paused);
   U.replaceNow(f.el, item(9)); assert.equal(f.text(), 'trade 9'); assert.equal(f.head.dataset.paused, undefined); pointer(null); assert.equal(f.text(), 'trade 9', 'the older rows do not come back');

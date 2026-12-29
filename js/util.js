@@ -209,6 +209,9 @@
   let pressed = null, selected = null;
   /** Whether something in n, itself in el, is in the reader's hand. (A selection from before el to behind it, Ctrl+A, is not) */
   const inHand = (el, n) => (!!pressed && n.contains(pressed)) || (!!selected && (el.contains(selected.startContainer) || el.contains(selected.endContainer)) && selected.intersectsNode(n));
+  /** Whether a (the element with the focus) got it by keyboard. (Browsers before 2021/22 do not know the selector and throw: then
+   *  it counts as such) */
+  U.byKeyboard = (a) => { try { return a.matches(':focus-visible'); } catch (_) { return true; } };
   /** A feed (class pause-hover) holds still as a whole, so that no row slides away under a click: under the pointer, where
    *  one can hover (a phone keeps :hover after a tap), and while the keyboard's focus is in it (:focus-visible: not a row
    *  clicked with the mouse, or given the focus back by a closing dialog). Not while it shows only a failure or a loading
@@ -216,7 +219,7 @@
   const paused = (el) => {
     if (!el.classList.contains('pause-hover')) return false;
     const one = el.children.length === 1 ? el.firstElementChild : null, a = document.activeElement;
-    return !(one && one.matches('.error, .empty')) && ((el.matches(':hover') && canHover()) || (a !== el && el.contains(a) && a.matches(':focus-visible')));
+    return !(one && one.matches('.error, .empty')) && ((el.matches(':hover') && canHover()) || (a !== el && el.contains(a) && U.byKeyboard(a)));
   };
   const titleOver = (el) => { for (let x = el; x && !x.matches('.card'); x = x.parentElement) for (let s = x.previousElementSibling; s; s = s.previousElementSibling) if (s.matches('.card-head, .book-bar')) return s; return null; };
   const waiting = new Set();   // the containers in which something waits (__late: the places, and what they become)

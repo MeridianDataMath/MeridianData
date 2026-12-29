@@ -966,6 +966,7 @@ table.tbl tbody tr.sel { background: var(--accent-dim); }
 @container smapw (max-width: 1000px) { .smap-wrap { grid-template-columns: minmax(0, 1fr); } .smap-wrap > .lmap-main { border-right: 0; border-bottom: 1px solid var(--border-2); } }
 .mkt-row .sub { color: var(--text-3); font-size: 11px; }
 .closure { font-size: 11.5px; color: var(--amber); }
+@media screen and (min-width: 721px) { td .closure { white-space: nowrap; } }   /* (in four lines, out of sight at the right edge, it made a row twice as high) */
 
 /* Empty / loading / error */
 .empty { color: var(--text-3); text-align: center; padding: 30px 16px; font-size: 13px; }

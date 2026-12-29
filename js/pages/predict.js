@@ -1177,7 +1177,7 @@
     // Polymarket for the legs still open: their chances now, and where each one stands; the minute's redraw waits while
     // a button in the card has the keyboard focus
     const ids = Array.from(new Set(n.picks.filter((k) => k.id && !k.settled).map((k) => k.id)));
-    const kbdInside = () => { const a = document.activeElement; return !!a && a !== wrap && wrap.contains(a) && a.matches(':focus-visible'); };
+    const kbdInside = () => { const a = document.activeElement; return !!a && a !== wrap && wrap.contains(a) && U.byKeyboard(a); };
     // (the markets, then their order books' midpoints: the chance as Meridian's app shows it)
     const refresh = () => R.load(ids, { signal: ctx.signal, deep: false }).then(() => { if (!ctx.signal.aborted && !kbdInside()) render(); return loadMids(ids, ctx.signal); }).then((ok) => { if (ok && !ctx.signal.aborted && !kbdInside()) render(); }).catch(() => {});
     if (ids.length) refresh();
@@ -1255,7 +1255,7 @@
     let file = null, bettors = new Map(), ideas = [], ids = [];
     // the timed redraws wait while a keyboard user is in the card or a dialog is open (a row replaced under an open dialog
     // could not take the focus back)
-    const quiet = () => { const a = document.activeElement; return (!!a && card.contains(a) && a.matches(':focus-visible')) || !!document.querySelector('.modal-bg'); };
+    const quiet = () => { const a = document.activeElement; return (!!a && card.contains(a) && U.byKeyboard(a)) || !!document.querySelector('.modal-bg'); };
     // the controls are built once and only switched (rebuilding them dropped a keyboard user's focus on every press)
     const segView = UI.seg([{ v: 'slips', label: 'Open slips' }, { v: 'bettors', label: 'Winning bettors' }], st.view, (v) => { st.view = v; render(); }, 'sm');
     const segShow = UI.seg([{ v: 'all', label: 'All', title: 'Every winning bettor' }, { v: 'good', label: 'Beat their odds', title: 'Bettors that also won more of their bets than their odds implied (a good or strong record)' }], st.show, (v) => { st.show = v; render(); }, 'sm');
