@@ -55,7 +55,7 @@
     // (a link's sub= too: the account opens on that subaccount, not the first)
     if (addr) { const sub = /[?&]sub=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(v); return sub ? { v: addr[0], sub: sub[1].toLowerCase() } : { v: addr[0] }; }
     if (/^[0-9a-fA-F]{40}$/.test(v)) return { v: '0x' + v };
-    const market = /\/market\/([\w.-]+)/.exec(v); if (market) return { v: market[1] };
+    const market = /\/market\/([\w.-]+)/.exec(v) || /^(?:https?:\/\/)?app\.meridian\.xyz\/([\w.]+-[\w.]+)\/?(?:[?#]|$)/i.exec(v); if (market) return { v: market[1] };   // (this site's, or Meridian's app: app.meridian.xyz/ETH-USD)
     const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(v);
     return { v: uuid && !U.isUuid(v) && /^https?:|[#?&=]/.test(v) ? uuid[0] : v };
   };

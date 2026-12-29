@@ -5,7 +5,7 @@
   const isAbort = (e) => e && e.name === 'AbortError';
   const ROWS = 5;   // rows per card
   const usd0 = (x, o) => U.fmtUsd(x, Object.assign({ dp: 0 }, o));
-  const mult = (m) => { if (m == null || !Number.isFinite(m)) return '—'; const r = Math.ceil(m * 100 - 1e-9) / 100; return (r >= 100 ? U.fmtNum(Math.ceil(r - 1e-9), 0) : U.fmtNum(r, 2)) + '×'; };
+  const mult = (m) => (m == null || !Number.isFinite(m) ? '—' : U.fmtNum(m > 1 && m < 1.01 ? 1.01 : m, m >= 100 ? 0 : 2) + '×');   // (rounded as on the bet's own page, but never 1.00×)
   const multExact = (m) => (+m.toFixed(4)).toLocaleString('en-US', { maximumFractionDigits: 4 }) + '×';
   const bettorUrl = (a) => '#/predict/bettor?address=' + encodeURIComponent(a);
   const slipUrl = (id) => '#/predict/p/' + id;
@@ -264,9 +264,13 @@
           const age = () => [' · snapshot ' + U.fmtAgo(pr.builtAt), UI.staleNote(pr.builtAt, 'the Predict publishing job may be down')];
           const wins = pr.wins.map(P.full);
           U.replace(winsNote, h('span', { title: 'Net PnL = payout − the bettor\'s own stake; a bettor who sold its position tokens before the verdict counts its own result, sales included' }, 'profit over ' + usd0(P.BIG_WIN), ...age()));
+          // (the result is the bettor's on these picks: with several bets, or later ones, the slip that opens has only its share)
+          const winTitle = (n) => { const g = n.group, s = g ? g.sp : n.sponsored; return [s > 0.005 ? `A sponsor paid ${U.fmtUsd(s)} of the stake: the profit counts the bettor's own part only` : null,
+            g && g.n > 1 ? `${g.n} bets of this bettor on the same picks, counted together, sales included; the slip that opens is the largest and shows its own share`
+              : g && n.tradedPnl != null && Math.abs(n.tradedPnl - g.lp) > 0.005 ? 'Sales included; the slip that opens shows its share of everything this bettor did on these picks, later bets included' : null].filter(Boolean).join('\n') || null; };
           U.replace(winsBody, wins.length ? h('div.feed', wins.map((n) => predRow(n, MD.homeSummary.winAt(n),
-            P.fromSale(n) ? UI.chip('cashed out', 'amber') : null,
-            h('span.num.fix', { class: U.pnlClass(P.bigPnl(n)), title: ((s) => (s > 0.005 ? `A sponsor paid ${U.fmtUsd(s)} of the stake: the profit counts the bettor's own part only` : null))(n.group ? n.group.sp : n.sponsored) }, usd0(P.bigPnl(n), { sign: true }))))) : UI.empty(pr.hasWins ? 'No win over ' + usd0(P.BIG_WIN) + ' yet' : 'Big wins arrive with the next snapshot'));
+            n.group && n.group.n > 1 ? h('span.dim.xs', n.group.n + ' bets') : null, P.fromSale(n) ? UI.chip('cashed out', 'amber') : null,
+            h('span.num.fix', { class: U.pnlClass(P.bigPnl(n)), title: winTitle(n) }, usd0(P.bigPnl(n), { sign: true }))))) : UI.empty(pr.hasWins ? 'No win over ' + usd0(P.BIG_WIN) + ' yet' : 'Big wins arrive with the next snapshot'));
           const bets = pr.bets.map(P.full);
           U.replace(betsNote, h('span', 'stakes of ' + usd0(P.BIG_BET) + ' or more', ...age()));
           U.replace(betsBody, bets.length ? h('div.feed', bets.map((n) => predRow(n, n.t,
@@ -300,7 +304,7 @@
             { key: 'side', label: 'Side', render: (x) => U.sideEl(x.r.long, true) },
             { key: 'n', label: 'Size', num: true, title: 'Notional at the oracle price', render: (x) => U.fmtUsd(x.r.notional, { compact: true }) },
             { key: 'u', label: 'uPnL', num: true, title: 'Unrealized PnL, as Meridian\'s app shows it: (oracle price − entry price) × size', render: (x) => U.pnlEl(x.r.upnl, { compact: true }) },
-            { key: 'liq', label: 'To liq.', num: true, title: 'How far the price can move against the position before its margin pool is liquidated (in a cross pool, the other positions move it too)', render: (x) => (x.r.distPct == null ? '—' : h('span', { class: x.r.distPct < 5 ? 'neg' : '' }, U.fmtPct(x.r.distPct, { dp: 1 }))) },
+            { key: 'liq', label: 'To liq.', num: true, title: 'How far the price can move against the position before its margin pool is liquidated (in a cross pool, the other positions move it too)', render: (x) => (x.r.distPct == null ? '—' : x.r.long && x.r.liqPrice <= 0 ? h('span.dim', { title: 'The pool stays above its maintenance margin even at a price of zero' }, 'none') : h('span', { class: x.r.distPct < 5 ? 'neg' : '' }, x.r.distPct > 500 ? '>500%' : U.fmtPct(x.r.distPct, { dp: 1 }))) },
           ], rows, empty: failed ? 'None of the others has a position open right now' : 'None of them has a position open right now', phone: { title: 'm', aside: 'u', half: true }, onRow: (x) => { MD.router.go(U.accountUrl(x.b.account, x.b.sid)); } }));
         } catch (e) {
           if (isAbort(e)) return;

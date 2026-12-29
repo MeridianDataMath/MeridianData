@@ -240,6 +240,7 @@ h3 { font-size: 13px; color: var(--text-2); font-weight: 500; text-transform: up
 .card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 12px 16px; border-bottom: 1px solid var(--border-2); }
 .card-head h2 { flex: 1 1 auto; white-space: nowrap; }
 .card-head h2:has(~ .grow) { flex: 0 1 auto; }   /* (what pushes the rest to the edge is the .grow, not the title: its note stood alone in the middle) */
+.card-head > .grow:has(+ a.small) { margin-right: -4px; }   /* (without it the head of Home's first table takes two lines on a phone of 390 px, by 0.8 px) */
 .card-head > .grow + a.small { margin-left: auto; }   /* (a link alone on a line of its own, on a phone, stood left or right as the .grow had gone with it or not) */
 /* a card whose body folds away behind its header (the header is the toggle) */
 /* a long explanation folded behind one line (UI.explain): the figures come first, on a wide screen as on a phone; on paper
@@ -675,12 +676,12 @@ table.tbl tr.few td, table.tbl tr.few :is(.pos, .neg, .muted, .addr) { color: va
 .state-card .big { font-size: 26px; font-weight: 700; font-family: var(--mono); letter-spacing: -0.02em; }
 .state-card .pools { margin-top: 6px; }
 .state-card .ph-more { display: none; }
-/* above the chart, as wide as the page (a tablet): three pairs to a row and the pools beside each other (one pair to a row
-   left 690 px between a label and its figure, and the chart below the fold) */
+/* above the chart, as wide as the page (a tablet): two pairs to a row and the pools beside each other (one pair to a row
+   left 690 px between a label and its figure, and the chart below the fold; three cut $15,782.84 to $15,78… at 768 px) */
 @container (min-width: 560px) {
-  .state-card .kv { grid-template-columns: repeat(3, max-content minmax(0, 1fr)); column-gap: 14px; }
+  .state-card .kv { grid-template-columns: repeat(2, max-content minmax(0, 1fr)); column-gap: 14px; }
   .state-card .kv .v { padding-right: 14px; }
-  .state-card .kv .v:nth-of-type(6n) { padding-right: 0; }
+  .state-card .kv .v:nth-of-type(4n) { padding-right: 0; }
   .state-card .kv .sep ~ .v { grid-column: 2 / -1; text-align: left; }   /* (Volume: its figure is the longest, and alone in its row) */
   .state-card .pools { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 28px; }
 }
@@ -962,11 +963,12 @@ table.tbl tbody tr.sel { background: var(--accent-dim); }
 /* the map and the chosen market's levels side by side when the card holds both; under 1000px of card (a phone, a narrow
    window) the levels go under the map */
 .smap-body { container: smapw / inline-size; }
-.scan-now { display: inline-block; min-width: 34ch; }   /* (its place is kept while nothing is read: the page below moved down and up again every 2 minutes) */
+.scan-now { display: inline-block; min-width: min(34ch, 100%); }   /* (its place is kept while nothing is read: the page below moved down and up again every 2 minutes) */
 @container smapw (max-width: 1000px) { .smap-wrap { grid-template-columns: minmax(0, 1fr); } .smap-wrap > .lmap-main { border-right: 0; border-bottom: 1px solid var(--border-2); } }
 .mkt-row .sub { color: var(--text-3); font-size: 11px; }
 .closure { font-size: 11.5px; color: var(--amber); }
 @media screen and (min-width: 721px) { td .closure { white-space: nowrap; } }   /* (in four lines, out of sight at the right edge, it made a row twice as high) */
+@container tblph (min-width: 970px) and (max-width: 1023px) { td .closure { display: inline-block; min-width: 88px; white-space: normal; } }   /* (a window of 1280 px: on one line it made the Markets 20 px wider than their card) */
 
 /* Empty / loading / error */
 .empty { color: var(--text-3); text-align: center; padding: 30px 16px; font-size: 13px; }
@@ -1218,6 +1220,8 @@ textarea.input:focus { border-color: var(--accent); }
 @media (min-width: 1360px) { .grid.cols-2.feeds { grid-template-columns: minmax(0, 1fr) minmax(624px, 1fr); } }
 /* half of a smaller window is too narrow for them (as phone rows they made this part of the page 4,000 px high): the market
    closures stand beside the live trades there, and the liquidations under both */
+/* (a trade's line takes 430 px and the list's scroll bar 10: in half of 748 px, a tablet held sideways, its amount lay past the edge) */
+@media screen and (min-width: 981px) and (max-width: 1359px) { .grid.cols-2.feeds { grid-template-columns: minmax(442px, 1fr) minmax(0, 1fr); } }
 @media screen and (min-width: 981px) and (max-width: 1359px) {
   .grid.cols-2.feeds > .stack { display: contents; }
   .grid.cols-2.feeds > .stack > .card:first-child { grid-column: 1 / -1; order: 1; }

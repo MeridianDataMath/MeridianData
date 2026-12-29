@@ -245,7 +245,7 @@
       let bad = 0, last = null; const seed = (await Promise.all(list.map((p) => A.trades(p.id, 60, ctx).then((x) => x.map((r) => restTrade(p, r))).catch((e) => { bad++; last = e; return []; })))).flat();
       if (ctx.signal.aborted) return;
       seedErr = bad && bad === list.length ? last : null;
-      note.textContent = A.ws.status === 'closed' ? ' · no live connection: read once a minute, last at ' + U.fmtTime(Date.now()) : '';
+      if (A.ws.status !== 'closed') note.textContent = ''; else if (!seedErr) note.textContent = ' · no live connection: read once a minute, last at ' + U.fmtTime(Date.now());   // (when a read last came, not when it was last tried)
       const ids = new Set(seed.map((t) => t.id));
       trades = U.sortBy(seed.concat(trades.filter((t) => !ids.has(t.id))), (t) => t.t, true).slice(0, 200);
       renderTrades();

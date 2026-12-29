@@ -308,8 +308,10 @@
       M.tape(ctx, F, tradesBody, { note: tapeNote });
 
       // ---- liquidations: each by its wallet (the subaccount list), a left-out wallet's not at all ----
+      // (read every 30 s: the rows stay when one read fails)
+      let liqRead = false;
       async function loadLiq() {
-        try { const rows = (await A.liquidations(20, ctx)).filter((r) => !F.hidden.has(r.subaccountId)); U.replace(liqBody, M.liqTable(rows, F)); } catch (e) { if (!isAbort(e)) U.replace(liqBody, UI.error(e)); }
+        try { const rows = (await A.liquidations(20, ctx)).filter((r) => !F.hidden.has(r.subaccountId)); U.replace(liqBody, M.liqTable(rows, F)); liqRead = true; } catch (e) { if (!isAbort(e) && !liqRead) U.replace(liqBody, UI.error(e, loadLiq)); }
       }
       loadLiq();
       ctx.onCleanup(U.every(30000, loadLiq));

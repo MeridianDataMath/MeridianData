@@ -535,11 +535,13 @@
         }),
         list.length > 25 ? UI.pager({ page: pg, pageSize: 25, total: list.length, onPage: (p) => { chargePage[k] = p; renderCharges(k); } }) : null);
     }
-    let tt = null;   // set on the first render: an account holding nothing opens on how its positions ended
+    // kept in the link (silently): Back from a market's page, or a reload, returns to the same table; else set on the first render:
+    // an account holding nothing opens on how its positions ended
+    let tt = TT.some((x) => x && x[0] === q.table) ? q.table : null;
     const ttBody = h('div');
     function renderTables() {
       if (tt == null) tt = base && !base.acct.positions.length ? 'history' : 'positions';
-      const tabs = UI.tabs({ items: TT.map((x) => x && [x[0], x[1], ttCount[x[0]] ? h('span.tab-n') : null]), value: tt, onPick: (v) => { tt = v; renderTT(); }, label: 'Account tables', panel: ttBody });
+      const tabs = UI.tabs({ items: TT.map((x) => x && [x[0], x[1], ttCount[x[0]] ? h('span.tab-n') : null]), value: tt, onPick: (v) => { tt = v; MD.router.setParams({ table: v }, { silent: true }); renderTT(); }, label: 'Account tables', panel: ttBody });
       tabs.style.padding = '0 8px';
       U.replace(tablesCard, tabs, ttBody);
       ttCounts();

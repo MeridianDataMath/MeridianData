@@ -8,11 +8,12 @@
   const usdC = (x) => U.fmtUsd(x, { compact: true });
   const tab = (title) => { document.title = title + ' · MeridianDataHub (unofficial)'; };
 
-  /** Every open market with its figures: at /market, and under a line that says what is wrong with the address */
-  function list(root, F, wrong) {
-    const rows = F.sort(F.list.map((p) => ({ p, mark: F.mark(p) }))).map((x) => F.row(x.p));
+  /** Every open market with its figures, live as the Dashboard's: at /market, and under a line that says what is wrong with the address */
+  function list(root, F, ctx, wrong) {
+    const body = h('div');
     U.replace(root, h('div.page', h('div.stack', wrong ? h('div.card', h('div.empty', h('div', { style: { fontSize: '15px', color: 'var(--text-1)', marginBottom: '6px' } }, wrong), 'These are open for trading now:')) : null,
-      h('div.card.tight', h('div.card-head', h('h2', 'Markets'), h('span.dim.small', 'open for trading on Meridian now · more figures on the ', h('a', { href: '#/dashboard' }, 'Dashboard'))), UI.table({
+      h('div.card.tight', h('div.card-head', h('h2', 'Markets'), h('span.dim.small', 'open for trading on Meridian now · more figures on the ', h('a', { href: '#/dashboard' }, 'Dashboard'))), body))));
+    const draw = () => U.replaceLive(body, UI.table({
         cols: [
           { key: 'm', label: 'Market', render: (r) => UI.marketCell(UI.marketLink(r.p.displayTicker), AN.marketName(r.p)) },
           { key: 'px', label: 'Price', num: true, render: (r) => U.fmtPrice(r.m, r.p.tickSize) },
@@ -20,8 +21,9 @@
           { key: 'fr', label: 'Funding 1h', num: true, render: (r) => F.projEl(r.f, r.p) },
           { key: 'oi', label: 'Open interest', num: true, render: (r) => usdC(r.oiUsd) },
           { key: 'vol', label: '24h volume', num: true, render: (r) => usdC(r.volUsd) },
-        ], rows, phone: { title: 'm', aside: 'px' },
-      })))));
+        ], rows: F.sort(F.list.map((p) => ({ p, mark: F.mark(p) }))).map((x) => F.row(x.p)), rowKey: (r) => r.p.id, phone: { title: 'm', aside: 'px' },
+      }));
+    draw(); const soon = U.throttle(M.whileSeen(ctx, draw), 1500), none = () => {}; F.start({ tick: soon, status: none, rest: soon, gaps: none, last: none });
   }
 
   MD.router.pages.market = {
@@ -52,7 +54,7 @@
       if (F.list[0] !== p) {
         if (asked && U.paged) { const no = h('meta', { name: 'robots', content: 'noindex' }); document.head.appendChild(no); ctx.onCleanup(() => no.remove()); }   // (no page for a search index)
         tab(asked ? 'No such market' : 'Markets');
-        list(root, F, p ? `${p.displayTicker} is not open for trading on Meridian now.` : asked ? `Meridian has no market “${asked.slice(0, 40)}”.` : null);
+        list(root, F, ctx, p ? `${p.displayTicker} is not open for trading on Meridian now.` : asked ? `Meridian has no market “${asked.slice(0, 40)}”.` : null);
         return;
       }
       const T = p.displayTicker, base = p.baseTokenName || '', name = AN.marketName(p), iso = p.marginMode !== 'CROSS', px = (x) => U.fmtPrice(x, p.tickSize);

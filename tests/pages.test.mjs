@@ -8,7 +8,7 @@ import { load } from './_load.mjs';
 
 const tab = page();
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.UTC(2026, 11, 24, 12) });   // (before the scripts: the ages keep a timer of their own)
-const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/ui.js', 'js/router.js', 'js/home-summary.js', 'js/pages/leaderboard.js', 'js/pages/home.js', 'js/pages/favorites.js', 'js/copy/alerts.js', 'js/pages/copytrade.js', 'js/app.js']);
+const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/ui.js', 'js/router.js', 'js/home-summary.js', 'js/pages/leaderboard.js', 'js/pages/home.js', 'js/pages/favorites.js', 'js/copy/alerts.js', 'js/pages/copytrade.js', 'js/app.js']);
 const U = MD.util, pages = MD.router.pages; console.warn = () => {};
 
 // an exchange with one market (BTC, oracle price 100) where every account holds `cash` and, unless flat, 1 BTC long from
@@ -232,6 +232,15 @@ run('Home counts the open questions; a file from before they were counted has an
   const own = files['data/home.json'], tile = (p, k) => p.root.querySelectorAll('.stat').map((s) => s.textContent).find((t) => t.startsWith(k)), status = { builtAt: Date.now(), bettors: 836, predictions: 16447, questionsLive: 505 };
   const home = async (st) => { files['data/home.json'] = () => Object.assign(own(), { status: st }); const p = await visit('home'); try { return [tile(p, 'Open questions'), tile(p, 'Questions')]; } finally { p.close(); } };
   try { assert.deepEqual(await home(Object.assign({ questionsOpen: 121 }, status)), ['Open questions121with bets on them', undefined]); assert.deepEqual(await home(status), [undefined, 'Questions505in open or unclaimed bets']); } finally { files['data/home.json'] = own; }
+});
+
+run('Home\'s big wins say when the slip that opens has another result: several bets on the same picks, or later ones', async (visit) => {
+  const own = files['data/home.json'], win = (id, lp, gp) => ({ id, t: 1000, sa: 9000, p: '0x' + 'a'.repeat(40), c: '0x' + 'b'.repeat(40), s: 2000, cp: 3500, st: 1, pc: '0x1', r: 'COUNTERPARTY_WINS', da: 8000, h: 0.6, lp, gp: { s: 2000, pool: 5500, in: 2000, h: 0, ...gp }, co: { t: 2000, cash: 2635, cost: 2000, tok: 5500 }, k: [['Q ' + id, 1, 0, 8000, 'Sports']] });
+  files['data/home.json'] = () => Object.assign(own(), { predict: { builtAt: Date.now(), hasWins: true, week: null, bets: [], wins: [win('alone', 635, { n: 1, lp: 635 }), win('later', -1048, { n: 1, lp: 635 }), win('two', 3658, { n: 2, lp: 5880 })] } });
+  const p = await visit('home'); try {
+    const rows = p.root.querySelectorAll('.it').filter((r) => /^.*Q (alone|later|two)/.test(r.textContent)), said = rows.map((r) => [/\d bets/.test(r.textContent), (r.querySelectorAll('.num').at(-1).attrs.title || '')]);
+    assert.equal(rows.length, 3); assert.deepEqual(said.map((x) => x[0]), [false, false, true]); assert.equal(said[0][1], ''); assert.match(said[1][1], /later bets included/); assert.match(said[2][1], /^2 bets of this bettor on the same picks, counted together/);
+  } finally { p.close(); files['data/home.json'] = own; }
 });
 
 run('Leader alerts: a setting typed in while another tab writes is kept, beside what the other tab wrote', async (visit) => {

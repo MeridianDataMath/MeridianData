@@ -1,6 +1,7 @@
 // Predict: prediction semantics (decided vs settled), per-wallet files, result chips and a bettor page's headline figures.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { load, near } from './_load.mjs';
 
 const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js']);
@@ -80,6 +81,12 @@ test('big bets (the home page\'s list): stakes of P.BIG_BET or more, the newest 
   assert.deepEqual(P.aggregate(norms, { bigBetsSize: 2 }).bigBets.map((s) => s.id), ['b2', 'b4']);
   const n = P.full(JSON.parse(JSON.stringify(a.bigBets[0])));
   assert.equal(n.stake, 400); assert.equal(n.predictor, ME); near(assert, n.multiple, 2, 1e-9, 'pays twice the stake');
+});
+
+test('a big bet reads the same on Home as on its own page: its multiple is rounded, not rounded up (a short price still never reads 1.00×)', () => {
+  const mult = (f) => new Function('U', 'return ' + /const mult = (.+?);\s*(?:\/\/.*)?\r?\n/.exec(readFileSync(new URL('../js/pages/' + f, import.meta.url), 'utf8'))[1])(MD.util), home = mult('home.js'), page = mult('predict.js');
+  for (const m of [1.01, 1.1146, 2.2658, 2.4813, 4.1866, 99.994, 132.4]) assert.equal(home(m), page(m), String(m));
+  assert.equal(home(1.0096), '1.01×'); assert.equal(home(1), '1.00×'); assert.equal(home(null), '—');
 });
 
 test('big wins go by what the bettor made: a win sold for little is none, a partly sold one keeps its own result', () => {

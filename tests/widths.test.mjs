@@ -66,6 +66,13 @@ test('two cards side by side on a laptop: the tables that fit half a window are 
   assert.equal(css.split('cell-tight').length - 1, 2); assert.match(css, /\(max-width: 1420px\) \{ \.half table\.tbl td\.cell-tight \{/); assert.equal(css.split('row-tight').length - 1, 1);
 });
 
+test('what stays on one line stays inside its card: a trade on a tablet held sideways, "Read again" beside it, a closed market at 1280 px', () => {
+  const css = read('css/app.css'), least = /@media screen and \(min-width: 981px\) and \(max-width: 1359px\) \{ \.grid\.cols-2\.feeds \{ grid-template-columns: minmax\((\d+)px, 1fr\) minmax\(0, 1fr\); \} \}/.exec(css);
+  assert.ok(least && Number(least[1]) >= 430 + 10 + 2, 'the line of a trade, the scroll bar of its list, the card\'s borders');
+  assert.match(css, /\.scan-now \{ display: inline-block; min-width: min\(34ch, 100%\); \}/);
+  const two = /@container tblph \(min-width: (\d+)px\) and \(max-width: (\d+)px\) \{ td \.closure \{ [^}]*white-space: normal; \} \}/.exec(css); assert.ok(two && Number(two[1]) <= 1004 && Number(two[2]) === 1023, 'on one line the Markets take 1024 px, their card has 1004');
+});
+
 test('a table kept as one beside another card lists its rows after all where it does not fit: enlarged text, larger amounts', async () => {
   const w0 = globalThis.innerWidth, wrap = h('div.tbl-wrap.ph.half', h('table.tbl', h('tr', h('td', 'x')))); doc.body.appendChild(wrap); globalThis.innerWidth = 1280;
   try {
@@ -79,4 +86,11 @@ test('css/app.css: a bar of tabs fades at every width, paper gets whole figures 
   assert.match(css, /^\.tabs \{ -webkit-mask-image: linear-gradient/m, 'outside every media query'); assert.match(css, /^\.tabs\.fits \{ -webkit-mask-image: none;/m);
   assert.match(print, /\n {2}\.stats \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\) !important; \}/, 'js/ui.js writes the columns on the element'); assert.match(print, /\.card \{ break-inside: auto;/); assert.match(print, /tr, \.stat, \.card-head \{ break-inside: avoid; \}/); assert.match(print, /\.tabs \{ -webkit-mask-image: none;/);
   for (const what of ['.tabs .on', '.seg .on', '.rail a.nav.active']) assert.ok(high.includes(what), what); assert.match(high, /outline: 2px solid Highlight/);
+});
+
+test('the account\'s figures stand whole on a tablet: a row of its card has no more pairs than the narrowest card has room for', () => {
+  const m = /@container \(min-width: (\d+)px\) \{\s*\.state-card \.kv \{ grid-template-columns: repeat\((\d), max-content minmax\(0, 1fr\)\); column-gap: (\d+)px; \}\s*\.state-card \.kv \.v \{ padding-right: (\d+)px; \}\s*\.state-card \.kv \.v:nth-of-type\((\d+)n\)/.exec(read('css/app.css')); assert.ok(m, 'the rule is there');
+  const [width, pairs, gap, pad, last] = m.slice(1).map(Number); assert.equal(last, 2 * pairs, 'the last figure of a row ends at the card\'s edge');
+  // measured in Chrome: "Stop orders (TP/SL)" takes 115 px, "$1,759,074.73" 101 px, "-$900.00 (-5.6%)" 115 px
+  assert.ok((width - (2 * pairs - 1) * gap) / pairs - 115 - pad >= 115, 'a row of ' + pairs + ' pairs in ' + width + ' px cuts "-$900.00 (-5.6%)"');
 });

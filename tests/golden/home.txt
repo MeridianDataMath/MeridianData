@@ -28,10 +28,10 @@ traders, by all-time PnL · 1 from an earlier build {1 account could not be rebu
 Biggest open positions
 live · the 3 biggest books {The accounts with the most in open positions in the last snapshot; what they hold is read live}Dashboard <#/dashboard>
 Wallet | Market | Side | Size {Notional at the oracle price} | uPnL {Unrealized PnL, as Meridian's app shows it: (oracle price − entry price) × size} | To liq. {How far the price can move against the position before its margin pool is liquidated (in a cross pool, the other positions move it too)}
-0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> | BTC-USD | LONG | $9,500 | +$500.00 | 100.0%
+0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> | BTC-USD | LONG | $9,500 | +$500.00 | none {The pool stays above its maintenance margin even at a price of zero}
 0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> | ETH-USD | SHORT | $4,650 | -$150.00 | 262.5%
 0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> | XAU-USD | LONG | $4,100 | +$50.00 | 63.3%
-0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> | ETH-USD | LONG | $3,100 | +$20.00 | 100.0%
+0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> | ETH-USD | LONG | $3,100 | +$20.00 | none {The pool stays above its maintenance margin even at a price of zero}
 0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> | XAU-USD | LONG | $820.00 | +$4.00 | 0.0%
 Big Predict wins
 profit over $500 · snapshot 10m ago {Net PnL = payout − the bettor's own stake; a bettor who sold its position tokens before the verdict counts its own result, sales included}Predict <#/predict>
@@ -45,6 +45,6 @@ stakes of $100 or more · snapshot 10m agoPredict <#/predict>
 12d ago {Dec 11, 2026 20:06}0xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}Question 15? {YES · Question 15?}YES$1241.60× {Pays 1.6× the stake if it wins} {Open the slip}
 app.meridian.xyz <https://app.meridian.xyz/?ref=BJ9Y51H9XB1L> · Data updated 13m ago <#/status> {How old the published snapshots are}
 > row: 10xa1a1…a1a1+$982.84+6.1% goes to /account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001
-> row: 0xa1a1…a1a1BTC-USDLONG$9,500+$500.00100. goes to /account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001
+> row: 0xa1a1…a1a1BTC-USDLONG$9,500+$500.00none goes to /account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001
 > row: 31d ago0xa1a1…a1a1Question 37?+$730 goes to /predict/p/0x0000000000000000000000000000000000000000000000000000000000000019
 > row: 4d ago0xf6f6…f6f6Question 27?YES$1666.00 goes to /predict/p/0x0000000000000000000000000000000000000000000000000000000000000039

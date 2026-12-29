@@ -82,5 +82,7 @@ test('the search box opens an address, a subaccount or a slip, also from a paste
   assert.deepEqual(t('https://meridian.thedatahub.xyz/#/account?address=0x' + a + '&sub=' + id), { v: '0x' + a, sub: id.toLowerCase() });
   assert.deepEqual(t('0x' + slip), { slip: '0x' + slip.toLowerCase() }); assert.deepEqual(t('https://meridian.thedatahub.xyz/s/0x' + slip + '?r=abcd'), { slip: '0x' + slip.toLowerCase() });
   assert.deepEqual(t(id), { v: id }); assert.deepEqual(t('https://x.test/#/account?sub=' + id), { v: id });
+  for (const u of ['https://app.meridian.xyz/ETH-USD', 'https://app.meridian.xyz/ETH-USD?ref=x', 'app.meridian.xyz/ETH-USD/', 'https://meridian.thedatahub.xyz/market/ETH-USD?x=1']) assert.deepEqual(t(u), { v: 'ETH-USD' }, u);
+  assert.deepEqual(t('https://app.meridian.xyz/portfolio'), { v: 'https://app.meridian.xyz/portfolio' });
   assert.deepEqual(t('0x1234'), { v: '0x1234' }); assert.deepEqual(t(null), { v: '' });
 });

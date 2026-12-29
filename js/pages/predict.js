@@ -883,10 +883,10 @@
         ? (pv === 'lost' ? 'lost: a leg has settled against the bettor\'s pick on Meridian; the prediction itself is not settled yet'
           : pv === 'won' ? `every leg has settled in the bettor's favour on Meridian: it pays ${payout} on a ${stake} stake once the prediction is settled`
             : `pays ${payout} on a ${stake} stake if ${n.legs > 1 ? 'every leg wins' : 'it wins'}`)
-          + (soldAll ? (pv === 'lost' ? ' · the bettor has sold its tokens' : ', to whoever holds its tokens: the bettor sold them') : soldPart ? ` · the bettor has sold ${soldPct} of its tokens` : '')
-        : n.won ? `${payout} paid on a ${stake} stake` + (soldAll ? ' · the bettor had sold its tokens: the payout goes to the buyer' : soldPart ? ` · the bettor had sold ${soldPct} of its tokens` : '')
+          + (soldAll ? (pv === 'lost' ? ' · the bettor has sold its tokens' : ', to whoever holds its tokens: the bettor sold them') : soldPart ? ` · the bettor has sold ${soldPct} of its tokens on these picks` : '')
+        : n.won ? `${payout} paid on a ${stake} stake` + (soldAll ? ' · the bettor had sold its tokens: the payout goes to the buyer' : soldPart ? ` · the bettor had sold ${soldPct} of its tokens on these picks` : '')
           : n.nd ? (paidBy ? 'void: the stake is paid back' : 'void: the stake goes back to the bettor')
-            : `lost the ${stake} stake to the market maker` + (soldAll ? ' · the bettor had sold its tokens before the verdict' : soldPart ? ` · the bettor had sold ${soldPct} of its tokens` : '');
+            : `lost the ${stake} stake to the market maker` + (soldAll ? ' · the bettor had sold its tokens before the verdict' : soldPart ? ` · the bettor had sold ${soldPct} of its tokens on these picks` : '');
       const decidedAt = decidedTime(n);
       const kv = (k, v) => (v == null ? null : [h('div.k', k), h('div', v)]);
       const who = (a) => h('div.row', { style: { gap: '6px' } }, bettorLink(a, 6), U.copyBtn(a));
@@ -1110,7 +1110,7 @@
       // only a win has a payout for the token buyer (on a loss nobody is paid on the bettor's side; who bought the tokens,
       // often the maker itself, is not said)
       const sold = own.soldAll ? (!n.decided ? ' · the bettor has sold its tokens' : n.won ? ' · the bettor had sold its tokens: the payout goes to the buyer' : ' · the bettor had sold its tokens before the verdict')
-        : own.soldPart ? ` · the bettor ${n.decided ? 'had' : 'has'} sold ${own.soldPct} of its tokens` : '';
+        : own.soldPart ? ` · the bettor ${n.decided ? 'had' : 'has'} sold ${own.soldPct} of its tokens on these picks` : '';
       const selfNote = !self ? (n.privateTaker ? h('span', { title: privateWhy('it') }, ' · taken only by a private wallet: left out of the Predict figures') : null) : n.decided ? ' · self-matched: the same wallet was the market maker, so it nets to $0 and is left out of the Predict figures' : ' · self-matched: the same wallet is the market maker';
       const ownLabel = own.ownPnl != null ? ' · the bettor\'s PnL, incl. selling its tokens' : '';
       // (sold before the verdict: the picks' result is not the bettor's)
@@ -1293,9 +1293,9 @@
       const none = `No slip from a winning bettor is open to copy right now. There ${bettors.size === 1 ? 'is 1 winning bettor' : 'are ' + bettors.size + ' winning bettors'}; their new slips appear here with the first Predict snapshot built after they are placed (published every 30 minutes).`;
       U.replace(body, rows.length ? UI.table({ cols: [
         { key: 'b', label: 'Bettor', cls: 'cell-tight', render: (n) => { const b = bettors.get(n.predictor); return h('div', { style: { lineHeight: '1.3' } }, h('div.row.row-tight', { style: { gap: '3px 6px', whiteSpace: 'nowrap' } }, bettorLink(n.predictor, 4), recordChip(b)), h('div.xs.dim', { title: copied ? copiedTitle(b) : null }, `PnL ${usd(b.pnl, { sign: true, compact: true })}${copied ? ' · if copied ' + usd(b.heldPnl, { sign: true, compact: true }) : ''}`), h('div.xs.dim', { title: ideaTitle(b) }, ideaRecord(b))); } },
-        { key: 's', label: 'Slip', render: (n) => h('div', { style: { whiteSpace: 'normal', minWidth: '220px', maxWidth: '400px', lineHeight: '1.3' } }, n.picks.slice(0, 2).map((k) => h('div', sideChip(k.yes), ' ', k.q)), n.legs > 2 ? h('div.xs.dim', '+' + (n.legs - 2) + (n.legs === 3 ? ' more leg' : ' more legs')) : null) },
+        { key: 's', label: 'Slip', render: (n) => h('div', { style: { whiteSpace: 'normal', minWidth: '180px', maxWidth: '400px', lineHeight: '1.3' } }, n.picks.slice(0, 2).map((k) => h('div', sideChip(k.yes), ' ', k.q)), n.legs > 2 ? h('div.xs.dim', '+' + (n.legs - 2) + (n.legs === 3 ? ' more leg' : ' more legs')) : null) },
         { key: 'c', label: 'Ends', title: 'The earliest end time Meridian lists among its legs; Meridian has taken bets after it, but this page stops offering a slip once a leg passes it', render: (n) => { const t = closesAt(n); return h('span', { title: U.fmtDateTime(t) }, 'in ' + U.fmtCountdown(t - now)); } },
-        { key: 'o', label: 'Their odds', num: true, cls: 'cell-tight', title: 'The odds this bettor locked, and its stake (×: it placed this same slip more than once)', render: (n) => h('div', { style: { lineHeight: '1.3' } }, h('div', oddsPct(n.odds), h('span.dim.xs', ' ' + mult(n.multiple))), h('div.xs.dim', 'bet ' + usd(n.stake) + (n.times > 1 ? ' · ×' + n.times : '')), stakeNote(n) ? h('div.xs', { style: { color: 'var(--amber)' }, title: 'Whoever copies the slip pays the whole stake' }, stakeNote(n)) : null) },
+        { key: 'o', label: 'Their odds', num: true, cls: 'cell-tight', title: 'The odds this bettor locked, and its stake (×: it placed this same slip more than once)', render: (n) => h('div', { style: { lineHeight: '1.3', minWidth: '100px' } }, h('div', oddsPct(n.odds), h('span.dim.xs', ' ' + mult(n.multiple))), h('div.xs.dim', 'bet ' + usd(n.stake) + (n.times > 1 ? ' · ×' + n.times : '')), stakeNote(n) ? h('div.xs', { style: { color: 'var(--amber)' }, title: 'Whoever copies the slip pays the whole stake' }, stakeNote(n)) : null) },
         // against Polymarket's own chance when the bet was placed, not the locked odds (they include the maker's margin);
         // until Polymarket answers (or when it fails), Meridian's estimates from the snapshot, marked
         { key: 'f', label: 'Chance now', num: true, cls: 'cell-tight', title: 'Polymarket\'s chance for the whole slip now (legs taken as independent), and how far it has moved since the bettor placed it. Up: the market has come round to the pick, so a copier gets a shorter price than the bettor did (Meridian\'s makers quote near the market, plus their margin)', render: (n) => {

@@ -91,6 +91,22 @@ test('a market\'s volume, open interest, fees or funding rate has another name: 
   assert.deepEqual(bad, []);
 });
 
+test('the Dashboard keeps its liquidations and the time of its trades when a later read fails', async () => {
+  let down = false; const liq = { id: 'l1', productId: CORE['/v1/product'].data[0].id, subaccountId: SID, createdAt: 1790000000000, side: 0, quantity: '1', price: '88', liquidationPrice: '88', notional: '88', cause: 'MarkChanged' };
+  answer = (path) => (down && /liquidation|\/order\/trade/.test(path) ? [503, '{"message":"down"}'] : path === '/v1/position/liquidation' ? [200, text({ data: [liq], hasNext: false })] : CORE[path] ? [200, text(CORE[path])] : [200, '{"data":[],"hasNext":false}']);
+  const card = (t) => root.querySelectorAll('.card').find((c) => c.querySelector('h2') && c.querySelector('h2').textContent.trim() === t).textContent, at = () => (/last at ([\d:]+)/.exec(card('Live trades')) || [])[1];
+  Object.defineProperty(MD.api.ws, 'status', { get: () => 'closed', set() {}, configurable: true });   // (a network that lets no live connection through)
+  try {
+  await visit('#/dashboard'); assert.match(card('Liquidations'), /BTC-USD/); const was = at(); assert.ok(was, card('Live trades'));
+  down = true; for (let i = 0; i < 260; i++) { mock.timers.tick(500); await settle(3); } assert.match(card('Liquidations'), /BTC-USD/, 'the rows stay'); assert.equal(at(), was, 'when it last came, not when it was last tried');
+  } finally { Object.defineProperty(MD.api.ws, 'status', { value: 'closed', writable: true, enumerable: true, configurable: true }); }
+});
+
+test('the list of markets, also under a wrong address, goes on with the prices as every other page does', async () => {
+  let price = 100; answer = (path) => (path === '/v1/product/market-price' ? [200, text({ data: [{ productId: CORE['/v1/product'].data[0].id, oraclePrice: String(price), bestBidPrice: String(price), bestAskPrice: String(price) }] })] : CORE[path] ? [200, text(CORE[path])] : [200, '{"data":[],"hasNext":false}']);
+  for (const hash of ['#/market', '#/market/nosuch']) { price = 100; assert.match(await visit(hash), /BTC-USD(Bitcoin)?100/, hash); price = 123; for (let i = 0; i < 130; i++) { mock.timers.tick(500); await settle(3); } assert.match(root.textContent, /BTC-USD(Bitcoin)?123/, hash); }
+});
+
 { // an account that opened with $1,000, makes $2 a day and pays $1 of it in funding, charged every hour and settled at once
   const DAY = 86400000, HOUR = 3600000, born = sub.createdAt, days = (t) => Math.max(0, (t - born) / DAY), UNIT = { hour: HOUR, day: DAY }, floor = (t) => Math.floor(t / HOUR) * HOUR;
   const bucket = { balance: (t, e) => ({ time: t, tokenId: 'usd', balance: 1000 + days(e), realizedPnl: 2 * days(e), realizedFunding: -days(e), tradingFee: 0, deposit: 1000, withdrawal: 0 }), 'unrealized-pnl': (t) => ({ time: t, tokenId: 'usd', unrealizedPnl: 0 }), volume: (t) => ({ time: t, volumeUsd: 10 }),
@@ -113,6 +129,12 @@ test('a market\'s volume, open interest, fees or funding rate has another name: 
     for (const down of [['performance'], ['performance', 'performance-history']]) { await open(...down); assert.match(value('PnL'), /^\+\$30\.\d\d$/, down.join()); assert.match(value('Trading return'), /^\+2\.\d%$/); assert.equal(value('Win rate'), '—'); for (const k of ['PnL', 'Trading return', 'Max drawdown']) assert.match(tip(k), OWN, k); }
     // its figures without any history: they stand, the chart says what is missing, and what only the history tells is not known
     const t = await open('performance-history', 'balance'); assert.match(t, /History unavailable/); stands('no history'); assert.deepEqual(['Funding', 'Fees', 'Sharpe'].map(value), ['—', '—', '—']);
+  });
+
+  test('the table a visitor chose on an account is in its address: Back from a market\'s page, or a reload, returns to it', async () => {
+    const on = () => root.querySelectorAll('.tabs').at(-1).querySelectorAll('button').find((x) => x.attrs['aria-selected'] === 'true' || x.classList.contains('on')).textContent;
+    await open(); const was = on(); root.querySelectorAll('.tabs').at(-1).querySelectorAll('button').find((x) => /^Fills/.test(x.textContent)).click(); await settle(10); assert.match(on(), /^Fills/); assert.doesNotMatch(was, /^Fills/);
+    const link = location.hash; assert.match(link, /[?&]table=fills(&|$)/); await visit('#/market/btc-usd'); await visit(link); assert.match(on(), /^Fills/); await visit(link.replace('table=fills', 'table=nonsense')); assert.equal(on(), was);
   });
 
   test('its figures go on with its equity between two answers of the exchange; a transfer, an answer that stands still and one that does not come', async () => {
