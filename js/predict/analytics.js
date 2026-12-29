@@ -478,6 +478,13 @@
     events.sort((a, b) => a.t - b.t);
     return { events, pnl, replaced, adj: pnl - replaced, byPrediction, open, trades: mine.slice().sort((a, b) => b.t - a.t) };
   };
+  /** A wallet's results as the site counts them, each at its date: its decided predictions at the verdict, what its token
+   *  trades made of the ones it traded (P.ledger) at theirs: [{t (ms), pnl}]. Together they are its PnL on the site. */
+  P.datedResults = function (list, trades, addr) {
+    const L = P.ledger(list, trades, addr), out = L.events.map((e) => ({ t: e.t, pnl: e.pnl }));
+    for (const n of list) if (n.decided && !P.selfMatch(n) && !L.byPrediction[n.id]) out.push({ t: P.decidedAt(n), pnl: (n.predictor === addr ? n.pnl : 0) + (n.counterparty === addr ? P.makerPnl(n) : 0) });
+    return out;
+  };
 
   /**
    * A wallet's positions on the pick configurations it traded, from its ledger L (P.ledger) on one side (P: its bets as

@@ -489,8 +489,20 @@
       U.storage.set(FAV_KEY, out); U.emit('favorites');
     },
   };
+  // the starred Predict bettors: [{address, addedAt}], newest first. A list of their own: every page takes an entry above
+  // for a perps subaccount
+  U.bettors = {
+    KEY: 'md.bettors.v1',
+    list() { const l = U.storage.get(this.KEY, []); return Array.isArray(l) ? l.filter((b) => b && U.isAddress(b.address) && !U.isExcluded(b.address)) : []; },
+    has(a) { return this.list().some((b) => b.address === a); },
+    /** → whether it is starred now, or null when the browser would not save the change (site storage blocked) */
+    toggle({ address }) {
+      const was = this.list(), l = was.filter((b) => b.address !== address), on = l.length === was.length; if (on) l.unshift({ address, addedAt: U.now() });
+      const ok = U.storage.set(this.KEY, l); if (ok && on) U.keepStorage(); U.emit('favorites'); return ok ? on : null;
+    },
+  };
   // a star set, named or removed in another tab of the site (key null: the site's storage was cleared there)
-  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('storage', (e) => { if (e.key === FAV_KEY || e.key === null) U.emit('favorites'); });
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('storage', (e) => { if (e.key === FAV_KEY || e.key === U.bettors.KEY || e.key === null) U.emit('favorites'); });
 
   // ---------- Events ----------
   const bus = new EventTarget();

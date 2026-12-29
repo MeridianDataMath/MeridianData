@@ -2,9 +2,48 @@ Favorites
 updated 0s ago {Read again every minute while this page is visible}Refresh
 Account | Equity | Unrealized PnL {As Meridian's app (Unrealized P&L): the open positions' (oracle price − entry) × size, before funding and fees. Hover or hold a cell for the site's net figure, the unsettled funding and mPerp position fees counted too (the amount that counts in equity)} | Open positions | Notional | Volume (all) | PnL 30d {From the leaderboard snapshot, as Meridian's Trade Stats (Net P&L, 30D): unrealized PnL, funding and all fees included, deposits and withdrawals left out} | Added | Actions
 fast {Your name for this wallet}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy} | $3,155.46 | +$20.00 {Site's net figure incl. unsettled funding and position fees: +$19.90} | 1 | $3,100 | $88.8K | +$133.86 older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} {Not in it yet: -$0.10 of funding and position fees charged to the open positions, which count when they settle} | 1d ago | {Rename} {Remove}
+Bettors
+snapshot 10m ago
+Bettor | Open positions {Its positions not decided yet, as Meridian's app counts them (its Open Positions)} | Open stake {The stakes of its open positions} | Decided since {Its predictions decided since you starred it, claimed or not} | PnL since {What its Net PnL gained since you starred it: every prediction at its verdict, claimed or not, and its sales of position tokens; what a sponsor paid of a stake is not counted as its own} | Added | Actions
+0xa1a1a…1a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | 1 | $23.00 | 4 | +$264 | 20d ago | {Remove}
+What they hold now
+newest first
+Prediction | Bettor | Stake | Locked odds | Ends {The end time Meridian lists for its last question} | Placed
+YES Question 29? | 0xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} | $23.00 | 80.0% 1.25× | in 30d 0h {Jan 23, 2027 12:30} | 2d ago
+From the Predict snapshot (published every 30 minutes): what was placed or decided after it is not here yet. A record is no promise.
 Kept in this browser only
 Your favorites, the leaders you follow with your alert settings, your paper copies and the USDe opening lots you typed in are in this browser and nowhere else. It may delete them (Safari does after seven days without a visit), and your other devices do not have them. Save them as a file, and restore it here or there.
-In this browser now: 1 favorite
+In this browser now: 1 favorite · 1 favorite bettor
 Save a copyRestore from a copy
 The file is written on your device and sent nowhere. Your ntfy topic is a secret and is not in it.
 > row: fast0xb2b2…b2b2$3,155.46+$20.001$3,100$8 goes to /account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002
+> row: 0xa1a1a…1a1a11$23.004+$26420d ago goes to /predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
+> row: YES Question 29?0xa1a1…a1a1$23.0080.0% 1
+Question 29?
+{Close}
+openPays $28.75 on a $23.00 stake if it winsCopy slip to Meridian <https://app.meridian.xyz/predict/p/0x0000000000000000000000000000000000000000000000000000000000000040?ref=BJ9Y51H9XB1L> {Opens this slip on Meridian Predict: press Add To Slip there, choose your amount and place it}Open bettor's account <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {Every prediction of this bettor, its PnL and open positions}Share {A link that shows this slip's card in Discord, X, Telegram…, and the card as an image}Slip page <#/predict/p/0x0000000000000000000000000000000000000000000000000000000000000040> {This prediction on its own slip page}
+Stake
+$23.00
+Payout
+$28.75
+if it wins
+Odds
+80.0%
+1.25× the stake
+To win
++$5.75
+the maker's collateral
+Vig
+0.0 pp
+odds vs the source market at bet time
+Bettor
+0xa1a1a1…a1a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy}
+Counterparty
+0xe5e5e5…e5e5e5 <#/predict/bettor?address=0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5> {0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5} {Copy}
+Placed
+Dec 21 15:18:00 · 2d ago
+Category
+Crypto
+Pick | Question | Category | Source at bet {The source market's probability (Polymarket's, or Kalshi's for a question mirrored from there) for this pick when the bet was placed} | Result {Meridian's result once it has settled the question, before that the source market's}
+YES | Question 29? listed end Jan 23, 2027 12:30 | Crypto | 80.0% | open {Ends in 29d 23h} {Resolution details}
+Odds = stake ÷ payout, and the payout is the stake plus the market maker's collateral. A combo pays only if every leg resolves in the bettor's favour; a leg that resolves 50/50 counts as a loss on Meridian.

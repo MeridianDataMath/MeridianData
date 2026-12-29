@@ -3,8 +3,8 @@
 // its charts say so where a read failed or there is a single day, and a file that could not be read is an error.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { near } from './_load.mjs';
-import { P, U, MD, raw, pred, json, open, drawn, settle, seconds, wallet, WON, LOST, ME, OTHER, MAKER, NOW, DAY } from './_predict.mjs';
+import { load, near } from './_load.mjs';
+import { tab, reader, P, U, MD, raw, pred, json, open, drawn, settle, seconds, wallet, WON, LOST, ME, OTHER, MAKER, NOW, DAY } from './_predict.mjs';
 
 // one bettor: a win (claimed), a loss, a win nobody has claimed yet, and an open bet
 const T = NOW - 10 * DAY, OF = [['a', { t: T, stake: 100, cp: 150, verdict: WON }], ['b', { t: T + DAY, stake: 40, cp: 60, verdict: LOST }], ['c', { t: T + 2 * DAY, stake: 30, cp: 30, verdict: WON, claimed: false }], ['d', { t: T + 5 * DAY, stake: 20, cp: 20 }]];
@@ -13,6 +13,7 @@ const of = (list = OF) => list.map(([id, o]) => pred(id, o)).reverse();   // (ne
 const file = (o = {}, list = of()) => Object.assign({ address: ME, builtAt: NOW - 3600000, total: list.length, truncated: false, newest: list.length, predictions: json(list.map((n) => P.slim(n, { stx: true, vt: true }))), claim: [{ pc: 'pc-c', side: 'P', bal: 60 }] }, o);
 let files = {}, snap = null;
 P.snapshotFile = async (rel) => { const f = files[rel]; if (f instanceof Error) throw f; return f === undefined ? null : json(f); };
+P.snapshotAt = async () => (files['predict-status.json'] || {}).builtAt || null;
 P.loadSnapshot = async () => { if (!snap) throw new Error('no snapshot'); return snap; };
 let balance = async () => { throw new Error('Robinhood Chain RPC HTTP 503'); }; P.wallets.balanceOf = (a) => balance(a);
 const page = async (o, fn, addr = ME) => { files = o && o.predictions ? { ['bettors/' + addr + '.json']: o } : o || {}; const p = await open('/predict/bettor', { address: addr }); try { return await fn(p); } finally { p.close(); snap = null; P.live = async () => false; } };
@@ -167,6 +168,60 @@ test('a wallet\'s file that cannot be read is an error to try again, and "no act
     try { for (const active of [null, true]) { r = { address: OTHER, wallet: OTHER, via: OTHER, active, unread: active ? undefined : new Error('HTTP 503') }; await page({}, (p) => { assert.match(p.text(), /No Meridian Predict activity for this address/); assert.doesNotMatch(p.root.innerHTML || p.text() + p.titles(), /b2b2/); }); } assert.deepEqual(said, []); } finally { P.EXCLUDED.delete(OTHER); U.toast = toast; }
   } finally { P.wallets.predictAddress = keep; }
   await page({}, (p) => assert.match(p.text(), /not shown on this site|No Meridian Predict activity/), wallet('d4'));
+});
+
+// ---- the star, and the starred bettors on Favorites (P.starred)
+let builds = 0;
+/** The Favorites page of a browser with these bettors starred ([address, when], the newest first) and these files, of a new snapshot each time */
+const favorites = async (stars, f, fn) => {
+  if (!MD.router.pages.favorites) load(['js/pages/favorites.js']);
+  files = Object.assign({ 'predict-status.json': { builtAt: NOW - 600000 - ++builds } }, f); tab.store.set(U.bettors.KEY, JSON.stringify(stars.map(([address, addedAt]) => ({ address, addedAt }))));
+  const root = tab.document.createElement('div'), left = new AbortController(), ends = []; tab.document.body.appendChild(root);
+  try { await MD.router.pages.favorites.mount(root, { name: 'favorites', params: {} }, { signal: left.signal, onCleanup: (g) => ends.push(g) }); await settle(); await fn(reader(root)); } finally { left.abort(); ends.forEach((g) => g()); root.remove(); tab.store.clear(); }
+};
+const bettorsCard = (p) => p.root.querySelectorAll('.card').find((x) => x.querySelector('h2') && x.querySelector('h2').textContent === 'Bettors') || null;
+
+test('a bettor\'s page has the star; it is a favorite of its own kind, and none where the site shows nothing', async () => {
+  tab.store.clear(); const star = (p) => p.root.querySelector('.star-btn'), top = MD.setTopbar; let head = null; MD.setTopbar = (x) => { if (x && x.tagName) head = x; };
+  try {
+    const open = async (addr = ME) => { head = null; await page(file(), () => {}, addr); return head && head.querySelector('.star-btn'); };
+    let b = await open(); assert.equal(b.getAttribute('aria-pressed'), 'false'); b.click(); assert.equal(b.getAttribute('aria-pressed'), 'true'); assert.deepEqual(U.bettors.list(), [{ address: ME, addedAt: U.now() }]); assert.deepEqual(U.favorites.list(), [], 'no perps account of that address');
+    b = await open(); assert.equal(b.getAttribute('aria-pressed'), 'true', 'after a reload'); b.click(); assert.deepEqual(U.bettors.list(), []);
+    assert.equal(await open('0x12'), null, 'no address'); P.EXCLUDED.add(ME); try { assert.equal(await open(), null); tab.store.set(U.bettors.KEY, JSON.stringify([{ address: ME, addedAt: NOW }])); assert.deepEqual(U.bettors.list(), [], 'left out later: gone from the list'); } finally { P.EXCLUDED.delete(ME); }
+  } finally { MD.setTopbar = top; tab.store.clear(); }
+});
+
+test('Favorites shows what the starred bettors hold and what each made since it was starred', async () => {
+  const since = T + DAY, two = [pred('x', { t: T + 6 * DAY, predictor: OTHER, stake: 7, cp: 14, legs: [{ q: 'First?' }, { q: 'Second?', yes: false }] }), pred('y', { t: T, predictor: OTHER, stake: 5, cp: 5, legs: [{ c: { settled: true, resolvedToYes: false } }, {}] })];
+  const f = { ['bettors/' + ME + '.json']: file(), ['bettors/' + OTHER + '.json']: file({ address: OTHER, claim: [] }, two) };
+  await favorites([[OTHER, NOW - DAY], [ME, since], [wallet('d4'), NOW]], f, async (p) => {
+    const t = p.table('PnL since'), all = (label) => t.col(label).map((x) => x.textContent); assert.deepEqual(t.col('Bettor').map((x) => x.querySelector('a.addr').title), [OTHER, ME, wallet('d4')]);
+    assert.deepEqual([all('Open positions'), all('Open stake'), all('Decided since'), all('PnL since')], [['2', '1', '—'], ['$12.00', '$20.00', '—'], ['0', '2', '—'], ['—', '-$10.00', '—']], 'the loss and the win after the star count, the win before it does not');
+    assert.match(p.titles(), /No prediction of this address is in the last snapshot/); assert.match(p.titles(), /None of its predictions was decided since you starred it/);
+    const held = p.table('Locked odds'); assert.deepEqual(held.col('Prediction').map((x) => x.textContent), ['YES First?NO Second?', 'YES Question d?'], 'the newest first, without the one that has lost a leg'); assert.deepEqual(held.col('Stake').map((x) => x.textContent), ['$7.00', '$20.00']);
+    assert.match(p.text(), /1 more position with a leg already lost only waits for the settlement\./); assert.match(bettorsCard(p).textContent, /^Bettorssnapshot 10m ago/); assert.match(p.text(), /what was placed or decided after it is not here yet/);
+    held.rows[1].click(); await settle(); const box = tab.document.querySelectorAll('.modal').pop(); assert.match(box.textContent, /Question d\?/); assert.match(box.textContent, /Open bettor's account/); MD.ui.closeModals();
+    // removed: gone at once, and with the last one the card
+    for (const left of [2, 1, 0]) { p.table('PnL since').rows[0].querySelector('button[title="Remove"]').click(); await settle(); assert.equal(U.bettors.list().length, left); assert.equal(left ? p.table('PnL since').rows.length : 0, left); }
+    assert.equal(bettorsCard(p).parentNode.hidden, true);
+  });
+  // all of its results, for one starred before its first bet: its Net PnL, the sale of an open bet's tokens included
+  const sale = { pc: 'pc-d', side: 'P', seller: ME, buyer: OTHER, tokens: 40, paid: 26, t: T + 6 * DAY }, traded = file({ trades: [sale] }, of().map((n) => (n.id === 'd' ? Object.assign(n, { pcTraded: true }) : n)));
+  await favorites([[ME, T - DAY]], { ['bettors/' + ME + '.json']: traded }, (p) => { const t = p.table('PnL since'); assert.equal(t.col('PnL since')[0].textContent, U.fmtUsd(PNL + 6, { sign: true, dp: 0 })); assert.equal(t.col('Decided since')[0].textContent, '3'); assert.equal(t.col('Open positions')[0].textContent, '0'); assert.match(p.text(), /No open position still in play/); });
+  await page(traded, (p) => assert.equal(p.tile('Net PnL').v, U.fmtUsd(PNL + 6, { sign: true, dp: 0 }), 'as its own page says'));
+});
+
+test('the starred bettors: read again when a new snapshot is out, an unread one says why, and nothing is read where nobody is starred', async () => {
+  const mine = 'bettors/' + ME + '.json', asked = [], { snapshotFile } = P; P.snapshotFile = async (rel) => { asked.push(rel); return snapshotFile(rel); };
+  try {
+    await favorites([], {}, (p) => { assert.deepEqual(asked, []); assert.match(p.text(), /No favorites yet\. Open an account, or a bettor's page, and press the star/); assert.ok(p.root.querySelector('a[href="#/predict/bettors"]')); });
+    await favorites([[ME, T - DAY], [OTHER, T]], { [mine]: file(), ['bettors/' + OTHER + '.json']: new Error('HTTP 503') }, async (p) => {
+      const cell = (label, a = ME) => p.table('PnL since').cell(label, a); assert.match(p.text(), /No account starred yet\./); assert.equal(cell('Open positions', OTHER).textContent, 'error'); assert.match(p.titles(), /The last read of this wallet failed: HTTP 503/); assert.equal(cell('Decided since').textContent, '3');
+      asked.length = 0; await seconds(61); assert.deepEqual(asked, ['bettors/' + OTHER + '.json'], 'the same snapshot: only the one that failed'); assert.equal(cell('Open positions').textContent, '1');
+      files[mine] = file({}, of([...OF, ['e', { t: T + 6 * DAY, stake: 3, cp: 3 }]])); files['bettors/' + OTHER + '.json'] = file({ address: OTHER, claim: [] }, [pred('x', { predictor: OTHER })]); files['predict-status.json'] = { builtAt: NOW }; await seconds(61);
+      assert.equal(cell('Open positions').textContent, '2'); assert.equal(cell('Open positions', OTHER).textContent, '1');
+    });
+  } finally { P.snapshotFile = snapshotFile; }
 });
 
 test('while the balance is being read the card says up to when its history goes; an answer after the reader has left draws nothing', async () => {

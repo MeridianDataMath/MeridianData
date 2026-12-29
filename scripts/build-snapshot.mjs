@@ -1146,18 +1146,11 @@ export function checkWindows(fromSec, toSec, days) {
   for (let a = Math.floor(fromSec / 86400) * 86400; a <= toSec; a += step) out.push([a, Math.min(a + step - 1, toSec)]);
   return out;
 }
-/** A wallet's results as the site counts them, each at its date: its decided predictions at the verdict, what its token
- *  trades made of the ones it traded (P.ledger) at theirs: [{t (ms), pnl}]. Together they are its PnL on the site. */
-export function datedResults(list, trades, addr) {
-  const L = P.ledger(list, trades || [], addr), out = L.events.map((e) => ({ t: e.t, pnl: e.pnl }));
-  for (const n of list) if (n.decided && !P.selfMatch(n) && !L.byPrediction[n.id]) out.push({ t: P.decidedAt(n), pnl: (n.predictor === addr ? n.pnl : 0) + (n.counterparty === addr ? P.makerPnl(n) : 0) });
-  return out;
-}
 /** The instants, besides now, at which the two must differ as well: the last two UTC midnights at least six hours before
  *  the predictions were read (ms). What was decided between the two reads, or reaches the exchange's account history
  *  late, is after them, so it raises no alarm; a wrong way of counting shows at all of them. */
 export const checkCuts = (readStart) => { const d = Math.floor((readStart - 6 * 3600000) / 86400000) * 86400000; return [d, d - 86400000]; };
-/** Whether a wallet's PnL is off: site (what its rows show), results (datedResults), days (the exchange's buckets: [{t,
+/** Whether a wallet's PnL is off: site (what its rows show), results (P.datedResults), days (the exchange's buckets: [{t,
  *  pnl}]). null, or {site, exchange} as they stand now where they differ now and at every cut. */
 export function pnlOff(site, results, days, cuts, tolerance = CHECK.tolerance) {
   const sum = (list, f) => list.reduce((a, x) => a + (f(x) ? x.pnl : 0), 0), exchange = sum(days, () => true);
@@ -1200,7 +1193,7 @@ async function checkExchange(agg, all, trades, skip, readStart) {
   for (const r of agg.bettors) { const x = row(r); x.pnl += r.pnl; x.sponsored = r.sponsored || 0; }
   for (const r of agg.makers) { const x = row(r); x.pnl += r.pnl; x.maker = P.isMarketMaker(r.n); }
   const plan = checkPlan(Array.from(rows.values()).filter((r) => !skip.has(r.address)), readCache().checkedLast);
-  const wallets = plan.list.map((a) => ({ address: a, site: rows.get(a).pnl, days: rows.get(a).maker ? CHECK.makerDays : CHECK.maxDays, results: datedResults(all.filter((n) => n.predictor === a || n.counterparty === a), trades, a) }));
+  const wallets = plan.list.map((a) => ({ address: a, site: rows.get(a).pnl, days: rows.get(a).maker ? CHECK.makerDays : CHECK.maxDays, results: P.datedResults(all.filter((n) => n.predictor === a || n.counterparty === a), trades, a) }));
   let missed = [];
   const res = await exchangeCheck(wallets, readPnlDays, { cuts: checkCuts(readStart), missed: (list) => { missed = list; } });
   if (plan.next) updateCache({ checkedLast: plan.next });

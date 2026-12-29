@@ -75,6 +75,10 @@
       return Object.assign({ subaccountId: f.subaccount, address: f.wallet, addedAt: f.added }, f.subaccountName ? { name: short(f.subaccountName) } : null, label ? { label } : null);
     },
   };
+  const BETTOR = {
+    out: (b) => ({ wallet: b.address, added: iso(b.addedAt) }),
+    in(x) { const b = B.fit({ wallet: 'wallet', added: 'date' }, x); notShown(b.wallet); return { address: b.wallet, addedAt: b.added }; },
+  };
   const LEADER = {
     out: (l) => ({ wallet: l.address, subaccount: l.sid, subaccountName: l.name || undefined, followed: iso(l.addedAt) }),
     in(x) { const l = B.fit({ wallet: 'wallet', subaccount: 'account', 'subaccountName?': 'text', followed: 'date' }, x); notShown(l.wallet); return { sid: l.subaccount, address: l.wallet, name: short(l.subaccountName), addedAt: l.followed }; },
@@ -101,11 +105,11 @@
   };
 
   // ---- this browser ----
-  /** What it keeps now: { favorites, leaders, alerts (the settings), paper, lots: [{ address, list }] } */
+  /** What it keeps now: { favorites, bettors, leaders, alerts (the settings), paper, lots: [{ address, list }] } */
   B.here = () => {
     const s = AL.state(), mine = (x) => !!x && U.isAddress(x.address) && !U.isExcluded(x.address);
     return {
-      favorites: U.favorites.list().filter(mine), leaders: s.leaders.filter(mine),
+      favorites: U.favorites.list().filter(mine), bettors: U.bettors.list(), leaders: s.leaders.filter(mine),
       alerts: { events: Object.assign(AL.DEF().events, s.events), minNotional: U.num(s.minNotional), browser: !!s.browser, server: s.ntfy.server },
       paper: U.storage.keys(PAPER).map((k) => U.storage.get(k, null)).filter(mine),
       lots: U.storage.keys(LOTS).map((k) => ({ address: k.slice(LOTS.length), list: U.storage.get(k, null) })).filter((x) => mine(x) && Array.isArray(x.list) && x.list.length),
@@ -114,7 +118,7 @@
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const standard = (a) => { const d = AL.DEF(); return same([a.events, a.minNotional, a.browser, a.server], [d.events, d.minNotional, d.browser, d.ntfy.server]); };
   /** What that is, in words: ['3 favorites', '1 paper copy', …] */
-  B.words = (m) => [[m.favorites.length, 'favorite'], [m.leaders.length, 'followed leader'], [m.paper.length, 'paper copy', 'paper copies'], [U.sum(m.lots, (x) => x.list.length), 'USDe opening lot']]
+  B.words = (m) => [[m.favorites.length, 'favorite'], [m.bettors.length, 'favorite bettor'], [m.leaders.length, 'followed leader'], [m.paper.length, 'paper copy', 'paper copies'], [U.sum(m.lots, (x) => x.list.length), 'USDe opening lot']]
     .filter(([n]) => n).map(([n, one, more]) => `${U.fmtNum(n, 0)} ${n === 1 ? one : more || one + 's'}`).concat(!m.alerts || standard(m.alerts) ? [] : ['your alert settings']);
 
   // ---- the file ----
@@ -123,7 +127,7 @@
     const rows = (list) => (list.length ? '[\n    ' + list.map((x) => JSON.stringify(x)).join(',\n    ') + '\n  ]' : '[]');
     return '{\n  ' + [
       ['app', JSON.stringify(APP)], ['about', JSON.stringify(ABOUT)], ['version', B.VERSION], ['saved', JSON.stringify(iso())],
-      ['favorites', rows(m.favorites.map(FAVORITE.out))], ['followedLeaders', rows(m.leaders.map(LEADER.out))], ['alertSettings', JSON.stringify(ALERTS.out(m.alerts))],
+      ['favorites', rows(m.favorites.map(FAVORITE.out))], ['favoriteBettors', rows(m.bettors.map(BETTOR.out))], ['followedLeaders', rows(m.leaders.map(LEADER.out))], ['alertSettings', JSON.stringify(ALERTS.out(m.alerts))],
       ['paperCopies', rows(m.paper.map(PAPERCOPY.out))], ['openingLots', rows(m.lots.flatMap((w) => w.list.map((l) => Object.assign({ wallet: w.address }, LOT.out(l)))))],
     ].map(([k, v]) => `"${k}": ${v}`).join(',\n  ') + '\n}\n';
   };
@@ -139,7 +143,8 @@
       if (!Array.isArray(x[field]) || x[field].length > 5000) throw new Error(`This copy is damaged: its list "${field}" is missing or cannot be read.`);
       const ids = new Set(); return x[field].map((y, i) => entry(what + ' ' + (i + 1), y, kind)).filter((y) => y && (!idOf || (!ids.has(idOf(y)) && ids.add(idOf(y)))));   // (one entry for an account)
     };
-    out.favorites = list('favorites', 'Favorite', FAVORITE, (f) => f.subaccountId); out.leaders = list('followedLeaders', 'Followed leader', LEADER, (l) => l.sid);
+    if (x.favoriteBettors === undefined) x.favoriteBettors = [];   // (a copy from before 29 December 2026)
+    out.favorites = list('favorites', 'Favorite', FAVORITE, (f) => f.subaccountId); out.bettors = list('favoriteBettors', 'Favorite bettor', BETTOR, (b) => b.address); out.leaders = list('followedLeaders', 'Followed leader', LEADER, (l) => l.sid);
     out.alerts = entry('Alert settings', x.alertSettings, ALERTS); out.paper = list('paperCopies', 'Paper copy', PAPERCOPY, (p) => p.sid);
     const byWallet = new Map(), lot = { in: (y) => { const w = B.fit({ wallet: 'wallet' }, y).wallet; notShown(w); return [w, LOT.in(y)]; } };
     for (const [w, l] of list('openingLots', 'Opening lot', lot)) byWallet.set(w, (byWallet.get(w) || []).concat([l]));
@@ -166,6 +171,10 @@
     row('Favorites', (m) => m.favorites.length, note(without(after.favorites, here.favorites, fid).map(fname), 'added'),
       note(after.favorites.filter((f) => had.has(fid(f)) && had.get(fid(f)) !== (f.label || '')).map((f) => `${had.get(fid(f)) || wallet(f)} → ${fname(f)}`), 'renamed', !add), note(without(here.favorites, after.favorites, fid).map(fname), 'removed', true));
 
+    const bid = (b) => b.address;
+    after.bettors = add ? here.bettors.concat(without(copy.bettors, here.bettors, bid)) : copy.bettors;
+    row('Favorite bettors', (m) => m.bettors.length, note(without(after.bettors, here.bettors, bid).map(wallet), 'added'), note(without(here.bettors, after.bettors, bid).map(wallet), 'removed', true));
+
     const lid = (l) => l.sid, more = add ? without(copy.leaders, here.leaders, lid) : copy.leaders, room = AL.MAX_LEADERS - (add ? here.leaders.length : 0);
     after.leaders = (add ? here.leaders : []).concat(more.slice(0, Math.max(0, room)));
     // the settings are one choice: added only where nobody has changed them yet
@@ -189,7 +198,7 @@
 
   /** Puts what plan() worked out into the browser: all of it, or nothing (false: no room, or the site's storage is blocked) */
   B.write = (after) => {
-    const here = B.here(), want = new Map([[U.favorites.KEY, after.favorites]]);
+    const here = B.here(), want = new Map([[U.favorites.KEY, after.favorites], [U.bettors.KEY, after.bettors.length ? after.bettors : null]]);
     for (const p of here.paper) want.set(PAPER + p.sid, null);
     for (const x of here.lots) want.set(LOTS + x.address, null);
     for (const p of after.paper) { const cur = here.paper.find((x) => x.sid === p.sid); want.set(PAPER + p.sid, cur && same(cur, p) ? cur : Object.assign({}, p, { rev: Math.max(U.num(p.rev), cur ? U.num(cur.rev) : 0) + 1 })); }   // (a tab that has it open takes the higher one)

@@ -58,7 +58,7 @@ function words(root) {
 const root = tab.document.createElement('div'); tab.document.body.appendChild(root); MD.router.root = root;
 /** Everything the page says when opened, then what each of its switches and sortable columns changes */
 async function visit(hash) {
-  tab.store.clear(); tab.store.set('md.favorites.v1', JSON.stringify([{ subaccountId: accounts[1].id, address: accounts[1].account, label: 'fast', addedAt: NOW - D }])); A.clearCache(''); P._snap = null; P._snapAt = 0;
+  tab.store.clear(); tab.store.set('md.favorites.v1', JSON.stringify([{ subaccountId: accounts[1].id, address: accounts[1].account, label: 'fast', addedAt: NOW - D }])); tab.store.set('md.bettors.v1', JSON.stringify([{ address: wallet('a1'), addedAt: NOW - 20 * D }])); A.clearCache(''); P._snap = null; P._snapAt = 0;
   mock.timers.setTime(NOW); const threw = [], e0 = console.error; console.error = (e) => { if (!(e instanceof A.ApiError)) threw.push('threw ' + String((e && e.stack) || e).split('\n')[0]); };
   Object.assign(MD.router.pages.leaderboard, { _remote: undefined, _remoteAt: 0 }); loads.clear();   // (each visit is a first one)
   try {

@@ -3,13 +3,16 @@
   const MD = window.MD; const U = MD.util; const A = MD.api; const AN = MD.analytics; const UI = MD.ui; const h = U.h;
   MD.router.pages.favorites = {
     async mount(root, route, ctx) {
-      const body = h('div'), age = h('span.dim.small'), copy = h('div');
-      const page = h('div.page', h('div.stack', h('div.row', h('h2', 'Favorites'), age, h('span.grow'), h('button.btn.sm', { onclick: () => render('all').then(() => { if (!ctx.signal.aborted) UI.say(age.textContent); }) }, U.icon('refresh'), 'Refresh')), route.params.at === 'copy' ? [copy, body] : [body, copy]));   // (at=copy: whoever comes to save a copy finds it first)
+      const body = h('div'), bettors = h('div'), age = h('span.dim.small'), copy = h('div');
+      const page = h('div.page', h('div.stack', h('div.row', h('h2', 'Favorites'), age, h('span.grow'), h('button.btn.sm', { onclick: () => { drawBettors(); render('all').then(() => { if (!ctx.signal.aborted) UI.say(age.textContent); }); } }, U.icon('refresh'), 'Refresh')), route.params.at === 'copy' ? [copy, body, bettors] : [body, bettors, copy]));   // (at=copy: whoever comes to save a copy finds it first)
       root.appendChild(page);
       // saving and restoring what is kept in this browser (js/backup.js)
       const drawCopy = () => MD.need('favorites').then(() => { if (!ctx.signal.aborted && MD.backup) MD.backup.card(copy, ctx); }, (e) => { if (!ctx.signal.aborted) U.replace(copy, UI.error(e, drawCopy)); });
       drawCopy();
-      const off = U.on('favorites', () => render('new'));
+      // the starred Predict bettors (P.starred): its scripts come only where there are any
+      const drawBettors = (put) => { bettors.hidden = !U.bettors.list().length; if (!bettors.hidden) MD.need('predict').then(() => { if (!ctx.signal.aborted) MD.predict.starred(bettors, ctx, put); }, (e) => { if (!ctx.signal.aborted) U.replace(bettors, UI.error(e, () => drawBettors())); }); };
+      drawBettors();
+      const off = U.on('favorites', () => { drawBettors(); render('new'); });
       ctx.onCleanup(off);
 
       // each account's figures as last read ({ st, vol, at: when, error: why the last read failed, tried: when that was }): a
@@ -26,8 +29,8 @@
         const favs = U.favorites.list(), force = which === 'all';
         if (!favs.length) {
           U.replace(age);
-          U.replaceNow(body, h('div.card', h('div.empty', h('div', { style: { marginBottom: '10px' } }, 'No favorites yet. Open an account and press the star to keep it here.'),
-            h('div.row.wrap', { style: { justifyContent: 'center', gap: '6px' } }, h('a.btn.sm', { href: '#/leaderboard' }, U.icon('trophy'), 'Browse the leaderboard'), h('a.btn.sm', { href: '#/copytrade' }, U.icon('users'), 'Copyable leaders'), h('a.btn.sm', { href: '#/account' }, U.icon('search'), 'Open an account')))));
+          U.replaceNow(body, h('div.card', h('div.empty', h('div', { style: { marginBottom: '10px' } }, (bettors.hidden ? 'No favorites yet.' : 'No account starred yet.') + ' Open an account, or a bettor\'s page, and press the star to keep it here.'),
+            h('div.row.wrap', { style: { justifyContent: 'center', gap: '6px' } }, h('a.btn.sm', { href: '#/leaderboard' }, U.icon('trophy'), 'Browse the leaderboard'), h('a.btn.sm', { href: '#/copytrade' }, U.icon('users'), 'Copyable leaders'), h('a.btn.sm', { href: '#/account' }, U.icon('search'), 'Open an account'), h('a.btn.sm', { href: '#/predict/bettors' }, U.icon('target'), 'Predict bettors')))));
           return;
         }
         const need = force ? favs : which === 'minute' ? U.sortBy(favs, tried).slice(0, PER_MINUTE) : favs.filter((f) => !last.has(f.subaccountId));
@@ -110,7 +113,7 @@
         put(body, h('div.card.tight', tbl));
       }
       render('new');
-      ctx.onCleanup(U.every(60000, () => render('minute')));
+      ctx.onCleanup(U.every(60000, () => { drawBettors(U.replaceLive); render('minute'); }));
     },
   };
 })();

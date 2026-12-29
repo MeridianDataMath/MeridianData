@@ -3,7 +3,7 @@
 // that settled between the two reads, and never hold up or stop a build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECK, checkPlan, checkWindows, checkCuts, datedResults, pnlOff, exchangeCheck, RAW_V, usableRaw } from '../scripts/build-snapshot.mjs';
+import { CHECK, checkPlan, checkWindows, checkCuts, pnlOff, exchangeCheck, RAW_V, usableRaw } from '../scripts/build-snapshot.mjs';
 import { load, near, withClock } from './_load.mjs';
 
 const P = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js']).predict;
@@ -53,9 +53,9 @@ test('a wallet\'s dated results add up to its PnL on the site: own money, sales 
   const trades = [{ t: DAY0 + HOUR, seller: ME, buyer: OTHER, tokens: 40, paid: 4, pc: 'pc3', side: 'P', vP: 0, vC: 1, dAt: DAY0 + DAY, sa: null, q: 'Q' }];
   const agg = P.aggregate(all, { trades });
   for (const [a, row] of [[ME, agg.bettors.find((r) => r.address === ME)], [MAKER, agg.makers.find((r) => r.address === MAKER)]]) {
-    const res = datedResults(all, trades, a); near(assert, res.reduce((x, r) => x + r.pnl, 0), row.pnl, 1e-9);
+    const res = P.datedResults(all, trades, a); near(assert, res.reduce((x, r) => x + r.pnl, 0), row.pnl, 1e-9);
   }
-  assert.deepEqual(datedResults(all, trades, ME).map((r) => [Math.round((r.t - DAY0) / HOUR), Math.round(r.pnl * 100) / 100]).sort((x, y) => x[0] - y[0]), [[1, -1], [24, 200], [48, 0]].sort((x, y) => x[0] - y[0]));
+  assert.deepEqual(P.datedResults(all, trades, ME).map((r) => [Math.round((r.t - DAY0) / HOUR), Math.round(r.pnl * 100) / 100]).sort((x, y) => x[0] - y[0]), [[1, -1], [24, 200], [48, 0]].sort((x, y) => x[0] - y[0]));
 });
 
 const wallet = (address, site, days = 365) => ({ address, site, results: [{ t: DAY0 - 5 * DAY, pnl: site }], days });

@@ -434,10 +434,11 @@
   /** The way to "Save a copy" on the Favorites page (js/backup.js), for the places where something is entered */
   UI.copyLink = () => h('a', { href: '#/favorites?at=copy' }, 'save a copy');
 
-  UI.starBtn = function (fav, cls) {
-    const has = U.favorites.has(fav.subaccountId);
-    const b = h('button.star-btn', { type: 'button', class: (has ? 'on ' : '') + (cls || ''), title: 'Favorite', 'aria-label': 'Favorite ' + U.shortAddr(fav.address || '', 4), 'aria-pressed': String(has), dataset: { focusKey: 'star:' + fav.subaccountId } }, U.icon(has ? 'starFill' : 'star'));
-    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); const on = U.favorites.toggle(fav); if (on == null) { U.toast('This browser blocks the site\'s storage: favorites cannot be saved'); return; } b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); U.replace(b, U.icon(on ? 'starFill' : 'star')); U.toast(on ? 'Added to favorites' : 'Removed from favorites'); });
+  /** list: where the star keeps it: U.favorites (a perps subaccount) or U.bettors (a Predict wallet) */
+  UI.starBtn = function (fav, cls, list = U.favorites) {
+    const id = fav.subaccountId || fav.address, has = list.has(id);
+    const b = h('button.star-btn', { type: 'button', class: (has ? 'on ' : '') + (cls || ''), title: 'Favorite', 'aria-label': 'Favorite ' + U.shortAddr(fav.address || '', 4), 'aria-pressed': String(has), dataset: { focusKey: 'star:' + id } }, U.icon(has ? 'starFill' : 'star'));
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); const on = list.toggle(fav); if (on == null) { U.toast('This browser blocks the site\'s storage: favorites cannot be saved'); return; } b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); U.replace(b, U.icon(on ? 'starFill' : 'star')); U.toast(on ? 'Added to favorites' : 'Removed from favorites'); });
     return b;
   };
 

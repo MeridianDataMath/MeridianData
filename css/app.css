@@ -1258,7 +1258,7 @@ textarea.input:focus { border-color: var(--accent); }
      exists is in the Overview's first card) */
   .acct-head-slot .acct-head { margin-bottom: -6px; }
   .acct-head-slot .acct-head .addr-box, .acct-head-slot .acct-head .subsel { height: 40px; }
-  .acct-head-slot .acct-head .addr-box:has(+ .btn.sm) { flex-basis: 100%; justify-content: space-between; }   /* (a bettor's: no star, no subaccount) */
+  .acct-head-slot .acct-head .addr-box:has(+ .star-btn + .btn.sm) { flex: 1 1 0; justify-content: space-between; }   /* (a bettor's: no subaccount) */
   .acct-head-slot .acct-head .subsel { flex: 1 1 76px; min-width: 76px; }
   .acct-head-slot .acct-head .subsel { padding: 0 4px 0 0; }
   .acct-head-slot .acct-head .subsel select { width: 100%; min-width: 0; height: 100%; padding-left: 8px; }

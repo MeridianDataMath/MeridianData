@@ -688,8 +688,8 @@
     luck (the tables' rule). The five tables are still there, folded behind *The numbers*
     under their charts (`foldCard`, as the past competitions are). All from figures the
     snapshot already held.
-* *Bettor page* – PnL curve, daily volume, open positions with locked odds vs the chance now,
-  full prediction history, category and combo breakdown (also the **Predict** tab on every
+* *Bettor page* – a star that puts the bettor on the Favorites page (docs/pages.md), PnL curve,
+  daily volume, open positions with locked odds vs the chance now, full prediction history, category and combo breakdown (also the **Predict** tab on every
   perps account page). The Tax center has a Predict card for the same wallet (both roles, three
   date bases, the gross split, its own report and tax-tool files: see *Tax center*).
   - *Prediction history* has a search box: *trump* lists every prediction with a leg about

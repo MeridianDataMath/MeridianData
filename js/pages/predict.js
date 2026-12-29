@@ -1841,10 +1841,10 @@
     // (most wallets' owners have no perps account: the account page says so and links back)
     const perpsBtn = h('a.btn.sm.ghost', { href: U.accountUrl(addr), title: 'Account page of this address (its perps account, if it has one)' }, U.icon('account'), 'Perps');
     if (U.isAddress(addr)) P.wallets.ownerOf(addr).then((o) => { if (o) { perpsBtn.href = U.href(U.accountUrl(o)); perpsBtn.title = 'Account page of the owner ' + o + ' (its perps account, if it has one)'; } }).catch(() => {});
-    const head = h('div.acct-head', h('span.addr-box', h('span', { title: addr }, U.shortAddr(addr, 6)), U.copyBtn(addr)), perpsBtn, h('button.btn.sm.ghost', { title: 'Copy a share link: Discord, X, Telegram and the like show this wallet\'s card with its result (every wallet that placed or took a prediction by the last snapshot; any other address gets the site\'s card)', onclick: () => { U.copyText(MD.api.shareUrl('p', addr), 'Share link copied · it shows a preview card'); } }, U.icon('copy'), 'Share'), h('a.btn.sm.ghost', { href: U.explorerAddr(addr), target: '_blank', rel: 'noopener' }, U.icon('external'), 'Explorer'));
+    const head = h('div.acct-head', h('span.addr-box', h('span', { title: addr }, U.shortAddr(addr, 6)), U.copyBtn(addr)), U.isAddress(addr) && !P.EXCLUDED.has(addr) ? UI.starBtn({ address: addr }, 'btn icon', U.bettors) : null, perpsBtn, h('button.btn.sm.ghost', { title: 'Copy a share link: Discord, X, Telegram and the like show this wallet\'s card with its result (every wallet that placed or took a prediction by the last snapshot; any other address gets the site\'s card)', onclick: () => { U.copyText(MD.api.shareUrl('p', addr), 'Share link copied · it shows a preview card'); } }, U.icon('copy'), 'Share'), h('a.btn.sm.ghost', { href: U.explorerAddr(addr), target: '_blank', rel: 'noopener' }, U.icon('external'), 'Explorer'));
     // phones: the header goes into the page (the topbar cannot fit it); same arrangement as the perps account page
     const headSlot = h('div.acct-head-slot'); if (body.parentElement) body.parentElement.prepend(headSlot); else body.prepend(headSlot);
-    const narrow = window.matchMedia('(max-width: 980px)');   // (below it the head's last buttons did not fit)
+    const narrow = window.matchMedia('(max-width: 1020px)');   // (below it the head's last buttons did not fit)
     let slotted = null;   // (moved only when its place changes, as on the account page)
     const placeHead = () => { if (slotted === narrow.matches) return; slotted = narrow.matches; if (slotted) { headSlot.appendChild(head); MD.setTopbar('Predict · Bettor'); } else { MD.setTopbar(head, 'Predict bettor ' + U.shortAddr(addr, 4)); } };
     placeHead(); narrow.addEventListener('change', placeHead); window.addEventListener('resize', placeHead); ctx.onCleanup(() => { narrow.removeEventListener('change', placeHead); window.removeEventListener('resize', placeHead); });
@@ -1887,7 +1887,10 @@
     }
     const f = await P.snapshotFile('bettors/' + addr + '.json', { signal: ctx.signal }).catch((e) => { throw refused && !isAbort(e) ? refused : e; });
     if (refused && !(f && Array.isArray(f.predictions))) throw refused;   // (a wallet whose history was not read is not one without any)
-    if (!f) return null;
+    return f ? fromFile(addr, f, !!refused) : null;
+  }
+  /** The same model from the wallet's snapshot file (f) alone; refused: the exchange answers, but not with its history */
+  function fromFile(addr, f, refused = false) {
     const every = f.predictions.map(P.unslim);
     // (a self-match is filed under both of its sides, the same wallet: once here)
     const self = Array.from(new Map(every.filter((n) => n.predictor === addr && P.selfMatch(n)).map((n) => [n.id, n])).values());
@@ -1902,13 +1905,22 @@
     // build-snapshot.mjs keeps the newest f.newest predictions, then every older one on a pick configuration the wallet
     // traded; a truncated file also carries the curve and the stake per UTC day from every prediction (older files: neither)
     const nHead = f.newest != null ? f.newest : f.truncated ? Math.min(600, f.predictions.length) : f.predictions.length;
-    return { live: false, refused: !!refused, norms, truncated: !!f.truncated, hist: P.historyFromPredictions(mine, addr, asMaker), totalVolume: U.sum(mine, (n) => (asMaker ? n.cp : n.stake)), balance: null, posRows, openCount: open.length, builtAt: f.builtAt, trades: f.trades || [],
+    return { live: false, refused, norms, truncated: !!f.truncated, hist: P.historyFromPredictions(mine, addr, asMaker), totalVolume: U.sum(mine, (n) => (asMaker ? n.cp : n.stake)), balance: null, posRows, openCount: open.length, builtAt: f.builtAt, trades: f.trades || [],
       // the snapshot's read of the wallet's winning tokens still held (an older file has none: then the old way)
       claim: Array.isArray(f.claim) ? P.claimRows(f.claim) : null, selfNorms: self, selfN: self.length, selfVol: U.sum(self, (n) => n.stake + n.cp), pre: P.preLaunchOf(addr),
       curve: Array.isArray(f.curve) && f.curve.length >= 2 ? f.curve : null, daily: Array.isArray(f.daily) ? f.daily : null,
       older: f.truncated ? new Set(f.predictions.slice(nHead).map((p) => p.id)) : null, windowFrom: f.truncated && nHead ? f.predictions[nHead - 1].t : null,
       cash: f.cash || null, aggRow: f.aggRow || null };   // its deposits, withdrawals and daily cash as the snapshot last read them (a file from before has none); its aggregate row (a truncated file: the figures over every prediction)
   }
+  /** The positions a wallet still holds, from its file's model m and its ledger L, as Meridian counts them
+   *  (P.groupPositions): its open predictions without what was sold, and without a position matched in full with the other
+   *  side's tokens it bought back, which pays the same whatever the verdict and holds no balance on Meridian (P.riskOf) */
+  const heldPositions = (m, L) => P.groupPositions(m.posRows.filter((r) => { const bp = L.byPrediction[r.id]; return !bp || P.riskOf(bp) > 1e-6; }));
+  // a position with a leg the source market already resolved against is lost, only the settlement is pending (a leg
+  // Meridian has settled is decided: R.pickLost looks at the source market only)
+  const lostPos = (r) => r.side !== 'COUNTERPARTY' && r.picks.some((k) => (k.settled ? k.nonDecisive || k.resolvedToYes !== !!k.yes : R.pickLost(k, k.id)));
+  /** What a wallet's ledger L says of its prediction n, for the dialog: what it still held, its result with the sale */
+  const ledgerOpts = (L, addr, n) => { const bp = L.byPrediction[n.id]; return bp && n.predictor === addr ? { traded: true, held: bp.held, ledgerPnl: bp.pnl } : { traded: !!bp }; };
   /** A wallet's role, token ledger and headline figures, exactly as its bettor page shows them, from loadBettor's model;
    *  null when there is nothing under the address. { asBettor, asMaker, isMaker, marketMaker (a maker that took at least
    *  P.MAKER_MIN predictions; fewer is a one-off counterparty), mine, L, agg, F } */
@@ -1966,6 +1978,60 @@
    *  snapshot's count at the verdict), F.vWon / F.vLost the site's count at the verdict, F.recordTitle the tooltip saying both; F.sponsorNote what a sponsor paid
    *  of a bettor's stakes ('' for most). */
   P.walletHeadline = async (addr, ctx) => { const m = await loadBettor(addr, ctx); if (!m) return null; const x = await headline(addr, m, ctx.signal); return x ? Object.assign({ m }, x) : null; };
+  // The starred bettors (U.bettors) on the Favorites page: what each holds now, and what it made since it was starred. From
+  // the wallets' snapshot files alone, so nothing is asked of the exchange, and the card is as old as the snapshot and says so
+  const STARRED_SLIPS = 10;
+  let starred = { at: null, by: new Map() };   // what was read of each wallet's file, for as long as its snapshot stands
+  async function readStarred(addr, ctx) {
+    const f = await P.snapshotFile('bettors/' + addr + '.json', { signal: ctx.signal }), m = f && fromFile(addr, f), x = m && await headline(addr, m, ctx.signal);
+    if (!x) return { none: true };
+    const { mine, L, F } = x, held = heldPositions(m, L), of = new Map(mine.map((n) => [n.id, n]));
+    return { open: F.open, stake: U.sum(held, (r) => r.stake), lost: held.filter(lostPos).length, slips: held.filter((r) => !lostPos(r)).map((r) => Object.assign(r, { addr, L, bet: of.get(r.id) })),
+      results: P.datedResults(mine, m.trades, addr), decided: mine.filter((n) => n.decided).map(P.decidedAt), truncated: m.truncated };
+  }
+  /** Fills el with them, at once from what was read before, then with the wallets not read yet; put: U.replaceNow, or
+   *  U.replaceLive for the minute's (not under a selection being made) */
+  P.starred = async function (el, ctx, put = U.replaceNow) {
+    const why = (x) => 'The last read of this wallet failed: ' + ((x.error && x.error.message) || x.error), fig = (f) => ({ b, x }) => (!x || x.error ? h('span.dim', '—') : x.none ? h('span.dim', { title: 'No prediction of this address is in the last snapshot' }, '—') : f(x, b));
+    // (a removal from the keyboard: the focus goes on to the next row's button, else the one before, after the last to the page)
+    const remove = (a, btn) => {
+      const had = document.activeElement === btn, l = U.bettors.list().map((b) => b.address), i = l.indexOf(a), next = l[i + 1] || l[i - 1], to = next && el.querySelector(`[data-focus-key="bettor:rm:${next}"]`);
+      U.bettors.toggle({ address: a }); if (had) { if (to) to.focus({ preventScroll: true }); else MD.router.focusPage(); }
+    };
+    const draw = () => {
+      const rows = U.bettors.list().map((b) => ({ b, x: starred.by.get(b.address) })); if (!rows.length) return;
+      if (!rows.some((r) => r.x)) { if (!el.firstChild) put(el, h('div.card.tight', UI.loading('Loading your bettors…'))); return; }
+      const all = U.sortBy(rows.flatMap((r) => (r.x && r.x.slips) || []), (r) => r.t, true), lost = U.sum(rows, (r) => (r.x && r.x.lost) || 0), more = all.length - STARRED_SLIPS;
+      const since = (r) => { const l = r.x.results.filter((e) => e.t > r.b.addedAt); return l.length ? U.sum(l, (e) => e.pnl) : null; };
+      put(el, h('div.card.tight', h('div.card-head', h('h2', 'Bettors'), starred.at ? h('span.dim.small', 'snapshot ', U.agoEl(starred.at), UI.staleNote(starred.at)) : null),
+        UI.table({ rows, rowKey: (r) => r.b.address, phone: { title: 'b', aside: 'p' }, onRow: (r) => { MD.router.go(bettorUrl(r.b.address)); }, cols: [
+          { key: 'b', label: 'Bettor', render: ({ b }) => h('div.row', bettorLink(b.address, 5), U.copyBtn(b.address)) },
+          { key: 'o', label: 'Open positions', num: true, title: 'Its positions not decided yet, as Meridian\'s app counts them (its Open Positions)', render: (r) => (r.x && r.x.error ? h('span.neg', { title: why(r.x) }, 'error') : fig((x) => U.fmtNum(x.open, 0))(r)) },
+          { key: 's', label: 'Open stake', num: true, title: 'The stakes of its open positions', render: fig((x) => usd(x.stake)) },
+          { key: 'd', label: 'Decided since', num: true, title: 'Its predictions decided since you starred it, claimed or not', render: fig((x, b) => U.fmtNum(x.decided.filter((t) => t > b.addedAt).length, 0)) },
+          { key: 'p', label: 'PnL since', num: true, title: 'What its Net PnL gained since you starred it: every prediction at its verdict, claimed or not, and its sales of position tokens; what a sponsor paid of a stake is not counted as its own', render: (r) => fig((x) => { const v = since(r); return v == null ? h('span.dim', { title: 'None of its predictions was decided since you starred it' }, '—') : x.truncated ? h('span', { title: 'Its file holds its newest predictions and the older ones still open: an older one decided since is not counted here' }, pnlEl(v)) : pnlEl(v); })(r) },
+          { key: 't', label: 'Added', render: ({ b }) => h('span.dim', U.fmtAgo(b.addedAt)) },
+          { key: 'x', label: '', render: ({ b }) => h('button.btn.sm.icon.ghost', { title: 'Remove', 'aria-label': 'Remove ' + U.shortAddr(b.address, 4) + ' from favorites', dataset: { focusKey: 'bettor:rm:' + b.address }, onclick: (e) => { e.stopPropagation(); remove(b.address, e.currentTarget); } }, U.icon('trash')) },
+        ] }),
+        h('div.card-head', h('h3', 'What they hold now'), h('span.dim.small', all.length ? 'newest first' + (more > 0 ? ` · ${STARRED_SLIPS} of ${U.fmtNum(all.length, 0)} positions, the others on the bettors' pages` : '') : '')),
+        UI.table({ rows: all.slice(0, STARRED_SLIPS), rowKey: (r) => r.addr + r.key, phone: { title: 'q', aside: 's' }, empty: 'No open position still in play', onRow: (r) => openPrediction(r.bet, ctx, ledgerOpts(r.L, r.addr, r.bet)), cols: [
+          { key: 'q', label: 'Prediction', render: (r) => h('div', { style: { whiteSpace: 'normal', maxWidth: '460px', lineHeight: '1.3' } }, r.picks.slice(0, 3).map((k) => h('div', sideChip(k.yes), ' ', k.q)), r.picks.length > 3 ? h('div.xs.dim', '+' + many(r.picks.length - 3, 'more leg')) : null) },
+          { key: 'b', label: 'Bettor', render: (r) => bettorLink(r.addr) },
+          { key: 's', label: 'Stake', num: true, render: (r) => cents(r.stake) },
+          { key: 'o', label: 'Locked odds', num: true, render: (r) => h('span', oddsPct(r.odds), h('span.dim.xs', ' ' + mult(r.odds ? 1 / r.odds : null))) },
+          { key: 'e', label: 'Ends', title: 'The end time Meridian lists for its last question', render: (r) => (!r.ends ? '—' : r.ends > U.now() ? h('span', { title: U.fmtDateTime(r.ends) }, 'in ' + U.fmtCountdown(r.ends - U.now())) : h('span.dim', { title: 'Its last question was to end ' + U.fmtDateTime(r.ends) + ': the result is not in yet' }, 'pending')) },
+          { key: 't', label: 'Placed', render: (r) => h('span.dim', U.agoEl(r.t)) },
+        ] }),
+        h('div.footer-note', { style: { textAlign: 'left', padding: '10px 14px' } }, lost ? `${many(lost, 'more position')} with a leg already lost only ${lost === 1 ? 'waits' : 'wait'} for the settlement. ` : '', 'From the Predict snapshot (published every 30 minutes): what was placed or decided after it is not here yet. A record is no promise.')));
+    };
+    draw();
+    const at = await P.snapshotAt(); if (at && at !== starred.at) starred = { at, by: new Map(Array.from(starred.by).map(([a, x]) => [a, Object.assign({}, x, { old: true })])) };
+    const { by } = starred;
+    await U.pLimit(U.bettors.list().filter((b) => { const x = by.get(b.address); return !x || x.old || x.error; }).map(({ address: a }) => async () => {
+      try { by.set(a, await readStarred(a, ctx)); } catch (e) { if (!isAbort(e)) by.set(a, { error: e }); }
+    }), 4);
+    if (!ctx.signal.aborted) draw();
+  };
   /** opts.embedded: inside the perps account's Predict tab, which has already resolved the Predict wallet. */
   P.renderBettor = async function (el, addr, ctx, opts = {}) {
     if (P.EXCLUDED.has(String(addr || '').toLowerCase())) { U.replace(el, h('div.card', h('div.empty', 'This account is not shown on this site.'))); return; }
@@ -2001,14 +2067,10 @@
     const { norms, hist } = m;
     const { asBettor, asMaker, isMaker, marketMaker, mine, L, agg, F } = x;
     const heldOf = (n) => { const bp = L.byPrediction[n.id]; return bp ? bp.held : 1; };
-    // live positions already carry the balance the wallet holds; the snapshot's open predictions leave out what was sold,
-    // and become Meridian's positions (P.groupPositions: one per pick configuration and side, its bets' stakes and pots
-    // summed: 0xaedd…'s six bets on one Clarity Act YES are one position, $138 paying $726.72)
-    // (a position matched in full with the other side's tokens it bought back pays the same whatever the verdict and
-    // holds no balance on Meridian, which burns the pair: like one sold out, it is not open; P.riskOf)
+    // live positions already carry the balance the wallet holds; the snapshot's open predictions become Meridian's positions
+    // (heldPositions: 0xaedd…'s six bets on one Clarity Act YES are one position, $138 paying $726.72)
     const riskOf = (r) => { const bp = L.byPrediction[r.id]; return bp ? P.riskOf(bp) : 1; };
-    const heldRows = m.posRows.filter((r) => !r.id || m.live || riskOf(r) > 1e-6);
-    const posRows = m.live ? heldRows : P.groupPositions(heldRows);
+    const posRows = m.live ? m.posRows : heldPositions(m, L);
     // open positions missing from the table: sold out or bought back on the secondary market, or (a truncated file)
     // older than its newest predictions (F.open counts positions held where it can, else undecided predictions, sold
     // ones included)
@@ -2024,8 +2086,7 @@
     const olderOf = m.older ? mine.filter((n) => m.older.has(n.id)) : [];
     const nOlder = olderOf.length, nNewest = mine.length - nOlder, nOlderOpen = olderOf.filter((n) => !n.decided).length;
     const loaded = 'newest ' + U.fmtNum(nNewest, 0) + (nOlderOpen ? `, ${U.fmtNum(nOlderOpen, 0)} older open ones` : '') + (nOlder - nOlderOpen ? ` and ${U.fmtNum(nOlder - nOlderOpen, 0)} older ones on positions it traded on the secondary market` : '');
-    // a row's dialog: this wallet's own ledger entry where it is the bettor (what it still held, its result with the sale)
-    const openRow = (n) => { const bp = L.byPrediction[n.id]; openPrediction(n, ctx, bp && n.predictor === addr ? { here: addr, traded: true, held: bp.held, ledgerPnl: bp.pnl } : { here: addr, traded: !!bp }); };
+    const openRow = (n) => openPrediction(n, ctx, Object.assign({ here: addr }, ledgerOpts(L, addr, n)));
     // what the site leaves out of a wallet's figures, said on each figure it changes (the app counts them): its
     // self-matched predictions (one wallet on both sides: no money moves) and, offline, its launch-day tests (P.PRE_LAUNCH)
     const selfN = m.selfN || 0, pre = m.live ? null : m.pre;
@@ -2152,10 +2213,7 @@
     const openWrap = h('div');
     // a row opens its prediction where it is among the loaded predictions (a live position names it too)
     const byId = new Map(posRows.some((r) => r.id) ? norms.map((n) => [n.id, n]) : []);
-    // a position with a leg the source market already resolved against is lost, only the settlement is pending: it
-    // leaves the table (nothing to watch) and is counted underneath instead
-    // (a leg Meridian has settled is decided: R.pickLost looks at the source market only)
-    const lostPos = (r) => r.side !== 'COUNTERPARTY' && r.picks.some((k) => (k.settled ? k.nonDecisive || k.resolvedToYes !== !!k.yes : R.pickLost(k, k.id)));
+    // (a position lost already, lostPos, leaves the table: nothing to watch there. It is counted underneath instead)
     // the chance now: the legs' results and Polymarket's prices once loaded (pickProb), else the row's stored chance
     const fairNow = (r) => { const ps = r.picks.map(pickProb); if (!ps.length || ps.some((p) => p == null)) return r.fair; const f = ps.reduce((a, p) => a * p, 1); return r.side === 'COUNTERPARTY' ? 1 - f : f; };
     const renderOpen = () => { const lost = posRows.filter(lostPos); const rows = posRows.filter((r) => !lostPos(r)); U.replaceLive(openWrap, UI.table({ rowKey: (r) => r.key || r.id, phone: { title: 'q', aside: 'p' }, cols: [

@@ -141,8 +141,13 @@ the longest unread first) and their age stands beside the title; an account whos
 last figures, marked with their age. When the exchange refuses more for now or does not answer, the
 round ends there: the rest are marked too, and come first a minute later. A star set or removed in
 another tab shows at once.
+- **Bettors**: the star on a wallet's Predict page (`U.bettors`, a list of its own: every other page takes a favorite for a
+  perps subaccount). The card under the accounts (`P.starred` in `js/pages/predict.js`, loaded only where somebody is starred)
+  reads each one's `data/bettors/<address>.json` and shows its open positions as the app counts them, their stakes, how many
+  of its predictions were decided since it was starred and what its PnL gained since (`P.datedResults`), then the newest ten
+  positions all of them hold. Nothing is asked of the exchange, so it is as old as the Predict snapshot, and says so.
 - **A copy of what a visitor entered** (`js/backup.js`): a browser may delete what the site keeps in it (Safari does
-  after seven days without a visit). The card *Kept in this browser only* under the list counts what there is: favorites,
+  after seven days without a visit). The card *Kept in this browser only* under the list counts what there is: favorites, starred bettors,
   followed leaders with the alert settings, paper copies and USDe opening lots. The lots form, the alerts card and the
   paper copy lead to it (`#/favorites?at=copy`, where it comes first).
 - *Save a copy* writes one JSON file with a version number and a line for each entry. The ntfy topic and the copy
