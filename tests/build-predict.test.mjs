@@ -23,7 +23,7 @@ const node = (i, ago, settled, c = {}) => {
 /** The build over these predictions, of which the exchange counts `extra` more than it lists; site: the published files
  *  (none: a first build), code: how the build is to end, cache: the price cache it finds (text), kalshi: every question is
  *  one of Kalshi's, as the exchange's list says. What lies in the project's own data/ is not there for it: on GitHub the
- *  tests run a second time with today's snapshot beside them, and at home with whatever was built last */
+ *  tests of a new version run a second time with today's snapshot beside them, and at home with whatever was built last */
 function build(nodes, extra, { site = {}, code = 0, cache = null, kalshi = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-predict-')), at = (f) => path.join(dir, f), json = (f) => JSON.parse(fs.readFileSync(at(f), 'utf8'));
   fs.writeFileSync(at('world.json'), JSON.stringify({ nodes, total: nodes.length + extra, site, kalshi })); if (cache) { fs.mkdirSync(at('cache')); fs.writeFileSync(at('cache/prices.json'), cache); }

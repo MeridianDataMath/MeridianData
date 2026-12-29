@@ -63,6 +63,9 @@ test('a problem that comes and goes is told at most every six hours, and its end
   let r = judge(judge(judge(null, { home: 'x' }, NOW).state, { home: null }, NOW + H).state, { home: 'x' }, NOW + 2 * H); assert.deepEqual([r.alarm.length, r.quiet.length], [0, 1]);
   r = judge(r.state, { home: 'x' }, NOW + 5 * H); assert.equal(r.alarm.length, 0); r = judge(r.state, { home: 'x' }, NOW + 6 * H); assert.match(r.alarm[0], /first seen 4\.0 h ago/);
   assert.equal(judge(r.state, { home: 'x' }, NOW + 20 * H).alarm.length, 0); assert.equal(judge(r.state, { home: null }, NOW + 20 * H).over.length, 1);
+  // told twice, over, and back: six hours after it was last told as well, not a day, as "fine again" was the last word; then daily
+  r = judge(judge(judge(judge(null, { home: 'x' }, NOW).state, { home: 'x' }, NOW + 6 * H).state, { home: null }, NOW + 7 * H).state, { home: 'x' }, NOW + 9 * H); assert.deepEqual([r.alarm.length, r.quiet.length], [0, 1]);
+  r = judge(judge(r.state, { home: 'x' }, NOW + 11 * H).state, { home: 'x' }, NOW + 12 * H); assert.match(r.alarm[0], /first seen 3\.0 h ago/); assert.equal(judge(r.state, { home: 'x' }, NOW + 18 * H).alarm.length, 0); assert.equal(judge(r.state, { home: 'x' }, NOW + 36 * H).alarm.length, 1);
   // over, then not checked for a while: nothing of it is left after six hours
   r = judge(judge(null, { home: 'x' }, NOW).state, { home: null }, NOW + H); assert.ok(judge(r.state, {}, NOW + 2 * H).state.open.home); assert.deepEqual(judge(r.state, {}, NOW + 7 * H).state.open, {});
 });
@@ -129,7 +132,7 @@ test('data without a time, from the future, too old, or a home.json without its 
   await bad({ '/data/predict-status.json': json({ builtAt: Date.UTC(2031, 0, 1) }) }, /::error::the live predict-status\.json says it was built .* from now/);
   await bad({ '/data/predict-status.json': json({ builtAt: NOW - SNAPSHOT_MAX - 5 * M }) }, /::error::the Predict snapshot on the site is 2\.1 h old: the snapshot machine has stopped publishing/);
   // (the snapshot machine knows of no deploy, and may be the one that works)
-  assert.match((await run(goodSite({ '/data/predict-status.json': json({ builtAt: NOW - SNAPSHOT_MAX - 5 * M }) }), { args: [] })).log, /2\.1 h old: the site's updates on GitHub no longer take the newest one \(the last run there says why\), or the snapshot machine has stopped publishing/);
+  assert.match((await run(goodSite({ '/data/predict-status.json': json({ builtAt: NOW - SNAPSHOT_MAX - 5 * M }) }), { args: [] })).log, /2\.1 h old: the site's updates on GitHub no longer take the newest one \(the last run there says why, unless none has started since\), or the snapshot machine has stopped publishing/);
   await bad({ '/data/home.json': json({ builtAt: NOW, predict: {} }) }, /::error::the live home\.json sums up no leaderboard/);
   await bad({ '/data/home.json': json({ lb: { builtAt: NOW - LB_MAX - M, cov: { rows: 5, carried: 0 } } }) }, /::error::the perps leaderboard on the site is 2\.0 h old/);
   await bad({ '/data/home.json': json({ lb: { builtAt: NOW + 3 * H, cov: { rows: 5, carried: 0 } } }) }, /::error::the perps leaderboard on the site says it was built 3\.0 h from now/);
@@ -171,26 +174,40 @@ test('after a deploy a page answers at its own address and a wrong address is a 
   const before = await run(goodSite({ '/': html(200, PAGE.replace('<base href="/">', '')), '/no-such-page': html(200, PAGE) })); assert.equal(before.code, 0, before.log); assert.equal(before.asked['/leaderboard'], undefined); assert.equal(before.asked['/no-such-page'], undefined);
 });
 
-test('a refused snapshot is one alarm with its reason, not a second one about its age', async () => {
-  const site = goodSite({ '/data/predict-status.json': json({ builtAt: NOW - 5 * H, health: { complete: true, failed: [] } }) });
-  const r = await run(site, { env: { SNAPSHOT_REFUSED: '3 of the 829 wallet files it names' } }); assert.equal(r.code, 1);
-  assert.equal(r.log.match(/::error::/g).length, 1, r.log); assert.match(r.log, /::error::the deploy refused the newest Predict snapshot and published the last accepted one: 3 of the 829 wallet files/);
+test('a refused snapshot is told once the next run says the same: one alarm with its reason, not a second one about its age', async () => {
+  const site = goodSite({ '/data/predict-status.json': json({ builtAt: NOW - 5 * H, health: { complete: true, failed: [] } }) }), env = { SNAPSHOT_REFUSED: '3 of the 829 wallet files it names' };
+  // in one run alone (GitHub in trouble for half a minute, or one build not whole) the last accepted one has gone out, and the next run takes the next one
+  const once = await run(site, { env }); assert.equal(once.code, 0, once.log); assert.match(once.log, /::warning::no alarm this time: the deploy did not take the newest Predict snapshot/);
+  const next = await run(goodSite({}, NOW + 30 * M), { state: once.state, now: NOW + 30 * M }); assert.equal(next.code, 0); assert.ok(!/did not take|taken again/.test(next.log), next.log); assert.equal(next.state.open.refused, undefined);
+  const r = await run(site, { env, state: once.state, now: NOW + 30 * M }); assert.equal(r.code, 1);
+  assert.equal(r.log.match(/::error::/g).length, 1, r.log); assert.match(r.log, /::error::the deploy did not take the newest Predict snapshot and published the last accepted one: 3 of the 829 wallet files/);
+  const taken = await run(goodSite({}, NOW + 60 * M), { state: r.state, now: NOW + 60 * M }); assert.equal(taken.code, 0, taken.log); assert.match(taken.log, /fine again: the newest Predict snapshot, taken again \(after 60 min\)/);
   // refused, and then the deploy failed: nothing went out in its place, so the age of what is live is what counts
   const both = await run(site, { args: ['--deploy', 'failure', '--build', ''], env: { SNAPSHOT_REFUSED: 'x' } }); assert.equal(both.code, 1); assert.match(both.log, /::error::the Predict snapshot on the site is 5\.0 h old, and this run's deploy did not succeed/);
+  // the health job alone, started again hours later: what the deploy had found then is not looked at, the live site is
+  const env2 = { SNAPSHOT_REFUSED: 'x', PAGES_UNCHECKED: 'x', TESTS_FAILED: 'Tests' }, alone = ['--deploy', '', '--build', 'aaaaaaaaaaaa'], open = { v: 1, open: Object.fromEntries(['refused', 'pages', 'tests'].map((k) => [k, { since: NOW - H, said: 0, n: 0 }])) };
+  const fresh = await run(goodSite(), { args: alone, env: env2, state: open }); assert.equal(fresh.code, 0, fresh.log); assert.ok(!/did not take|page check|a test fails|fine again/.test(fresh.log), fresh.log); assert.equal(fresh.asked['/'], undefined, 'nor is this run\'s build looked for');
+  const aged = await run(site, { args: alone, env: env2 }); assert.equal(aged.code, 1); assert.match(aged.log, /::error::the Predict snapshot on the site is 5\.0 h old/);
   // text of the snapshot's own cannot start a line of its own (a line starting with "::" is a command to GitHub)
   const odd = await run(goodSite(), { env: { SNAPSHOT_REFUSED: 'x\n::set-output name=a::b' } }); assert.ok(!/^::set-output/m.test(odd.log), odd.log);
 });
 
-test('a site that went out without its page check is told, once, and once when it is checked again', async () => {
-  const env = { PAGES_UNCHECKED: 'no Chrome here' }, a = await run(goodSite(), { env }); assert.equal(a.code, 1); assert.match(a.log, /::error::the site went out without its page check \(no Chrome here, on GitHub's runner\)/);
-  const b = await run(goodSite(), { env, state: a.state, now: NOW + 10 * M }); assert.equal(b.code, 0, b.log); const c = await run(goodSite(), { state: b.state, now: NOW + 20 * M }); assert.equal(c.code, 0); assert.match(c.log, /the check of every page before a deploy/);
+test('a site that went out without its page check, in this run and the one before, is told, once, and once when it is checked again', async () => {
+  const env = { PAGES_UNCHECKED: 'no Chrome here' }, one = await run(goodSite(), { env }); assert.equal(one.code, 0, one.log); assert.match(one.log, /::warning::no alarm this time: the site went out without its whole page check/);
+  const a = await run(goodSite(), { env, state: one.state, now: NOW + 30 * M }); assert.equal(a.code, 1); assert.match(a.log, /::error::the site went out without its whole page check \(no Chrome here, on GitHub's runner\)/);
+  const b = await run(goodSite(), { env, state: a.state, now: NOW + 40 * M }); assert.equal(b.code, 0, b.log); const c = await run(goodSite(), { state: b.state, now: NOW + 60 * M }); assert.equal(c.code, 0); assert.match(c.log, /fine again: the check of every page before a deploy/);
   assert.equal((await run(goodSite(), { args: ['--deploy', 'failure', '--build', ''], env })).log.includes('page check'), false, 'nothing went out');
 });
 
-test('a test that fails on a version that had passed it is told, with the step it is in: the data went out all the same', async () => {
-  const env = { TESTS_FAILED: 'Tests on the smaller files' }, a = await run(goodSite(), { env }); assert.equal(a.code, 1); assert.match(a.log, /::error::a test fails that the live version had passed before \(the deploy's step "Tests on the smaller files"\): the data still go out\. Until that test is repaired, push or merge nothing else: a new version that fails it is not published and holds the data back too, until it is reverted\. If the test is about figures, those on the site may be wrong/);
+test('a test that fails on a version that had passed it is told once the next run has seen it too, with the step it is in: the data went out all the same', async () => {
+  // one run alone: a slow machine of GitHub's (on 29 December 2026 one failed sound tests, and that was an alarm). The next one passes: nothing was wrong
+  const env = { TESTS_FAILED: 'Tests' }, first = await run(goodSite(), { env }); assert.equal(first.code, 0, first.log); assert.match(first.log, /::warning::no alarm this time: a test fails that the live version had passed before/);
+  const slow = await run(goodSite(), { state: first.state, now: NOW + 30 * M }); assert.equal(slow.code, 0); assert.ok(!/a test fails|fine again|the tests of the version/.test(slow.log), slow.log); assert.equal(slow.state.open.tests, undefined);
+  // a run a few minutes after the first is no second opinion, half an hour after it is (the timer may be some minutes early)
+  assert.equal((await run(goodSite(), { env, state: first.state, now: NOW + 8 * M })).code, 0);
+  const a = await run(goodSite(), { env, state: first.state, now: NOW + 25 * M }); assert.equal(a.code, 1); assert.match(a.log, /::error::a test fails that the live version had passed before \(its name is in the log of the deploy's step "Tests", unless that step was cut off: then it is in the file of the last test there, or in the next one\): the data still go out\. Until that test is repaired, push or merge nothing else: a new version that fails it is not published and holds the data back too, until it is reverted\. If the test is about figures, those on the site may be wrong \(first seen 25 min ago\)/);
   const day = { v: 1, open: { tests: { since: NOW - 30 * H, said: NOW - 24 * H, n: 2 } } }; assert.equal((await run(goodSite(), { env, state: day })).code, 1, 'told once a day while it lasts');
-  const b = await run(goodSite(), { env, state: a.state, now: NOW + 30 * M }); assert.equal(b.code, 0, b.log); const c = await run(goodSite(), { state: b.state, now: NOW + 60 * M }); assert.equal(c.code, 0); assert.match(c.log, /fine again: the tests of the version that is live/);
+  const b = await run(goodSite(), { env, state: a.state, now: NOW + 55 * M }); assert.equal(b.code, 0, b.log); const c = await run(goodSite({}, NOW + 85 * M), { state: b.state, now: NOW + 85 * M }); assert.equal(c.code, 0); assert.match(c.log, /fine again: the tests of the version that is live/);
   assert.ok(!/a test fails/.test((await run(goodSite(), { args: ['--deploy', 'failure', '--build', ''], env })).log), 'a new version that failed them stopped the deploy: that run says so itself');
 });
 

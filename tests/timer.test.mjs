@@ -75,7 +75,7 @@ test('a token that ends soon is told 14 and 7 days before and daily from the thi
   const on = (left, o) => run(Object.assign({ ends: '2027-01-15 09:30:00 UTC', env: withTopic, at: Date.UTC(2027, 0, 15 - left, 12, 14) }, o)), told = [];
   for (let left = 20; left >= 0; left--) if ((await on(left)).pushed.length) told.push(left); assert.deepEqual(told, [14, 7, 3, 2, 1, 0]);
   const r = await on(3); assert.deepEqual(r.calls, ['POST /dispatches']); assert.match(r.log, /^deploy started\nthe GitHub token ends on 2027-01-15, 3 days from now\n/); assert.equal(r.pushed[0].title, 'MeridianDataHub: the timer\'s GitHub token ends soon');
-  assert.match(r.pushed[0].text, /ends on 2027-01-15, in 3 days\. After that .* set it as DISPATCH_TOKEN/); assert.match((await on(1)).pushed[0].text, /in 1 day\. /); assert.match((await on(0)).pushed[0].text, /ends on 2027-01-15, today\. /); assert.ok(!r.pushed[0].text.includes('secret'));
+  assert.match(r.pushed[0].text, /ends on 2027-01-15, in 3 days\. After that .* DISPATCH_TOKEN, type Secret \(not Text\)\.$/); assert.match((await on(1)).pushed[0].text, /in 1 day\. /); assert.match((await on(0)).pushed[0].text, /ends on 2027-01-15, today\. /); assert.ok(!r.pushed[0].text.includes('secret'));
   let n = 0; for (let i = 0; i < 48; i++) n += (await on(3, { at: Date.UTC(2027, 0, 12, 0, 14) + i * 1800000 })).pushed.length; assert.equal(n, 1, 'one message that day, not 48');
   assert.equal((await on(3, { ends: '2027-01-15 02:30:00 -0700' })).pushed.length, 1, 'the other form GitHub gives the time in');
   for (const ends of [undefined, 'never']) { const none = await on(3, { ends }); assert.equal(none.log, 'deploy started'); assert.deepEqual(none.pushed, []); }
@@ -84,7 +84,7 @@ test('a token that ends soon is told 14 and 7 days before and daily from the thi
 });
 
 test('the Worker\'s logs are kept, and nothing can call it from outside', () => {
-  const conf = JSON.parse(read('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')); assert.equal(conf.keep_vars, true, 'a new version of the timer leaves its settings in the dashboard alone');
+  const conf = JSON.parse(read('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '')); assert.equal(conf.keep_vars, true, 'a new version of the timer leaves its settings in the dashboard alone'); assert.equal(conf.name, 'meridiandatahub-cron', 'under the site\'s name it would take the site\'s place');
   assert.deepEqual(conf.observability, { enabled: true }); assert.deepEqual(conf.triggers, { crons: ['14,44 * * * *'] });
   assert.equal(conf.workers_dev, false); assert.equal(conf.preview_urls, false); assert.equal(conf.route, undefined); assert.equal(conf.routes, undefined);
 });

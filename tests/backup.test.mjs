@@ -1,6 +1,7 @@
 // A copy of what a visitor entered (js/backup.js, the card on the Favorites page): what goes into the file and what does
 // not, what restoring adds or replaces and says before it does, and that a file which is no copy, or a browser without
 // room, changes nothing. All of the site's scripts, on a stand-in page (tests/_dom.mjs).
+process.env.TZ = 'UTC';
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

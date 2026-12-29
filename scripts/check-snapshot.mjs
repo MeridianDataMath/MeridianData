@@ -162,7 +162,7 @@ async function main(argv) {
   let last = null;   // what the last accepted snapshot counts
   if (kept) try { last = countsOf(JSON.parse(fs.readFileSync(path.join(kept, 'predict.json'), 'utf8'))); } catch (_) { console.log('no accepted Predict snapshot from an earlier run'); }
   let files, bad;
-  if (!fs.existsSync(from)) bad = ['its repository, MeridianData-snapshots, could not be read'];
+  if (!fs.existsSync(from)) bad = ['its repository, MeridianData-snapshots, could not be read: see on GitHub that it is still there and public; if it is, there is nothing to do'];
   else try { files = load(from); bad = problems(files, excluded, { now, last, acceptDrop }); } catch (e) { bad = [`it could not be read (${e.message})`]; }
   const refused = bad.length > 0;
   if (refused) {
@@ -182,7 +182,7 @@ async function main(argv) {
   console.log(`Predict snapshot: ${files.length} files (${n('bettors')} wallet, ${n('questions')} question, ${n('slips')} slip files), ${(files.reduce((a, f) => a + f.size, 0) / 1e6).toFixed(1)} MB, built ${((now - builtAt) / 60000).toFixed(0)} min ago`);
   console.log('of its limits: ' + used.map((u) => `${u.what} (${Math.round(u.share * 100)} %)`).join(', '));
   for (const u of used) if (u.share >= NEAR) console.log(`::warning::the Predict snapshot has reached ${Math.round(u.share * 100)} % of a limit (${u.what}); past it, every new one is refused (scripts/check-snapshot.mjs)`);
-  // the copy for the runs to come, renewed a few times a day: the workflow's cache takes it when `keep` says so
+  // the copy for the runs to come, renewed about every hour: the workflow's cache takes it when `keep` says so
   if (kept && !refused && (!last || acceptDrop || builtAt - last.builtAt >= KEEP_EVERY)) {
     try { fs.rmSync(kept, { recursive: true, force: true }); save(files, kept); output('keep', 'true'); } catch (e) { console.log(`::warning::the accepted snapshot was not kept for later runs: ${oneLine(e.message)}`); }
   }

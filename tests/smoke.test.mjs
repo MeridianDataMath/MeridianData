@@ -1,6 +1,7 @@
 // Every page the router knows, opened through the router on a stand-in page (tests/_dom.mjs), with an exchange and files
 // that fail in every way a read can fail, or that answer with nothing: no page throws, then or in the two minutes after,
 // each says that something could not be read, and no figure and no "none" stands where nothing was read.
+process.env.TZ = 'UTC';
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

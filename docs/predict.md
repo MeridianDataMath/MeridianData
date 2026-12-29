@@ -843,8 +843,9 @@ and :44, a few minutes after each build, rather than waiting for GitHub's own sc
 drops most of its runs. When GitHub refuses, it reads the workflow's state: one switched off by GitHub's rule for 60 days
 without a commit it switches on again, one switched off by hand it leaves off. Why a start was
 refused is in the Worker's logs (kept for some days in the Cloudflare dashboard) and, if the
-Worker has a secret `NTFY_TOPIC` (Settings → Variables and Secrets), pushed to that ntfy topic about
-twice a day while it lasts, with GitHub's status code at most. On the public domain every Predict page
+Worker has a secret `NTFY_TOPIC` (Settings → Variables and Secrets, type Secret), pushed to that ntfy topic about
+twice a day while it lasts, with GitHub's status code at most. The same topic hears 14 and 7 days before, then daily from the
+third, that the timer's GitHub token ends. On the public domain every Predict page
 therefore renders from the snapshot; live
 queries (full-text question search, exchange-side account stats, 20-second tape) switch on
 automatically on an allowed origin such as localhost. Without any snapshot the browser

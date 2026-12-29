@@ -8,7 +8,7 @@ import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// MD_SCRIPTS=dist runs the tests on the scripts of that folder: the deploy does once it has made them smaller. Two kinds
+// MD_SCRIPTS=dist runs the tests on the scripts of that folder: the deploy of a new version does, once it has made them smaller. Two kinds
 // of file do not go out and come from here all the same (js/dev/, the copy agent's page)
 const out = process.env.MD_SCRIPTS ? path.resolve(root, process.env.MD_SCRIPTS) : root;
 const from = (f) => path.join(/^js\/(?:dev\/|pages\/copyagent\.js$)/.test(f) ? root : out, f);

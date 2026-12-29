@@ -39,7 +39,7 @@ test('build-home writes what Home shows, without a left-out wallet; with nothing
 });
 
 const cards = fs.existsSync(path.join(root, 'node_modules/@resvg/resvg-js'));
-test('build-cards makes a page and a card for every account, wallet and shared slip, and none for a left-out wallet', { skip: cards ? false : 'the card renderer is not installed (the deploy installs it before it runs the tests on dist/)' }, async () => {
+test('build-cards makes a page and a card for every account, wallet and shared slip, and none for a left-out wallet', { skip: cards ? false : 'the card renderer is not installed (npm ci; the deploy installs it ahead of the tests)' }, async () => {
   const { d, agg } = site(); put(d, 'data/leaderboard.json', { builtAt: now, rows: rows.concat({ ...row('not-an-address', 1, 5) }) });
   const r = await run('build-cards.mjs', '--dist', d, '--jobs', '2', '--deadline', String(Math.floor(Date.now() / 1000) + 120)); assert.equal(r.code, 0, r.said);
   const html = (k) => files(d, k).map((f) => f.replace(/\.html$/, '')), png = (k) => files(d, 'cards/' + k).map((f) => f.replace(/\.png$/, ''));

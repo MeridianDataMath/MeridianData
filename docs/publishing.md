@@ -31,8 +31,9 @@ deploy fails the run, which GitHub mails, when something is wrong with the live 
 - the Cloudflare timer has not dispatched a deploy for 75 minutes, or GitHub refuses to say;
 - after a deploy: the site is not the one just deployed (`index.html` with this run's build id,
   `js/app.js` as JavaScript, `/leaderboard` with a page of its own, a wrong address as a 404, the
-  data files as JSON, with a minute for Cloudflare's edge), or the deploy refused the newest Predict
-  snapshot (below), or a test failed that this version had passed before.
+  data files as JSON, with a minute for Cloudflare's edge);
+- in this run and the one before: the deploy did not take the newest Predict snapshot (below), could not open every page before it
+  went out (below), or saw a test fail that this version had passed. One run alone had a slow machine, or GitHub was in trouble.
 
 Each problem is told when it is first seen, again after six hours, then once a day while it lasts;
 the runs between log a warning and stay green, as GitHub mails every red run and 48 mails a day would
@@ -57,23 +58,29 @@ lists change with them: `tests/check-sources.test.mjs` says so.
 Every scheduled run keeps the schedule on (`keepalive`). The perps build stops after 10 minutes whatever it waits on. A new run waits for the one in progress instead of
 cancelling it. The timer itself (`cron/`) deploys from `.github/workflows/cron.yml` when it changes. With a secret
 `NTFY_TOPIC` of its own it pushes when GitHub refuses a start, and from 14 days before that its GitHub token is about to end.
+(Both settings of the type Secret, not Text: a deploy of the timer may print a text's value in its log, which anybody with a
+GitHub account can read. One that was a Text until now needs a new value as well, as the log of an earlier deploy may
+still show the old one: another topic, to which the phone has to be subscribed too, or a new token. The old token goes on
+working until it is deleted on GitHub, under Settings → Developer settings → Personal access tokens.)
 
-**What does not hold the data back.** The tests run before every deploy, also when only the data are new. A version that has
-passed them all and gone live leaves an entry in the Actions cache (`tests-ok-<tree>`, git's name for all its files
-together). From then on a test that fails on it only warns: what changed is the date, the machine or Node. The data go out
-and the health job tells the test. A new version has to pass them all. So **while a test fails, push or merge nothing but its
-repair**: any other change fails it too and holds the data back with it, until it is reverted (a version taken back is the
-one from before, and its entry is still there). And look at what the test is about: if it is figures, those on the site may
-be wrong until it is repaired.
+**What does not hold the data back.** The tests run before every deploy, also when only the data are new. A new version has to
+pass them all, as written and once more on the smaller files (below). One that has, and is live, leaves an entry in the Actions
+cache (`tests-ok-<tree>`, git's name for all its files together). From then on they run once per deploy, as written, and
+one that fails only warns: what changed is the date, the machine or Node. The data go out, and the health job tells it once
+the next run has seen it too (one slow machine of GitHub's is no reason for an alarm), with the step whose log names the
+test. So **while a test fails, push or merge nothing but its repair**: any other change fails it too and holds the data back
+with it, until it is reverted (a version taken back is the one from before, and its entry stays for a week). And look at what
+the test is about: if it is figures, those on the site may be wrong until it is repaired.
 
-Where the snapshot repository cannot be read, tried three times, the last accepted Predict snapshot goes out (below), as a rule
-half an hour older than the one that was live.
+Where the snapshot repository cannot be read, tried three times, the last accepted Predict snapshot goes out (below): the
+one that was live, or one half an hour older.
 
 **Smaller files.** `scripts/minify.mjs` takes comments, spaces and the long names inside functions out of the scripts and
 stylesheets in `dist/` (esbuild; the scripts shrink to little more than half, and a visitor downloads a good third less).
-Each file stays a file of its own, what the scripts share (`MD` and all that is on it) keeps its name, and the tests run
-again over the result (`MD_SCRIPTS=dist`). A source map beside each script (`js/app.<hash>.js.map`, asked for by nothing
-but a browser's developer tools) shows the file there as it is in the repository, and errors with its lines.
+Each file stays a file of its own, what the scripts share (`MD` and all that is on it) keeps its name, and the tests of
+a new version run again over the result (`MD_SCRIPTS=dist`; the files of one that had passed are the same again). A source map
+beside each script (`js/app.<hash>.js.map`, asked for by nothing but a browser's developer tools) shows the file there as it
+is in the repository, and errors with its lines.
 
 **Loaded when needed.** `index.html` loads what every page uses, with Home, Favorites, the Leaderboard and Data status. The
 pages for an account, the dashboard, a market, copy trading, Predict and the Tax center come as groups of their own (`<template
@@ -86,7 +93,11 @@ opens each page of the site at its address, with a few old links and a wrong add
 about half a minute in all. An error nobody caught, a script, stylesheet or font that does not load, something the
 Content-Security-Policy stops, a page that stays empty or one that comes with the wrong status fails the run,
 with the page and the cause in its message, and the live site stays as it is. No other server is asked: Meridian's may be
-slow or down without holding up a deploy. A runner without Chrome only gets a warning. Locally:
+slow or down without holding up a deploy. Where Chrome itself has trouble (it does not start, gives
+no answer, ends on the way) a second one goes on. Trouble in that one too, or crashes all over a version that is live already,
+are only a warning, and so are pages that a slow machine left no time for; a new version waits for the next run then. A new
+version whose pages keep crashing fails: that may be its own fault or GitHub's Chrome (take it back, and the version before
+goes out all the same). Locally:
 `node scripts/check-pages.mjs --dist <folder>` (`--only predict` for the pages with that word in their address).
 
 **An address for every page.** The published site has `/leaderboard`, `/predict/bettors` or `/account?address=0x…`, which
@@ -183,8 +194,8 @@ How the workflow keeps the Cloudflare token safe:
   before it, with over 5% fewer predictions or bettors, without a part that copy has, or with an
   empty list of questions.
   - The perps data and the code still go out: with the last accepted snapshot, a copy in the
-    Actions cache renewed about every hour. The run warns and the health job tells the reason.
-    The same when the snapshot repository cannot be read.
+    Actions cache renewed about every hour. The run warns, and the health job tells the reason once
+    the next run says the same. So too when the snapshot repository cannot be read.
   - The run fails, and the previous deploy stays live, only without such a copy.
   - Where a step back is meant, run the workflow once by hand with *accept_drop* ticked (Actions →
     Snapshot & deploy → Run workflow).
@@ -219,9 +230,13 @@ or a tag, not a short id.
   script there too.
 - While it is set nothing pushed goes live: every run says so in a warning.
 
-A rollback in the Cloudflare dashboard lasts at most half an hour: the next run publishes main. An old
-run started again is no way back: it publishes what main holds now. To stop every deploy, disable the workflow on its Actions page: the timer
-leaves a workflow somebody switched off as it is.
+A rollback in the Cloudflare dashboard lasts at most half an hour: the next run publishes main. Starting an
+old run again (*Re-run all jobs*) is no way back: it publishes what main holds now. (GitHub offers that for 30 days. A run from
+before 26 December 2026 may publish an old version or leave most pages out, until the next run; one of "Deploy the timer" from
+before 30 December 2026 puts an old timer back, until that workflow is run anew.) *Re-run failed jobs*, where only the
+health job is red, publishes nothing: that job alone looks at the live site again. (Under a run from 30 December 2026 or before
+it raises a false alarm: it tells once more what that run had found, and takes the newer deploys since for a fault.) To stop every deploy, disable the workflow on its Actions page:
+the timer leaves a workflow somebody switched off as it is.
 
 ## Data builds and the Data status page
 

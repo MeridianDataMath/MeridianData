@@ -380,7 +380,7 @@ test('the event loader reads to the end of the hour a period ends in: the ledger
     assert.equal(asked['/v1/order/fill'].createdBefore, Q.end);
     // one that ended a few minutes ago inside an hour stays open for the tab until that hour is over: read again
     // a frozen clock at half past an hour, so the hour the end cuts is never over whatever minute the suite runs at (the
-    // real clock made this fail between hh:05 and hh:06, which would stop the deploy)
+    // real clock made this fail between hh:05 and hh:06, which would stop the deploy of a new version)
     const H = 3600000, realNow = Date.now, fixed = Math.floor(realNow() / H) * H + 30 * 60000;
     Date.now = () => fixed;
     try {

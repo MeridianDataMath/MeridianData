@@ -42,7 +42,7 @@ async function ending(event, env, ends) {
   const at = new Date(event.scheduledTime || Date.now()), left = Math.round((Date.parse(ends) - Date.parse(at.toISOString().slice(0, 10))) / 86400000);
   if (!(left <= SOON[0])) return;   // (also without a day)
   console.log('the GitHub token ends on ' + ends + ', ' + left + ' days from now');
-  if (SOON.includes(left) && at.getUTCHours() === 12 && at.getUTCMinutes() < 30) await push(env, 'MeridianDataHub: the timer\'s GitHub token ends soon', 'The GitHub token with which the timer starts the deploys ends on ' + ends + (left ? ', in ' + left + (left > 1 ? ' days' : ' day') : ', today') + '. After that the site\'s data stand still, but for the few runs GitHub starts itself. Make a new one on GitHub (fine-grained, for MeridianData only, Actions: read and write) and set it as DISPATCH_TOKEN in the settings of the Worker meridiandatahub-cron on Cloudflare.');
+  if (SOON.includes(left) && at.getUTCHours() === 12 && at.getUTCMinutes() < 30) await push(env, 'MeridianDataHub: the timer\'s GitHub token ends soon', 'The GitHub token with which the timer starts the deploys ends on ' + ends + (left ? ', in ' + left + (left > 1 ? ' days' : ' day') : ', today') + '. After that the site\'s data stand still, but for the few runs GitHub starts itself. Make a new one on GitHub (fine-grained, for MeridianData only, Actions: read and write) and put it in the place of the old one: in the settings of the Worker meridiandatahub-cron on Cloudflare, DISPATCH_TOKEN, type Secret (not Text).');
 }
 
 const TITLE = 'MeridianDataHub: the timer cannot start the deploy', TELL_EVERY = 11 * 3600;

@@ -1,6 +1,7 @@
 // Predict resolution tracker: where a question stands between Polymarket, the UMA oracle and Meridian. Real cases from
 // 2026-09-23: the GTA VI "by September 30" market listed with a copied Sep 1 end date, the CPBL game postponed by a
 // typhoon and still listed on its original date, unlisted questions Meridian's settlement bot never relays, 50/50 legs.
+process.env.TZ = 'UTC';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './_load.mjs';

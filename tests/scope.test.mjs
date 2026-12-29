@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), bin = path.join(root, 'node_modules/typescript/bin/tsc'), slash = (p) => p.replace(/\\/g, '/');
 const COUNTS = /error TS(?:2304|2552|18004|2588|1117|7027|1\d{3}): /;   // no such name (with a guess, in a shorthand), a constant written to, two properties of one name, never reached, syntax
 
-test('every name in the code exists', { skip: fs.existsSync(bin) ? false : 'typescript is not installed (npm ci; the deploy installs it before it runs the tests on dist/)' }, () => {
+test('every name in the code exists', { skip: fs.existsSync(bin) ? false : 'typescript is not installed (npm ci; the deploy installs it ahead of the tests)' }, () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'md-names-')), put = (f, s) => fs.writeFileSync(path.join(d, f), s);
   put('env.d.ts', 'declare var MD: any, Chart: any, module: any, process: any, Buffer: any, global: any, setImmediate: any, clearImmediate: any;');
   put('probe.js', '(() => { const here = 1; return here + nowhere; })();');   // the check checks itself: this one it has to find

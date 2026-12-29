@@ -50,6 +50,8 @@ test('a source map goes out under a name made of its content, and its script say
   // an error's place reads as in the repository
   assert.equal(new SourceMap(JSON.parse(map)).findEntry(0, 0).originalLine, 1);
   assert.equal(placeOf(dir, `http://site.localhost:1/js/app.${h10(code)}.js`, 0, 0), 'js/app.js line 2'); assert.equal(placeOf(dir, 'http://site.localhost:1/js/none.0123456789.js', 4, 2), 'js/none.js line 5:3', 'without a map: its own line');
+  // each map is read once: a page may fail in a thousand places
+  for (const f of list(dir).filter((x) => x.endsWith('.map'))) fs.rmSync(path.join(dir, f)); assert.equal(placeOf(dir, `http://site.localhost:1/js/app.${h10(code)}.js`, 0, 0), 'js/app.js line 2');
 });
 
 test('the check opens every page the site has', () => {
@@ -79,6 +81,8 @@ test('dist/ is served as the host serves it: the rules of _headers, a page\'s fi
     for (const p of ['/nothing', '/predict/nothing', '/predict/p/0x12']) { const r = await get(p); assert.equal(r.s, 404, p); assert.equal(r.t, 'no page', p); assert.equal(r.h.get('content-security-policy'), policy); assert.match(r.h.get('content-type'), /^text\/html/); }
     const slip = await get('/predict/p/0x' + 'A'.repeat(64) + '?r=AB12'); assert.equal(slip.s, 200); assert.equal(slip.t, 'a slip'); assert.equal(slip.h.get('content-security-policy'), policy);
     assert.equal((await get('/../package.json')).s, 404); assert.equal((await get('/%2e%2e/%2e%2e/package.json')).s, 404, 'nothing outside dist/');
+    // an address nobody can read is answered as well: unanswered, one of them ended the whole run
+    for (const p of ['/%', '/assets/50%.png', '/data/%zz.json', '/market/%E0%A4%A', '//']) assert.ok([400, 404].includes((await get(p)).s), p); assert.equal((await get('/')).t, 'the page');
   } finally { server.close(); }
   assert.deepEqual(rulesOf('# note\n/*\n  A: b: c\n\n/js/*\n  X-Y: z\n  Q: 1\n'), [['/*', [['a', 'b: c']]], ['/js/*', [['x-y', 'z'], ['q', '1']]]]);
 });
@@ -95,7 +99,7 @@ test('what stops the deploy: an uncaught error, an error in a page\'s code, the 
   for (const e of [err('Error', 'Error: Could not reach api.meridian.xyz'), err('TypeError', 'TypeError: Failed to fetch'), { type: 'error', args: [{ type: 'string', value: 'TypeError' }] }, Object.assign(err('TypeError', 'TypeError: x'), { type: 'warning' })]) assert.equal(f('Runtime.consoleAPICalled', e), null);
   assert.equal(f('Runtime.bindingCalled', { name: '__told', payload: JSON.stringify(['script-src-elem', 'inline', own + '/', 8, 1]) }), 'the Content-Security-Policy (_headers) stops a script or style written into the page (script-src-elem) in index.html line 8:1');
   assert.match(f('Runtime.bindingCalled', { name: '__told', payload: JSON.stringify(['connect-src', 'https://other.test', '', 0, 0]) }), /stops https:\/\/other\.test \(connect-src\)$/);
-  assert.equal(f('Network.responseReceived', { response: { status: 404, url: own + '/js/pages/tax.0123456789.js' } }), 'js/pages/tax.0123456789.js is not there'); assert.equal(f('Network.responseReceived', { response: { status: 200, url: own + '/js/app.js' } }), null); assert.equal(f('Network.responseReceived', { response: { status: 404, url: own + '/data/home.json' } }), null, 'data a build left out');
+  assert.equal(f('Network.responseReceived', { response: { status: 404, url: own + '/js/pages/tax.0123456789.js' } }), 'js/pages/tax.0123456789.js is not there'); assert.equal(f('Network.responseReceived', { response: { status: 200, url: own + '/js/app.js' } }), null); assert.equal(f('Network.responseReceived', { response: { status: 404, url: own + '/data/home.json' } }), null, 'data a build left out'); assert.equal(f('Network.responseReceived', { response: { status: 400, url: own + '/assets/50%.png' } }), 'assets/50%.png is not there', 'an address nobody can read');
   assert.equal(f('Network.loadingFailed', { requestId: '1', errorText: 'net::ERR_ABORTED' }), 'js/pages/tax.0123456789.js is not there'); for (const p of [{ requestId: '1', canceled: true }, { requestId: '2', errorText: 'net::ERR_NAME_NOT_RESOLVED' }, { requestId: '3', errorText: 'x' }]) assert.equal(f('Network.loadingFailed', p), null);
   // a stylesheet that is not there is a request Chrome "canceled": the page's own error event tells
   assert.equal(f('Runtime.bindingCalled', { name: '__told', payload: JSON.stringify(['error', own + '/css/app.0123456789.css']) }), 'css/app.0123456789.css is not there'); assert.equal(f('Runtime.bindingCalled', { name: '__told', payload: JSON.stringify(['error', own + '/js/app.js']) }), 'js/app.js did not load');
@@ -103,37 +107,171 @@ test('what stops the deploy: an uncaught error, an error in a page\'s code, the 
   assert.equal(f('Page.loadEventFired', {}), null);
 });
 
-/** A browser that only plays. does(page, n) → what the page does when it is opened for the n-th time: { text: how much there is to read, missing: a file, status: the page's own, old: the '#/' stays in its address, hangs, ends: the browser does, dies: the same while the page is read } */
-const player = (does) => async () => {
-  const hear = new Map(), now = new Map(), times = new Map(); let n = 0;
-  return { on: (s, fn) => hear.set(s, fn), close: async () => {}, send: async (method, p, s) => {
-    if (method === 'Target.createBrowserContext') return { browserContextId: String(++n) }; if (method === 'Target.createTarget') return { targetId: p.browserContextId }; if (method === 'Target.attachToTarget') return { sessionId: p.targetId };
-    if (method === 'Page.navigate') { const own = new URL(p.url).origin, page = shown(p.url.slice(own.length)), k = (times.get(page) || 0) + 1, d = does(page, k) || {}; times.set(page, k); now.set(s, d); if (d.ends) throw new Error('Chrome closed'); if (d.missing) hear.get(s)('Network.responseReceived', { response: { status: 404, url: own + d.missing } }); if (d.status) hear.get(s)('Network.responseReceived', { type: 'Document', response: { status: page.includes('#') ? 200 : d.status, url: p.url } }); }
-    if (method === 'Runtime.evaluate' && now.get(s).dies) throw new Error('Chrome closed');
-    if (method === 'Runtime.evaluate') return now.get(s).hangs ? new Promise(() => {}) : { result: { value: [now.get(s).text ?? 500, false, !!now.get(s).old] } };
+/** A browser that only plays. does(page, n, b) → what the page does when it is opened for the nth time in the bth browser: { text: how much there
+ *  is to read, coming: some of it still is, way: a request is under way, missing: a file, late: a file by the third question, status: the page's own, old:
+ *  the '#/' stays in its address, silent: nobody says that it is on its way, hangs, crashes, falls: the same before it is on its way, strange: a
+ *  message of another form, ends: the browser does, dies: the same while the page is read, freezes: the browser answers nothing more }.
+ *  does.blank(k, b) → what the kth window does before a page is in it: 'stuck' (it does not open), 'mute' (no answer), 'dead' (its process is), 'refused';
+ *  'bug': the check itself is wrong. does.start(b): the bth does not start. does.clings: its windows do not close. does.closing: a browser that is being
+ *  closed takes its time, and pages lose files over it. does.asked hears every question */
+const ended = (what = 'Chrome ended on the way') => Object.assign(new Error(what), { chrome: true }), pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const player = (does, count) => async () => {
+  const hear = new Map(), now = new Map(), times = new Map(), out = [], b = ++count.started; let n = 0, shut = false, frozen = false; if (does.start && does.start(b)) { count.closed++; throw new Error('it ended with 1'); }
+  const never = () => new Promise((ok, no) => out.push(no)), blank = (k) => (does.blank && does.blank(+k, b)) || '', dies = (s) => setTimeout(hear.get(s), 5, 'Inspector.targetCrashed', {}), lost = (s, f) => hear.get(s)('Network.responseReceived', { response: { status: 404, url: now.get(s).own + f } });
+  return { on: (s, fn) => hear.set(s, fn), close: async () => { count.closed++; shut = !does.closing; if (does.closing) { await pause(20); for (const s of now.keys()) lost(s, '/js/closing.js'); await pause(300); shut = true; } for (const no of out) no(ended()); }, send: async (method, p, s) => {
+    if (does.asked) does.asked(method, p, b); if (shut) throw ended(); if (frozen) return never();
+    if (method === 'Target.createBrowserContext') return { browserContextId: String(++n) };
+    if (method === 'Target.createTarget') return blank(p.browserContextId) === 'stuck' ? never() : { targetId: p.browserContextId };
+    if (method === 'Target.attachToTarget') { const w = blank(p.targetId); if (w === 'refused') throw ended('Chrome answered: No target with given id found'); if (w === 'bug') throw new TypeError('x is not a function'); return { sessionId: p.targetId }; }
+    if (method === 'Page.enable' && /mute|dead/.test(blank(s))) { if (blank(s) === 'dead') dies(s); return never(); }
+    if (method === 'Page.navigate') {
+      const own = new URL(p.url).origin, page = shown(p.url.slice(own.length)), k = (times.get(page) || 0) + 1, d = Object.assign({ own }, does(page, k, b)), say = hear.get(s); times.set(page, k); now.set(s, d); if (d.ends) throw ended(); if (d.missing) lost(s, d.missing); if (d.strange) setTimeout(say, 1, ...d.strange); frozen = !!d.freezes;
+      if (d.way) say('Network.requestWillBeSent', { requestId: 'r9', request: { url: own + '/data/home.json' } }); if (d.status) say('Network.responseReceived', { type: 'Document', response: { status: page.includes('#') ? 200 : d.status, url: p.url } }); if (d.falls) dies(s); if (d.silent || d.falls) return never();
+    }
+    if (method === 'Runtime.evaluate' && now.get(s).dies) throw ended();
+    if (method === 'Runtime.evaluate' && now.get(s).late && (now.get(s).asked = (now.get(s).asked || 0) + 1) === 3) lost(s, now.get(s).late);
+    if (method === 'Runtime.evaluate' && now.get(s).crashes) dies(s);
+    if (method === 'Runtime.evaluate') return now.get(s).hangs || now.get(s).crashes ? never() : { result: { value: [now.get(s).text ?? 500, !!now.get(s).coming, !!now.get(s).old] } };
+    if (method === 'Target.disposeBrowserContext' && does.clings) return never();
     return {};
   } };
 };
-test('a page that fails twice stops the deploy, and a cause many pages share is said once; a hiccup does not, nor a browser that ends on the way', async (t) => {
-  const was = Object.assign({}, TIMES); t.after(() => Object.assign(TIMES, was)); Object.assign(TIMES, { empty: 150, quiet: 1, settle: 50 });
-  const dir = put(tmp(), { _headers: '', 'index.html': '' }), run = async (does, only = '/predict') => { const said = []; return [await check(['--dist', dir, '--chrome', path.join(root, 'package.json'), '--only', only, '--jobs', '12'], { log: (s) => said.push(s), launch: player(does) }), said]; };
-  let [code, said] = await run(() => null); assert.equal(code, 0); assert.match(said.join('\n'), /^pages: 11 opened in \S+ s, all in order$/);
-  [code, said] = await run((page, n) => (page === '/predict/vig' && n === 1 ? { missing: '/js/a.js' } : null)); assert.equal(code, 0, said.join());
-  [code, said] = await run((page) => (page === '/predict/vig' ? { missing: '/js/a.js' } : page === '/predict/makers' ? { text: 0 } : page === '/predict' ? { hangs: true } : null));
-  assert.equal(code, 1); assert.deepEqual(said.slice(0, 3), ['::error title=A page is broken::/predict: it is busy without an end (no answer in 0.15 s)', '::error title=A page is broken::/predict/makers: nothing on it after 0.15 s', '::error title=A page is broken::/predict/vig: js/a.js is not there']); assert.match(said[3], /broken: 3$/);
-  [code, said] = await run(() => ({ missing: '/js/a.js' })); assert.equal(code, 1); assert.match(said.join('\n'), /^::error title=A page is broken::\/predict, \/predict\/bettors, \/predict\/bettor and 8 more: js\/a\.js is not there\npages: 11 opened in \S+ s, broken: 11$/);
-  // a browser that ends says nothing about the site; what it saw before still counts
-  for (const how of [{ ends: true }, { dies: true }]) { [code, said] = await run(() => how); assert.equal(code, 0, said.join()); assert.match(said.join('\n'), /^::warning title=Pages not checked::11 of 11 pages were not opened: Chrome ended on the way\n/); }
-  [code, said] = await run((page, n) => (page === '/predict/vig' ? { missing: '/js/a.js', ends: n === 2 } : null)); assert.equal(code, 1); assert.match(said.join('\n'), /\/predict\/vig: js\/a\.js is not there/);
+/** The check of the eleven Predict pages with that browser. version: what the workflow says in NEW_VERSION ('true', 'false'; null: by hand) → the exit code, what was said, what the health job is told, and how many browsers it took */
+const look = async (version, does, { only = '/predict', jobs = '12', times = {}, files = { _headers: '', 'index.html': '' } } = {}) => {
+  const was = Object.assign({}, TIMES), env = { NEW_VERSION: version, GITHUB_OUTPUT: path.join(tmp(), 'out.txt') }, before = Object.keys(env).map((k) => [k, process.env[k]]), set = (all) => { for (const [k, v] of all) if (v == null) delete process.env[k]; else process.env[k] = v; }, said = [], count = { started: 0, closed: 0 }, began = performance.now();
+  Object.assign(TIMES, { ask: 5, empty: 60, quiet: 1, settle: 50 }, times); set(Object.entries(env));
+  try {
+    const code = await check(['--dist', put(tmp(), files), '--chrome', path.join(root, 'package.json'), '--only', only, '--jobs', jobs], { log: (s) => said.push(s), launch: player(does, count) });
+    return { code, said, text: said.join('\n'), told: fs.existsSync(env.GITHUB_OUTPUT) ? fs.readFileSync(env.GITHUB_OUTPUT, 'utf8') : '', took: performance.now() - began, browsers: count.started };
+  } finally { Object.assign(TIMES, was); set(before); assert.equal(count.closed, count.started, 'every Chrome is closed again'); }
+};
+const VIG = '/predict/vig', MAKERS = '/predict/makers', MISS = { missing: '/js/a.js' }, ORDER = /(?:^|\n)pages: 11 opened in \S+ s, all in order$/, ALL = ['true', 'false', null];
+const fine = (r, note = '') => { assert.equal(r.code, 0, note + r.text); assert.equal(r.told, '', note); assert.match(r.text, ORDER, note); };
+const stops = (r, says, note = '') => { assert.equal(r.code, 1, note + r.text); assert.equal(r.told, '', note); assert.match(r.text, says, note); };
+const goesOut = (r, why, note = '') => { assert.equal(r.code, 0, note + r.text); assert.equal(r.told, `unchecked=${why}\n`, note); assert.equal(r.said.at(-1), `::warning title=Pages not checked::${why}: the site goes out without its whole page check (scripts/check-pages.mjs)`, note); assert.ok(!r.text.includes('::error'), note + r.text); };
+const VIG_MISSES = /(?:^|\n)::error title=A page is broken::\/predict\/vig: js\/a\.js is not there\n/;
+
+test('a page that fails twice stops the deploy, and a cause many pages share is said once; a hiccup does not', async () => {
+  for (const version of ALL) {
+    let r = await look(version, () => null); fine(r); assert.equal(r.said.length, 1); assert.equal(r.browsers, 1);
+    r = await look(version, (page, n) => (page === VIG && n === 1 ? MISS : null)); fine(r); assert.equal(r.said.length, 1);
+    r = await look(version, (page) => (page === VIG ? MISS : page === MAKERS ? { text: 0 } : page === '/predict' ? { hangs: true } : null)); stops(r, /broken: 3$/); assert.equal(r.browsers, 1);
+    assert.deepEqual(r.said.slice(0, 3), ['::error title=A page is broken::/predict: it is busy without an end (no answer in 0.06 s)', '::error title=A page is broken::/predict/makers: nothing on it after 0.06 s', '::error title=A page is broken::/predict/vig: js/a.js is not there']);
+    stops(await look(version, () => MISS), /^::error title=A page is broken::\/predict, \/predict\/bettors, \/predict\/bettor and 8 more: js\/a\.js is not there\npages: 11 opened in \S+ s, broken: 11$/);
+  }
   // the page comes from a file, not as the answer for an address without one; an old link becomes the page's address
-  [code, said] = await run((page) => (page === '/predict/vig' ? { status: 404 } : page.startsWith('#/predict/p/') ? { old: true } : null)); assert.equal(code, 1); assert.deepEqual(said.slice(0, 2), ['::error title=A page is broken::/predict/vig: it comes with status 404, not 200', '::error title=A page is broken::#/predict/p/0x111111…: an old link stays at its #/ address']);
-  [code, said] = await run(() => ({ status: 200 }), '/no-such-page'); assert.equal(code, 1); assert.deepEqual(said, ['::error title=A page is broken::/no-such-page, /leaderboard/no-such-page: it comes with status 200, not 404', said[1]]);
+  let r = await look(null, (page) => (page === VIG ? { status: 404 } : page.startsWith('#/predict/p/') ? { old: true } : null)); assert.equal(r.code, 1); assert.deepEqual(r.said.slice(0, 2), ['::error title=A page is broken::/predict/vig: it comes with status 404, not 200', '::error title=A page is broken::#/predict/p/0x111111…: an old link stays at its #/ address']);
+  r = await look(null, () => ({ status: 200 }), { only: '/no-such-page' }); assert.equal(r.code, 1); assert.deepEqual(r.said, ['::error title=A page is broken::/no-such-page, /leaderboard/no-such-page: it comes with status 200, not 404', r.said[1]]);
+  // a page that never comes to rest is read all the same; what is still loading is waited for
+  r = await look('false', () => ({ coming: true })); fine(r); assert.ok(r.took < 15000, r.took);
+  for (const busy of [{ coming: true }, { way: true }]) stops(await look('true', (page) => (page === VIG ? { ...busy, late: '/js/a.js' } : null), { times: { settle: 20000 } }), VIG_MISSES);
+});
+
+test('the pages stand at site.localhost, those of the stand-in account are among them, and its exchange answers', async () => {
+  const at = [], sent = [], does = Object.assign((page) => (page === VIG ? { strange: ['Fetch.requestPaused', { requestId: 'r1', request: { method: 'OPTIONS', url: 'https://x.test/a' } }] } : null), { asked: (m, p) => { if (m === 'Page.navigate') at.push(p.url); if (/^Fetch\.(?!enable)/.test(m)) sent.push([m, p.requestId]); } });
+  await look('true', does); assert.ok(at.length === 11 && at.every((u) => new URL(u).hostname === 'site.localhost'), at.join()); assert.deepEqual(sent, [['Fetch.fulfillRequest', 'r1']]);
+  at.length = 0; await look('true', does, { only: '' }); const { accounts: [who] } = await import('./_world.mjs'), all = at.map((u) => u.slice(new URL(u).origin.length));
+  for (const p of ['/account', '/tax', '/copytrade/sim']) { assert.ok(all.includes(`${p}?address=${who.account}&sub=${who.id}`), p); assert.ok(all.some((q) => q.startsWith(p + '?address=0x') && !q.includes(who.account)), p); }
+});
+
+/** Trouble with Chrome itself: what the browser does then, and what is told */
+const blank = (how, which = () => true) => Object.assign(() => null, { blank: (k, b) => (which(k, b) ? how : '') }), SHUT = 'a window of Chrome did not open';
+const TROUBLE = [[Object.assign(() => null, { start: () => true }), 'Chrome did not start'], [() => ({ ends: true }), 'Chrome ended on the way'], [() => ({ dies: true }), 'Chrome ended on the way'], [() => ({ freezes: true }), 'Chrome gave no answer'], [blank('stuck'), SHUT], [blank('mute'), SHUT], [blank('dead'), SHUT], [blank('refused'), 'Chrome answered: No target with given id found']];
+test('trouble with Chrome itself, in a second one as well, does not hold the site back, and is told', async () => {
+  for (const [does, why] of TROUBLE) for (const version of ALL) { const r = await look(version, does, { jobs: '1' }); goesOut(r, why, `${why}, ${version}: `); assert.equal(r.browsers, 2); }
+});
+
+test('where one Chrome has trouble a second one goes on', async () => {
+  for (const [does, why] of TROUBLE) {
+    const first = Object.assign((page, n, b) => (b === 1 ? does(page, n, b) : null), { blank: (k, b) => (b === 1 && does.blank ? does.blank(k, b) : ''), start: (b) => b === 1 && !!does.start });
+    for (const version of ALL) { const r = await look(version, first); fine(r, why); assert.ok(r.said.includes(`${why}: a second Chrome goes on`), r.text); assert.equal(r.browsers, 2); }
+  }
+  // it goes on where the first one stopped, and what it finds counts
+  const seen = []; let r = await look('true', (page, n, b) => { seen.push([page, b]); return b === 1 && page === MAKERS ? { ends: true } : null; }, { jobs: '1' }); fine(r); const [one, two] = [1, 2].map((b) => seen.filter((x) => x[1] === b).map((x) => x[0]));
+  assert.equal(one.at(-1), MAKERS); assert.ok(one.length > 1, one.join()); assert.equal(two[0], MAKERS); assert.equal(new Set([...one, ...two]).size, 11); assert.equal(one.length + two.length, 12);
+  for (const version of ALL) stops(await look(version, (page, n, b) => (b === 1 && page === MAKERS ? { ends: true } : page === VIG && b === 2 ? MISS : null), { jobs: '1' }), VIG_MISSES, version);
+  // one window of many is enough. Where its process has died nothing is waited for; a window that does not close, or a page that is there though nobody said that it is on its way, is no trouble
+  fine(await look('true', blank('mute', (k, b) => k === 7 && b === 1))); r = await look('false', blank('dead'), { times: { empty: 20000 } }); assert.ok(r.took < 20000, r.took);
+  for (const does of [Object.assign(() => null, { clings: true }), () => ({ silent: true })]) { r = await look('false', does); fine(r); assert.equal(r.browsers, 1); }
+  // one that gives no answer is asked itself, and not for long: the second one needs the time
+  r = await look('false', Object.assign((page, n, b) => (b === 1 ? { freezes: true } : null), { asked: (m) => { if (m === 'Runtime.evaluate') TIMES.empty = 20000; } }), { jobs: '1' }); fine(r); assert.equal(r.said[0], 'Chrome gave no answer: a second Chrome goes on'); assert.ok(r.took < 15000, r.took);
+  assert.ok(3 * TIMES.empty + 2 * TIMES.settle + 10000 < TIMES.all, 'a window, its page and the first question without an answer, Chrome itself, and 10 s to close it');
+  // what a page says while Chrome is being closed (over a window that did not open) does not count
+  r = await look('false', Object.assign((page, n, b) => (b === 2 ? null : n === 1 ? MISS : { text: 0 }), { blank: (k, b) => (k === 12 && b === 1 ? 'refused' : ''), closing: true }), { times: { empty: 5000 } }); fine(r); assert.equal(r.browsers, 2); assert.ok(!r.text.includes('closing.js'), r.text);
+});
+
+test('a mistake in the check itself fails a new version, and holds none back that is live already', async () => {
+  const cases = [[Object.assign(() => null, { blank: () => 'bug' }), /x is not a function/], [() => null, /ENOENT[^\n]*_headers/, { files: { 'index.html': '' } }], [() => ({ strange: ['Runtime.exceptionThrown', {}] }), /Cannot read properties of undefined/],
+    [() => ({ strange: ['Fetch.requestPaused', { request: { method: 'POST', url: 'https://x.test/a', get postData() { throw new Error('no\n  body'); } } }] }), /the stand-in exchange \(tests\/_world\.mjs\) failed at \/a: no\s+body/]];
+  for (const [does, says, how] of cases) {
+    for (const version of ['true', null]) await assert.rejects(look(version, does, how), says);
+    const r = await look('false', does, how); assert.equal(r.code, 0, r.text); assert.match(r.told, /^unchecked=the page check itself failed: [^\n]+\n$/); assert.match(r.told, says); assert.match(r.text, /\n +at /, 'and where: ' + r.text); assert.ok(r.browsers < 2);
+  }
+});
+
+// one page fails when it is first opened, and Chrome ends at its second look
+const END = { ends: true }, once = (fault, then) => (page, n, b) => (page !== VIG ? null : b === 2 ? then : n === 1 ? fault : END), unsure = [{ text: 0 }, { hangs: true }, { crashes: true }];
+test('the second look at a page may take place in the second Chrome', async () => {
+  for (const fault of [MISS, ...unsure]) for (const version of ALL) { stops(await look(version, once(fault, fault)), /\n::error title=A page is broken::\/predict\/vig: /, JSON.stringify(fault)); fine(await look(version, once(fault, null)), JSON.stringify(fault)); }
+  // what a page had shown when the trouble came was its first look: the second Chrome opens it before anything else can go wrong
+  for (const version of ALL) stops(await look(version, Object.assign((page) => (page === VIG ? MISS : null), { blank: (k) => (k === 3 ? 'mute' : '') }), { times: { quiet: 300 } }), VIG_MISSES, version);
+  // two looks that found a page broken count, whatever becomes of Chrome after them; and a Chrome that hangs at the second look is not the page's fault
+  for (const version of ALL) { const r = await look(version, (page, n, b) => (b === 2 ? null : page === MAKERS ? MISS : page === VIG ? (n > 1 ? END : MISS) : null)); stops(r, /::error title=A page is broken::\/predict\/makers: js\/a\.js is not there\n/, version); assert.equal(r.browsers, 2); }
+  for (const version of ALL) { const r = await look(version, (page, n, b) => (page !== VIG || b === 2 ? null : n === 1 ? { crashes: true } : { freezes: true })); fine(r, version); assert.equal(r.browsers, 2); }
+});
+
+test('what one look alone has seen holds nothing back that is live already; in another version a real fault counts, not what a slow machine or a faulty Chrome brings about as well', async () => {
+  for (const fault of [MISS, ...unsure]) { const r = await look('false', once(fault, END)); goesOut(r, 'Chrome ended on the way', JSON.stringify(fault)); assert.match(r.text, /\n\/predict\/vig: [^\n]+ \(seen once, and not opened again\)\n/); }
+  for (const version of ['true', null]) { for (const fault of [MISS, { ...MISS, falls: true }]) { const r = await look(version, once(fault, END)); stops(r, /vig: js\/a\.js is not there\n/); assert.equal(r.said.at(-1), '::warning title=Pages not checked::Chrome ended on the way'); } for (const fault of unsure) goesOut(await look(version, once(fault, END)), 'Chrome ended on the way'); }
+});
+
+test('crashes all over a version that is live already are Chrome\'s, one page that always crashes is the site\'s', async () => {
+  const crash = (which) => (page) => (which.test(page) ? { crashes: true } : null); let k = 0;
+  goesOut(await look('false', crash(/./)), 'Chrome crashed on 11 of 11 pages', 'every page: '); goesOut(await look('false', () => (++k > 2 ? { crashes: true } : null)), 'Chrome crashed on 9 of 11 pages', 'from the third on: ');
+  goesOut(await look('false', (page, n) => (page === VIG || (page === MAKERS && n === 1) ? { crashes: true } : null)), 'Chrome crashed on 2 of 11 pages', 'they come and go: ');
+  // (that alone is said, not also that it gives no answer, and no answer is waited for)
+  for (const [version, does] of [['true', crash(/vig/)], ['false', crash(/vig/)], [null, crash(/vig/)], ['false', (page) => (page === VIG ? { falls: true } : null)]]) { const r = await look(version, does, { times: { empty: 20000 } }); assert.ok(r.took < 20000, r.took); stops(r, /^::error title=A page is broken::\/predict\/vig: the page crashed\npages: 11 opened in \S+ s, broken: 1$/); }
+  // eight that always crash are the site's too. In a new version, or looked at by hand, all of them may be: a script they share
+  const few = new Set(); stops(await look('false', (page) => { if (few.size < 8) few.add(page); return few.has(page) ? { crashes: true } : null; }), /broken: 8$/);
+  for (const version of ['true', null]) stops(await look(version, crash(/./)), /^::error title=A page is broken::\/predict, \/predict\/bettors, \/predict\/bettor and 8 more: the page crashed\n/);
+  // a crash that was gone at the second look excuses no other fault, of another page or of one that crashes as well
+  for (const [fault, says] of [[{ hangs: true }, /vig: it is busy without an end/], [MISS, VIG_MISSES], [{ ...MISS, falls: true }, VIG_MISSES]]) stops(await look('false', (page, n) => (page === VIG ? fault : page === MAKERS && n === 1 ? { crashes: true } : null)), says);
+  stops(await look('false', () => ({ ...MISS, falls: true })), /and 8 more: js\/a\.js is not there\n/);
+});
+
+test('a slow machine: a page is opened again all the same, those there was no time for hold back a new version alone, and every wait ends', async (t) => {
+  const clock = Date.now.bind(Date); let ahead = 0; t.mock.method(Date, 'now', () => clock() + ahead);
+  // the time for all pages is up while they are opened: without a second look the data would stand still over a page that only took too long
+  for (const version of ['true', 'false']) fine(await look(version, (page, n) => { if (page !== VIG || n > 1) return null; ahead += TIMES.all; return MISS; }));
+  const waits = (r, n) => { assert.equal(r.code, 1, r.text); assert.equal(r.told, ''); assert.equal(r.said.at(-1), `::error title=Pages not checked::${n} of 11 pages were not opened in time: a new version waits for the next run then`); };
+  for (const version of ALL) { let first = true; const r = await look(version, () => { if (first) ahead += TIMES.all; first = false; return null; }, { jobs: '4' }); if (version === 'true') waits(r, 7); else goesOut(r, '7 of 11 pages were not opened in time', version); assert.match(r.text, /^pages: 4 opened in \S+ s, all in order, not opened: 7\n/); }
+  // two pages that failed, and no time to open the second of them again. One that only took too long was not opened then, a real fault counts in a new version
+  const two = (fault, again) => (page, n) => { if (page !== VIG && page !== MAKERS) return null; if (n > 1) ahead += TIMES.all; return n > 1 && !again ? null : fault; }, one = '1 of 11 pages were not opened in time';
+  for (const fault of [{ text: 0 }, { hangs: true }]) { waits(await look('true', two(fault)), 1); goesOut(await look('false', two(fault)), one, 'slow: '); }
+  goesOut(await look('false', two(MISS)), one, 'a fault seen once: '); stops(await look('true', two(MISS)), VIG_MISSES);
+  for (const version of ['true', 'false']) stops(await look(version, two({ text: 0 }, true)), /::error title=A page is broken::\/predict\/makers: nothing on it after/);
+  let r = await look('false', (page, n) => { if (page === MAKERS && n > 1) ahead += TIMES.all; return page === MAKERS || page === VIG ? { crashes: true } : null; }); stops(r, /::error title=A page is broken::\/predict\/makers: the page crashed/, 'one that was not opened again excuses none: ');
+  // a page that takes too long at its first look (cut off after a second here) leaves the others the time for their second one
+  r = await look('false', (page) => (page === VIG ? MISS : page === MAKERS ? { text: 0 } : null), { times: { empty: 40000, all: 57000, last: 20000 } }); stops(r, VIG_MISSES); assert.match(r.text, /not opened: 1\n/); assert.ok(r.took < 15000, r.took);
+  r = await look('false', (page, n) => (page !== VIG ? null : n === 1 ? MISS : { text: 0 }), { times: { empty: 20000, all: 900, last: 1500 } }); goesOut(r, one, 'and a second look has an end as well: '); assert.ok(r.took < 15000, r.took);
+  // the whole ends ahead of the step's own limit (with 35 s to close Chrome and to end), whatever is still out
+  const limit = 60000 * /name: Every page opens\n[\s\S]*?\n +timeout-minutes: (\d+)\n/.exec(fs.readFileSync(path.join(root, '.github/workflows/pages.yml'), 'utf8').replace(/\r\n/g, '\n'))[1]; assert.ok(TIMES.last + 35000 <= limit && TIMES.last > TIMES.all + TIMES.all / 3, `${TIMES.last} of ${limit}`);
+  for (const version of ['true', 'false']) { r = await look(version, () => ({ text: 0 }), { jobs: '1', times: { empty: 20000, last: 300 } }); assert.ok(r.took < 15000, r.took); if (version === 'true') waits(r, 11); else goesOut(r, '11 of 11 pages were not opened in time', 'cut off: '); }
+  // the second Chrome has only what the first one left, and is not begun when that is too little
+  r = await look('true', (page, n, b) => { if (b > 1) return { text: 0 }; ahead += TIMES.last - 300; return { ends: true }; }, { jobs: '1', times: { empty: 40000, all: 40000, last: 20000 } }); assert.ok(r.took < 15000, r.took); assert.equal(r.browsers, 2); waits(r, 11);
+  for (const version of ALL) { r = await look(version, () => { ahead += TIMES.all; return { ends: true }; }); goesOut(r, 'Chrome ended on the way', 'too late: '); assert.equal(r.browsers, 1); }
+});
+
+test('with no Chrome here the check says so, and the site goes out', async (t) => {
+  const dist = put(tmp(), { _headers: '' }), was = process.env.GITHUB_OUTPUT, said = [], there = t.mock.method(fs, 'existsSync', () => false); process.env.GITHUB_OUTPUT = path.join(dist, 'out.txt');
+  let code; try { code = await check(['--dist', dist], { log: (s) => said.push(s) }); } finally { there.mock.restore(); if (was == null) delete process.env.GITHUB_OUTPUT; else process.env.GITHUB_OUTPUT = was; }
+  assert.equal(code, 0); assert.equal(read(dist, 'out.txt'), 'unchecked=no Chrome here\n'); assert.match(said.join(), /^::warning title=Pages not checked::no Chrome here: the site goes out/);
 });
 
 test('without a browser the check says so, leaves nothing behind, and the site goes out', async () => {
   const said = [], dist = put(tmp(), { _headers: '' }), place = tmp(), set = { PATH: '', CHROME_PATH: '', TMPDIR: place, TMP: place, TEMP: place, GITHUB_OUTPUT: path.join(dist, 'out.txt') }, was = Object.keys(set).map((k) => [k, process.env[k]]); Object.assign(process.env, set);
   try { assert.equal(os.tmpdir(), place); assert.equal(await check(['--dist', dist, '--chrome', path.join(root, 'package.json')], { log: (s) => said.push(s) }), 0); } finally { for (const [k, v] of was) if (v == null) delete process.env[k]; else process.env[k] = v; }
   assert.deepEqual(fs.readdirSync(place), [], 'the folder made for Chrome');
-  assert.match(said.join('\n'), /::warning title=Pages not checked::Chrome did not start: the site goes out without its page check/);
+  assert.match(said.join('\n'), /::warning title=Pages not checked::Chrome did not start: the site goes out without its whole page check/);
   assert.equal(read(dist, 'out.txt'), 'unchecked=Chrome did not start\n', 'and the health job is told');
 });

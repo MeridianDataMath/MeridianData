@@ -2,6 +2,7 @@
 // Dashboard's trades are read again every minute and name the moment of what they show, a failed read is said and made
 // again, and the maps neither take an account that could not be read for one without orders nor go on asking an exchange
 // that does not answer. (A position closed at a failed read stood there as open, its PnL moving.)
+process.env.TZ = 'UTC';
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { page } from './_dom.mjs';

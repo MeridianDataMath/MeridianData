@@ -128,7 +128,7 @@ const gate = (dir, checkout, { accept = '', args } = {}) => {
   return { code: r.status, log: r.stdout + r.stderr, output: fs.readFileSync(out, 'utf8'), live: read(path.join(to, 'predict.json')), kept: read(path.join(kept, 'predict.json')), keptDir: kept, to };
 };
 
-test('a refused snapshot is replaced by the last accepted one, which is kept a few times a day; without one the run fails', () => {
+test('a refused snapshot is replaced by the last accepted one, which is renewed about every hour; without one the run fails', () => {
   const dir = tmp(), t0 = Date.now() - 5 * 3600000, bad = (at) => snap(at, { [`bettors/${W(2)}.json`]: null });
   // no copy yet: a refusal stops the run, as before
   const first = gate(dir, bad(t0)); assert.equal(first.code, 1); assert.match(first.log, /::error::Predict snapshot refused: it lacks 1 of the 3 wallet files/); assert.match(first.log, /::error::and no earlier accepted Predict snapshot can go out instead \(none is kept\)/); assert.equal(first.live, null);
@@ -142,7 +142,7 @@ test('a refused snapshot is replaced by the last accepted one, which is kept a f
   assert.ok(fs.existsSync(path.join(d.to, `bettors/${W(2)}.json`))); assert.match(d.log, /::warning::Predict snapshot refused: it lacks 1 of the 3 wallet files/); assert.ok(!/::error::/.test(d.log));
   assert.match(d.output, /^refused=it lacks 1 of the 3 wallet files it names \(the one published was built 20\S+Z, 1\.0 h ago\)\n$/); assert.equal(d.kept.builtAt, t0 + 4 * 3600000, 'the copy stays as it is');
   // a repository that could not be read (the workflow leaves no folder then), an empty one, a file that is not JSON: the same
-  assert.match(gate(dir, null).output, /^refused=its repository, MeridianData-snapshots, could not be read \(the one published was built 20\S+Z, 1\.0 h ago\)\n$/);
+  assert.match(gate(dir, null).output, /^refused=its repository, MeridianData-snapshots, could not be read: see on GitHub that it is still there and public; if it is, there is nothing to do \(the one published was built 20\S+Z, 1\.0 h ago\)\n$/);
   for (const checkout of [{}, { 'predict.json': '<!doctype html>' }]) { const r = gate(dir, checkout); assert.equal(r.code, 0, r.log); assert.match(r.output, /^refused=[^\n]+\n$/); }
   // a real drop, let through once by hand, becomes the new measure at once
   const small = (at) => snap(at, { 'predict.json': { predictions: 100 } }); assert.equal(gate(dir, small(t0 + 4.6 * 3600000)).live.builtAt, t0 + 4 * 3600000);
@@ -328,45 +328,55 @@ test('the workflow: what one step hands to another, and the way back', () => {
   // the version that goes out: main, or the one DEPLOY_REF names; the health job's scripts always come from main
   assert.match(deploy, /uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+ref: \$\{\{ vars\.DEPLOY_REF \|\| github\.ref \}\}/); assert.ok(!/^\s+ref:/m.test(health));
   // the outputs the health job reads, each from the step whose script writes it
-  assert.match(deploy, /build: \$\{\{ steps\.assets\.outputs\.build \}\}\n\s+refused: \$\{\{ steps\.snapshot\.outputs\.refused \}\}\n\s+unchecked: \$\{\{ steps\.pages\.outputs\.unchecked \}\}\n\s+tests: \$\{\{ steps\.tests\.outcome == 'failure' && 'Tests' \|\| steps\.small\.outcome == 'failure' && 'Tests on the smaller files' \|\| '' \}\}\n/); assert.match(step('Every page opens'), /id: pages\n/);
+  assert.match(deploy, /build: \$\{\{ steps\.assets\.outputs\.build \}\}\n\s+refused: \$\{\{ steps\.snapshot\.outputs\.refused \}\}\n\s+unchecked: \$\{\{ steps\.pages\.outputs\.unchecked \}\}\n\s+tests: \$\{\{ steps\.tests\.outcome == 'failure' && 'Tests' \|\| '' \}\}\n\s+attempt: \$\{\{ github\.run_attempt \}\}\n/); assert.match(step('Every page opens'), /id: pages\n +env:\n +NEW_VERSION: \$\{\{ steps\.tested\.outputs\.cache-hit != 'true' \}\}\n +run: /);
   assert.match(step('Scripts and stylesheets named by their content'), /id: assets\n\s+run: node scripts\/version-assets\.mjs --dist dist --site https:\/\/meridian\.thedatahub\.xyz\n/);
   const gateStep = step('Add the Predict snapshot (data/predict.json, bettors/, questions/, slips/)'); assert.match(gateStep, /id: snapshot\n/);
   for (const n of ['build', 'refused', 'unchecked', 'tests']) assert.ok(health.includes(`\${{ needs.deploy.outputs.${n} }}`), n);
   for (const [name, n] of [['SNAPSHOT_REFUSED', 'refused'], ['PAGES_UNCHECKED', 'unchecked'], ['TESTS_FAILED', 'tests']]) { assert.ok(health.includes(`\n          ${name}: \${{ needs.deploy.outputs.${n} }}\n`), name); assert.ok(fs.readFileSync(path.join(root, 'scripts/deploy-health.mjs'), 'utf8').includes(`env.${name}`), name); }
+  // the health job runs whatever became of the deploy, and its own red is what gets mailed. "Re-run failed jobs" starts it alone,
+  // days later perhaps, and GitHub hands it the old answers: how the deploy ended counts only in the attempt it ran in
+  assert.match(health, /\n {4}needs: deploy\n {4}if: always\(\)\n/); assert.doesNotMatch(step('The site answers and its data is fresh'), /continue-on-error/);
+  const [, ends] = /\n +DEPLOYED: \$\{\{ (.+) \}\}\n +run: node scripts\/deploy-health\.mjs --deploy "\$DEPLOYED" --build "\$BUILD" --state health\.json\n/.exec(health), deployed = new Function('needs', 'github', `return ${ends};`);
+  for (const [attempt, now, result, says] of [['1', '1', 'success', 'success'], ['2', '2', 'success', 'success'], ['1', '2', 'success', ''], ['1', '1', 'failure', 'failure'], ['', '1', 'cancelled', 'cancelled']]) assert.equal(deployed({ deploy: { outputs: { attempt }, result } }, { run_attempt: now }), says, `${attempt} ${now} ${result}`);
   // a test that fails stops a version that has never passed them all, and only that: where an earlier run has left the entry
-  // that this very version did, both steps with tests let the job go on. Nothing else does that but what the deploy can do
-  // without, and the entry is written only by a run that comes past both of them
-  const passed = (n, id) => { assert.ok(step(n).startsWith(`- name: ${n}\n        id: ${id}\n        continue-on-error: \${{ steps.tested.outputs.cache-hit == 'true' }}\n        run: |\n`), n); };
-  passed('Tests', 'tests'); passed('Tests on the smaller files', 'small'); const [asks, keeps] = ['Whether this version has passed its tests before', 'Keep that this version has passed its tests'].map(step), entry = /path: data\/cache\/version\n +key: tests-ok-\$\{\{ steps\.version\.outputs\.files \}\}\n/;
+  // that this very version did, the tests let the job go on, and on the smaller files, the same ones again, they do not run.
+  // Nothing else lets the job go on but what the deploy can do without, and the entry is written only by a run that comes
+  // past both steps
+  const has = (n, head) => assert.ok(step(n).startsWith(`- name: ${n}\n        ${head.join('\n        ')}\n        run: |\n`), n);
+  has('Tests', ['id: tests', "continue-on-error: ${{ steps.tested.outputs.cache-hit == 'true' }}", 'env:', '  KNOWN: ${{ steps.tested.outputs.cache-hit }}']); has('Tests on the smaller files', ["if: steps.tested.outputs.cache-hit != 'true'"]); assert.doesNotMatch(step('Tests on the smaller files'), /continue-on-error/); const [asks, keeps] = ['Whether this version has passed its tests before', 'Keep that this version has passed its tests'].map(step), entry = /path: data\/cache\/version\n +key: tests-ok-\$\{\{ steps\.version\.outputs\.files \}\}\n/;
   assert.match(asks, /id: tested\n +uses: actions\/cache\/restore@/); assert.match(asks, entry); assert.ok(!/restore-keys/.test(asks), 'another version\'s entry says nothing of this one'); assert.match(keeps, entry); assert.match(keeps, /if: steps\.tested\.outputs\.cache-hit != 'true'\n/); assert.match(keeps, /uses: actions\/cache\/save@/);
   // its name comes from the step before (without that step's id it would be the same for every version), it is asked for ahead
   // of the tests and written once the version is live, and a cache in trouble holds nothing up
-  assert.match(step('The version that goes out'), /^- name: [^\n]+\n +id: version\n/); const turns = ['The version that goes out', 'Whether this version has passed its tests before', 'Tests\n', 'Tests on the smaller files', 'Deploy to Cloudflare', 'Keep that this version has passed its tests'].map(at); assert.ok(turns.every((x) => x > 0)); assert.deepEqual(turns, turns.slice().sort((a, b) => a - b));
+  assert.match(step('The version that goes out'), /^- name: [^\n]+\n +id: version\n/); const turns = ['The version that goes out', 'Whether this version has passed its tests before', 'Install the build tools', 'Tests\n', 'Tests on the smaller files', 'Deploy to Cloudflare', 'Keep that this version has passed its tests'].map(at); assert.ok(turns.every((x) => x > 0)); assert.deepEqual(turns, turns.slice().sort((a, b) => a - b));
   for (const s of [asks, keeps]) { assert.match(s, /\n +timeout-minutes: 1\n/); assert.match(s, /\n +continue-on-error: true\n/); }
   for (const n of ['Keep the perps cache', 'Keep the last leaderboard']) assert.match(step(n), /\n +timeout-minutes: 1\n +continue-on-error: true\n/, n);
   for (const n of [...deploy.matchAll(/- name: ([^\n]+)/g)].map((m) => m[1]).filter((x) => !/^(Restore|Keep|Whether|Build perps|Official|Home page|Link preview|Tests)/.test(x))) assert.doesNotMatch(step(n), /continue-on-error/, n);
+  for (const n of ['Restore the perps cache', 'Restore the last leaderboard', 'Restore the last accepted Predict snapshot', 'Build perps snapshot', 'Official exchange rates', 'Keep the live files', 'Home page summary', 'Link preview cards', 'Keep the accepted Predict snapshot']) { assert.match(step(n), /\n +continue-on-error: true\n/, n); assert.match(step(n), /\n +timeout-minutes: \d+\n/, n); }
   // the site made smaller once its files are together and before they get their names, the tests once more on that, the
   // pages' files made of the finished index.html (the site card's version is in it) before the names, and every page opened
   // when nothing changes any more. A version without one of these scripts goes out all the same (DEPLOY_REF)
-  const order = ['Assemble the site (dist/)', 'Install the build tools', 'Scripts and stylesheets made smaller', 'Tests on the smaller files', 'Link preview cards', 'A file for every page', 'Scripts and stylesheets named by their content', 'Within Cloudflare\'s file limit', 'Every page opens', 'Deploy to Cloudflare'].map(at); assert.deepEqual(order, order.slice().sort((a, b) => a - b));
+  const order = ['Assemble the site (dist/)', 'Scripts and stylesheets made smaller', 'Tests on the smaller files', 'Link preview cards', 'A file for every page', 'Scripts and stylesheets named by their content', 'Within Cloudflare\'s file limit', 'Every page opens', 'Deploy to Cloudflare'].map(at); assert.deepEqual(order, order.slice().sort((a, b) => a - b));
   for (const [n, f] of [['Scripts and stylesheets made smaller', 'minify'], ['A file for every page', 'build-pages'], ['Every page opens', 'check-pages']]) { assert.match(step(n), new RegExp(`if \\[ ! -f scripts/${f}\\.mjs \\]; then echo "[^"]+"; exit 0; fi\n +node scripts/${f}\\.mjs --dist dist\n +timeout-minutes: 3\n`)); assert.doesNotMatch(step(n), /continue-on-error/, n); }
-  assert.match(step('Tests on the smaller files'), /if \[ ! -f scripts\/minify\.mjs \]; then echo "[^"]+"; exit 0; fi\n +MD_SCRIPTS=dist node --test --test-timeout=30000 --test-force-exit "tests\/\*\.test\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test --test-timeout=30000 --test-force-exit "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
-  assert.match(step('Tests'), /\n +timeout-minutes: 5\n/);   // (two runs in which hanging tests are ended after half a minute each)
-  // tests that fail run once more, and only those that fail again stop the run: as GitHub runs the step (bash -e), with a node
-  // that fails so many times
-  if (spawnSync('bash', ['-c', 'true']).status === 0) for (const n of ['Tests', 'Tests on the smaller files']) for (const [fails, status, runs] of [[0, 0, 1], [1, 0, 2], [2, 1, 2]]) {
-    const cmd = step(n).slice(step(n).indexOf('run: |\n') + 7).split('\n        timeout-minutes')[0], r = spawnSync('bash', ['-e', '-c', `k=0; node() { case "$*" in --test*) k=$((k+1)); echo "tests run"; [ $k -gt ${fails} ];; esac; }\n` + cmd], { encoding: 'utf8', cwd: root });
-    assert.equal(r.status, status, `${n}, ${fails} failed: ${r.stdout}${r.stderr}`); assert.equal(r.stdout.split('tests run').length - 1, runs, n); assert.equal(/::warning::/.test(r.stdout), fails > 0, n);
+  assert.match(step('Tests on the smaller files'), /if \[ ! -f scripts\/minify\.mjs \]; then echo "[^"]+"; exit 0; fi\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests\/\*\.test\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
+  assert.match(step('Tests'), /\n +run: \|\n +node --test --test-timeout=60000 --test-force-exit "tests\/\*\.test\.mjs" && exit 0\n +if \[ "\$KNOWN" = true \]; then exit 1; fi\n +echo "::warning::[^"]+"\n +node --test --test-timeout=60000 --test-force-exit "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
+  // the time a test has: enough for a machine five times as slow as usual (the slowest one takes ten seconds), and a first run in
+  // which three tests of one file hang, one after the other, leaves time for the second
+  for (const n of ['Tests', 'Tests on the smaller files']) { const each = [...step(n).matchAll(/ --test-timeout=(\d+) --test-force-exit /g)].map((m) => +m[1]), limit = 60000 * /\n +timeout-minutes: (\d+)\n/.exec(step(n))[1]; assert.equal(each.length, 2, n); assert.ok(each.every((ms) => ms >= 60000) && 3 * each[0] + 60000 < limit, `${n}: ${each} of ${limit}`); }
+  // tests that fail run once more, and only those that fail again fail the step; for a version that had passed them (KNOWN)
+  // the next run is the second try: as GitHub runs the step (bash -e), with a node that fails so many times
+  if (spawnSync('bash', ['-c', 'true']).status === 0) for (const [n, KNOWN, plays] of [['Tests', '', [[0, 0, 1], [1, 0, 2], [2, 1, 2]]], ['Tests', 'true', [[0, 0, 1], [1, 1, 1]]], ['Tests on the smaller files', '', [[0, 0, 1], [1, 0, 2], [2, 1, 2]]]]) for (const [fails, status, runs] of plays) {
+    const cmd = step(n).slice(step(n).indexOf('run: |\n') + 7).split('\n        timeout-minutes')[0], r = spawnSync('bash', ['-e', '-c', `k=0; node() { case "$*" in --test*) k=$((k+1)); echo "tests run"; [ $k -gt ${fails} ];; esac; }\n` + cmd], { encoding: 'utf8', cwd: root, env: { ...process.env, KNOWN } });
+    assert.equal(r.status, status, `${n}, ${fails} failed: ${r.stdout}${r.stderr}`); assert.equal(r.stdout.split('tests run').length - 1, runs, n); assert.equal(/::warning::/.test(r.stdout), runs > 1, n);
   }
   // the version that goes out, for the entry above; and the snapshot repository: asked three times, and where it cannot be read
   // nothing is left that a clone cut off halfway began, so the gate finds none and takes the last accepted one
   if (spawnSync('bash', ['-c', 'true']).status === 0) {
-    const sh = (n, before) => { const dir = tmp(), out = path.join(dir, 'out'); fs.writeFileSync(out, ''); const r = spawnSync('bash', ['-e', '-c', before + '\n' + step(n).slice(step(n).indexOf('run: |\n') + 7)], { encoding: 'utf8', cwd: dir, env: { ...process.env, GITHUB_OUTPUT: out, GITHUB_RUN_ID: '77', DEPLOY_REF: '' } }); return { ...r, dir, out: fs.readFileSync(out, 'utf8'), has: (f) => fs.existsSync(path.join(dir, f)) }; };
+    const sh = (n, before) => { const dir = tmp(), out = path.join(dir, 'out'); fs.writeFileSync(out, ''); const r = spawnSync('bash', ['-e', '-c', before + '\n' + step(n).slice(step(n).indexOf('run: |\n') + 7)], { encoding: 'utf8', cwd: dir, env: { ...process.env, GITHUB_OUTPUT: out, GITHUB_RUN_ID: '77', GITHUB_RUN_ATTEMPT: '2', DEPLOY_REF: '' } }); return { ...r, dir, out: fs.readFileSync(out, 'utf8'), has: (f) => fs.existsSync(path.join(dir, f)) }; };
     const v = sh('The version that goes out', 'git() { case "$1" in rev-parse) echo 0123abc;; *) echo "$1";; esac; }'); assert.equal(v.status, 0, v.stderr); assert.equal(v.out, 'files=0123abc\n'); assert.equal(fs.readFileSync(path.join(v.dir, 'data/cache/version'), 'utf8'), '0123abc\n');
-    const lost = sh('The version that goes out', 'git() { return 128; }'); assert.equal(lost.status, 0, lost.stderr); assert.equal(lost.out, 'files=unknown-77\n', 'a name no earlier run can have left');
+    const lost = sh('The version that goes out', 'git() { return 128; }'); assert.equal(lost.status, 0, lost.stderr); assert.equal(lost.out, 'files=unknown-77-2\n', 'a name no earlier run can have left, nor an earlier attempt of this one');
     // with git itself: another change is another version, and one taken back (git revert, a commit of its own) the version from before
     const three = sh('The version that goes out', `export GIT_CONFIG_GLOBAL="$PWD/none" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@b GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@b; go() { ${step('The version that goes out').slice(step('The version that goes out').indexOf('run: |\n') + 7)}
-      }; git init -q .; echo 1 > a.txt; git add a.txt; git commit -q -m one; go; echo 2 > a.txt; git commit -q -a -m two; go; git revert --no-edit HEAD > /dev/null; go; git rev-list --count HEAD`), ids = [...three.out.matchAll(/^files=([0-9a-f]{40})$/gm)].map((m) => m[1]);
+      }; git init -q --object-format=sha1 .; echo 1 > a.txt; git add a.txt; git commit -q -m one; go; echo 2 > a.txt; git commit -q -a -m two; go; git revert --no-edit HEAD > /dev/null; go; git rev-list --count HEAD`), ids = [...three.out.matchAll(/^files=([0-9a-f]{40})$/gm)].map((m) => m[1]);
     assert.equal(three.status, 0, three.stderr); assert.match(three.stdout, /\n3\n/); assert.notEqual(ids[1], ids[0]); assert.equal(ids[2], ids[0]);
     for (const [fails, pauses] of [[0, []], [2, ['10', '20']], [3, ['10', '20']]]) {
       const c = sh('Fetch the Predict snapshot (MeridianData-snapshots, public)', `k=0; timeout() { shift; "$@"; }; sleep() { echo "pause $1"; }; git() { k=$((k+1)); mkdir -p .snap-repo; [ $k -gt ${fails} ] && echo '{}' > .snap-repo/predict.json; }`);
@@ -386,6 +396,11 @@ test('the workflow: what one step hands to another, and the way back', () => {
   const kept = /--accepted (\S+)/.exec(gateStep)[1]; assert.match(kept, /^data\/cache\//); assert.ok(step('Assemble the site (dist/)').includes('rm -rf dist/data/cache'));
   for (const n of ['Restore the last accepted Predict snapshot', 'Keep the accepted Predict snapshot']) { assert.ok(step(n).includes(`path: ${kept}\n`), n); assert.match(step(n), /continue-on-error: true/); }
   assert.ok(at('Restore the last accepted Predict snapshot') < at('Add the Predict snapshot') && at('Deploy to Cloudflare') < at('Keep the accepted Predict snapshot')); assert.match(step('Keep the accepted Predict snapshot'), /if: steps\.snapshot\.outputs\.keep == 'true'/);
+  // what a run keeps for the next is named by its attempt as well: an old run started again finds no copy of its own, days
+  // old, but takes the newest. And what is kept is what is asked for
+  const own = [...y.matchAll(/\n +key: ([^\n]*github\.run_id[^\n]*)/g)].map((m) => m[1]); assert.equal(own.length, 8); for (const k of own) { assert.match(k, /^[a-z-]+-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}$/); assert.equal(own.filter((x) => x === k).length, 2, k); assert.ok(y.includes(`\n          restore-keys: ${k.split('$')[0]}\n`), k); }
+  // and the timer that such a run installs is main's, too
+  assert.match(fs.readFileSync(path.join(root, '.github/workflows/cron.yml'), 'utf8').replace(/\r/g, ''), /uses: actions\/checkout@[^\n]+\n +with:\n(?: +#[^\n]*\n)* +ref: \$\{\{ github\.ref \}\}\n/);
   // the health job's state: kept also when the check raised its alarm (its step fails then)
   const [file] = /health\.json/.exec(step('The site answers and its data is fresh')); for (const n of ['Restore what the last run found', 'Keep what this run found']) assert.ok(step(n).includes(`path: ${file}\n`), n); assert.match(step('Keep what this run found'), /if: always\(\)/);
   // every action by its commit, every script there, and nothing from outside pasted into a command

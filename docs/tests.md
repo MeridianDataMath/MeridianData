@@ -11,11 +11,11 @@ opens an account, its tax page and its simulator with data on them. `tests/scope
 for names that do not exist (only that, no types); it needs `npm ci` and is skipped without.
 The last test of `golden` names the pages that load the light leaderboard, and some that need the whole one.
 
-`node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs"` (Node 22+, no dependencies, no network, about
-half a minute) runs before anything else in the workflow; a failure stops the job, so nothing is
+`node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs"` (Node 22+, no dependencies, no network, about
+half a minute) runs in the workflow before any data is built; a failure stops the job, so nothing is
 deployed, unless this very version has passed them all and gone live in an earlier run ([publishing.md](publishing.md)).
-(All of them run once more first: a test that a stalling machine failed passes then, with a warning in the run; a
-real fault fails twice.) They load the site's own scripts the way the snapshot builder does and cover the money
+(Those of a new version run once more first: a test that a stalling machine failed passes then, with a warning in the run;
+a real fault fails twice.) They load the site's own scripts the way the snapshot builder does and cover the money
 math: the Predict secondary-market ledger with the cases checked against the exchange
 (`predict-ledger`), the snapshot builder's reader of position-token burns against a fake RPC
 that refuses wide ranges (`predict-burns`: the width the refusal names kept across runs, every
@@ -52,7 +52,7 @@ a part loaded on demand where nothing has asked for it), the groups loaded on de
 still while it loads (`steady`), live tables that go on under a resting pointer, a click and a selection (`redraw`, and as pages `live`), the stops and liquidation prices the build publishes (`levels`: the same as a visitor's own reading
 gives, whose they are, and when no file is written), the maps drawn from them and a market's page (`markets`: before the
 exchange has answered for one account, then no account read that holds nothing; without the file; every name of a market, and
-one no file of the site has), the explanations at a tap, a hold and the keyboard's focus (`tips`), the deploy's smaller files and its look at every page (`pages-check`), formatting and routing (`util`), the bar chart's value-axis
+one no file of the site has), the explanations at a tap, a hold and the keyboard's focus (`tips`), the deploy's smaller files and its look at every page (`pages-check`; `pages-chrome`: the same as a program, with a stand-in for Chrome, `tests/_chrome.mjs`), formatting and routing (`util`), the bar chart's value-axis
 formatter (`charts`), the Tax center's time zones, periods and archive ledger (`tax-tz`,
 `tax-periods`: also which year a report without one opens on, to the minute it changes, for each country's calendar;
 `tax-ledger`: also each pool's level at the period's instants, the part of a split

@@ -20,6 +20,17 @@ class Style {
 let over = null, keys = false;   // the element under the pointer, and whether the focus came by the keyboard (page().pointer, page().byKeys)
 const PSEUDO = { disabled: (el) => el.disabled, hover: (el) => !!over && el.contains(over), 'focus-visible': (el) => keys && document.activeElement === el };
 const dataName = (k) => (k.startsWith('data-') ? k.slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase()) : null);
+/** A selector taken apart, once and not for every element it is asked of (a page's timers ask for all of them, twice a minute):
+ *  its alternatives, each a list of the elements on the way down, each a list of what such an element has to be */
+const TAKEN = new Map(), taken = (sel) => {
+  if (TAKEN.has(sel)) return TAKEN.get(sel);
+  if (/[>+~](?![^[]*\])/.test(sel)) throw new Error('tests/_dom.mjs does not know this selector: ' + sel);
+  const simple = (s) => Array.from(s.matchAll(/([a-z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="((?:\\.|[^"\\])*)")?\]|:not\(([^)]*)\)|:([\w-]+)/gi), ([, tag, id, cls, attr, val, not, pseudo]) => ({ tag: tag && tag.toUpperCase(), id, cls, attr, val: val === undefined ? val : val.replace(/\\(.)/g, '$1'), not: not && simple(not), pseudo }));
+  const all = sel.split(',').map((s) => s.trim().split(/\s+(?![^[]*\])/).map(simple)); TAKEN.set(sel, all); return all;
+};
+const is = (el, has) => has.every(({ tag, id, cls, attr, val, not, pseudo }) => (!tag || el.tagName === tag) && (!id || el.id === id) && (!cls || el.classList.contains(cls))
+  && (!attr || (val === undefined ? el.getAttribute(attr) != null : el.getAttribute(attr) === val)) && (!not || !is(el, not)) && (!pseudo || !!(PSEUDO[pseudo] && PSEUDO[pseudo](el))));
+
 class E extends N {
   #style = new Style();
   constructor(tag) { super(); Object.assign(this, { tagName: String(tag).toUpperCase(), childNodes: [], attrs: {}, dataset: {}, on: {}, value: '', scrollLeft: 0, scrollTop: 0 }); }
@@ -47,16 +58,7 @@ class E extends N {
   getAttributeNames() { return [...Object.keys(this.attrs), ...Object.keys(this.dataset).map((k) => 'data-' + k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())), 'style'].filter((k) => this.hasAttribute(k)); }
   get attributes() { return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) })); }
   matches(sel) {
-    const one = (el, s) => {
-      for (const [, tag, id, cls, attr, val, not, pseudo] of s.matchAll(/([a-z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="((?:\\.|[^"\\])*)")?\]|:not\(([^)]*)\)|:([\w-]+)/gi)) {
-        if (tag && el.tagName !== tag.toUpperCase()) return false; if (id && el.id !== id) return false; if (cls && !el.classList.contains(cls)) return false;
-        if (attr && (val === undefined ? el.getAttribute(attr) == null : el.getAttribute(attr) !== val.replace(/\\(.)/g, '$1'))) return false;
-        if (not && one(el, not)) return false; if (pseudo && !(PSEUDO[pseudo] && PSEUDO[pseudo](el))) return false;
-      }
-      return true;
-    };
-    if (/[>+~](?![^[]*\])/.test(sel)) throw new Error('tests/_dom.mjs does not know this selector: ' + sel);
-    return sel.split(',').some((s) => { const parts = s.trim().split(/\s+(?![^[]*\])/); if (!one(this, parts.pop())) return false; let el = this.parentNode; while (parts.length) { while (el && !one(el, parts[parts.length - 1])) el = el.parentNode; if (!el) return false; parts.pop(); el = el.parentNode; } return true; });
+    return taken(sel).some((parts) => { let i = parts.length - 1; if (!is(this, parts[i])) return false; let el = this.parentNode; while (i > 0) { while (el && !is(el, parts[i - 1])) el = el.parentNode; if (!el) return false; i--; el = el.parentNode; } return true; });
   }
   closest(sel) { for (let el = this; el; el = el.parentNode) if (el.matches(sel)) return el; return null; }
   querySelectorAll(sel) { const out = []; const walk = (el) => { for (const c of el.children) { if (c.matches(sel)) out.push(c); walk(c); } }; walk(this); return out; }
