@@ -42,6 +42,8 @@ test('on an Android phone Back closes the topmost window, not the page; closed a
 test('the text of a dialog is a stop of the Tab key, with a ring: a long one could be scrolled from the keyboard only until the first Tab', () => {
   const m = UI.modal({ title: 'A', body: 'x' }); try { assert.equal(m.scroller.getAttribute('tabindex'), '0'); } finally { m.close(); }
   assert.ok(!/\.modal-body:focus \{[^}]*outline: none/.test(css), 'and it shows where the keyboard is');
+  // not at the opening, which puts the focus there itself: a question opened by its address had a bright ring round all of it
+  const n = UI.modal({ title: 'A', body: 'x' }); try { assert.equal(document.activeElement, n.scroller); assert.equal(n.scroller.style.outline, 'none'); fire(n.scroller, 'blur'); assert.equal(n.scroller.style.outline, ''); } finally { n.close(); }
 });
 
 test('a chart is a picture with words: what it shows, from when to when, its last, highest and lowest value, written again at every draw', () => {

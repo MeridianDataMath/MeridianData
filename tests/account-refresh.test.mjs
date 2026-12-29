@@ -92,6 +92,13 @@ test('whoever asks for figures up to now says which interval its ledger covers: 
   } finally { AN.upToNow = up; }
 });
 
+test('the page names the address with the share card while it shows what the card shows; which of the lower tables is open is no part of that', async () => {
+  const one = accounts.find((x) => accounts.filter((y) => y.account === x.account).length === 1), real = R.shareAs; let named; R.shareAs = (ctx, f) => { named = f; }; try { await open('address=' + one.account); } finally { R.shareAs = real; }
+  const as = (params, name = 'account') => named({ name, params: { address: one.account, ...params } }), card = A.shareUrl('a', one.account); assert.ok(card);
+  for (const same of [{}, { sub: one.id, tab: 'overview', range: 'all', metric: 'pnl' }, { table: 'history' }, { sub: one.id, table: 'positions' }]) assert.equal(as(same), card, JSON.stringify(same));
+  for (const other of [{ tab: 'performance' }, { range: '7d' }, { metric: 'volume' }, { table: 'history', range: '24h' }]) assert.equal(as(other), null, JSON.stringify(other)); assert.equal(as({}, 'tax'), null);
+});
+
 test('the months under the daily PnL: the newest is called "This month" only while it is this month, which it is not yet in the first minutes of the next one', async () => {
   const months = () => root.querySelector('.months').textContent, d = new Date(NOW), name = d.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' }); await open(all + '&tab=performance'); await pass(3); assert.match(months(), /^This month/);
   // (the exchange's answer is from 23:57, and the balance has moved since: the figures stand for that moment)

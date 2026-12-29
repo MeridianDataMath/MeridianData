@@ -94,6 +94,14 @@ test('css/app.css: a bar of tabs fades at every width, paper gets whole figures 
   for (const what of ['.tabs .on', '.seg .on', '.rail a.nav.active']) assert.ok(high.includes(what), what); assert.match(high, /outline: 2px solid Highlight/);
 });
 
+test('every colour a text can have is dark enough to read on paper: the tax report is made to be printed', () => {
+  const css = read('css/app.css'), of = (t) => Object.fromEntries([...t.matchAll(/(--[\w-]+): (#[0-9a-f]+)/g)].map((m) => [m[1], m[2]])), screen = of(/:root \{([^}]*)\}/.exec(css)[1]), paper = of(/@media print \{\s*:root \{([^}]*)\}/.exec(css)[1]);
+  const light = (hex) => { const x = hex.length === 4 ? [...hex.slice(1)].map((c) => c + c) : hex.slice(1).match(/../g); return [0.2126, 0.7152, 0.0722].reduce((s, k, i) => { const v = parseInt(x[i], 16) / 255; return s + k * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0); };
+  // (--bg-1 is the text on a filled button, and no button is printed)
+  const texts = [...new Set([...css.matchAll(/(?<![-\w])color: var\((--[\w-]+)\)/g)].map((m) => m[1]))].filter((t) => t !== '--bg-1' && (paper[t] || screen[t])), pale = texts.filter((t) => 1.05 / (light(paper[t] || screen[t]) + 0.05) < 4.5);
+  assert.ok(texts.length >= 12, texts.join()); assert.deepEqual(pale, []);
+});
+
 test('the account\'s figures stand whole on a tablet: a row of its card has no more pairs than the narrowest card has room for', () => {
   const m = /@container \(min-width: (\d+)px\) \{\s*\.state-card \.kv \{ grid-template-columns: repeat\((\d), max-content minmax\(0, 1fr\)\); column-gap: (\d+)px; \}\s*\.state-card \.kv \.v \{ padding-right: (\d+)px; \}\s*\.state-card \.kv \.v:nth-of-type\((\d+)n\)/.exec(read('css/app.css')); assert.ok(m, 'the rule is there');
   const [width, pairs, gap, pad, last] = m.slice(1).map(Number); assert.equal(last, 2 * pairs, 'the last figure of a row ends at the card\'s edge');

@@ -415,7 +415,7 @@
     const shut = () => { close(); if (onClose) onClose(); };
     // the focus goes to the scrolling body, so the arrow keys, Page Down and Space scroll the dialog; it is a stop of the Tab key
     // as well: with -1 there was no way back to it, and the rest of a long dialog was out of a keyboard's reach
-    const scroller = h('div.modal-body', { tabindex: 0 }, U.kid(body));
+    const scroller = h('div.modal-body', { tabindex: 0, style: { outline: 'none' }, onblur: () => { scroller.style.outline = ''; } }, U.kid(body));   // (no ring round it until the Tab key comes back to it: a question opened by its address had one)
     const titleId = 'dlg-' + (++dialogSeq);   // the dialog is named by its title (aria-labelledby)
     const dialog = h('div.modal', { class: wide ? 'wide' : '', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, h('div.modal-head', h('h2', { id: titleId }, U.kid(title)), h('button.btn.sm.icon.ghost', { title: 'Close', 'aria-label': 'Close', onclick: shut }, U.icon('x'))), scroller);
     // (a click that also began on the backdrop: a drag selecting text, let go past the dialog's edge, closed it)

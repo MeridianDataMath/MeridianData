@@ -308,7 +308,7 @@
       // (its card is the all-time PnL of one subaccount: another tab or range is lost there, and of a wallet with several it shows the one
       // with the most volume, which need not be the one on the page)
       const plain = { address: addr, sub: subs[0].id, tab: 'overview', range: 'all', metric: 'pnl' };
-      MD.router.shareAs(ctx, (r) => (subs.length === 1 && r.name === 'account' && Object.entries(r.params).every(([k, v]) => v.toLowerCase() === plain[k]) ? A.shareUrl('a', addr) : null));
+      MD.router.shareAs(ctx, (r) => (subs.length === 1 && r.name === 'account' && Object.entries(r.params).every(([k, v]) => k === 'table' || v.toLowerCase() === plain[k]) ? A.shareUrl('a', addr) : null));   // (which of the lower tables is open is no part of the card)
 
       // ---- tabs ----
       let tab = TABS.some((t) => t[0] === route.params.tab) ? route.params.tab : 'overview';

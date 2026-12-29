@@ -506,6 +506,8 @@ table.tbl .empty td { text-align: center; color: var(--text-3); padding: 28px; }
    as phone rows such a pair of cards stood 1,200 px high instead of 430 */
 @media screen and (min-width: 1260px) { .tbl-wrap.ph.half { container-name: none; } }
 @media screen and (min-width: 1120px) { .tbl-wrap.ph.half.slim { container-name: none; } }   /* (four short columns: 409 px) */
+/* (beside a tape of 442 px a window of 1120 to 1131 px leaves them 398: they became phone rows, 660 px more page) */
+@media screen and (min-width: 1120px) and (max-width: 1139px) { .half.slim table.tbl :is(th, td):not(:first-child) { padding-left: 3px; } .half.slim table.tbl :is(th, td):not(:last-child) { padding-right: 3px; } }
 /* a phone-row table's sort control (its header is hidden there): in the phone layout only */
 .tbl-wrap.ph > .ph-sort { display: none; }
 @container tblph (max-width: 560px) {
@@ -531,6 +533,7 @@ table.tbl .empty td { text-align: center; color: var(--text-3); padding: 28px; }
   /* the text enlarged (UI.fitCards): the title and its figure take a line each instead of running over one another */
   .tbl-wrap.ph.big table.tbl td.ph-title, .tbl-wrap.ph.big table.tbl td.ph-aside { grid-column: 1 / -1; text-align: left; }
   .tbl-wrap.ph.big table.tbl tr:has(.ph-lead) td.ph-title { grid-column: span 5; }
+  .tbl-wrap.ph.slim table.tbl td:not(.ph-title, .ph-aside) { grid-column: span 3; }   /* (its two dates share the line in halves: a third broke "Dec 28, 23:00") */
   .tbl-wrap.ph table.tbl td.ph-hide { display: none; }
   .tbl-wrap.ph table.tbl td.ph-wide { grid-column: span 4; }
   .tbl-wrap.ph table.tbl td.ph-line { grid-column: 1 / -1; }   /* (a column's cls: a line of its own, for words) */
@@ -675,6 +678,7 @@ table.tbl tr.few td, table.tbl tr.few :is(.pos, .neg, .muted, .addr) { color: va
 .state-card .big { font-size: 26px; font-weight: 700; font-family: var(--mono); letter-spacing: -0.02em; }
 .state-card .pools { margin-top: 6px; }
 .state-card .ph-more { display: none; }
+@media screen and (min-width: 981px) { .state-card .kv { column-gap: 5px; } }   /* (beside the chart it is 300 px wide: "-$553,711.05 (-6.4%)" ended in "…") */
 /* above the chart, as wide as the page (a tablet): two pairs to a row and the pools beside each other (one pair to a row
    left 690 px between a label and its figure, and the chart below the fold; three cut $15,782.84 to $15,78… at 768 px) */
 @container (min-width: 560px) {
@@ -767,6 +771,7 @@ table.tbl tr.few td, table.tbl tr.few :is(.pos, .neg, .muted, .addr) { color: va
   .feed.tape > :not(.it) { grid-column: 1 / -1; }
   .feed.tape .it { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; gap: normal; }
   .feed.tape .it > * { white-space: nowrap; width: auto; }
+  .feed.tape .it > .m { width: auto; }   /* (.feed .it .m, further down, held it at 74 px: FARTCOIN-USD lay over SELL) */
   .feed.tape .it > .num { text-align: right; }
   .feed.tape.one { grid-template-columns: repeat(2, max-content) minmax(max-content, 1fr) repeat(2, max-content); }   /* (one market's: no column for it) */
   .feed-card .feed-fill { container: tape / inline-size; }
@@ -1129,7 +1134,8 @@ textarea.input:focus { border-color: var(--accent); }
 }
 
 @media print {
-  :root { --bg-0: #fff; --bg-1: #fff; --bg-2: #fff; --bg-3: #f4f4f5; --bg-4: #f4f4f5; --bg-5: #ececee; --bg-6: #e4e4e7; --border-2: #ddd; --border-3: #ccc; --text-1: #111; --text-2: #333; --text-3: #666; --green: #0f8a52; --red: #c22a2f; --red-ink: #c22a2f; --accent: #0b8f7e; }
+  :root { --bg-0: #fff; --bg-1: #fff; --bg-2: #fff; --bg-3: #f4f4f5; --bg-4: #f4f4f5; --bg-5: #ececee; --bg-6: #e4e4e7; --border-2: #ddd; --border-3: #ccc; --text-1: #111; --text-2: #333; --text-3: #666; --green: #0c7a47; --red: #c22a2f; --red-ink: #c22a2f; --accent: #0a7a6b; --accent-2: #2b5fb8; --amber: #8a5a00; --gold: #806000; --blue: #2b5fb8;
+    --c-cyan: #0b7285; --c-purple: #6741d9; --c-orange: #a04a00; --c-pink: #a61e4d; }   /* (dark enough to read on white: the screen's amber was not) */
   body { overflow: visible; }
   .app { display: block; height: auto; }
   .rail, .topbar, .btn, .seg, form, .footer-note, .chart-box, .pager, .quick, .modal-bg, .tip-box, .no-print, a.defs { display: none !important; }
