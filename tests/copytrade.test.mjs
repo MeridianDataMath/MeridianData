@@ -21,8 +21,10 @@ const leader = (copy = {}, more = {}) => { const i = String(++ids).padStart(2, '
 const visit = async (rows, extra = {}) => {
   file = { builtAt: NOW - 600000, rows, accounts: rows.length, ...extra }; MD.api.clearCache(''); const root = tab.document.createElement('div'), left = new AbortController(); tab.document.body.appendChild(root);
   await MD.router.pages.leaderboard.loadRemote(true); await MD.router.pages.copytrade.mount(root, { path: '/copytrade', params: {} }, { signal: left.signal, onCleanup() {} }); await settle();
-  const cells = (r) => root.querySelectorAll('tbody tr').find((tr) => tr.textContent.includes(MD.util.shortAddr(r.account))).children;
-  return { root, text: () => root.textContent, score: (r) => cells(r)[2], keeps: (r) => cells(r)[3], close() { left.abort(); root.remove(); } };
+  const row = (r) => root.querySelectorAll('tbody tr').find((tr) => tr.textContent.includes(MD.util.shortAddr(r.account)));
+  /** what a leader's breakdown says: its words, and those of the row with this text */
+  const open = async (r) => { row(r).click(); await settle(); const box = tab.document.body.querySelectorAll('.modal-bg').pop(), text = box.textContent, lines = box.querySelectorAll('tr').map((x) => x.textContent); box.querySelector('[aria-label="Close"]').click(); return { text, line: (s) => lines.find((x) => x.includes(s)) }; };
+  return { root, text: () => root.textContent, score: (r) => row(r).children[2], keeps: (r) => row(r).children[3], open, close() { left.abort(); root.remove(); } };
 };
 const notes = (cell) => cell.querySelectorAll('.caution').map((x) => x.textContent), tip = (el) => el.getAttribute('title');
 /** the tooltip a cell's text stands under */
@@ -53,10 +55,17 @@ test('the share a copier keeps is green only over a result clear of chance, and 
   p.close();
 });
 
+test('the breakdown says what the slippage is read from: the median of the day\'s books beside what they say now, or today\'s alone', async () => {
+  const day = leader({ slipBps: 3, slipNowBps: 5.4, books: 48, slipOwnBps: 8, notMed: 9000 }), first = leader({ slipNowBps: 1, books: 1 }), old = leader(), p = await visit([day, first, old]);
+  const row = async (r) => (await p.open(r)).line('Slippage for a copier');
+  assert.match(await row(day), /3\.0 bps to fill \$2,000, in and out: the median of 24 h \(48 books\) · now 5\.4 bps · 8\.0 bps at their own \$9,000/); for (const r of [first, old]) assert.match(await row(r), /1\.0 bps to fill \$2,000, in and out: against today's books$/);
+  p.close();
+});
+
 test('a leader\'s breakdown names the range of its average and its worst position', async () => {
   const luck = leader({ netTrimBps: 60, netMeanBps: 47, seBps: 40, tStat: 1.2 }), p = await visit([luck]);
-  p.root.querySelectorAll('tbody tr')[0].click(); await settle(); const box = tab.document.body.querySelectorAll('.modal-bg').pop(), text = box.textContent;
+  const { text } = await p.open(luck);
   assert.match(text, /Per position\+47\.0 bps after fees and funding/); assert.match(text, /Likely range-33\.0 bps to \+127\.0 bps · t = 1\.2, under 2: could be luck/); assert.match(text, /Worst position-80\.0 bps · BTC-USD, Dec 15, 2026/);
   assert.match(text, /the lower of two averages over 30 positions: the plain one \(\+0\.47%\) and the one with the most extreme 5% on each side \(at least one position\) cut back \(\+0\.60%\)/);
-  box.querySelector('[aria-label="Close"]').click(); p.close();
+  p.close();
 });

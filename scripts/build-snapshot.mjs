@@ -1784,6 +1784,7 @@ async function buildPerps() {
   delete kept.a; delete kept.pf; kept.v = 1;   // (the charges: no figure here is made of them any more)
   kept.off = kept.off && typeof kept.off === 'object' ? kept.off : {};   // what the largest old winners gained off the market, by position (closed: never read again)
   ctx.offMarket = { has: (id) => kept.off[id] != null, get: (id) => kept.off[id], set: (id, v) => { kept.off[id] = Math.round(v * 100) / 100; } };
+  kept.books = kept.books && typeof kept.books === 'object' ? kept.books : {}; AN.keepBooks(ctx.copy.depth, kept.books);   // what an order costs in each market, by the books of the last 24 hours: the profiles count on the median
   ctx.control = true;   // each account's figures are also counted by the site itself (AN.controlOf)
 
   // A time budget (--budget seconds, default 9 minutes: the Action's job has 15 and still has to deploy): four accounts are
@@ -1868,6 +1869,9 @@ async function buildPerps() {
   if (text.length > 20e6) console.warn(`::warning::leaderboard.json is ${(text.length / 1e6).toFixed(1)} MB: Cloudflare takes 25 MB a file`);
   console.log(`  ${quietN} accounts as they were (no position, no trade in 30 days, same balance and volume)`);
   const profiled = rows.filter((r) => r.copy && r.copy.driftN).length;
+  // (24 of 98 did within one half hour while one minute's books decided: AN.keepBooks)
+  const shares = rows.map((r) => [r.copy, (lastRow.get(r.sid) || {}).copy]).filter(([x, y]) => x && y && x.closed === y.closed).map((two) => two.map((x) => (AN.copyKeep(x) || {}).kept)).filter(([x, y]) => x != null && y != null);
+  console.log(`  a copier's share: ${shares.filter(([x, y]) => Math.abs(x - y) >= 10).length} of ${shares.length} moved by 10 points or more without a new closed position`);
   console.log(`wrote ${path.join(outDir, 'leaderboard.json')}: ${rows.length} rows (${built.size} built${softN ? ` (${softN} with a part read in vain)` : ''}, ${carried} carried over, ${missing} missing; ${profiled} with fill drift, ${ctx.copy.candles.size()} candle windows${ctx.copy.candles.failed() ? ', ' + ctx.copy.candles.failed() + ' of them unread' : ''}), ${failed} failed (${failedAt.length} retried), ${skipped} skipped, ${((Date.now() - started) / 1000).toFixed(1)}s`);
   if (!built.size) process.exit(1);   // (not reached: a run that built nothing writes no file, above)
 }

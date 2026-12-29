@@ -191,8 +191,11 @@ The perps build has a time budget (`--budget` seconds, 9 minutes by default: fou
 built at a time and one takes two to three seconds from a PC, about half that on the Action's
 runner; an active one with fills and candles takes more; the job has 15 minutes in all). Rows still being read
 9.5 minutes after the build started (8 after the job did, where that is earlier) stop and are carried
-over, as are the accounts not started by then, so the file is written before the step's 10-minute stop. What a build keeps for the next is in `data/cache/perps-funding.json` (in GitHub's
-cache, never deployed; the name is from when it held every account's funding charges). Only an account's newest 400 fills are read
+over, as are the accounts not started by then, so the file is written before the step's 10-minute stop.
+What a build keeps for the next is in `data/cache/perps-funding.json` (in GitHub's cache, never deployed;
+the name is from when it held every account's funding charges): `books`, what an order of five sizes cost
+in each market's books over the last 24 hours (the copy profiles count on the median), and `off`, what the
+largest old winners gained off the market. Only an account's newest 400 fills are read
 for the drift (none for a market maker), and no answer is kept in memory for the whole build;
 a row that fails is built once more after a pause, and an account still not built (or not reached)
 keeps its newest row from an earlier snapshot no older than 7 days, marked `carried` with its own

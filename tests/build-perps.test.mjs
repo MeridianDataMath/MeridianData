@@ -18,11 +18,11 @@ const position = (o) => ({ id: 'x', productId: 'p1', side: 0, size: '0.5', cost:
 const performance = { asOf: Date.now(), equityUsd: '1050', periods: ['24h', '7D', '30D', 'all'].map((period) => ({ period, startTime: T, openingEquityUsd: '0', depositsUsd: '1000', withdrawalsUsd: '0', pnlUsd: '50', timeWeightedReturn: '0.05', maxDrawdown: '0.01', closedPositions: 0, winRate: null })) };
 // its history: a row for every bucket up to the running one, as the exchange gives them, of which this has the running one alone
 const H = 3600000, bucket = (ago = 0) => ({ time: Math.floor((Date.now() - ago) / (2 * H)) * 2 * H, equityUsd: '1050', depositsUsd: '1000', withdrawalsUsd: '0', pnlUsd: '50', timeWeightedReturn: '0' });
-/** The build against eight accounts (world.accounts) with these rows each, `before` the leaderboard published before it; its time is up
- *  after so many answers of the exchange (world.endAfter), and the exchange's figures of the first so many accounts (world.hang) are two
- *  days old: { r: the process, file and rows: the leaderboard, null when none was
- *  written, asked: how often each address was read, saved: whether it left the next build a copy } */
-async function build(world, before) {
+/** The build against eight accounts (world.accounts) with these rows each, `before` the leaderboard published before it, `kept` what the
+ *  build before it kept; its time is up after so many answers of the exchange (world.endAfter), and the exchange's figures of the first
+ *  so many accounts (world.hang) are two days old: { r: the process, file and rows: the leaderboard, null when none was written, asked:
+ *  how often each address was read, saved: whether it left the next build a copy, cache: what else the next build finds } */
+async function build(world, before, kept) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-perps-')), at = (f) => path.join(dir, f);
   fs.cpSync(path.join(root, 'js'), at('js'), { recursive: true }); fs.mkdirSync(at('scripts')); fs.copyFileSync(path.join(root, 'scripts/build-snapshot.mjs'), at('scripts/build-snapshot.mjs'));
   const answers = { '/v1/product': [product()], '/v1/token': [{ id: 't1', address: USD, name: 'USD' }], '/v1/product/market-price': [{ productId: 'p1', oraclePrice: '50100', bestBidPrice: '50099', bestAskPrice: '50101' }],
@@ -32,9 +32,10 @@ async function build(world, before) {
   fs.writeFileSync(at('stub.mjs'), `import fs from 'node:fs'; const wait = globalThis.setTimeout, answers = ${JSON.stringify(answers)}, archive = ${JSON.stringify(archive)};
     let end = null, left = ${world.endAfter || 0}; globalThis.setTimeout = (f, ms, ...a) => (left && ms > 60000 ? (end = f, { unref() {} }) : wait(f, ms > 60000 ? ms : 0, ...a));   // (the build's own end stays)
     globalThis.fetch = async (url) => { const u = new URL(url); if (!/meridian\\.xyz$/.test(u.host) || /thedatahub/.test(u.host)) return new Response('', { status: 404 }); fs.appendFileSync('${at('asked.txt').replace(/\\/g, '/')}', u.host.split('.')[0] + u.pathname + '\\n'); if (left && !--left && end) end(); let b = (/^archive/.test(u.host) ? archive : answers)[u.pathname]; if (u.pathname.endsWith('/performance') && Number(u.searchParams.get('subaccountId').slice(1)) < ${world.hang || 0}) b = { ...b, asOf: b.asOf - 2 * 86400000 }; if (b === 'down') return new Response('{"message":"not calculated yet"}', { status: 503 }); return new Response(JSON.stringify(b && !Array.isArray(b) ? b : { data: b || [] })); };`); if (before) { fs.mkdirSync(at('out')); fs.writeFileSync(at('out/leaderboard.json'), JSON.stringify(before)); }
+  const keptAt = at('data/cache/perps-funding.json'); if (kept) { fs.mkdirSync(path.dirname(keptAt), { recursive: true }); fs.writeFileSync(keptAt, JSON.stringify(kept)); }
   const r = await new Promise((done) => execFile(process.execPath, ['--import', pathToFileURL(at('stub.mjs')).href, at('scripts/build-snapshot.mjs'), '--perps', '--out', at('out')], { timeout: 60000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr })));
-  const at0 = at('out/leaderboard.json'), file = fs.existsSync(at0) ? JSON.parse(fs.readFileSync(at0, 'utf8')) : null, asked = {}; for (const x of fs.readFileSync(at('asked.txt'), 'utf8').split('\n')) asked[x] = (asked[x] || 0) + 1;
-  const saved = fs.existsSync(at('data/cache/leaderboard-last.json')); fs.rmSync(dir, { recursive: true, force: true }); return { r, file, rows: file && file.rows, asked, saved };
+  const json = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null), file = json(at('out/leaderboard.json')), cache = json(keptAt), asked = {}; for (const x of fs.readFileSync(at('asked.txt'), 'utf8').split('\n')) asked[x] = (asked[x] || 0) + 1;
+  const saved = fs.existsSync(at('data/cache/leaderboard-last.json')); fs.rmSync(dir, { recursive: true, force: true }); return { r, file, rows: file && file.rows, asked, saved, cache };
 }
 
 test('with every field there the leaderboard is written, each account at its money and with the exchange\'s figures, which the build counts again', async () => {
@@ -97,6 +98,15 @@ test('a build whose time is up starts no further account: the ones left keep the
   const before = (await build({ accounts: 40 })).file, { r, file, asked } = await build({ accounts: 40, endAfter: 100 }, before); assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /the build's time is up/);
   const read = asked['archive/v1/subaccount/performance']; assert.ok(read < 15, `${read} of 40 accounts were read, most of them after the end`);
   assert.equal(file.rows.length, 40); assert.ok(file.partial && file.skipped > 20 && file.carried >= file.skipped && file.carried === file.rows.filter((x) => x.carried).length, JSON.stringify({ ...file, rows: 0 }));
+});
+
+test('what an order costs is kept from build to build in the cache the deploy already carries, and the profiles count on the median', async () => {
+  const at = Date.now(), H = 3600000, book = (bps) => ({ bids: [[String(50000 * (1 - bps / 1e4)), '100']], asks: [[String(50000 * (1 + bps / 1e4)), '100']] }), closed = position({ size: '0', cost: '0', totalDecreaseNotional: '25000', totalDecreaseQuantity: '0.5' });
+  const world = { '/v1/position': [closed], '/v1/product/market-liquidity': book(9) }, past = Array.from({ length: 4 }, (_, i) => [at - (4 - i) * H, 2, 2, 2, 2, 2]), first = await build(world), next = await build(world, null, { v: 1, a: {}, off: { x: 5 }, books: { p1: [[at - 30 * H, 8, 8, 8, 8, 8], ...past] } });
+  assert.equal(first.r.status, 0, first.r.stderr); assert.equal(first.rows[0].copy.slipBps, 9); assert.equal(first.rows[0].copy.books, 1); assert.deepEqual(first.cache.books.p1.map((x) => x.slice(1)), [[9, 9, 9, 9, 9]]);
+  assert.equal(next.rows[0].copy.slipBps, 2, 'four books alike and this one'); assert.equal(next.rows[0].copy.slipNowBps, 9); assert.equal(next.rows[0].copy.books, 5);
+  assert.deepEqual(next.cache.books.p1.slice(0, 4), past, 'the one of 30 hours ago is gone'); assert.equal(next.cache.books.p1.length, 5); assert.deepEqual(next.cache.off, { x: 5 }, 'the rest of the file stays');
+  assert.match(next.r.stdout, /a copier's share: 0 of 0 moved by 10 points or more without a new closed position/);
 });
 
 test('a field of the balances, positions, products or prices missing or renamed: the build stops, names it, and writes nothing', async () => {

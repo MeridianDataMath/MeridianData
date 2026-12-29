@@ -366,9 +366,9 @@ test('a cut leaves the average entry where it was, whatever is left of the posit
 });
 
 test('slippage from today\'s books: the average of both sides, 60 bps for a book that cannot fill the size', () => {
-  const book = (ask, bid, q) => ({ asks: [[ask, q]], bids: [[bid, q]] }), ref = { active: [{ id: 'wide' }, { id: 'thin' }, { id: 'good' }] };
-  const s = S.slippageFor({ wide: book('101', '99', '1000'), thin: book('101', '99', '1'), good: book('100.01', '99.99', '1000') }, ref, 1000);
-  assert.equal(s.wide, 60, 'a book 1 % away counts as the most, 60'); assert.equal(s.thin, 60); near(assert, s.good, 1, 1e-6);
+  const book = (ask, bid, q) => ({ asks: [[ask, q]], bids: [[bid, q]] }), ref = { active: [{ id: 'wide' }, { id: 'thin' }, { id: 'good' }, { id: 'lame' }, { id: 'unread' }] };
+  const s = S.slippageFor({ wide: book('101', '99', '1000'), thin: book('101', '99', '1'), good: book('100.01', '99.99', '1000'), lame: { asks: [['100.01', '1000']], bids: [['99.99', '1']] } }, ref, 1000);
+  assert.equal(s.wide, 60, 'a book 1 % away counts as the most, 60'); assert.equal(s.thin, 60); near(assert, s.good, 1, 1e-6); assert.equal(s.lame, 60, 'a copier could get in, not out'); assert.ok(!('unread' in s), 'no book, no figure');
 });
 
 test('a paper copy by hand: slippage on the entry, funding paid by a long, and the leader\'s cut in a gap', () => {

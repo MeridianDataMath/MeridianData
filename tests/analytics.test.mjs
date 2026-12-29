@@ -311,6 +311,34 @@ test('book slippage walks the book from the mid; an order the book cannot absorb
   assert.equal(huge.bps, null); near(assert, huge.filled, 2030 / 1e6, 1e-9, 'share it could fill');
 });
 
+test('one minute of thin books moves no copy cost: the median of the day counts, and what the books say now stands beside it', () => {
+  const book = (spread, size = 1e6) => ({ asks: [[100 + spread / 100, size]], bids: [[100 - spread / 100, size]] }), H = 3600000, now = Date.now(), day = (costs) => ({ [P_ID]: costs.map((x, i) => [now - (costs.length - i) * H / 2, x, x, x, x, x]) });
+  const profile = (depth) => AN.buildCopyProfile({ positions: Array.from({ length: 5 }, (_, i) => closedPos(i, { totalIncreaseNotional: '3000' })), ref: cref, depth, decays: { drift1: 0, drift5: 0, n: 9 } });
+  const after = (costs, spread) => { const depth = { [P_ID]: book(spread) }, kept = day(costs); AN.keepBooks(depth, kept, now); return { kept, c: profile(depth) }; };
+  const one = after(Array(47).fill(2), 9); assert.equal(one.c.slipBps, 2, '47 books alike and one thin one'); assert.equal(one.c.slipOwnBps, 2, 'at the leader\'s own size too'); assert.equal(one.c.slipNowBps, 9); assert.equal(one.c.books, 48);
+  assert.equal(after(Array(23).fill(2).concat(Array(24).fill(9)), 9).c.slipBps, 9, 'more than half of the day'); assert.equal(after([2, 4], 3).c.slipBps, 3);
+  assert.deepEqual([after([], 9).c.slipBps, after([], 9).c.books], [9, 1], 'nothing kept yet: this build\'s own books'); assert.equal(profile({ [P_ID]: book(9) }).slipNowBps, undefined, 'books of no build: as they are');
+  // two markets, each by its share of the positions; the count is that of the market with the fewest books
+  const depth2 = { [P_ID]: book(9), q: book(6) }, ref2 = { byTicker: {}, byId: { ...cref.byId, q: { id: 'q', ticker: 'QUSD', displayTicker: 'Q-USD', takerFee: '0.00005' } } }; AN.keepBooks(depth2, { ...day([2, 2, 2, 2]), q: day([6])[P_ID] }, now);
+  const two = AN.buildCopyProfile({ positions: [0, 1, 2, 3, 4].map((i) => closedPos(i, { productId: i < 3 ? P_ID : 'q', totalIncreaseNotional: '3000' })), ref: ref2, depth: depth2 }); near(assert, two.slipBps, 3.6, 1e-9, '(3 × 2 + 2 × 6) ÷ 5'); assert.equal(two.books, 2);
+  // kept a day, one entry a build; what is older, from the future or no row of costs goes, and so does a market without any
+  const kept = { [P_ID]: [[now - 25 * H, 5, 5, 5, 5, 5], [now - 23 * H, 1, 1, 1, 1, 1], [now + H, 5, 5, 5, 5, 5], [now - H, 5], 'x'], gone: [[now - 30 * H, 1, 1, 1, 1, 1]], odd: 7 }, depth = { [P_ID]: book(3) };
+  AN.keepBooks(depth, kept, now); assert.deepEqual(kept, { [P_ID]: [[now - 23 * H, 1, 1, 1, 1, 1], [now, 3, 3, 3, 3, 3]] }); assert.deepEqual(depth[P_ID].day, { n: 2, now: [3, 3, 3, 3, 3], bps: [2, 2, 2, 2, 2] });
+  // between two sizes on the line, under the first as the first, over the last by the book itself
+  assert.deepEqual([100, 500, 1250, 2000, 12500, 50000, 50001].map((usd) => AN.costAt([1, 3, 5, 9, 20], usd)), [1, 1, 2, 3, 7, 20, null]);
+  const big = { [P_ID]: book(3, 400) }; AN.keepBooks(big, {}, now); assert.equal(AN.buildCopyProfile({ positions: [closedPos(0, { totalIncreaseNotional: '60000' })], ref: cref, depth: big }).slipOwnBps, 60, 'its own $60,000: more than the book holds');
+});
+
+test('a larger order never costs less: 60 bps as soon as one side of the book cannot fill it, and at most', () => {
+  const lame = { asks: [[100.1, 1e4]], bids: [[99.9, 30]] };   // the bids hold $2,997
+  assert.deepEqual([500, 2000, 5000, 20000].map((usd) => Math.round(AN.oneWay(lame, usd) * 100) / 100), [10, 10, 60, 60]); assert.equal(AN.oneWay({ asks: [[102, 1e4]], bids: [[98, 1e4]] }, 500), 60); assert.equal(AN.oneWay({ asks: [], bids: [[1, 1]] }, 500), 60);
+});
+
+test('the score says which books its slippage comes from', () => {
+  const note = (patch) => AN.copyScore(with_(patch)).parts.find((p) => p.key === 'slip').note;
+  assert.match(note({ books: 48, slipNowBps: 9 }), /^2\.0 bps to enter \$2,000 at the median depth of 24 h/); for (const patch of [{}, { books: 1, slipNowBps: 2 }]) assert.match(note(patch), /^2\.0 bps to enter \$2,000 at today's depth/);
+});
+
 // a profile that is copyable on every count; each test breaks one thing and expects its limit
 const good = () => ({ stats: { all: { pnl: 5000, roi: 25, ddPct: 8 } }, copy: { closed: 60, hold: { scalp: 2, intra: 10, swing: 40, long: 8 }, holdMed: 2 * D, tStat: 5, netTrimBps: 60, feesBps: 1, feeBps: 0.5, drift1: 2.5, weeksActive: 12, weeksPos: 10, liq: 0, top: 12, slipBps: 2, copySize: 2000, notMed: 3000, slipOwnBps: 3, depthOk: 100, notP90: 6000, lastAt: Date.now() - D, perWeek: 5, tenureD: 120 } });
 const with_ = (patch, stats) => { const r = good(); Object.assign(r.copy, patch); if (stats) Object.assign(r.stats.all, stats); return r; };

@@ -290,12 +290,7 @@
   /** Slippage per market for a copier's notional, from today's books (bps, average of both sides; 60 when unfillable). */
   S.slippageFor = function (depth, ref, notional) {
     const out = {};
-    for (const p of ref.active) {
-      const book = depth[p.id]; if (!book) continue;
-      const a = AN.bookSlippage(book, true, notional), b = AN.bookSlippage(book, false, notional);
-      const v = a.bps != null && b.bps != null ? (a.bps + b.bps) / 2 : a.bps != null ? a.bps : b.bps;
-      out[p.id] = v == null ? 60 : Math.min(v, 60);
-    }
+    for (const p of ref.active) if (depth[p.id]) out[p.id] = AN.oneWay(depth[p.id], notional);
     return out;
   };
 

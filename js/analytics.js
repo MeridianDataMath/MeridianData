@@ -667,6 +667,29 @@
     if (left > 1e-9 || !qty) return { bps: null, filled, mid };
     return { bps: (Math.abs(cost / qty - mid) / mid) * 1e4, filled: 1, mid };
   };
+  /** One way into or out of a market for `notional` USD, in bps of the mid: the average of the book's two sides, at most 60. An
+   *  order that either side cannot fill counts as 60 as well, so a larger one never costs less (until 29 Dec 2026 the side that
+   *  could fill it counted alone: 60 bps for $5,000 and 15 for $10,000 in one market). */
+  AN.oneWay = (book, notional) => { const a = AN.bookSlippage(book, true, notional).bps, b = AN.bookSlippage(book, false, notional).bps; return a == null || b == null ? 60 : Math.min(60, (a + b) / 2); };
+
+  /** The books of a day. A copier does not come at the minute in which a build reads them: a market maker who had pulled his
+   *  quotes for a moment took the No. 1 leader's share from 37% to 19% within one half hour, and 9 of 98 shares to 0%, without a
+   *  trade of theirs. So the build keeps what an order of each of these sizes costs, one way, and counts on the median. */
+  AN.BOOK_SIZES = [500, 2000, 5000, 20000, 50000];
+  /** depth: {productId: book} of this build; kept: {productId: [[time, the cost at each size]]}, changed in place: this build's
+   *  are added and those over 24 hours old go. Each book gets day = {n (books), bps (the median at each size), now (its own)}. */
+  AN.keepBooks = function (depth, kept, now = U.now()) {
+    const ok = (r) => Array.isArray(r) && r.length === AN.BOOK_SIZES.length + 1 && r.every(Number.isFinite) && r[0] > now - U.DAY && r[0] < now;
+    for (const id of Object.keys(kept)) { const l = Array.isArray(kept[id]) ? kept[id].filter(ok) : []; if (l.length) kept[id] = l; else delete kept[id]; }
+    for (const [id, book] of Object.entries(depth)) {
+      const cost = AN.BOOK_SIZES.map((usd) => Math.round(AN.oneWay(book, usd) * 100) / 100), l = (kept[id] = (kept[id] || []).concat([[now, ...cost]]));
+      book.day = { n: l.length, now: cost, bps: cost.map((_, i) => { const v = l.map((r) => r[i + 1]).sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; }) };
+    }
+    return kept;
+  };
+  /** The cost of `notional` from the costs at AN.BOOK_SIZES: on the line between two of them, under the first as the first;
+   *  null over the last */
+  AN.costAt = (bps, notional) => { const s = AN.BOOK_SIZES, i = s.findIndex((x) => notional <= x); return i < 0 ? null : !i ? bps[0] : bps[i - 1] + ((bps[i] - bps[i - 1]) * (notional - s[i - 1])) / (s[i] - s[i - 1]); };
 
   /**
    * One-minute oracle candles, fetched in 3,000-bar windows and kept for the run, so "the price exactly N minutes after a
@@ -792,18 +815,20 @@
     if (createdAt && (!out.firstAt || U.num(createdAt) < out.firstAt)) out.firstAt = U.num(createdAt);   // the position list is a window; the account's age is not
     out.tenureD = out.firstAt ? r1((now - out.firstAt) / U.DAY) : null;
     out.perWeek = out.firstAt && closed.length ? r1(closed.length / Math.max(1, (now - out.firstAt) / (7 * U.DAY))) : null;
-    // frictions: slippage at the account's typical size against today's books, weighted by its market mix; and how much
-    // of its 90th-percentile size the books absorb within 1% of the mid
+    // frictions: slippage at the account's typical size, weighted by its market mix, against the median book of the last 24
+    // hours where the build keeps them (book.day, AN.keepBooks; beside it what this build's books say), else against the books
+    // given; and how much of its 90th-percentile size these absorb within 1% of the mid
     out.copySize = out.notMed ? Math.min(out.notMed, AN.COPY_SIZE) : null;
     if (depth && out.notMed && ref) {
-      let w = 0, slipSum = 0, slipOwn = 0, fillSum = 0, feeSum = 0;
-      const both = (book, notional) => { const s = AN.bookSlippage(book, true, notional), s2 = AN.bookSlippage(book, false, notional); const v = s.bps != null && s2.bps != null ? (s.bps + s2.bps) / 2 : s.bps != null ? s.bps : s2.bps; return v == null ? 60 : Math.min(v, 60); };   // unfillable counts as 60 bps
+      let w = 0, slipSum = 0, slipOwn = 0, slipNow = 0, books = Infinity, fillSum = 0, feeSum = 0;
       for (const m of out.markets) {
-        const prod = ref.byTicker[m.t] || Object.values(ref.byId).find((p) => p.displayTicker === m.t); if (!prod || !depth[prod.id]) continue;
-        w += m.n; slipSum += both(depth[prod.id], out.copySize) * m.n; slipOwn += both(depth[prod.id], out.notMed) * m.n;
-        const big = AN.bookSlippage(depth[prod.id], true, out.notP90 || out.notMed, 0.01); const ok = big.filled;   // the share of a 90th-percentile order the asks within 1% of the mid absorb
+        const prod = ref.byTicker[m.t] || Object.values(ref.byId).find((p) => p.displayTicker === m.t), book = prod && depth[prod.id]; if (!book) continue;
+        const day = book.day, cost = (usd, of) => { const v = day ? AN.costAt(day[of], usd) : null; return v == null ? AN.oneWay(book, usd) : v; };
+        w += m.n; slipSum += cost(out.copySize, 'bps') * m.n; slipOwn += cost(out.notMed, 'bps') * m.n; slipNow += cost(out.copySize, 'now') * m.n; books = Math.min(books, day ? day.n : 0);
+        const big = AN.bookSlippage(book, true, out.notP90 || out.notMed, 0.01); const ok = big.filled;   // the share of a 90th-percentile order the asks within 1% of the mid absorb
         fillSum += Math.max(0, Math.min(1, ok)) * m.n; feeSum += U.num(prod.takerFee) * 1e4 * m.n;
       }
+      if (w && books) { out.slipNowBps = r1(slipNow / w); out.books = books; }   // (how many the median is over, in the market with the fewest)
       out.slipBps = w ? r1(slipSum / w) : null; out.slipOwnBps = w ? r1(slipOwn / w) : null; out.depthOk = w ? r1((fillSum / w) * 100) : null; out.feeBps = w ? r1(feeSum / w) : null;
     } else { out.slipBps = null; out.slipOwnBps = null; out.depthOk = null; out.feeBps = null; }
     // drift after the account's own fills (measured by the caller, which has the candles): notional-weighted bps a
@@ -939,7 +964,7 @@
     add('friction', 'edge', 'Kept by a copier', KP == null ? null : KP.kept == null ? 0 : KP.kept / 100, 0.45, KP == null ? 'not measurable yet' : KP.kept == null ? 'the leader\'s positions do not make money after fees and funding: nothing to keep'
       : KP.kept <= 0 ? `a copier's costs (${U.fmtNum(KP.cost, 1)} bps a position) are more than the leader makes (${U.fmtNum(KP.lead, 1)} bps)` : `a copier keeps ${U.fmtPct(KP.kept, { dp: 0 })} of the leader's ${U.fmtNum(KP.lead, 1)} bps a position after fees, slippage and a minute's delay`);
     add('friction', 'hold', 'Hold times', cl(1 - scalp - intra * 0.4, 0, 1), 0.25, `median hold ${c.holdMed == null ? '—' : U.fmtDuration(c.holdMed)} · ${U.fmtPct(scalp * 100, { dp: 0 })} scalps`);
-    add('friction', 'slip', 'Slippage for a copier', c.slipBps == null ? null : cl(1 - c.slipBps / 30, 0, 1), 0.15, c.slipBps == null ? 'no book data' : `${U.fmtNum(c.slipBps, 1)} bps to enter ${U.fmtUsd(c.copySize || AN.COPY_SIZE, { compact: true, dp: 0 })} at today's depth` + (c.slipOwnBps != null && c.slipOwnBps > c.slipBps ? ` (${U.fmtNum(c.slipOwnBps, 1)} bps at their own ${U.fmtUsd(c.notMed, { compact: true, dp: 0 })})` : ''));
+    add('friction', 'slip', 'Slippage for a copier', c.slipBps == null ? null : cl(1 - c.slipBps / 30, 0, 1), 0.15, c.slipBps == null ? 'no book data' : `${U.fmtNum(c.slipBps, 1)} bps to enter ${U.fmtUsd(c.copySize || AN.COPY_SIZE, { compact: true, dp: 0 })} ` + (c.books > 1 ? 'at the median depth of 24 h' : 'at today\'s depth') + (c.slipOwnBps != null && c.slipOwnBps > c.slipBps ? ` (${U.fmtNum(c.slipOwnBps, 1)} bps at their own ${U.fmtUsd(c.notMed, { compact: true, dp: 0 })})` : ''));
     add('friction', 'depth', 'Depth for their big trades', c.depthOk == null ? null : c.depthOk / 100, 0.15, c.depthOk == null ? 'no book data' : `${U.fmtPct(c.depthOk, { dp: 0 })} of a ${U.fmtUsd(c.notP90 || 0, { compact: true, dp: 0 })} order fills within 1%`);
     // a pillar is the weighted mean of its known parts (unknown parts are left out, not counted as zero)
     const pillar = (name) => { const ps = parts.filter((p) => p.pillar === name && p.v != null); const w = U.sum(ps, (p) => p.w); return w ? (U.sum(ps, (p) => p.v * p.w) / w) * 100 : 0; };

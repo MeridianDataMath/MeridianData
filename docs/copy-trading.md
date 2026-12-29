@@ -6,15 +6,16 @@
 
 (`/copytrade`, leaders) – every trading wallet scored for **copyability**, the
 question a copier actually has: not "who made money" but "how much of a leader's result would
-a follower keep, entering a minute later, at taker fees, against today's order books, with a
+a follower keep, entering a minute later, at taker fees, against the day's order books, with a
 position the size of the leader's median one but no more than $2,000?". The snapshot build
 gives each account a copy profile (`row.copy`): closed / open positions, hold-time buckets and
 median hold, median and 90th-percentile (nearest rank) entry notional, market mix (share of
 positions, closed and open), result per position in bps (gross and net of fees),
 largest-win concentration, profitable weeks among active weeks (Monday to Sunday, UTC, as on
-Predict), tenure and cadence, plus the frictions: slippage at the account's median size
-walked through today's books (`AN.bookSlippage`), the share of its 90th-percentile size that
-the asks within 1% of the mid absorb, taker fees, and the price drift exactly one and five
+Predict), tenure and cadence, plus the frictions: slippage at the account's median size (one
+way, `AN.oneWay`: the order walked through both sides of the book, 60 bps where one of them
+cannot fill it), the share of its 90th-percentile size that the asks within 1% of the mid
+absorb, taker fees, and the price drift exactly one and five
 minutes after each of its most recent fills (up to 400; `AN.fillDrift`, the price at that
 moment interpolated between one-minute oracle closes as the copy simulator prices a delay,
 candles from the TradingView endpoint fetched in 3,000-bar windows and shared across
@@ -33,8 +34,13 @@ position fees count on both sides (a copier holding the same position receives o
 of that result left after a copier's own costs, in and out: the taker fees it pays beyond the
 leader's trading fees (`feesBps`), slippage for a $2,000 position (`AN.COPY_SIZE`, or the
 leader's median entry size when smaller) and the price move a minute after the leader's
-fills. Nothing a copier cannot count on is credited: a leader who paid more in fees, or a
-price that moved in the copier's favour after the leader's fills (a few bps on most leaders,
+fills. The slippage is the median of the last 24 hours: each build keeps what an order of
+$500, $2,000, $5,000, $20,000 and $50,000 costs in every market (`AN.keepBooks`, in
+`data/cache/perps-funding.json`) and reads the size in between off the line. One minute's books
+had moved 24 of 98 shares by 10 points or more within half an hour, without a trade; the
+breakdown shows what the books say now beside the median, since a lasting change needs about
+12 hours to get into it. Nothing a copier cannot count on is credited: a leader who paid more
+in fees, or a price that moved in the copier's favour after the leader's fills (a few bps on most leaders,
 mostly a resting order filled just before the price turned), counts as no cost, so it is
 never above 100% (until 2026-10-23 they counted as gains, and one leader making 1.7 bps a
 position read 877%). Where nothing would be left it says why instead of a share (user
