@@ -591,7 +591,7 @@
         // (as the app: a prediction whose tokens it sold before the verdict is not in it, its sale is in Net PnL)
         Object.assign({ key: 'winRate', label: 'Win rate', num: true, sortVal: (r) => P.rowRecord(r).winRate, title: WIN_COL_TITLE + '. What it sold them for is in Net PnL' + RATE_NOTE, render: winCell }, rate),
         // (by the difference, a count: by the ratio one long shot that hit, 1 / 0.1, stood above every record of hundreds of bets)
-        { key: 'rec', label: 'Won / expected', num: true, sortVal: (r) => (r.rec ? r.rec.won - r.rec.expected : null), title: 'Its decided bets won, and the number the odds it locked implied, sorted by the difference. Predictions that share a question count as one bet. A figure\'s tooltip says how often luck alone gives a record this good', render: recEl },
+        { key: 'rec', label: 'Won / expected', num: true, sortVal: (r) => (r.rec ? r.rec.won - r.rec.expected : null), title: 'Its decided bets won, and the number the odds it locked implied' + (atFull ? SRC_COUNTS : '') + ', sorted by the difference. Predictions that share a question count as one bet. A figure\'s tooltip says how often luck alone gives a record this good', render: recEl },
         { key: 'avgOdds', label: 'Avg odds', num: true, sortVal: (r) => r.avgOdds, title: 'Average locked odds, stake ÷ (stake + maker collateral), over all its predictions, open ones included', render: (r) => pct(r.avgOdds, 0) },
         { key: 'combos', label: 'Combos', num: true, sortVal: (r) => r.combos / r.n, title: 'Share of its predictions with two or more legs', render: (r) => U.fmtPct((r.combos / r.n) * 100, { dp: 0 }) },
         { key: 'avgVig', label: 'Avg vig paid', num: true, sortVal: (r) => r.avgVig, title: `Locked odds minus ${srcPrice(snap.agg.vig.coverage)} at the moment of the bet${srcNote(snap.agg.vig.coverage)}, averaged over this bettor's singles and its combos with every leg on a different match. Grey: fewer than half of its predictions are in it; a figure's tooltip has the count`, render: (r) => rowVigEl(r, snap.agg.vig.coverage) },
@@ -616,7 +616,7 @@
         U.replace(summary, `${U.fmtNum(total, 0)} of ${U.fmtNum(all.length, 0)} bettors` + (filt.length ? ' · ' + filt.join(' · ') : '') + ' · ', snapNoteEl(snap));
         save();
       }
-      U.replace(body, controls, h('div.small.dim', 'Open slips of the bettors whose bets made the most at the full stake: ', h('a', { href: '#/predict?show=ideas' }, 'Predict ideas from winning bettors')), h('div.card.tight', wrap), h('div.footer-note', 'Net PnL counts every decided prediction, claimed or not: a win earns the maker\'s collateral, a loss costs the stake' + (snap.agg.secondary ? ', and a position sold on the secondary market counts at its sale' : '; secondary-market sales are not counted in this view') + (sponsored(snap.agg.totals.sponsored) ? '. What a sponsor paid of a stake is not the bettor\'s money, so it is ' + (atFull ? 'not in the PnL; the ROI of such a bettor is that of its bets at the full stake, and the tooltips have the sponsor\'s part and the return on its own money' : 'in neither the PnL nor the ROI; the tooltip of a bettor\'s PnL says how much that was') : '') + '. Open positions still held are excluded. For a wallet that only bets, this is the PnL in Meridian\'s own account stats.'));
+      U.replace(body, controls, h('div.small.dim', all.some((b) => b.heldPnl != null) ? 'Open slips of the bettors whose bets made the most at the full stake: ' : 'Open slips of the bettors who made the most: ', h('a', { href: '#/predict?show=ideas' }, 'Predict ideas from winning bettors')), h('div.card.tight', wrap), h('div.footer-note', 'Net PnL counts every decided prediction, claimed or not: a win earns the maker\'s collateral, a loss costs the stake' + (snap.agg.secondary ? ', and a position sold on the secondary market counts at its sale' : '; secondary-market sales are not counted in this view') + (sponsored(snap.agg.totals.sponsored) ? '. What a sponsor paid of a stake is not the bettor\'s money, so it is ' + (atFull ? 'not in the PnL; the ROI of such a bettor is that of its bets at the full stake, and the tooltips have the sponsor\'s part and the return on its own money' : 'in neither the PnL nor the ROI; the tooltip of a bettor\'s PnL says how much that was') : '') + '. Open positions still held are excluded. For a wallet that only bets, this is the PnL in Meridian\'s own account stats.'));
       // (checked 2026-10-20 on all 764 bettors: Meridian's account stats give the same PnL, predictions and won / lost for
       // every one, but a wallet with a bet placed against itself, which the site leaves out, and one that bet after the
       // snapshot; the open positions equal Meridian's Open Positions on all 117 with any)
@@ -795,16 +795,7 @@
     };
     return n.picks.every(legWon) ? 'won' : null;
   };
-  /** Where an undecided prediction stands as Meridian's app shows it: its status comes from the legs Meridian has settled
-   *  only ('lost' once one went against the bettor, 50/50 included; 'won' once every leg settled its way), else it is
-   *  Open (a "Live" slip) whatever the source markets say. */
-  const appPending = (n) => {
-    if (!n || n.decided || !n.picks.length) return null;
-    const onMeridian = (k) => k.settled && (k.nonDecisive || k.resolvedToYes === true || k.resolvedToYes === false);
-    if (n.picks.some((k) => onMeridian(k) && (k.nonDecisive || k.resolvedToYes !== !!k.yes))) return 'lost';
-    if (n.partial || n.firstLegOnly || n.picks.length < n.legs) return null;
-    return n.picks.every((k) => onMeridian(k) && !k.nonDecisive && k.resolvedToYes === !!k.yes) ? 'won' : null;
-  };
+  const appPending = P.appPending;
   /** Its chip (pv from appPending: Meridian's own legs); asMaker: from the maker's side, whose result is the bettor's turned round. */
   // (the title by pv, what happened on Meridian: a maker's page showed "won" over a leg settled against the bettor with
   // the title "Every leg has settled in the bettor's favour")
@@ -1081,10 +1072,11 @@
     // nothing; "pays", not "to win": the dialog's "To win" is the profit, this is the payout
     const post = P.selfMatch(n) ? `A ${mult(n.multiple)} ${combo} on Meridian Predict, self-matched (one wallet on both sides)`
       : st === 'won' ? (n.tradedPnl != null ? `A ${mult(n.multiple)} ${combo} that won on Meridian Predict` : `Won ${usd(n.pnl, { sign: true })} on a ${usd(n.stake)} ${combo}${stakeNote(n) ? ` (${stakeNote(n)})` : ''} on Meridian Predict (${mult(n.multiple)})`)
-        : st === 'open' ? `A ${usd(n.stake)} ${combo} at ${mult(n.multiple)} on Meridian Predict: pays ${usd(n.pool)} if ${n.legs > 1 ? 'every leg wins' : 'it wins'}`
+        : st === 'open' && appPending(n) !== 'lost' ? `A ${usd(n.stake)} ${combo} at ${mult(n.multiple)} on Meridian Predict: pays ${usd(n.pool)} ${appPending(n) ? 'once it is settled, every leg won' : n.legs > 1 ? 'if every leg wins' : 'if it wins'}`
           : `A ${mult(n.multiple)} ${combo} on Meridian Predict`;
+    const priv = n.privateTaker && !P.selfMatch(n) ? ', taken only by a private wallet' : '';
     return MD.flex.card({ title: 'Share this slip', alt: K.slipText(n).title, draw: (fontCss) => K.slipSvg(n, { fontCss }), fname: `meridian-slip-${id.slice(2, 10)}.png`,
-      shareUrl: MD.api.shareUrl('s', id), refField: true, refDefault: MD.api.REF, card: 'cards/s/' + id + '.png', expected: K.slipCardWanted(n), postText: post });
+      shareUrl: MD.api.shareUrl('s', id), refField: true, refDefault: MD.api.REF, card: 'cards/s/' + id + '.png', expected: K.slipCardWanted(n), postText: post + priv });
   }
 
   function renderSlip(body, n, builtAt, ctx, ref) {
@@ -1209,9 +1201,11 @@
   const luckPhrase = (luck) => (luck < 1e-4 ? 'less than once in 10,000 times' : luck < 0.2 ? `about ${luckText(luck)} times` : `about ${luckText(luck)} of the time`);
   // the record's bets are clusters (P.aggregate's recordOf links predictions through shared questions, so a chain of
   // combos can make one bet); the PnL is something else, the bettor's over all its predictions, token trades included
-  const recordText = (b, more = '') => `${many(b.n, 'decided bet')}${b.predictions > b.n ? ` (${U.fmtNum(b.predictions, 0)} predictions: those linked by a shared question, directly or through others, count as one bet)` : ''}, ${U.fmtNum(b.won, 0)} won where the locked odds implied ${U.fmtNum(b.expected, 1)}.${more} If every bet had exactly the chance its odds priced, a record this good would come ${luckPhrase(b.luck)} by luck alone.`;
+  // (the new builder's rows, those with heldPnl: a bet placed under its source market's price counts at that price, P.aggregate)
+  const SRC_COUNTS = ' (or, where it was higher, its source market\'s price at the bet)';
+  const recordText = (b, more = '', src = b.heldPnl != null) => `${many(b.n, 'decided bet')}${b.predictions > b.n ? ` (${U.fmtNum(b.predictions, 0)} predictions: those linked by a shared question, directly or through others, count as one bet)` : ''}, ${U.fmtNum(b.won, 0)} won where the locked odds${src ? SRC_COUNTS : ''} implied ${U.fmtNum(b.expected, 1)}.${more} If every bet had exactly the chance its odds priced, a record this good would come ${luckPhrase(b.luck)} by luck alone.`;
   const recordAndPnl = (b) => recordText(b, ` PnL over all its predictions, position-token trades included: ${usd(b.pnl, { sign: true })}${b.roi != null ? ' (ROI ' + U.fmtPct(b.roi, { sign: true, dp: 0 }) + ' on its decided stake)' : ''}.${sponsored(b.sponsored) ? ` A sponsor paid ${usd(b.sponsored)} of its stakes: PnL and ROI count its own money only.` : ''}`);
-  const recEl = ({ rec: r }) => (!r ? h('span.dim', '—') : h('span', { title: recordText(r) }, `${U.fmtNum(r.won, 0)} / ${U.fmtNum(r.expected, 1)}`));
+  const recEl = ({ rec: r, heldPnl }) => (!r ? h('span.dim', '—') : h('span', { title: recordText(r, '', heldPnl != null) }, `${U.fmtNum(r.won, 0)} / ${U.fmtNum(r.expected, 1)}`));
   // the record the cells show is Meridian's app's (P.ideas' appWon / appLost / appWinRate: its Positions Won / Lost and
   // Win Rate, each prediction at its verdict unless its tokens were sold before); the record against the odds, which the chip and By luck rest on, goes
   // in the title. An ideas file from before the app's counts shows the record against the odds, as it did.
@@ -1278,7 +1272,7 @@
           { key: 'p', label: 'PnL', num: true, title: copied ? 'The bettor\'s own, as Meridian\'s app counts it: over all its predictions, position-token trades included' : 'Over all its predictions, position-token trades included: the list is ranked by it', render: ownPnlEl },
           copied ? { key: 'h', label: 'If copied', num: true, title: 'What its decided bets made at the full stake, held to the verdict: without a sponsor\'s money and without sales of position tokens, which nobody who copies a slip has. The list is picked and ranked by it', render: (b) => h('span', { title: copiedTitle(b) }, pnlEl(b.heldPnl)) } : null,
           copied ? { key: 'roi', label: 'ROI if copied', num: true, title: 'If copied ÷ the full stakes of its decided bets', render: (b) => UI.pct(b.heldRoi, { dp: 0 }) } : { key: 'roi', label: 'ROI', num: true, render: ownRoiEl },
-          { key: 'r', label: 'Record', title: appRec ? 'Won / lost and win rate as Meridian\'s app counts them (its Positions Won / Lost and Win Rate: every prediction on its own, at its verdict unless its tokens were sold before). The chip and By luck rest on the site\'s record, decided bets (predictions linked by a shared question, directly or through others, count as one) against the number their locked odds implied: hover or hold a cell for it' : 'Decided bets won (predictions linked by a shared question, directly or through others, count as one), against the number their locked odds implied', render: (b) => h('span', { title: ideaTitle(b) }, ideaRecord(b), ideaApp(b) ? null : h('span.dim.xs', ' · odds implied ' + U.fmtNum(b.expected, 1))) },
+          { key: 'r', label: 'Record', title: appRec ? 'Won / lost and win rate as Meridian\'s app counts them (its Positions Won / Lost and Win Rate: every prediction on its own, at its verdict unless its tokens were sold before). The chip and By luck rest on the site\'s record, decided bets (predictions linked by a shared question, directly or through others, count as one) against the number their locked odds' + (copied ? SRC_COUNTS : '') + ' implied: hover or hold a cell for it' : 'Decided bets won (predictions linked by a shared question, directly or through others, count as one), against the number their locked odds implied', render: (b) => h('span', { title: ideaTitle(b) }, ideaRecord(b), ideaApp(b) ? null : h('span.dim.xs', ' · odds implied ' + U.fmtNum(b.expected, 1))) },
           { key: 'z', label: 'By luck', num: true, title: 'How rarely a record this good comes about by luck alone, if every bet had exactly the chance its odds priced', render: (b) => luckText(b.luck) },
           { key: 'w', label: 'Wagered', num: true, render: (b) => usd(b.wagered, { compact: true }) },
           { key: 'o', label: 'Open slips', num: true, title: 'Its open predictions this page still offers to copy, on games that have not finished', render: (b) => { const k = openCount.get(b.address) || 0; return k ? h('b', String(k)) : h('span.dim', '0'); } },
@@ -2033,13 +2027,14 @@
       if (!rows.some((r) => r.x)) { if (!el.firstChild) put(el, h('div.card.tight', UI.loading('Loading your bettors…'))); return; }
       const all = U.sortBy(rows.flatMap((r) => (r.x && r.x.slips) || []), (r) => r.t, true), lost = U.sum(rows, (r) => (r.x && r.x.lost) || 0), more = all.length - STARRED_SLIPS;
       const since = (r) => { const l = r.x.results.filter((e) => e.t > r.b.addedAt); return l.length ? U.sum(l, (e) => e.pnl) : null; };
+      const cut = (x, v) => (x.truncated ? h('span', { title: 'Its file holds its newest predictions and the older ones still open: an older one decided since is not counted here' }, v) : v);
       put(el, h('div.card.tight', h('div.card-head', h('h2', 'Bettors'), starred.at ? h('span.dim.small', 'snapshot ', U.agoEl(starred.at), UI.staleNote(starred.at)) : null),
         UI.table({ rows, rowKey: (r) => r.b.address, phone: { title: 'b', aside: 'p' }, onRow: (r) => { MD.router.go(bettorUrl(r.b.address)); }, cols: [
           { key: 'b', label: 'Bettor', render: ({ b }) => h('div.row', bettorLink(b.address, 5), U.copyBtn(b.address)) },
           { key: 'o', label: 'Open positions', num: true, title: 'Its positions not decided yet, as Meridian\'s app counts them (its Open Positions)', render: (r) => (r.x && r.x.error ? h('span.neg', { title: why(r.x) }, 'error') : fig((x) => U.fmtNum(x.open, 0))(r)) },
           { key: 's', label: 'Open stake', num: true, title: 'The stakes of its open positions', render: fig((x) => usd(x.stake)) },
-          { key: 'd', label: 'Decided since', num: true, title: 'Its predictions decided since you starred it, claimed or not', render: fig((x, b) => U.fmtNum(x.decided.filter((t) => t > b.addedAt).length, 0)) },
-          { key: 'p', label: 'PnL since', num: true, title: 'What its Net PnL gained since you starred it: every prediction at its verdict, claimed or not, and its sales of position tokens; what a sponsor paid of a stake is not counted as its own', render: (r) => fig((x) => { const v = since(r); return v == null ? h('span.dim', { title: 'None of its predictions was decided since you starred it' }, '—') : x.truncated ? h('span', { title: 'Its file holds its newest predictions and the older ones still open: an older one decided since is not counted here' }, pnlEl(v)) : pnlEl(v); })(r) },
+          { key: 'd', label: 'Decided since', num: true, title: 'Its predictions decided since you starred it, claimed or not', render: fig((x, b) => cut(x, U.fmtNum(x.decided.filter((t) => t > b.addedAt).length, 0))) },
+          { key: 'p', label: 'PnL since', num: true, title: 'What its Net PnL gained since you starred it: every prediction at its verdict, claimed or not, and its sales of position tokens; what a sponsor paid of a stake is not counted as its own', render: (r) => fig((x) => { const v = since(r); return v == null ? h('span.dim', { title: 'None of its predictions was decided since you starred it' }, '—') : cut(x, pnlEl(v)); })(r) },
           { key: 't', label: 'Added', render: ({ b }) => h('span.dim', U.fmtAgo(b.addedAt)) },
           { key: 'x', label: '', render: ({ b }) => h('button.btn.sm.icon.ghost', { title: 'Remove', 'aria-label': 'Remove ' + U.shortAddr(b.address, 4) + ' from favorites', dataset: { focusKey: 'bettor:rm:' + b.address }, onclick: (e) => { e.stopPropagation(); remove(b.address, e.currentTarget); } }, U.icon('trash')) },
         ] }),
@@ -2162,7 +2157,7 @@
         // app's where F has it (appWon…, as the snapshot's rows carry it: P.rowRecord)
         const row = { address: addr, pnl: F.pnl, roi: F.roi, won: F.won, lost: F.lost, winRate: decided ? (F.won / decided) * 100 : null,
           appWon: F.appBasis ? F.won : undefined, appLost: F.appBasis ? F.lost : undefined, appWinRate: F.appBasis ? (decided ? (F.won / decided) * 100 : null) : undefined, appV: F.appBasis ? P.APP_V : undefined, wagered: agg && !m.live ? agg.wagered : m.totalVolume, n: agg ? agg.n : mine.length, avgOdds: F.avgOdds, open: F.openPreds != null ? F.openPreds : F.open, topCat, first: agg ? agg.first : mine.length ? Math.min(...mine.map((n) => n.t)) : null };
-        if (F.sponsored) row.sponsored = F.sponsored;
+        if (F.sponsored) row.sponsored = F.sponsored; if (privN && !isMaker) row.privateBets = privN;
         const inp = K.walletInput(row, curve && curve.length >= 2 ? curve : null, isMaker);
         if (!inp.curve && !m.live && m.truncated) inp.noCurveText = 'Curve not drawn: over 600 predictions';
         return inp;

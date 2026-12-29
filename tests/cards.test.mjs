@@ -252,6 +252,14 @@ test('a slip card leads with the result: net PnL once won, the stake once lost, 
   assert.match(svg, />LISTED END</); assert.doesNotMatch(svg, /BETS CLOS/); assert.match(svg, />Awaiting result · 2-leg combo</); assert.doesNotMatch(svg, />Live · /);
   assert.doesNotMatch(svg, /Copy this slip/); assert.doesNotMatch(K.slipText(shut).description, /Copy it/);
 
+  // a leg has settled against the bettor on Meridian, the slip itself has not (0xbdac…da6b, 28 Dec): it pays nothing any more
+  const legs = [['A?', true], ['B?', true]], gone = slip(130, 540, null, Date.now(), legs), done = slip(130, 540, null, Date.now(), legs);
+  Object.assign(gone.picks[1], { settled: true, resolvedToYes: false }); for (const k of done.picks) Object.assign(k, { settled: true, resolvedToYes: true });
+  svg = K.slipSvg(gone); clean(svg); assert.match(svg, />LOST</); assert.match(svg, />-\$130</); assert.match(svg, />Lost · awaiting settlement</); assert.match(svg.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), /a leg went against the bettor · would have paid \$670/); assert.doesNotMatch(svg, />PAYS<|Copy this slip/);
+  assert.equal(K.slipText(gone).title, '$130 2-leg combo at 5.15×: lost, awaiting settlement · Meridian Predict'); assert.doesNotMatch(K.slipText(gone).description, /Copy it/);
+  svg = K.slipSvg(done); clean(svg); assert.match(svg, />PAYS</); assert.match(svg, />Won · awaiting settlement</); assert.doesNotMatch(svg, /Copy this slip|if every leg wins/);
+  assert.equal(K.slipText(done).title, '$130 2-leg combo at 5.15×: every leg won, pays $670 once it is settled · Meridian Predict');
+
   const many = slip(4, 4.72, 'PREDICTOR_WINS', T,Array.from({ length: 9 }, (_, i) => ['Question number ' + i + '?', i % 2 === 0]));
   svg = K.slipSvg(many); clean(svg);
   assert.match(svg, />\+ 5 more legs</, 'four legs shown, the rest counted'); assert.equal((svg.match(/>Question number \d\?</g) || []).length, 4);
@@ -369,6 +377,16 @@ test('the site card counts accounts and Predict activity', () => {
   const svg = K.siteSvg({ lb: { rows: [{ volumeAll: 1000 }, { volumeAll: 2500 }] }, pr: { agg: { totals: { bettors: 711, wagered: 350000 } } } }); clean(svg);
   // exchange volume: each fill is in its maker's and its taker's account volume, so the sum of the rows is halved
   assert.match(svg, />2</); assert.match(svg, />\$1,750</); assert.doesNotMatch(svg, /\$3,500/); assert.match(svg, />711</); assert.match(svg, />\$350\.0K</);
+});
+
+test('a slip that only a private wallet took says so on its card and in its link preview, and a wallet\'s card says how many of its bets were', () => {
+  const T = Date.UTC(2026, 6, 9), bet = (pv) => { const s = MD.predict.slim(MD.predict.norm({ predictionId: ID, predictor: ME, counterparty: '0x' + '9'.repeat(40), predictorCollateral: wei(1), counterpartyCollateral: wei(9999), settled: true, result: 'PREDICTOR_WINS',
+    createdAt: new Date(T).toISOString(), settledAt: new Date(T + 86400000).toISOString(), pickConfig: { pickConfigId: 'pc', resolved: true, result: 'PREDICTOR_WINS', picks: [{ conditionId: 'c0', predictedOutcome: 'YES', condition: { question: 'Spain beats Belgium?', endTime: Math.floor((T + 86400000) / 1000) } }] } })); if (pv) s.pv = 1; return MD.predict.full(s); };
+  const words = (svg) => { clean(svg); return svg.replace(/<\/text><text[^>]*>/g, ' '); };
+  assert.match(words(K.slipSvg(bet(true))), /stake · taken only by a private wallet/); assert.match(K.slipText(bet(true)).title, /^Won \+\$9,999 on a \$1\.00 single .* · taken only by a private wallet · Meridian Predict$/);
+  assert.doesNotMatch(words(K.slipSvg(bet(false))) + JSON.stringify(K.slipText(bet(false))), /private/);
+  const row = { address: ME, n: 16, won: 15, lost: 1, pnl: 149985, roi: 749900, wagered: 20, avgOdds: 0.4, first: T, topCat: 'Sports' };
+  assert.match(K.walletSvg(Object.assign({ privateBets: 16 }, row), null, false), />16 taken only by a private wallet · since Jul 9, 2026</); assert.doesNotMatch(K.walletSvg(row, null, false), /private/);
 });
 
 test('a self-matched slip (one wallet on both sides) says so on its card and in its link preview', () => {

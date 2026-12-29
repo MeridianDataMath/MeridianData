@@ -528,6 +528,16 @@
     return out;
   };
 
+  /** Where an undecided prediction stands as Meridian's app shows it: its status comes from the legs Meridian has settled
+   *  only ('lost' once one went against the bettor, 50/50 included; 'won' once every leg settled its way), else it is
+   *  Open (a "Live" slip) whatever the source markets say. */
+  P.appPending = (n) => {
+    if (!n || n.decided || !n.picks.length) return null;
+    const onMeridian = (k) => k.settled && (k.nonDecisive || k.resolvedToYes === true || k.resolvedToYes === false);
+    if (n.picks.some((k) => onMeridian(k) && (k.nonDecisive || k.resolvedToYes !== !!k.yes))) return 'lost';
+    if (n.partial || n.firstLegOnly || n.picks.length < n.legs) return null;
+    return n.picks.every((k) => onMeridian(k) && !k.nonDecisive && k.resolvedToYes === !!k.yes) ? 'won' : null;
+  };
   /** A prediction a wallet made against itself. */
   P.selfMatch = (n) => !!n.predictor && n.predictor === n.counterparty;
   /** Wallets the site leaves out of everything it shows (U.EXCLUDED), with every bet they are on (either side). */
@@ -687,7 +697,7 @@
       const groups = new Map(); bets.forEach((b, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(b); });
       const ps = []; let won = 0;
       for (const g of groups.values()) {
-        const rep = g.reduce((a, b) => (b.stake > a.stake || (b.stake === a.stake && b.t < a.t) ? b : a));   // the largest stake; the earliest of equal ones
+        const rep = g.reduce((a, b) => (b.stake > a.stake || (b.stake === a.stake && (b.t < a.t || (b.t === a.t && String(b.id) < String(a.id)))) ? b : a));   // the largest stake; the earliest of equal ones, and of two in one second always the same one
         ps.push(rep.p); if (rep.won) won++;
       }
       // unrounded: the tiers compare it with 0.02 / 0.1 (0x7dbb…: 0.10017, rounded to 0.1, read as good); luckText formats it for display

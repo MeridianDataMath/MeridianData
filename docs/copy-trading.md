@@ -517,7 +517,7 @@ Predict is copied by hand, one slip at a time.
     PnL (the rule from 9 October to 29 December 2026) 17 bettors were listed on 28 December, and 5
     of them had lost at the full stake: 0xeab6…d33d stood at +$5,322 with $8,267 of its stakes paid
     by a sponsor, and its bets had lost $2,945. Four of the eight slips on offer were its.
-  - By the full stake 11 were listed that day, with one open slip. So the card is often nearly
+  - By the full stake 12 were listed that day, with one open slip. So the card is often nearly
     empty; it then says so and names how many winning bettors there are.
   - The file says which rule it follows (`criteria.basis: 'held'`); the card shows one without it
     by the old rule and in its words. The ideas file only gains fields.
@@ -532,15 +532,16 @@ Predict is copied by hand, one slip at a time.
     decided bets that have one, 4,000 won where it implied 3,974 (28 December 2026). A combo with
     legs on one match, and a bet without such a price, is one draw for the whole slip, at its
     locked odds × the share of the wins those odds implied that bets of its kind really had. On 28
-    December: about 9 (4 to 16), and 11 were listed. So a place on the list is no proof of skill.
+    December: about 9 (4 to 14), and 12 were listed. So a place on the list is no proof of skill.
   - *Since:* what the decided bets have returned that were placed by a bettor who met the bar at
     that moment, against all others, at the full stake, with the range between bettors as on Vig &
-    edge (from ten bettors on). On 28 December: −0.1 % (−18 % to +12 %) on 1,348 bets of 18
-    bettors, all others −9.4 %. These are the odds the bettors locked: a copier gets a fresh quote.
+    edge (from ten bettors on). On 28 December: −0.6 % (−17 % to +11 %) on 1,472 bets of 21
+    bettors, all others −9.3 %. These are the odds the bettors locked: a copier gets a fresh quote.
   - Together they cost the builder about a second.
 - *The record* (`rec` on every bettor row of the snapshot) is a second, separate question: has a
   bettor won more of its bets than its locked odds implied? Its figures:
-  - bets, wins, and expected wins (the sum of the locked chances);
+  - bets, wins, and expected wins (the sum of the locked chances; a bet placed under its source market's price
+    counts at that price, so that odds given away by a second wallet of the bettor's make no record);
   - `luck`: the exact chance of that many wins or more if every bet had exactly the chance its
     odds priced (`P.luckOf`, the Poisson-binomial upper tail). It is stored unrounded, because
     the tiers compare it with their cutoffs (0.10017 rounded to 0.1 read as a good record).

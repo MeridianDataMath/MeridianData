@@ -208,7 +208,8 @@
     come after the others whichever way the column is sorted: greyed, without a medal, under a line that says why.
     Nobody leaves the board and no figure changes. By ROI, 19 of the first 25 had had fewer than 5 decided
     bets. Any table does it whose column has `enough` and `few` (`UI.sortRows`, `UI.ranks`).
-  - *Won / expected* (`rec`): decided bets won and the number the locked odds implied (*106 / 91.9*), as the ideas'
+  - *Won / expected* (`rec`): decided bets won and the number the locked odds implied (*106 / 91.9*; a bet placed under its
+    source market's price counts at that price), as the ideas'
     record counts them (predictions linked by a shared question are one bet); the tooltip says how often luck alone
     gives a record this good. Sorted by the difference: by the ratio one long shot that hit (*1 / 0.1*) came first.
   - *Best win*: the largest net result on one decided prediction; where the bettor traded the

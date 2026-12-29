@@ -228,6 +228,10 @@ test('Favorites shows what the starred bettors hold and what each made since it 
   await page(traded, (p) => assert.equal(p.tile('Net PnL').v, U.fmtUsd(PNL + 6, { sign: true, dp: 0 }), 'as its own page says'));
 });
 
+test('Favorites: a starred bettor whose file does not hold all its predictions: the count of those decided since says so, as the PnL does', async () => {
+  for (const truncated of [true, false]) await favorites([[ME, T - DAY]], { ['bettors/' + ME + '.json']: file({ truncated }) }, (p) => { for (const label of ['Decided since', 'PnL since']) { const e = p.table('PnL since').col(label)[0].querySelector('[title]'); assert.equal(/an older one decided since is not counted here/.test(e ? e.title : ''), truncated, label); } });
+});
+
 test('the starred bettors: read again when a new snapshot is out, an unread one says why, and nothing is read where nobody is starred', async () => {
   const mine = 'bettors/' + ME + '.json', asked = [], { snapshotFile } = P; P.snapshotFile = async (rel) => { asked.push(rel); return snapshotFile(rel); };
   try {

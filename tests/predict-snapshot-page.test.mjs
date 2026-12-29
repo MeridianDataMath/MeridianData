@@ -94,13 +94,21 @@ test('Bettors: a sponsored bettor\'s ROI is that of its bets at the full stake; 
   await bettors({ sort: 'roi' }, (p) => { const c = cells(p); assert.deepEqual(c.map((x) => x[0]), ['+3,379%', '+5%', '—']); assert.match(c[0][1], /count its own money only/); assert.doesNotMatch(p.titles(), /at the full stake/); }, rows);
 });
 
+test('Bettors: the line to the ideas says how the published ideas file picks its bettors: by the bets at the full stake, before 29 December 2026 by what they made', async () => {
+  const rows = board().bettors.slice(0, 3); for (const r of rows) delete r.heldPnl;
+  await bettors({}, (p) => { assert.match(p.text(), /Open slips of the bettors who made the most: Predict ideas from winning bettors/); assert.doesNotMatch(p.text(), /at the full stake/); }, rows);
+  rows[0].heldPnl = 0; await bettors({}, (p) => assert.match(p.text(), /Open slips of the bettors whose bets made the most at the full stake: Predict ideas from winning bettors/), rows);
+});
+
 test('Bettors: bets won against the number the odds implied, by the difference, with the chance of luck in the tooltip', async () => {
-  const rows = board().bettors.slice(0, 4), rec = [{ n: 1, won: 1, expected: 0.0753, luck: 0.0753, predictions: 1 }, { n: 305, won: 106, expected: 91.9083, luck: 0.0288, predictions: 700 }, { n: 318, won: 39, expected: 47.72, luck: 0.93, predictions: 318 }, null]; rows.forEach((r, i) => { r.rec = rec[i]; });
+  const rows = board().bettors.slice(0, 4); for (const r of rows) delete r.heldPnl; const rec = [{ n: 1, won: 1, expected: 0.0753, luck: 0.0753, predictions: 1 }, { n: 305, won: 106, expected: 91.9083, luck: 0.0288, predictions: 700 }, { n: 318, won: 39, expected: 47.72, luck: 0.93, predictions: 318 }, null]; rows.forEach((r, i) => { r.rec = rec[i]; });
   await bettors({ sort: 'rec' }, (p) => {
     assert.deepEqual(p.table('Bettor').col('Won / expected').map((c) => c.textContent), ['106 / 91.9', '1 / 0.1', '39 / 47.7', '—']); const t = p.table('Bettor').col('Won / expected').map((c) => (c.querySelector('[title]') || {}).title);
     assert.match(t[0], /^305 decided bets \(700 predictions: .*\), 106 won where the locked odds implied 91\.9\. If every bet had exactly the chance its odds priced, a record this good would come about 1 in 34 times by luck alone\.$/); assert.match(t[1], /^1 decided bet, 1 won .* about 1 in 13 times by luck alone/); assert.match(t[2], /about 93% of the time by luck alone/);
     p.table('Bettor').sort('Won / expected'); assert.deepEqual(p.table('Bettor').col('Won / expected').map((c) => c.textContent), ['39 / 47.7', '1 / 0.1', '106 / 91.9', '—']);
   }, rows);
+  // the rows of the builder of 29 December 2026: a bet placed under its source market's price counts at that price
+  for (const r of rows) r.heldPnl = 0; await bettors({ sort: 'rec' }, (p) => assert.match(p.table('Bettor').col('Won / expected')[0].querySelector('[title]').title, /106 won where the locked odds \(or, where it was higher, its source market's price at the bet\) implied 91\.9\./), rows);
 });
 
 test('Bettors: the filters shorten the board and its places, a full address is found whatever they are', async () => {

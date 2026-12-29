@@ -221,7 +221,7 @@ ${t(W - 64, 610, (hide && o.footHidden) || o.footRight || '', 17, { anchor: 'end
       const mm = isMaker && P.isMarketMaker(row.n || 0);
       // what a sponsor paid of a bettor's stakes is in neither its PnL nor its ROI: said on its card, where there is any
       const paid = !isMaker && row.sponsored > 0.005;
-      const foot = isMaker ? (mm ? 'Market maker' : 'One-off counterparty') + (row.first ? ' since ' + date(row.first) : '') : (row.topCat ? 'Top category ' + row.topCat : 'Meridian Predict') + (row.first ? ' · since ' + date(row.first) : '');
+      const foot = isMaker ? (mm ? 'Market maker' : 'One-off counterparty') + (row.first ? ' since ' + date(row.first) : '') : (row.privateBets ? `${U.fmtNum(row.privateBets, 0)} taken only by a private wallet` : row.topCat ? 'Top category ' + row.topCat : 'Meridian Predict') + (row.first ? ' · since ' + date(row.first) : '');   // (privateBets: the wallet's own page counts these bets, P.publicTakers; the snapshot's rows do not)
       return {
         kind: isMaker ? (mm ? 'maker' : 'counterparty') : 'bettor', address: row.address, period: 'All time', pnl: row.pnl || 0, roi: row.roi, curve,
         periodRange: curve ? range(curve[0][0] * 1000, curve[curve.length - 1][0] * 1000) : row.first ? 'since ' + date(row.first) : null,
@@ -294,7 +294,7 @@ ${t(W - 64, 610, 'Unofficial · not affiliated with Meridian', 17, { anchor: 'en
     /** Does the site still offer to copy the slip: undecided and no leg past the end time Meridian lists (no betting
      *  cutoff: Meridian has taken bets after it). (The one thing on a card that changes with time alone: the image
      *  changes once, when the first leg passes it.) */
-    const slipCopyable = (n, now = U.now()) => !n.decided && !n.picks.some((k) => k.endTime && k.endTime <= now);
+    const slipCopyable = (n, now = U.now()) => !n.decided && !P.appPending(n) && !n.picks.some((k) => k.endTime && k.endTime <= now);
     /** Whether the deploy makes a slip's card and share page (scripts/build-cards.mjs): what people share, which is a slip
      *  still open, one decided in the last week, a win of the last 30 days or a big win (P.BIG_WIN is net PnL, a bettor's
      *  token sale included, as on the Overview). */
@@ -317,25 +317,27 @@ ${t(W - 64, 610, 'Unofficial · not affiliated with Meridian', 17, { anchor: 'en
     /** A Predict slip (a full record, P.full): the result or what it can win, and every leg with where it stands.
      *  o: { fontCss (the browser), now (the time it is judged at: can it still be copied?) } */
     function slipSvg(n, o = {}) {
-      const st = slipState(n);
-      const col = st === 'won' ? C.green : st === 'lost' ? C.red : st === 'void' ? '#f5b64a' : C.accent;
+      const st = slipState(n), pv = P.appPending(n);   // pv: not settled yet, but its legs already say how it ends (in the words of the slip's page)
+      const col = st === 'won' || pv === 'won' ? C.green : st === 'lost' || pv === 'lost' ? C.red : st === 'void' ? '#f5b64a' : C.accent;
       const combo = n.legs > 1 ? `${n.legs}-leg combo` : 'Single';
       const x = mult(n.multiple);
       const { own, held, all, part, note } = ownOf(n);
-      const hero = st === 'open' ? cash(n.pool) : own != null ? cash(own, true) : st === 'won' || st === 'lost' ? cash(n.pnl, true) : cash(0);
+      const soldOut = pv === 'lost' && all && n.tradedPnl != null;
+      const hero = pv === 'lost' ? cash(soldOut ? Number(n.tradedPnl) : -P.ownStake(n) * held || 0, true) : st === 'open' ? cash(n.pool) : own != null ? cash(own, true) : st === 'won' || st === 'lost' ? cash(n.pnl, true) : cash(0);
       // a self-match (one wallet on both sides) moves no money: shown as the bettor side only, and said so
       const self = P.selfMatch(n);
-      const heroLabel = (st === 'won' ? 'Won' : st === 'lost' ? 'Lost' : st === 'void' ? 'Void' : 'Pays') + (self ? ' · bettor side' : own != null ? ' · bettor PnL incl. token ' + (all || part ? 'sale' : 'trades') : '');
+      const heroLabel = (st === 'won' ? 'Won' : st === 'lost' || pv === 'lost' ? 'Lost' : st === 'void' ? 'Void' : 'Pays') + (pv === 'lost' && !self ? (soldOut ? ' · bettor PnL incl. token sale' : part ? ' · on the tokens it still holds' : '') : self ? ' · bettor side' : own != null ? ' · bettor PnL incl. token ' + (all || part ? 'sale' : 'trades') : '');
       // a sold-out winner's payout went to whoever bought its tokens; a loser's tokens paid nothing to anyone
       const sub = (st === 'won' ? `${cash(n.pool)} paid on a ${stakeText(n)}` + (all ? ' to the token buyer' : part ? ' · ' + note('sold') : '')
         : st === 'lost' ? `${stakeText(n)} · would have paid ${cash(n.pool)}` + (own != null ? ' · ' + note('sold') : '')
-          : st === 'void' ? 'Stake returned' : `on a ${stakeText(n)}, if ${n.legs > 1 ? 'every leg wins' : 'it wins'}` + (held < 0.999 ? ' · ' + note('has sold') : '')) + (self ? ' · self-matched: one wallet on both sides' : '');
+          : st === 'void' ? 'Stake returned' : pv === 'lost' ? `${stakeText(n)} · a leg went against the bettor · would have paid ${cash(n.pool)}` + (held < 0.999 ? ' · ' + note('has sold') : '')
+            : pv === 'won' ? `on a ${stakeText(n)} · every leg went the bettor's way` + (held < 0.999 ? ' · ' + note('has sold') : '') : `on a ${stakeText(n)}, if ${n.legs > 1 ? 'every leg wins' : 'it wins'}` + (held < 0.999 ? ' · ' + note('has sold') : '')) + (self ? ' · self-matched: one wallet on both sides' : n.privateTaker ? ' · taken only by a private wallet' : '');
       const subLines = wrapText(sub, 520, 22, false, 2);   // up to two lines under the hero, clear of the legs panel
       const heroSize = fit(hero, 460, 104, 44);
       const heroY = 250 + heroSize;
       // copyable decides the pill: past a leg's listed end the slip is not offered any more, but it is not decided either
       const closes = Math.min(...n.picks.map((k) => k.endTime || Infinity)), copyable = slipCopyable(n, o.now);
-      const pill = st === 'won' ? 'Won · ' + combo : st === 'lost' ? 'Lost · ' + combo : st === 'void' ? 'Void' : (copyable ? 'Live · ' : 'Awaiting result · ') + combo;
+      const pill = st === 'won' ? 'Won · ' + combo : st === 'lost' ? 'Lost · ' + combo : st === 'void' ? 'Void' : pv ? (pv === 'won' ? 'Won' : 'Lost') + ' · awaiting settlement' : (copyable ? 'Live · ' : 'Awaiting result · ') + combo;
       const pw = pill.length * 10.2 + 44;
       // locked odds below 1 never read 100% (as the resolution tracker's prices); Meridian's end time is a listed end,
       // not a betting cutoff (it has taken bets after it)
@@ -407,16 +409,17 @@ ${t(W - 64, 610, copyable ? 'Copy this slip on MeridianDataHub' : 'Meridian Pred
     /** The link preview's title and description for a slip. A bettor who traded its tokens gets its own result, as on
      *  the card; an open slip "pays" its payout (the dialog's "To win" is the profit, so "to win" is not used here). */
     const slipText = (n, now) => {
-      const st = slipState(n), copyable = slipCopyable(n, now); const combo = n.legs > 1 ? `${n.legs}-leg combo` : 'single';
+      const st = slipState(n), pv = P.appPending(n), copyable = slipCopyable(n, now); const combo = n.legs > 1 ? `${n.legs}-leg combo` : 'single';
       const { own, note } = ownOf(n);
       const legs = n.picks.slice(0, 4).map((k) => (k.yes ? 'YES ' : 'NO ') + k.q).join(' · ') + (n.picks.length > 4 ? ` · +${n.picks.length - 4} more` : '');
       const title = P.selfMatch(n) ? `A ${mult(n.multiple)} ${combo} on Meridian Predict, self-matched (one wallet on both sides)`
         : st === 'won' ? (own != null ? `${cash(n.stake)} ${combo} (${mult(n.multiple)}) won; ${note('sold')}: bettor PnL ${cash(own, true)}` : `Won ${cash(n.pnl, true)} on a ${cash(n.stake)} ${combo} (${mult(n.multiple)})`)
         : st === 'lost' ? `${cash(n.stake)} ${combo} at ${mult(n.multiple)}: lost` + (own != null ? `; ${note('sold')}: bettor PnL ${cash(own, true)}` : '')
           : st === 'void' ? `${cash(n.stake)} ${combo}: void`
+            : pv === 'lost' ? `${cash(n.stake)} ${combo} at ${mult(n.multiple)}: lost, awaiting settlement` : pv === 'won' ? `${cash(n.stake)} ${combo} at ${mult(n.multiple)}: every leg won, pays ${cash(n.pool)} once it is settled`
             : `${cash(n.stake)} ${combo} at ${mult(n.multiple)}: pays ${cash(n.pool)} if ${n.legs > 1 ? 'every leg wins' : 'it wins'}`;
       // a question ending in "?" takes no full stop after it
-      return { title: P.selfMatch(n) ? title : title + ' · Meridian Predict', description: legs + (/[?.!…]$/.test(legs) ? ' ' : '. ') + 'Placed ' + (date(n.t) || '') + ' by ' + short(n.predictor) + (n.sponsored > 0.005 ? `, with ${cash(n.sponsored)} of the stake from a sponsor` : '') + (copyable ? '. Copy it on MeridianDataHub.' : '.') };
+      return { title: P.selfMatch(n) ? title : title + (n.privateTaker ? ' · taken only by a private wallet' : '') + ' · Meridian Predict', description: legs + (/[?.!…]$/.test(legs) ? ' ' : '. ') + 'Placed ' + (date(n.t) || '') + ' by ' + short(n.predictor) + (n.sponsored > 0.005 ? `, with ${cash(n.sponsored)} of the stake from a sponsor` : '') + (copyable ? '. Copy it on MeridianDataHub.' : '.') };
     };
     // a near-certain slip keeps the digits that show it pays more than its stake (1.000076 reads 1.0001×, not 1.00×)
     const mult = (m) => (m == null || !Number.isFinite(m) ? '—' : U.fmtNum(m, m < 1.01 ? 4 : m >= 100 ? 0 : 2) + '×');
