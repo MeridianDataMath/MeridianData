@@ -5,7 +5,7 @@ Off15s30s60s
 Equity {Meridian's Trade Equity: the pools' balances plus unrealized PnL, less the funding and mPerp position fees charged to open positions and not settled yet}
 $16,177.59
 Unrealized PnL +$400.00 {As Meridian's app (Unrealized P&L): the open positions' (oracle price − entry) × size, before funding and fees. Site's net figure incl. unsettled funding and position fees: +$394.75 (what equity counts above the balance)}
-Balance$15,782.84Available {Margin free for new orders, summed over the pools with each pool counted from 0, as Meridian's app does: a pool whose losses exceed its free margin reports less than 0, and nothing is available from it}$15,335.84 {Margin free for new orders, summed over the pools with each pool counted from 0, as Meridian's app does: a pool whose losses exceed its free margin reports less than 0, and nothing is available from it}Margin used$447.00Notional$18,250.00Leverage {Notional ÷ balance, as Meridian's app shows the account's leverage. Notional ÷ equity (net unrealized PnL counted): 1.13×}1.16× {Notional ÷ balance, as Meridian's app shows the account's leverage. Notional ÷ equity (net unrealized PnL counted): 1.13×}Margin ratio {Maintenance margin $116.82 ÷ equity, over every pool, as Meridian's app shows it on the trade page: a pool is liquidated when its own reaches 100%. The cross pool alone (the app's Trade Stats "Cross Margin Ratio"): 0.61%}0.72% {Maintenance margin $116.82 ÷ equity, over every pool, as Meridian's app shows it on the trade page: a pool is liquidated when its own reaches 100%. The cross pool alone (the app's Trade Stats "Cross Margin Ratio"): 0.61%}Open positions3Open orders1Stop orders (TP/SL)3If every stop fires {What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from $16,177.59 to $15,277.59. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted}-$900.00 (-5.6%) {What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from $16,177.59 to $15,277.59. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted}Without a stop {Open at the oracle price with no stop loss to end it: ETH-USD, XAU-USD. It loses with the price until it is closed or liquidated}$8,750.00 {Open at the oracle price with no stop loss to end it: ETH-USD, XAU-USD. It loses with the price until it is closed or liquidated}Volume (all time)$100,309.50Account since {Subaccount created 2026-10-05 12:30 UTC · created in Robinhood Chain block 1, registered in block 2}Oct 5, 2026 UTC {Subaccount created 2026-10-05 12:30 UTC · created in Robinhood Chain block 1, registered in block 2}
+Balance$15,782.84Available {Margin free for new orders, summed over the pools with each pool counted from 0, as Meridian's app does: a pool whose losses exceed its free margin reports less than 0, and nothing is available from it}$15,335.84 {Margin free for new orders, summed over the pools with each pool counted from 0, as Meridian's app does: a pool whose losses exceed its free margin reports less than 0, and nothing is available from it}Margin used$447.00Notional$18,250.00Leverage {Notional ÷ balance, as Meridian's app shows the account's leverage. Notional ÷ equity (net unrealized PnL counted): 1.13×}1.16× {Notional ÷ balance, as Meridian's app shows the account's leverage. Notional ÷ equity (net unrealized PnL counted): 1.13×}Margin ratio {Maintenance margin $116.82 ÷ equity, over every pool, as Meridian's app shows it on the trade page: a pool is liquidated when its own reaches 100%. The cross pool alone (the app's Trade Stats "Cross Margin Ratio"): 0.61%}0.72% {Maintenance margin $116.82 ÷ equity, over every pool, as Meridian's app shows it on the trade page: a pool is liquidated when its own reaches 100%. The cross pool alone (the app's Trade Stats "Cross Margin Ratio"): 0.61%}Open positions3Open orders1Stop orders (TP/SL)3If every stop fires {What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from $16,177.59 to $15,277.59. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted, nor one of an order that has not filled, and a pool loses no more than what is in it: then it is liquidated before its last stop}-$900.00 (-5.6%) {What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from $16,177.59 to $15,277.59. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted, nor one of an order that has not filled, and a pool loses no more than what is in it: then it is liquidated before its last stop}Without a stop {Open at the oracle price with no stop loss to end it: ETH-USD, XAU-USD. It loses with the price until it is closed or liquidated}$8,750.00 {Open at the oracle price with no stop loss to end it: ETH-USD, XAU-USD. It loses with the price until it is closed or liquidated}Volume (all time)$100,309.50Account since {Subaccount created 2026-10-05 12:30 UTC · created in Robinhood Chain block 1, registered in block 2}Oct 5, 2026 UTC {Subaccount created 2026-10-05 12:30 UTC · created in Robinhood Chain block 1, registered in block 2}
 USD (cross)$11,999.47 {As Meridian's Balances table ("Equity"): the pool's balance, unrealized PnL left out. Site's pool equity incl. its positions' unrealized PnL net of unsettled funding and position fees (+$347.40): $12,346.87}
 in use $283.00 · available $11.7K {As Meridian's Balances table: the margin in use (the bar: in use ÷ balance) and the margin available, never below 0}margin ratio 0.61% {Margin ratio, as Meridian's app: maintenance margin $75.00 ÷ pool equity $12,346.87 (its balance plus its positions' net unrealized PnL). The pool is liquidated at 100%.}
 XAUUSD (isolated)$2,561.70 {As Meridian's Balances table ("Equity"): the pool's balance, unrealized PnL left out. Site's pool equity incl. its positions' unrealized PnL net of unsettled funding and position fees (+$47.35): $2,609.05}
@@ -32,8 +32,8 @@ Win rate
 {As Meridian's Trade Stats: the share of the closed positions that made money or broke even, funding and all fees counted.}
 Max drawdown
 6.96%
-$709.46
-{As Meridian's Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour. In dollars: the largest fall of the PnL between the points of its chart.}
+Nov 4 – Dec 18
+{As Meridian's Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour. The dates: when it began and when it ended.}
 Volume
 $100,309.50
 {As Meridian's Trade Stats: what was traded since the account was created.}
@@ -43,7 +43,7 @@ Funding
 Fees
 $32.31
 $26.06 trading · $6.25 position (mPerps)
-{Trading fees and the position fees of the mPerps, settled into the balance or still owed.}
+{Trading fees and the position fees of the mPerps, settled into the balance or still owed. Counted from Oct 5, 2026 00:00, in steps of a day.}
 Sharpe
 2.04
 annualized · daily returns
@@ -205,13 +205,13 @@ ROI +2.6%
 62.5%
 8 positions closed
 4.82%
-$753.43
+Nov 30 – Dec 18
 $70,744.50
 {As Meridian's Trade Stats: what was traded since Nov 24, 2026 00:00, in whole UTC days.}
 -$3.19
 $21.69
-$17.19 trading · $4.50 position (mPerps)
-{Trading fees and the position fees of the mPerps, as they settle into the balance. Not in it yet: $1.75 of position fees charged to the open positions.}
++ $1.75 of position fees not settled yet
+{Trading fees and the position fees of the mPerps, as they settle into the balance. Not in it yet: $1.75 of position fees charged to the open positions. $17.19 trading, $4.50 position fees. Counted from Nov 24, 2026 08:00, in steps of 8 hours.}
 2.08
 annualized · 8-hourly returns
 {The site's own figure: the mean of the returns in the exchange's history over how much they vary. Its standard error is about 3.5: within chance.}
@@ -225,13 +225,13 @@ ROI +6.1%
 63.6%
 11 positions closed
 6.96%
-$709.46
+Nov 4 – Dec 18
 $100,309.50
 {As Meridian's Trade Stats: what was traded since the account was created.}
 -$5.60
 $32.31
 $26.06 trading · $6.25 position (mPerps)
-{Trading fees and the position fees of the mPerps, settled into the balance or still owed.}
+{Trading fees and the position fees of the mPerps, settled into the balance or still owed. Counted from Oct 5, 2026 00:00, in steps of a day.}
 2.04
 annualized · daily returns
 {The site's own figure: the mean of the returns in the exchange's history over how much they vary. Its standard error is about 2.1: within chance.}
@@ -247,10 +247,12 @@ ROI +0.2%
 0 positions closed
 0.08%
 $13.47
+{As Meridian's Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour. In dollars: the largest fall of the PnL at those moments.}
 $0.00
 {As Meridian's Trade Stats: what was traded since Dec 23, 2026 12:00, in whole hours.}
 -$2.05
 $0.00
++ $1.75 of position fees not settled yet
 {Trading fees. Not in it yet: $1.75 of position fees charged to the open positions.}
 —
 too short for one
@@ -397,8 +399,8 @@ Expectancy
 avg net per closed position
 Max drawdown
 6.96%
-$709.46
-{As Meridian's Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour. In dollars: the largest fall of the PnL at the end of a day.}
+Nov 4 – Dec 18
+{As Meridian's Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour. The dates: when it began and when it ended.}
 Sharpe
 2.04
 daily returns, annualized
@@ -519,7 +521,7 @@ Off15s30s60s
 Equity {Meridian's Trade Equity: the pools' balances plus unrealized PnL, less the funding and mPerp position fees charged to open positions and not settled yet}
 $16,177.59
 Unrealized PnL +$400.00 {As Meridian's app (Unrealized P&L): the open positions' (oracle price − entry) × size, before funding and fees. Site's net figure incl. unsettled funding and position fees: +$394.75 (what equity counts above the balance)}
-Balance$15,782.84Available {Margin free for new orders, summed over the pools with each pool counted from 0, as Meridian's app does: a pool whose losses exceed its free margin reports less than 0, and nothing is available from it}$15,335.84 {Margin free for new orders, summed over the pools with each pool counted from 0, as Meridian's app does: a pool whose losses exceed its free margin reports less than 0, and nothing is available from it}Margin used$447.00Notional$18,250.00Leverage {Notional ÷ balance, as Meridian's app shows the account's leverage. Notional ÷ equity (net unrealized PnL counted): 1.13×}1.16× {Notional ÷ balance, as Meridian's app shows the account's leverage. Notional ÷ equity (net unrealized PnL counted): 1.13×}Margin ratio {Maintenance margin $116.82 ÷ equity, over every pool, as Meridian's app shows it on the trade page: a pool is liquidated when its own reaches 100%. The cross pool alone (the app's Trade Stats "Cross Margin Ratio"): 0.61%}0.72% {Maintenance margin $116.82 ÷ equity, over every pool, as Meridian's app shows it on the trade page: a pool is liquidated when its own reaches 100%. The cross pool alone (the app's Trade Stats "Cross Margin Ratio"): 0.61%}Open positions3Open orders1Stop orders (TP/SL)3If every stop fires {What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from $16,177.59 to $15,277.59. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted}-$900.00 (-5.6%) {What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from $16,177.59 to $15,277.59. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted}Without a stop {Open at the oracle price with no stop loss to end it: ETH-USD, XAU-USD. It loses with the price until it is closed or liquidated}$8,750.00 {Open at the oracle price with no stop loss to end it: ETH-USD, XAU-USD. It loses with the price until it is closed or liquidated}Volume (all time)$100,309.50Account since {Subaccount created 2026-10-05 12:30 UTC · created in Robinhood Chain block 1, registered in block 2}Oct 5, 2026 UTC {Subaccount created 2026-10-05 12:30 UTC · created in Robinhood Chain block 1, registered in block 2}
+Balance$15,782.84Available {Margin free for new orders, summed over the pools with each pool counted from 0, as Meridian's app does: a pool whose losses exceed its free margin reports less than 0, and nothing is available from it}$15,335.84 {Margin free for new orders, summed over the pools with each pool counted from 0, as Meridian's app does: a pool whose losses exceed its free margin reports less than 0, and nothing is available from it}Margin used$447.00Notional$18,250.00Leverage {Notional ÷ balance, as Meridian's app shows the account's leverage. Notional ÷ equity (net unrealized PnL counted): 1.13×}1.16× {Notional ÷ balance, as Meridian's app shows the account's leverage. Notional ÷ equity (net unrealized PnL counted): 1.13×}Margin ratio {Maintenance margin $116.82 ÷ equity, over every pool, as Meridian's app shows it on the trade page: a pool is liquidated when its own reaches 100%. The cross pool alone (the app's Trade Stats "Cross Margin Ratio"): 0.61%}0.72% {Maintenance margin $116.82 ÷ equity, over every pool, as Meridian's app shows it on the trade page: a pool is liquidated when its own reaches 100%. The cross pool alone (the app's Trade Stats "Cross Margin Ratio"): 0.61%}Open positions3Open orders1Stop orders (TP/SL)3If every stop fires {What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from $16,177.59 to $15,277.59. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted, nor one of an order that has not filled, and a pool loses no more than what is in it: then it is liquidated before its last stop}-$900.00 (-5.6%) {What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from $16,177.59 to $15,277.59. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted, nor one of an order that has not filled, and a pool loses no more than what is in it: then it is liquidated before its last stop}Without a stop {Open at the oracle price with no stop loss to end it: ETH-USD, XAU-USD. It loses with the price until it is closed or liquidated}$8,750.00 {Open at the oracle price with no stop loss to end it: ETH-USD, XAU-USD. It loses with the price until it is closed or liquidated}Volume (all time)$100,309.50Account since {Subaccount created 2026-10-05 12:30 UTC · created in Robinhood Chain block 1, registered in block 2}Oct 5, 2026 UTC {Subaccount created 2026-10-05 12:30 UTC · created in Robinhood Chain block 1, registered in block 2}
 USD (cross)$11,999.47 {As Meridian's Balances table ("Equity"): the pool's balance, unrealized PnL left out. Site's pool equity incl. its positions' unrealized PnL net of unsettled funding and position fees (+$347.40): $12,346.87}
 in use $283.00 · available $11.7K {As Meridian's Balances table: the margin in use (the bar: in use ÷ balance) and the margin available, never below 0}margin ratio 0.61% {Margin ratio, as Meridian's app: maintenance margin $75.00 ÷ pool equity $12,346.87 (its balance plus its positions' net unrealized PnL). The pool is liquidated at 100%.}
 XAUUSD (isolated)$2,561.70 {As Meridian's Balances table ("Equity"): the pool's balance, unrealized PnL left out. Site's pool equity incl. its positions' unrealized PnL net of unsettled funding and position fees (+$47.35): $2,609.05}
@@ -547,7 +549,7 @@ Win rate
 Max drawdown
 0.08%
 $13.47
-{As Meridian's Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour. In dollars: the largest fall of the PnL between the points of its chart.}
+{As Meridian's Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour. In dollars: the largest fall of the PnL at those moments.}
 Volume
 $0.00
 {As Meridian's Trade Stats: what was traded since Dec 23, 2026 12:00, in whole hours.}
@@ -556,6 +558,7 @@ Funding
 {The funding charged every hour, settled into the balance or still owed (received +, paid −).}
 Fees
 $0.00
++ $1.75 of position fees not settled yet
 {Trading fees. Not in it yet: $1.75 of position fees charged to the open positions.}
 Sharpe
 —

@@ -1596,14 +1596,14 @@ export function mergeRows(subs, built, prevs, now = Date.now()) {
 /** The build order: an account without a row in the earlier snapshots first, then by the age of its newest row, oldest
  *  first (the account list's order among equals). When the time budget runs out, the accounts left are then the ones
  *  built most recently, never the same ones every run (the list is newest first, and the oldest accounts went last). */
-/** Per account, the fill drift its newest earlier row had measured (with when): it stands in where a build's fills or
- *  candles cannot be read (AN.buildLeaderboardRow) */
+/** Per account, the fill drift its newest earlier row had measured (with when), and what it had gained off the market: they
+ *  stand in where a build's fills or candles cannot be read (AN.buildLeaderboardRow) */
 export function prevDrift(prevs) {
   const m = new Map();
   for (const s of prevs || []) for (const r of (s && Array.isArray(s.rows) ? s.rows : [])) {
     const c = r && r.copy; if (!c || !(c.driftN > 0) || typeof r.sid !== 'string') continue;
     const at = r.driftAt || (r.carried && r.builtAt) || s.builtAt || 0;
-    if (!m.has(r.sid) || at > m.get(r.sid).at) m.set(r.sid, { drift1: c.drift1, drift5: c.drift5, n: c.driftN, at });
+    if (!m.has(r.sid) || at > m.get(r.sid).at) m.set(r.sid, { drift1: c.drift1, drift5: c.drift5, n: c.driftN, at, ...(c.offUsd != null ? { offUsd: c.offUsd } : null) });
   }
   return m;
 }
@@ -1657,15 +1657,16 @@ async function previousSnapshots() {
 }
 /** What the leaderboard's rows are worked out from, by the exchange's address it is read at: `any` must be there, `num` must be a
  *  number (or its text). A field that is missing counts as 0 wherever it is added up (U.num): renamed by the exchange, it
- *  would put every account at $0. */
+ *  would put every account at $0. spare: only the site's own count and what stands in for the exchange's figures need it: without
+ *  it an account that needs it keeps its earlier row, and the build goes on. */
 export const PERPS_FIELDS = {
   '/v1/product': { what: 'products', any: ['id', 'ticker', 'displayTicker', 'status', 'marginMode', 'quoteTokenAddress'], num: ['takerFee', 'maxLeverage', 'openMarketInitialMargin', 'maintenanceMargin'] },
   '/v1/product/market-price': { what: 'market prices', any: ['productId'], num: ['oraclePrice'] },
   '/v1/subaccount/balance': { what: 'balances', any: ['tokenAddress'], num: ['amount'] },
   '/v1/position': { what: 'positions', any: ['productId', 'side', 'isLiquidated'], num: ['size', 'cost', 'realizedPnl', 'unrealizedPnl', 'feesAccruedUsd', 'fundingUsd', 'fundingAccruedUsd', 'positionFeeUsd', 'positionFeeAccruedUsd', 'totalIncreaseNotional', 'totalDecreaseNotional', 'totalDecreaseQuantity', 'createdAt', 'updatedAt'] },
-  [A.ARCHIVE + '/v1/subaccount/balance']: { what: 'daily ledger', any: ['tokenId'], num: ['time', 'balance', 'realizedPnl', 'realizedFunding', 'tradingFee', 'deposit', 'withdrawal'] },
+  [A.ARCHIVE + '/v1/subaccount/balance']: { what: 'daily ledger', spare: true, any: ['tokenId'], num: ['time', 'balance', 'realizedPnl', 'realizedFunding', 'tradingFee', 'deposit', 'withdrawal'] },
   [A.ARCHIVE + '/v1/subaccount/volume']: { what: 'volume history', any: [], num: ['time', 'volumeUsd'] },
-  [A.ARCHIVE + '/v1/subaccount/unrealized-pnl']: { what: 'unrealized PnL history', any: [], num: ['time', 'unrealizedPnl'] },
+  [A.ARCHIVE + '/v1/subaccount/unrealized-pnl']: { what: 'unrealized PnL history', spare: true, any: [], num: ['time', 'unrealizedPnl'] },
 };
 /** The needed fields that a row of the exchange's answer lacks */
 export const lacking = (path, row) => { const f = PERPS_FIELDS[path]; return f ? f.any.filter((k) => row[k] == null || row[k] === '').concat(f.num.filter((k) => U.known(row[k]) == null)) : []; };
@@ -1683,7 +1684,7 @@ export function fieldWatch() {
       if (here.size) throw new Error(words(path, here));
       return rows;
     },
-    gone(least = 1) { for (const [path, s] of seen) if (s.bad >= least && s.bad * 2 > s.n) return words(path, s.names); return null; },
+    gone(least = 1) { for (const [path, s] of seen) if (!PERPS_FIELDS[path].spare && s.bad >= least && s.bad * 2 > s.n) return words(path, s.names); return null; },
   };
 }
 async function buildPerps() {
@@ -1729,16 +1730,17 @@ async function buildPerps() {
   // row built minutes later was off by hundreds of dollars on a 0.3 % move): one read shared by the rows of that minute
   let pricesAt = Date.now(), pricesP = Promise.resolve(prices);
   const livePrices = () => { if (Date.now() - pricesAt > 60000) { pricesAt = Date.now(); const was = pricesP; pricesP = A.marketPrices(ref.active.map((p) => p.id), ctx).catch(() => was); } return pricesP; };
-  // An account that holds nothing, has not traded for 30 days and still has the balance, equity and total volume of its last row gets
-  // that row again after three small reads instead of a dozen: its figures cannot have changed (28 Dec 2026: the same in 286 of 286 such
-  // rows half an hour later; the 287th had a new balance and is read in full). Once every UTC day each is read in full (row.fullAt):
+  // An account that holds nothing, has not traded for 30 days, made nothing in them (a fee or a late funding payment would leave a window
+  // during the day) and still has the balance, equity and total volume of its last row gets that row again after three small reads
+  // instead of a dozen: its figures cannot have changed (28 Dec 2026: the same in 286 of 286 such rows half an hour later; the 287th had a
+  // new balance and is read in full). Once every UTC day each is read in full (row.fullAt):
   // a day more in its all-time Sharpe, and anything the three reads would not show. Its copy costs stay those of that build: with no
   // trade for 30 days it is never offered as Copyable (AN.copyScore)
   const lastRow = new Map(); for (const p of prevs) for (const r of (p && p.rows) || []) if (r && !lastRow.has(r.sid)) lastRow.set(r.sid, r);
   const dayNow = Math.floor(Date.now() / U.DAY); let quietN = 0;
   const quietRow = async (sa, signal) => {
     const was = lastRow.get(sa.id), s30 = was && was.stats && was.stats['30d'];
-    if (!s30 || was.basis !== 'net' || was.carried || was.soft || was.inactive || was.openCount || s30.volume !== 0 || Math.floor((was.fullAt || 0) / U.DAY) !== dayNow) return null;
+    if (!s30 || was.basis !== 'net' || was.carried || was.soft || was.openCount || s30.volume !== 0 || ['24h', '7d', '30d'].some((iv) => was.stats[iv].pnl !== 0) || Math.floor((was.fullAt || 0) / U.DAY) !== dayNow) return null;
     const o = { signal }, [balances, open, vol] = await Promise.all([A.balances(sa.id, o), A.openPositions(sa.id, o), A.totalVolume(sa.id, o)]);
     if (open.length || vol !== was.volumeAll) return null;
     const acct = AN.accountState({ balances, positions: [], ref, prices: await livePrices() });
@@ -1805,7 +1807,10 @@ async function buildPerps() {
   // positions held the other way round by another account in the same minutes (AN.mirrorShare), over the rows built now
   { const share = AN.mirrorShare(new Map(Array.from(built).filter(([, r]) => r.legs && !AN.known(r)).map(([id, r]) => [id, r.legs])));
     for (const [id, r] of built) { if (r.copy && share.get(id) > 0) r.copy.mirror = Math.round(share.get(id) * 100) / 100; delete r.legs; } }
-  // the exchange's figures against the site's own count of each account
+  // the exchange's figures against the site's own count of each account. If it says 0 for most of those that made or lost money, the
+  // figures are gone, not the money: then nothing is written, as when a field is missing
+  const moved = Array.from(built.values()).filter((r) => r.own && Math.abs(r.own.pnl || 0) > r.own.near), blank = moved.filter((r) => r.stats.all.pnl === 0).length;
+  const zeroed = blank >= 5 && blank * 2 > moved.length ? `the exchange gives a net PnL of 0 for ${blank} of ${moved.length} accounts whose money says otherwise` : null;
   const control = AN.controlOf(Array.from(built.values())); for (const r of built.values()) delete r.own;
   if (control) console.log(`  counted by the site too: net PnL differs in ${control.pnl.off} of ${control.pnl.of} accounts (at most $${control.pnl.max}), closed positions in ${control.closed.off} of ${control.closed.of} (${control.closed.max}), wins in ${control.won.off} (${control.won.max})`);
   if (control && control.pnl.off * 20 > control.pnl.of) console.warn('::warning::the exchange\'s net PnL differs from its own ledger in more than one account of twenty');
@@ -1825,7 +1830,7 @@ async function buildPerps() {
   const fullAt = fullAtOf(out, prevs); if (fullAt) out.fullAt = fullAt;
   // a build that would replace the published snapshot with an empty or cut-short list writes nothing: the step fails,
   // and the deploy sends the published one out again (scripts/keep-live.mjs)
-  const refused = !built.size ? 'no account was built' : publishProblem(out, prevs);
+  const refused = !built.size ? 'no account was built' : zeroed || publishProblem(out, prevs);
   clearTimeout(endT); try { writeAtomic(keptFile, JSON.stringify(kept)); } catch (e) { console.warn('the build\'s cache was not saved:', e.message); }
   // nothing built this run: no file, so keep-live sends the published one out with its own build time (written, it said
   // "built now" over rows all carried, and the pages' stale notes stayed quiet for up to a week)

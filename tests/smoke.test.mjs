@@ -5,7 +5,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { page } from './_dom.mjs';
-import { load } from './_load.mjs';
+import { load, near } from './_load.mjs';
 
 const tab = page(); mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.UTC(2026, 11, 24, 12) });
 // what these pages use of a browser besides (localhost: anywhere else there is no page of the copy agent)
@@ -66,6 +66,9 @@ test('an account\'s, a bettor\'s and a slip\'s page name the address of their pr
   try {
     await open('#/account?' + ACCOUNT); for (const more of ['', '&tab=overview', '&range=all&metric=pnl']) assert.equal(at('#/account?' + ACCOUNT + more), SITE + '/a/' + WALLET, more);
     for (const more of ['&tab=live', '&range=7d', '&metric=fees']) assert.equal(at('#/account?' + ACCOUNT + more), null, more); assert.equal(at('#/account?address=' + WALLET + '&sub=another'), null); assert.equal(at('#/tax?' + ACCOUNT), null);
+    // a wallet with two subaccounts: its card is of the one with the most volume, which need not be the one on the page
+    const two = '0x' + '5e'.repeat(20), of = (id) => ({ ...sub, id, account: two, name: id === SID ? 'primary' : 'second' }); answer = (path) => (path === '/v1/subaccount' ? [200, text({ data: [of(SID), of('5e5e5e5e-0000-4000-8000-000000000002')], hasNext: false })] : CORE[path] ? [200, text(CORE[path])] : [503, '']);
+    await open('#/account?address=' + two); for (const more of ['', '&sub=' + SID]) assert.equal(at('#/account?address=' + two + more), null, 'the address bar\'s own link: ' + more); answer = (path) => (CORE[path] ? [200, text(CORE[path])] : [503, '']);
     await open('#/predict/bettor?address=' + WALLET); assert.equal(at('#/predict/bettor?address=' + WALLET), SITE + '/p/' + WALLET); assert.equal(at('#/predict/bettor?address=' + WALLET + '&t=1'), null); assert.equal(at('#/account?address=' + WALLET), null);
     await open('#/predict/p/' + slip); assert.equal(at('#/predict/p/' + slip), SITE + '/s/' + slip); assert.equal(at('#/predict/p/' + slip + '?r=abcd'), null); assert.equal(at('#/predict'), null);
   } finally { R.shareAs = was; }
@@ -88,29 +91,61 @@ test('a market\'s volume, open interest, fees or funding rate has another name: 
   assert.deepEqual(bad, []);
 });
 
-test('an account of which a part cannot be read: each figure says what it is made of, and none waits for another', async () => {
-  // an account that opened with $1,000, makes $2 a day and pays $1 of it in funding, charged every hour and settled at once
+{ // an account that opened with $1,000, makes $2 a day and pays $1 of it in funding, charged every hour and settled at once
   const DAY = 86400000, HOUR = 3600000, born = sub.createdAt, days = (t) => Math.max(0, (t - born) / DAY), UNIT = { hour: HOUR, day: DAY }, floor = (t) => Math.floor(t / HOUR) * HOUR;
   const bucket = { balance: (t, e) => ({ time: t, tokenId: 'usd', balance: 1000 + days(e), realizedPnl: 2 * days(e), realizedFunding: -days(e), tradingFee: 0, deposit: 1000, withdrawal: 0 }), 'unrealized-pnl': (t) => ({ time: t, tokenId: 'usd', unrealizedPnl: 0 }), volume: (t) => ({ time: t, volumeUsd: 10 }),
-    'performance-history': (t, e, first) => ({ time: t, equityUsd: 1000 + days(e), depositsUsd: t <= born ? 1000 : 0, withdrawalsUsd: 0, pnlUsd: days(e) - days(first), timeWeightedReturn: 0 }) };
+    'performance-history': (t, e, first) => ({ time: t, equityUsd: 1000 + days(e), depositsUsd: t <= born ? 1000 : 0, withdrawalsUsd: 0, pnlUsd: days(e) - days(first), timeWeightedReturn: (1000 + days(e)) / (1000 + days(first)) - 1 }) };
   const history = (name, q) => { const [, unit, n] = /(hour|day)(\d+)/.exec(q.get('resolution')), ms = UNIT[unit] * n, end = Number(q.get('endTime')) || Date.now(), first = Math.floor(Math.max(born, q.get('startTime')) / ms) * ms, rows = []; for (let t = first; t <= end; t += ms) rows.push(bucket[name](t, Math.min(t + ms, Date.now()), first)); return { data: rows, hasNext: false }; };
   const performance = () => ({ asOf: Date.now(), equityUsd: 1000 + days(Date.now()), periods: [['24h', 1], ['7D', 7], ['30D', 30], ['all', 1e4]].map(([period, n]) => { const from = Math.max(floor(born), floor(Date.now()) - n * DAY), pnl = days(Date.now()) - days(from); return { period, startTime: from, openingEquityUsd: from < born ? 0 : 1000 + days(from), depositsUsd: from < born ? 1000 : 0, withdrawalsUsd: 0, pnlUsd: pnl, timeWeightedReturn: 0.031, maxDrawdown: 0.0125, closedPositions: 4, winRate: 0.75 }; }) });
   const charges = (q) => { const rows = []; for (let t = Math.ceil(q.get('startTime') / HOUR) * HOUR; t <= (Number(q.get('endTime')) || Date.now()); t += HOUR) rows.push({ time: t, positionId: 'x', productId: 'p1', fundingCharge: 1 / 24 }); return { data: rows, hasNext: false }; };
   const world = (...down) => (path, url) => { const name = path.split('/').pop(), q = new URL(url).searchParams, there = /archive/.test(url) ? { performance, funding: () => charges(q), 'total-volume': () => ({ volumeUsd: '900' }), ...Object.fromEntries(Object.keys(bucket).map((k) => [k, () => history(k, q)])) }[name] : null; return there ? (down.includes(name) ? [503, ''] : [200, text(there())]) : CORE[path] ? [200, text(CORE[path])] : [200, '{"data":[],"hasNext":false}']; };
   const tile = (k) => root.querySelectorAll('.stat').find((x) => x.querySelector('.k').textContent === k), value = (k) => { const s = tile(k); return s ? s.querySelector('.v').textContent : 'no tile ' + k; }, tip = (k) => (tile(k) || { title: 'no tile ' + k }).title;
   const open = async (...down) => { answer = world(...down); const t = await visit('#/account?' + ACCOUNT + '&range=30d'); assert.deepEqual(errors, [], down.join()); return t; }, OWN = /The exchange gave no figures of its own just now/, eight = ['PnL', 'Trading return', 'Win rate', 'Max drawdown', 'Volume', 'Funding', 'Fees', 'Sharpe'];
-  // everything there: a dollar for each of the 30 days, and one more for each day's part of the hour in progress
-  const said = () => [value('PnL'), value('Trading return'), value('Win rate'), value('Max drawdown')], THEIRS = ['+3.1%', '75.0%', '1.25%'], stands = (what) => { const [pnl, ...rest] = said(); assert.match(pnl, /^\+\$30\.0\d$/, what); assert.deepEqual(rest, THEIRS, what); };
-  await open(); assert.deepEqual(root.querySelectorAll('.stat .k').map((x) => x.textContent), eight); stands('everything there'); assert.match(value('Funding'), /^-\$30\.\d\d$/); for (const k of eight) assert.doesNotMatch(tip(k), OWN, k);
-  // the charges not read: what settled, by its own name; not there yet: "…", and the rest stands
-  await open('funding'); stands('no charges'); assert.equal(value('Funding'), 'no tile Funding'); assert.match(value('Funding settled'), /^-\$30\.\d\d$/); assert.match(tip('Funding settled'), /could not be read/);
-  const { fetch } = globalThis; globalThis.fetch = (url, o) => (/subaccount\/funding/.test(url) ? new Promise(() => {}) : fetch(url, o));
-  try { MD.api.clearCache(''); answer = world(); MD.router.current = null; MD.router.dispatch(); await settle(10); for (let i = 0; i < 6; i++) { mock.timers.tick(500); await settle(3); } stands('charges on their way'); assert.equal(value('Funding'), '…'); assert.match(value('Volume'), /^\$\d/); assert.match(value('Sharpe'), /\d/); } finally { globalThis.fetch = fetch; }
-  // the exchange gives no figures of its own: worked out from its history, and said; no history either: from its ledger
-  for (const down of [['performance'], ['performance', 'performance-history']]) { await open(...down); assert.match(value('PnL'), /^\+\$30\.\d\d$/, down.join()); assert.match(value('Trading return'), /^\+2\.\d%$/); assert.equal(value('Win rate'), '—'); for (const k of ['PnL', 'Trading return', 'Max drawdown']) assert.match(tip(k), OWN, k); }
-  // its figures without any history: they stand, the chart says what is missing, and what only the history tells is not known
-  const t = await open('performance-history', 'balance'); assert.match(t, /History unavailable/); stands('no history'); assert.deepEqual(['Funding', 'Fees', 'Sharpe'].map(value), ['—', '—', '—']);
-});
+  test('an account of which a part cannot be read: each figure says what it is made of, and none waits for another', async () => {
+    // everything there: a dollar for each of the 30 days, and one more for each day's part of the hour in progress
+    const said = () => [value('PnL'), value('Trading return'), value('Win rate'), value('Max drawdown')], THEIRS = ['+3.1%', '75.0%', '1.25%'], stands = (what) => { const [pnl, ...rest] = said(); assert.match(pnl, /^\+\$30\.0\d$/, what); assert.deepEqual(rest, THEIRS, what); };
+    await open(); assert.deepEqual(root.querySelectorAll('.stat .k').map((x) => x.textContent), eight); stands('everything there'); assert.match(value('Funding'), /^-\$30\.\d\d$/); for (const k of eight) assert.doesNotMatch(tip(k), OWN, k);
+    // the charges not read: what settled, by its own name; not there yet: "…", and the rest stands
+    await open('funding'); stands('no charges'); assert.equal(value('Funding'), 'no tile Funding'); assert.match(value('Funding settled'), /^-\$30\.\d\d$/); assert.match(tip('Funding settled'), /could not be read/);
+    const { fetch } = globalThis; globalThis.fetch = (url, o) => (/subaccount\/funding/.test(url) ? new Promise(() => {}) : fetch(url, o));
+    try { MD.api.clearCache(''); answer = world(); MD.router.current = null; MD.router.dispatch(); await settle(10); for (let i = 0; i < 6; i++) { mock.timers.tick(500); await settle(3); } stands('charges on their way'); assert.equal(value('Funding'), '…'); assert.match(value('Volume'), /^\$\d/); assert.match(value('Sharpe'), /\d/); } finally { globalThis.fetch = fetch; }
+    // the exchange gives no figures of its own: worked out from its history, and said; no history either: from its ledger
+    for (const down of [['performance'], ['performance', 'performance-history']]) { await open(...down); assert.match(value('PnL'), /^\+\$30\.\d\d$/, down.join()); assert.match(value('Trading return'), /^\+2\.\d%$/); assert.equal(value('Win rate'), '—'); for (const k of ['PnL', 'Trading return', 'Max drawdown']) assert.match(tip(k), OWN, k); }
+    // its figures without any history: they stand, the chart says what is missing, and what only the history tells is not known
+    const t = await open('performance-history', 'balance'); assert.match(t, /History unavailable/); stands('no history'); assert.deepEqual(['Funding', 'Fees', 'Sharpe'].map(value), ['—', '—', '—']);
+  });
+
+  test('its figures go on with its equity between two answers of the exchange; a transfer, an answer that stands still and one that does not come', async () => {
+    // one position besides, a coin bought at 100: the exchange's figures have it at 100, its price is another by now
+    let price = 107, age = 60000, paid = 0; const at = () => floor(Date.now()), OF = '#/account?' + ACCOUNT + '&range=', since = () => root.querySelectorAll('.dim').map((x) => x.textContent).find((x) => /^Since (the account|\w{3} \d)/.test(x)) || '';
+    const theirs = () => { const p = performance(); p.asOf = Date.now() - age; p.periods.forEach((x) => { x.peakTime = Date.UTC(2026, 11, 16, 18); x.troughTime = Date.UTC(2026, 11, 20, 11); }); return p; }, fees = { fundingUsd: '0', positionFeeUsd: '1.5' };
+    const holds = (path, url) => {
+      if (/archive/.test(url)) { if (/performance$/.test(path)) return [200, text(theirs())]; if (!paid || !/subaccount\/balance$/.test(path)) return world()(path, url); const rows = JSON.parse(world()(path, url)[1]); rows.data.forEach((r) => { if (r.time >= at() - 8 * HOUR) { r.balance += paid; r.deposit += paid; } }); return [200, text(rows)]; }
+      if (path === '/v1/subaccount/balance') return [200, text(row({ tokenAddress: '0x1', tokenName: 'USD', amount: String(1000 + days(Date.now()) + paid), available: '900', totalUsed: '100' }))];
+      if (path === '/v1/position') return [200, text(row({ id: 'x', productId: 'p1', size: '1', side: '0', cost: '100', createdAt: born, updatedAt: born, unrealizedPnl: '0', realizedPnl: '0', totalIncreaseNotional: '100', totalIncreaseQuantity: '1', ...fees }))];
+      return /market-price/.test(path) ? [200, text({ data: [{ productId: 'p1', oraclePrice: String(price) }] })] : world()(path, url);
+    };
+    const go = async (range = '30d') => { answer = holds; await visit(OF + range); assert.deepEqual(errors, []); return value('PnL'); };
+    assert.match(await go(), /^\+\$37\.0\d$/, 'the seven dollars since'); assert.doesNotMatch(since(), /up to/); assert.doesNotMatch(tip('PnL'), OWN); near(assert, parseFloat(value('Trading return')), (1.031 * (1 + 7 / 1100) - 1) * 100, 0.06);
+    assert.match(tile('Max drawdown').textContent, /1\.25%Dec 16 – Dec 20$/); assert.match(tile('Fees').textContent, /\+ \$1\.50 of position fees not settled yet/); await go('24h'); assert.doesNotMatch(tile('Max drawdown').textContent, /Dec/, 'in dollars there');
+    // the same on the Performance tab
+    answer = holds; await visit(OF + 'all&tab=performance'); assert.match(value('Total PnL'), new RegExp('^\\+\\$' + Math.floor(days(Date.now()) + 7) + '\\.')); assert.match(tile('Max drawdown').textContent, /Dec 16 – Dec 20$/);
+    // $500 paid in this hour: what the exchange said, and once that is more than ten minutes ago, of when it is
+    paid = 500; assert.match(await go(), /^\+\$30\.0\d$/); assert.doesNotMatch(since(), /up to/); age = 12 * 60000; assert.match(await go(), /^\+\$30\.0\d$/); assert.match(since(), /, up to \d\d:\d\d$/); paid = 0; assert.match(await go(), /^\+\$37\.0\d$/); assert.doesNotMatch(since(), /up to/);
+    // an answer that has stood still for a quarter of an hour is none
+    age = 20 * 60000; assert.match(await go(), /^\+\$37\.\d\d$/, 'from the start of its first 8 hours'); assert.match(tip('PnL'), OWN); assert.match(tip('Max drawdown'), /read once for each 8 hours/); assert.match(tile('Max drawdown').textContent, /or larger$/); assert.equal(value('Win rate'), '—');
+    // one that does not come: the account is there at once, its figures after four seconds from the history, and the exchange's own when they arrive
+    age = 60000; const { fetch } = globalThis; let come = null; globalThis.fetch = (url, o) => (/subaccount\/performance\?/.test(url) && !come ? new Promise((ok) => { come = () => ok(fetch(url, o)); }) : fetch(url, o));
+    const pass = async (s) => { for (let i = 0; i < s; i++) { mock.timers.tick(1000); await settle(4); } };
+    try {
+      MD.api.clearCache(''); MD.router.current = null; MD.router.dispatch(); await settle(20); assert.match(root.querySelector('.state-card').textContent, /^Equity\$1,\d{3}/); assert.match(root.textContent, /Loading history/); assert.match(value('PnL'), /^no tile/);
+      await pass(3); assert.match(value('PnL'), /^no tile/, 'waited for'); await pass(2); assert.match(value('PnL'), /^\+\$37\.\d\d$/); assert.match(tip('PnL'), OWN); assert.equal(value('Win rate'), '—');
+      come(); await pass(1); assert.doesNotMatch(tip('PnL'), OWN); assert.equal(value('Win rate'), '75.0%'); assert.match(value('PnL'), /^\+\$37\.0\d$/);
+    } finally { globalThis.fetch = fetch; }
+    // the exchange's total volume cannot be read: the days' volumes come to the same
+    answer = (path, url) => (/total-volume/.test(path) ? [503, ''] : holds(path, url)); await visit(OF + 'all'); assert.match(value('Volume'), /^\$\d/);
+  });
+}
 
 test('the Dashboard while its stream goes on and the minute\'s read does not: open interest, funding and a volume the stream has not brought say of when they are, until it answers again', async () => {
   const fine = (path) => [200, CORE[path] ? text(CORE[path]) : '{"data":[],"hasNext":false}'], ws = MD.api.ws, { subscribe } = ws, now = () => MD.util.fmtHM(Date.now()); let tick = null, live = { markPx: '100', vol24h: '7' };

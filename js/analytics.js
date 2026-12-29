@@ -69,10 +69,13 @@
     const hour = (t) => Math.floor(t / U.HOUR) * U.HOUR, born = hour(U.num(createdAt) || 1787900000000), len = AN.INTERVALS[iv];
     return Number.isFinite(len) ? Math.max(hour(now) - len, born) : born;
   };
+  /** The moment that windows are read for: the exchange's figures can be from before this hour began (at: their moment, where it
+   *  is known; else up to 6 minutes ago), and their windows with them */
+  const readAt = (o) => Math.min((o && o.at) || Infinity, U.now() - 6 * 60000);
   /** An interval's buckets (AN.resFor), oldest first: the exchange's history of equity and net P&L (A.performanceHistory), or
-   *  the same from its ledger where that cannot be read. The first one may begin before the interval does. */
+   *  the same from its ledger where that cannot be read. The first one may begin before the interval does (o.at: readAt). */
   AN.loadRows = async function (sid, iv, createdAt, o) {
-    const resolution = AN.resFor(iv), from = AN.startFor(iv, createdAt), len = AN.INTERVALS[iv], bucket = (t) => Math.floor(t / A.RES[resolution].ms);
+    const resolution = AN.resFor(iv), from = AN.startFor(iv, createdAt, readAt(o)), len = AN.INTERVALS[iv], bucket = (t) => Math.floor(t / A.RES[resolution].ms);
     // a minute or two short of the whole length, which the archive takes in one request, wherever the first bucket is the
     // same one (in the last two minutes before that bucket ends it would be the next)
     const near = (Math.ceil((U.now() - len) / 60000) + 1) * 60000, start = bucket(near) === bucket(from) ? Math.max(from, near) : from;
@@ -84,8 +87,10 @@
   AN.ledgerRows = (series) => { let up = 0; return series.map((b) => { const r = { t: b.t, equity: b.equity, deposit: b.deposit, withdrawal: b.withdrawal - b.wfee, pnl: b.pnl - b.wfee + b.upnl - up }; up = b.upnl; return r; }); };
   /**
    * An interval's figures. p: the exchange's own (A.performance, its period), or null where they could not be read: then
-   * the same are worked out from the rows (AN.loadRows), the drawdown at their buckets' ends instead of every hour, and
-   * from the start of the first bucket (up to 7 hours before the interval's: what it made cannot be divided without p).
+   * the same are worked out from the rows (AN.loadRows), from the start of the first bucket (up to 7 hours before the
+   * interval's: what it made cannot be divided without p). The return is then the same too, compounded from the exchange's
+   * own for each bucket (exact; from its ledger, which has none, it is one return per bucket instead of per hour: not
+   * exact), and the drawdown, read at the buckets' ends instead of every hour, may be larger than found (ddFloor).
    * o: {iv, createdAt, now (the moment p is from)}.
    * pnl: net, equity now − equity then − deposits + withdrawals; roi: pnl ÷ (equity then + deposits since); twr: the
    * time-weighted return; ddPct: the largest fall of that return; ddUsd: of the pnl, at the buckets' ends; sharpe: of the
@@ -95,17 +100,21 @@
    */
   AN.periodStats = function (p, rows, { iv, createdAt, now = U.now() }) {
     const ms = A.RES[AN.resFor(iv)].ms, start = p ? p.from : AN.startFor(iv, createdAt, now);
-    const bars = (rows || []).filter((r) => r.t + ms > start).map((r) => ({ t: r.t, v: r.pnl, eq: r.equity, dep: r.deposit, wd: r.withdrawal })), first = bars[0];
+    const bars = (rows || []).filter((r) => r.t + ms > start && r.t < now).map((r) => ({ t: r.t, v: r.pnl, eq: r.equity, dep: r.deposit, wd: r.withdrawal, ret: r.ret })), first = bars[0];
     const from = p || !first ? start : Math.max(Math.min(start, first.t), AN.startFor('all', createdAt, now));
     const opening = p ? p.opening : first ? first.eq - first.v - first.dep + first.wd : 0;   // (what was there before the first bucket)
     const dep = U.sum(bars, (b) => b.dep), wd = U.sum(bars, (b) => b.wd);
     // a bucket that began before the interval did (30 days back falls inside an 8-hour one) counts from the interval's first
-    // moment: its last equity less the opening one, less what was moved in after that moment
-    if (p && first && first.t < from) { const since = (sum, later, own) => U.clamp(sum - later, 0, own); first.v = first.eq - opening - since(p.deposits, dep - first.dep, first.dep) + since(p.withdrawals, wd - first.wd, first.wd); }
+    // moment: its last equity less the opening one, less what was moved in after that moment. So does one that begins later:
+    // what was made before it, in a bucket that is missing, is in it
+    if (p && first && first.t !== from) {
+      const since = (sum, later, own) => U.clamp(sum - later, 0, first.t > from ? Infinity : own), paid = since(p.deposits, dep - first.dep, first.dep);
+      first.v = first.eq - opening - paid + since(p.withdrawals, wd - first.wd, first.wd); first.dep = paid;
+    }
     const pnl = p ? p.pnl : U.sum(bars, (b) => b.v);
     // the bucket in progress gives way to now; none there yet (the archive follows within minutes, and an account may be new): one is added
-    if (!first || bars[bars.length - 1].t + ms <= now) bars.push({ t: Math.floor(now / ms) * ms, v: 0, eq: first ? bars[bars.length - 1].eq : opening, dep: 0, wd: 0 });
-    let v = 0, peak = 0, ddUsd = 0, eq = opening, idx = 1, top = 1, dd = 0;
+    if (!first || bars[bars.length - 1].t + ms <= now) bars.push({ t: Math.floor(now / ms) * ms, v: 0, eq: first ? bars[bars.length - 1].eq : opening, dep: 0, wd: 0, ret: 0 });
+    let v = 0, peak = 0, ddUsd = 0, eq = opening, idx = 1, top = 1, dd = 0, exact = true;
     const curve = [{ t: Math.min(from, now), v: 0 }], rets = [];
     bars.forEach((b, i) => {
       if (i === bars.length - 1) b.v = pnl - v;
@@ -113,19 +122,37 @@
       if (v > peak) peak = v; if (peak - v > 0.005) ddUsd = Math.max(ddUsd, peak - v);
       // a bucket's return is on the capital it had, the equity at its start and what was paid in during it: on the equity
       // alone, a day that began with $76 and took in $9,996 before losing $956 counted as −1,259 %
-      const base = eq + b.dep; if (base > 1) { const r = b.v / base; rets.push(r); idx *= Math.max(0, 1 + r); top = Math.max(top, idx); dd = Math.max(dd, 1 - idx / top); }
+      const base = eq + b.dep; if (base > 1) { const r = b.v / base; rets.push(r); if (b.ret == null && ms > U.HOUR) exact = false; idx *= Math.max(0, 1 + (b.ret == null ? r : b.ret)); top = Math.max(top, idx); dd = Math.max(dd, 1 - idx / top); }
       eq = b.eq;
     });
     // Sharpe from a handful of returns, or from a day or two of them, is noise (AN.sharpeError): it needs AN.SHARPE.returns
     // of them that cover AN.SHARPE.days, so there is none for 24h
     let sharpe = null;
-    if (rets.length >= AN.SHARPE.returns && rets.filter((r) => r !== 0).length >= AN.SHARPE.moved && rets.length * ms >= AN.SHARPE.days * U.DAY) {
+    if (rets.length >= AN.SHARPE.returns && rets.filter((r) => Math.abs(r) > 1e-9).length >= AN.SHARPE.moved && rets.length * ms >= AN.SHARPE.days * U.DAY) {
       const mean = U.sum(rets) / rets.length, sd = Math.sqrt(U.sum(rets, (x) => (x - mean) ** 2) / (rets.length - 1));
       if (sd > 0) sharpe = (mean / sd) * Math.sqrt((365 * U.DAY) / ms);
     }
     const deposits = p ? p.deposits : dep, capital = Math.max(opening, 0) + deposits;
     return { pnl, roi: capital > 1 ? (pnl / capital) * 100 : null, twr: p ? p.twr : rets.length ? (idx - 1) * 100 : null, ddPct: p ? p.dd : rets.length ? dd * 100 : null, ddUsd, sharpe, closed: p ? p.closed : null, winRate: p ? p.winRate : null,
-      from, opening, deposits, withdrawals: p ? p.withdrawals : wd, curve, bars: bars.map((b) => ({ t: b.t, v: b.v })) };
+      exact: !!p || exact, ddFloor: !p && ms > U.HOUR, from, opening, deposits, withdrawals: p ? p.withdrawals : wd, curve, bars: bars.map((b) => ({ t: b.t, v: b.v })) };
+  };
+  /** Whether the archive's ledger (AN.buildSeries) does not have an account's balance of now yet: it follows within minutes */
+  AN.behind = (ledger, balance) => { const last = ledger[ledger.length - 1]; return !last || Math.abs(last.balance - balance) > 0.01; };
+  /**
+   * What an account has made up to this moment. The exchange works its figures out about every five minutes, while the equity
+   * beside them on the page moves with every price: what the equity moved by since then goes on top of each interval's PnL and
+   * its return. Not where something may have been paid in or out meanwhile: the ledger (its buckets: ms) is behind the balance,
+   * or has a transfer in a bucket that goes on after that moment.
+   * perf: A.performance, or null: then the last of the rows (AN.loadRows) is moved on; acct: AN.accountState, now (null: not
+   * known). → {perf, rows, at: the moment they stand for}
+   */
+  AN.upToNow = function ({ perf, rows = [], ledger = [], acct, ms, now = U.now() }) {
+    const end = rows[rows.length - 1], was = perf ? perf.equity : end ? end.equity : null, since = perf ? perf.at : end ? end.t : now;
+    if (!acct || was == null || AN.behind(ledger, acct.balance) || ledger.some((b) => b.t + ms > since && (b.deposit || b.withdrawal))) return { perf, rows, at: perf ? perf.at : now };
+    const equity = acct.balance + acct.grossUpnl, up = equity - was, by = was > 1 ? Math.max(0, equity / was) : 1;
+    if (!perf) return { perf, at: now, rows: rows.slice(0, -1).concat({ ...end, equity, pnl: end.pnl + up, ret: end.ret == null ? end.ret : (1 + end.ret) * by - 1 }) };
+    const on = { ...perf, at: now, equity }; for (const iv of Object.keys(AN.INTERVALS)) { const p = perf[iv]; on[iv] = { ...p, pnl: p.pnl + up, twr: p.twr == null ? null : ((1 + p.twr / 100) * by - 1) * 100 }; }
+    return { perf: on, rows, at: now };
   };
 
   /** The fewest returns a Sharpe is worked out from, how many of them not 0, and the days they cover (AN.periodStats). */
@@ -225,8 +252,8 @@
     if (n) return { from: Math.floor((sOH - n * U.DAY) / U.DAY) * U.DAY, unit: U.DAY, all: false };
     return { from: Math.floor(U.num(createdAt) / U.DAY) * U.DAY, unit: U.DAY, all: true };
   };
-  /** That window's buckets, [{t, volume}], in the interval's resolution or another one */
-  AN.volumeRows = (sid, iv, createdAt, o) => A.history('volume', sid, Object.assign({ start: AN.appWindow(iv, createdAt).from, resolution: AN.resFor(iv) }, o)).then((x) => x.map((r) => ({ t: U.num(r.time), volume: U.num(r.volumeUsd) })));
+  /** That window's buckets, [{t, volume}], in the interval's resolution or another one (o.at: readAt; one more at its start then) */
+  AN.volumeRows = (sid, iv, createdAt, o) => A.history('volume', sid, Object.assign({ start: AN.appWindow(iv, createdAt, readAt(o)).from, resolution: AN.resFor(iv) }, o)).then((x) => x.map((r) => ({ t: U.num(r.time), volume: U.num(r.volumeUsd) })));
   /** The trading styles by the time positions are held on average: [name, up to]. The Leaderboard's filter and the glossary
    *  (js/app.js) take them from here. */
   AN.STYLES = [['Scalper', U.HOUR], ['Intraday', U.DAY], ['Swing', 7 * U.DAY], ['Long-term', Infinity]];
@@ -390,7 +417,7 @@
    * ctx: {signal}. Returns a plain JSON-serialisable row.
    * stats[iv]: {pnl, roi, twr, ddPct, closed, winRate} are the exchange's own (A.performance through AN.periodStats), volume
    * is counted as its app does (AN.appWindow), sharpe is the site's from the exchange's history. basis: 'net', or 'own' where
-   * the exchange gave no figures and the site worked them out from its history by the same definition; a row from a build
+   * the exchange gave no figures and the site worked them out from its history (AN.periodStats: ddPct is then a floor); a row from a build
    * before 29 December 2026 (carried over for up to a week) has another one (AN.rowNote). owed: the funding and position
    * fees charged to the open positions and not settled yet, which no figure of the exchange's counts before they are.
    */
@@ -412,7 +439,9 @@
     const known = AN.known({ account: sa.account }); if (known) row.role = known.label;
     if (acct.balance === 0 && !positionsOpen.length && vol === 0) {
       row.inactive = true;   // (vol === 0: read, so never soft)
-      for (const iv of Object.keys(AN.INTERVALS)) row.stats[iv] = { pnl: 0, volume: 0, roi: null, twr: null, sharpe: null, ddPct: null, closed: 0, winRate: null };
+      // it never traded and is empty: what it made is at most the fee of a withdrawal, which the exchange's figures and its own page have
+      const perf = await A.performance(sid, o).catch((e) => { if (e && e.name === 'AbortError') throw e; return null; });
+      for (const iv of Object.keys(AN.INTERVALS)) { const x = perf ? AN.periodStats(perf[iv], [], { iv, createdAt: sa.createdAt, now: perf.at }) : {}; row.stats[iv] = { pnl: r2(x.pnl) || 0, volume: 0, roi: r4(x.roi), twr: r4(x.twr), sharpe: null, ddPct: r4(x.ddPct), closed: 0, winRate: null }; }
       return row;
     }
     const copyCtx = ctx && ctx.copy;   // {depth, candles} from AN.copyContext: the snapshot build adds a copy profile per account
@@ -424,8 +453,9 @@
     ]);
     if (!perf) { row.basis = 'own'; soft.push('performance'); }
     const ps = AN.positionStats(positions, ref);
-    row.positionsCount = ps.count; row.style = ps.style; row.liquidated = ps.liquidated;
-    if (positions.truncated) row.posTrunc = true;   // the newest positions only: their count and what is worked out from them is over those
+    // (the exchange counts every position ever closed, the list here is cut at 5,000: what is worked out from it is over the newest)
+    row.positionsCount = perf && perf.all.closed != null ? perf.all.closed + positionsOpen.length : ps.count; row.style = ps.style; row.liquidated = ps.liquidated;
+    if (positions.truncated) row.posTrunc = true;
     const at = perf ? perf.at : U.now(), curve = {};
     const volumeIn = (iv) => { const { from } = AN.appWindow(iv, born, at); return U.sum((iv === '24h' ? volHour : volDay).filter((b) => b.t >= from), (b) => b.volume); };
     for (const [iv, rows] of [['24h', perf ? [] : await rowsOf('24h')], ['7d', r7], ['30d', r30], ['all', rAll]]) {
@@ -435,15 +465,15 @@
     // worked out by the site, each interval's drawdown is read at the ends of its own buckets: a longer one holds the falls of the
     // shorter ones in it, which its wider buckets can miss (8 % for all time beside 24 % for 30 days)
     if (!perf) Object.values(row.stats).reduce((max, x) => { if (x.ddPct != null) x.ddPct = max = Math.max(max, x.ddPct); return max; }, 0);
-    // (the exchange counts every position ever closed, the list here is cut at 5,000)
     row.closedCount = perf && perf.all.closed != null ? perf.all.closed : ps.closed.length; row.winRate = perf && perf.all.closed ? row.stats.all.winRate : ps.winRate;
     // the exchange's figures against what the site can count without them (the snapshot build adds the rows up, AN.controlOf):
     // the closed positions and the wins of its position list, and the net PnL as what is there less what was moved in,
-    // from the running totals of its ledger. near: what the price may have moved between the two reads
+    // from the running totals of its ledger. With positions open at the equity those figures are from: a price that moved more than
+    // 1 % in the five minutes since then was counted as a difference. near: what rounding may leave
     if (ctx && ctx.control && perf) {
       const last = new Map(); for (const r of await A.history('balance', sid, Object.assign({ start: U.now() - 2 * U.DAY, resolution: 'day1' }, so)).catch((e) => { if (e && e.name === 'AbortError') throw e; return []; })) last.set(r.tokenId, r);
-      const pnl = acct.balance + acct.grossUpnl - U.sum(Array.from(last.values()), (r) => U.num(r.deposit) + U.num(r.withdrawal));
-      row.own = { closed: positions.truncated ? null : ps.closed.length, won: ps.closed.filter(AN.won).length, pnl: last.size ? pnl : null, near: 1 + 0.01 * acct.notional };
+      const pnl = (positionsOpen.length && perf.equity != null ? perf.equity : acct.balance + acct.grossUpnl) - U.sum(Array.from(last.values()), (r) => U.num(r.deposit) + U.num(r.withdrawal));
+      row.own = { closed: positions.truncated ? null : ps.closed.length, won: ps.closed.filter(AN.won).length, pnl: last.size ? pnl : null, near: 1 };
     }
     row.curve = AN.compactCurve(curve.all);   // the all-time PnL line for the account's link preview card, ending at its PnL
     if (copyCtx) {
@@ -466,9 +496,9 @@
           }
           if (decays && !decays.n && fills.length && copyCtx.candles.failed && copyCtx.candles.failed()) soft.push('candles');   // nothing measured because the candles could not be read
         } catch (e) { if (e && e.name === 'AbortError') throw e; soft.push('fills'); }
-        // unmeasured this time: the drift the last build measured stands in, dated (the friction part of the score is 45 %,
-        // and dropping it moved a leader from Copy with care to Copyable)
-        if ((soft.includes('fills') || soft.includes('candles')) && ctx && ctx.prevDrift && ctx.prevDrift.get(sid)) { const pd = ctx.prevDrift.get(sid); decays = { drift1: pd.drift1, drift5: pd.drift5, n: pd.n }; row.driftAt = pd.at; }
+        // unmeasured this time: the drift the last build measured stands in, dated, with what it found gained off the market
+        // (without them a leader moved from Copy with care to Copyable, and stayed on record as such)
+        if ((soft.includes('fills') || soft.includes('candles')) && ctx && ctx.prevDrift && ctx.prevDrift.get(sid)) { const pd = ctx.prevDrift.get(sid); decays = { drift1: pd.drift1, drift5: pd.drift5, n: pd.n, offUsd: pd.offUsd }; row.driftAt = pd.at; }
       }
       row.legs = ps.closed.filter((c) => c.vol / 2 >= AN.MIRROR.minUsd).map((c) => [c.p.productId, c.long ? 1 : 0, U.num(c.p.totalDecreaseQuantity), U.num(c.p.createdAt), U.num(c.p.updatedAt), c.net]);
       const volOn = new Map(volDay.map((b) => [b.t, b.volume])), daily = rAll.map((r) => ({ t: r.t, pnl: r.pnl, equity: r.equity, volume: volOn.get(r.t) || 0 }));
@@ -487,7 +517,7 @@
   };
   /** What a tooltip says about the origin of a leaderboard row's figures, for every row that is not the exchange's own as of
    *  its build (a published snapshot carries a row over for up to a week); null: there is nothing to say. */
-  AN.rowNote = (r) => (!r || r.basis === 'net' ? null : r.basis === 'own' ? 'The exchange gave no figures for this account when the snapshot was built: the site worked them out from its history, by the same definition'
+  AN.rowNote = (r) => (!r || r.basis === 'net' ? null : r.basis === 'own' ? 'The exchange gave no figures for this account when the snapshot was built: the site worked them out from its history, by the same definition. The drawdown is read at the ends of 2 hours (7d), 8 hours (30d) and days (all time) instead of every hour, so the real one can be larger'
     : 'From an older build, by the rules of then: mPerp position fees left out of the PnL, and its 7 and 30 days counted in whole UTC days');
   /** The tooltip of its PnL: what is owed on the open positions and not in it yet, or where the figure comes from. */
   AN.pnlTitle = (r) => AN.rowNote(r) || (r && Math.abs(U.num(r.owed)) >= 0.01 ? `Not in it yet: ${U.fmtUsd(-r.owed, { sign: true })} of funding and position fees charged to the open positions, which count when they settle` : null);
@@ -969,22 +999,30 @@
     return rows;
   };
 
+  // the app's tags ride in clientOrderId: "ui0" + tags joined by "0" + "0" + a random part without zeros
+  const appTags = (o) => { const c = String(o.clientOrderId || ''); return c.startsWith('ui0') ? c.split('0').slice(1, -1) : []; };
+  /** A stop that waits for its price. Not one that has fired (its limit order may rest unfilled in the book), nor one of a
+   *  bracket whose entry has not filled: that one waits for the entry */
+  AN.stopWaits = (o) => o.status === 'PENDING' && !(o.triggered === 'NOT_TRIGGERED' && appTags(o).includes('otoc'));
   /**
    * What the open positions lose from here if the price runs against each of them and their stop losses fill at their triggers,
    * the nearest first, each for its quantity until the position is used up. rows: accountState's, after AN.attachStops.
-   * change: what the equity moves by, before slippage and fees; covered and bare: the notional with and without a stop;
-   * open: [{r, qty}], the positions with a part no stop covers. A stop at or behind the position's liquidation price never
-   * fires, so what it is for has none; a take profit or a limit order stops no loss.
+   * change: what the equity moves by, before slippage and fees, no pool more than what is in it (it is liquidated before its
+   * last stop); covered and bare: the notional with and without a stop; open: [{r, qty}], the positions with a part no stop
+   * covers. A stop at or behind the position's liquidation price never fires, so what it is for has none, nor does one that
+   * does not wait for its price (AN.stopWaits); a take profit or a limit order stops no loss.
    */
   AN.riskAtStops = function (rows) {
-    const out = { change: 0, covered: 0, bare: 0, open: [] };
+    const out = { change: 0, covered: 0, bare: 0, open: [] }, by = new Map();   // by: pool → what its stops change
     for (const r of rows) {
-      const side = r.long ? 1 : -1, px = r.mark || r.entry; let left = r.abs;
-      const stops = (r.sl || []).filter((e) => e.kind === 'stop' && (r.liqPrice == null || side * (e.price - r.liqPrice) > 0)).sort((a, b) => side * (b.price - a.price));
-      for (const e of stops) { const q = Math.min(left, e.qty == null ? left : e.qty); out.change += side * (e.price - px) * q; left -= q; }
+      // (without an oracle price now, the one the exchange's unrealized PnL is at)
+      const side = r.long ? 1 : -1, px = r.mark || r.entry + (r.abs ? (side * r.upnl) / r.abs : 0); let left = r.abs;
+      const stops = (r.sl || []).filter((e) => e.kind === 'stop' && AN.stopWaits(e.order) && (r.liqPrice == null || side * (e.price - r.liqPrice) > 0)).sort((a, b) => side * (b.price - a.price));
+      for (const e of stops) { const q = Math.min(left, e.qty == null ? left : e.qty); by.set(r.pool, (by.get(r.pool) || 0) + side * (e.price - px) * q); left -= q; }
       if (left < 1e-9 * r.abs) left = 0;
       out.covered += (r.abs - left) * px; out.bare += left * px; if (left > 0) out.open.push({ r, qty: left });
     }
+    for (const [pool, v] of by) out.change += pool && pool.equity > 0 ? Math.max(v, -pool.equity) : v;
     return out;
   };
 
@@ -1107,12 +1145,10 @@
    * Sets r.appTp, r.appSl (prices, null when none) and r.partialTpSl on accountState rows.
    */
   AN.appTpSl = function (rows, orders) {
-    // the app's tags ride in clientOrderId: "ui0" + tags joined by "0" + "0" + a random part without zeros
-    const tags = (o) => { const c = String(o.clientOrderId || ''); return c.startsWith('ui0') ? c.split('0').slice(1, -1) : []; };
-    const live = (orders || []).filter((o) => o.status === 'PENDING' && !(o.triggered === 'NOT_TRIGGERED' && tags(o).includes('otoc')));
+    const live = (orders || []).filter(AN.stopWaits);
     const groups = new Map();
     for (const o of live) {
-      if (o.close || o.stopType == null || tags(o).includes('cond')) continue;
+      if (o.close || o.stopType == null || appTags(o).includes('cond')) continue;
       const g = groups.get(o.productId) || new Set();
       g.add(o.groupId && String(o.groupContingencyType) === '1' ? o.groupId : o.id); groups.set(o.productId, g);
     }

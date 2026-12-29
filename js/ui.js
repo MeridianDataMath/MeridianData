@@ -122,7 +122,6 @@
   // (--n: the figure's characters, all 0.6 em wide: css .stat .v makes it as large as its tile holds, 20 px at most. Its
   // size went by the characters alone, so $3,040,460.49 stood at 15 px in a tile with room for twice that, beside others at 20)
   UI.stat = (k, v, sub, cls) => { v = U.kid(v); const text = String(typeof v === 'string' ? v : (v && v.textContent) || ''); return h('div.stat', h('div.k', U.kid(k)), h('div.v', { class: cls || '', style: '--n:' + Math.max(1, text.length), title: text.length > 12 ? text : null }, v), sub ? h('div.sub', U.kid(sub)) : null); };
-  UI.metric = (k, v, s, cls) => h('div.metric', h('div.k', U.kid(k)), h('div.v', { class: cls || '' }, v), s ? h('div.s', U.kid(s)) : null);
   UI.card = (title, body, extra) => h('div.card.tight', h('div.card-head', h('h2', U.kid(title)), extra || null), body);
   /** A section whose body stays folded behind its header until opened, on every visit (past competitions, a page's
    *  tables behind its charts: there for whoever wants them). The body is built when first opened. A card of its own,

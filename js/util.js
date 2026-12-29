@@ -312,7 +312,9 @@
     return signOf(n, v, dp) + fmtN(v, dp) + UNITS[i][1];
   };
   /** drawdown percent: '—' when none, '<0.01%' for tiny values */
-  U.fmtDd = (pct) => (pct == null || !(pct > 0) ? '—' : pct < 0.01 ? '<0.01%' : U.fmtPct(pct, { dp: 2 }));
+  U.fmtDd = (pct) => (pct == null ? '—' : pct > 0 && pct < 0.01 ? '<0.01%' : U.fmtPct(Math.max(pct, 0), { dp: 2 }));
+  /** How many positions a leaderboard row's account has had: "+" where its list was cut and the exchange gave no count of its own */
+  U.fmtPositions = (r) => U.fmtNum(r.positionsCount || 0, 0) + (r.posTrunc && r.basis !== 'net' ? '+' : '');
   U.pnlClass = (x) => { const n = U.num(x); return n > 0 ? 'pos' : n < 0 ? 'neg' : ''; };
   U.pnlEl = (x, opts) => U.h('span', { class: 'num ' + U.pnlClass(x) }, U.fmtUsd(x, Object.assign({ sign: true }, opts)));
   U.ratioFmt = (x, dp = 2) => (x == null || !Number.isFinite(x) ? '—' : signOf(x, x, dp) + fmtN(Math.abs(x), dp));

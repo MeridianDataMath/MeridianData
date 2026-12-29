@@ -141,8 +141,8 @@
    *  it, tiles with the same text share one entry, and a group of choices goes by its choices */
   TP.onPage = (root) => {
     const out = [], seen = new Set();
-    for (const el of root ? root.querySelectorAll('th[title], .k[title], .k [title], .stat[title], .metric[title], .stat .v [title], .stat .sub [title], .seg[title], .field-lbl[title], h2[title], h3[title]') : []) {
-      const tile = el.closest('.k') ? null : el.closest('.stat, .metric'), lbl = tile ? tile.querySelector('.k') : el;
+    for (const el of root ? root.querySelectorAll('th[title], .k[title], .k [title], .stat[title], .stat .v [title], .stat .sub [title], .seg[title], .field-lbl[title], h2[title], h3[title]') : []) {
+      const tile = el.closest('.k') ? null : el.closest('.stat'), lbl = tile ? tile.querySelector('.k') : el;
       const label = el.matches('.seg') ? U.$$('button', el).map((b) => clean(b.textContent)).join(' · ') : clean(lbl && lbl.textContent), text = clean(el.title);
       if (!label || !text || seen.has(label + '\n' + text)) continue;
       seen.add(label + '\n' + text);

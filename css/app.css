@@ -437,7 +437,7 @@ table.tbl a.addr:hover, .feed a.addr:hover, table.tbl a.addr:focus-visible, .fee
   a[title*=" "], button[title], summary[title], label[title], th.sortable, .click, .clickable { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .click a:not([title*=" "]), .clickable a:not([title*=" "]) { -webkit-touch-callout: default; }
   /* a mouse meets the tooltips by itself; a finger sees by the dots which labels have one */
-  .k[title], .k > [title], .stat[title] > .k, .metric[title] > .k { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  .k[title], .k > [title], .stat[title] > .k { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 }
 
 /* Stats */
@@ -702,10 +702,6 @@ table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
 .figs .v { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; white-space: nowrap; text-align: right; }
 @container (max-width: 640px) { .figs { display: block; } .figs .fig:nth-child(6) { border-top: 1px solid var(--border-2); } }
 .metric-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
-.metric { background: var(--bg-3); border: 1px solid var(--border-2); border-radius: 8px; padding: 10px 12px; }
-.metric .k { font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
-.metric .v { font-size: 17px; font-family: var(--mono); font-weight: 600; margin-top: 2px; }
-.metric .s { font-size: 11px; color: var(--text-3); margin-top: 2px; }
 
 /* Live tab */
 .live { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; }
@@ -1135,7 +1131,7 @@ textarea.input:focus { border-color: var(--accent); }
   /* a card may go on overleaf (the first page ended after ten lines, before a card taller than what was left), its rows,
      tiles and titles stay whole */
   .card { break-inside: auto; box-shadow: none; }
-  tr, .stat, .card-head, .metric { break-inside: avoid; }
+  tr, .stat, .card-head { break-inside: avoid; }
   .card-head, h2, h3 { break-after: avoid; }
   /* paper is narrower than the screen that chose the tiles' columns (js/ui.js writes them on the element) */
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }

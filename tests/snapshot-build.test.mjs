@@ -323,11 +323,12 @@ test('a row read only in part: the drift measured before stands in, and only wha
   const T = Date.UTC(2026, 9, 24, 20);
   const prevs = [
     { builtAt: T - 3600000, rows: [{ sid: 'a', copy: { drift1: 1.5, drift5: 2.5, driftN: 120 } }, { sid: 'b', copy: { drift1: null, drift5: null, driftN: 0 } }] },
-    { builtAt: T - 1800000, rows: [{ sid: 'a', copy: { drift1: 1.1, drift5: 2.1, driftN: 130 } }, { sid: 'c', carried: true, builtAt: T - 86400000, copy: { drift1: 3, drift5: 4, driftN: 50 } }] },
+    { builtAt: T - 1800000, rows: [{ sid: 'a', copy: { drift1: 1.1, drift5: 2.1, driftN: 130 } }, { sid: 'd', copy: { drift1: 1, drift5: 1, driftN: 24, offUsd: 2500 } }, { sid: 'c', carried: true, builtAt: T - 86400000, copy: { drift1: 3, drift5: 4, driftN: 50 } }] },
     null,
   ];
   const m = prevDrift(prevs);
   assert.deepEqual(m.get('a'), { drift1: 1.1, drift5: 2.1, n: 130, at: T - 1800000 }, 'the newest measurement');
+  assert.equal(m.get('d').offUsd, 2500, 'what it gained off the market goes with it: a cap of its label rests on that');
   assert.equal(m.has('b'), false, 'nothing measured: nothing to stand in');
   assert.equal(m.get('c').at, T - 86400000, 'a carried row: when it was built');
   assert.equal(needsRebuild({ soft: ['volume'] }), true);

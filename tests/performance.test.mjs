@@ -23,7 +23,7 @@ const read = (status, body) => on(() => [status, body], NOW, () => A.performance
 test('the exchange\'s figures: each interval under the site\'s name for it, shares in per cent, and what it leaves empty is unknown, not 0', async () => {
   const p = await read(200, figures({}, { '7D': { pnlUsd: '7', timeWeightedReturn: null, maxDrawdown: null, closedPositions: 0, winRate: null } }));
   assert.deepEqual(Object.keys(p), ['at', 'equity', '24h', '7d', '30d', 'all']); assert.deepEqual([p.at, p.equity], [77, 83.25]);
-  assert.deepEqual(p.all, { from: 5, opening: 100.5, deposits: 10, withdrawals: 20, pnl: -7.25, twr: -6.25, dd: 12.5, closed: 3, winRate: 62.5 }); assert.deepEqual([p['7d'].pnl, p['7d'].twr, p['7d'].dd, p['7d'].closed, p['7d'].winRate], [7, null, null, 0, null]);
+  assert.deepEqual(p.all, { from: 5, opening: 100.5, deposits: 10, withdrawals: 20, pnl: -7.25, twr: -6.25, dd: 12.5, peak: 1, trough: 2, closed: 3, winRate: 62.5 }); assert.deepEqual([p['7d'].pnl, p['7d'].twr, p['7d'].dd, p['7d'].closed, p['7d'].winRate], [7, null, null, 0, null]);
 });
 
 test('none for this account yet (503) or no such account (404): null, which the site works out itself; a renamed field or a missing interval is a failed read, never $0', async () => {
@@ -33,13 +33,16 @@ test('none for this account yet (503) or no such account (404): null, which the 
 
 // ---- its history, of an account whose every moment is known: what it had made by t, and what was paid in (+) and taken out
 const BORN = Date.UTC(2026, 8, 1, 9, 41), MOVED = [[0, 1000], [20 * D + 3 * H + 5 * MIN, 300], [20 * D + 4 * H, -50], [41 * D + 70 * MIN, -100], [60 * D, 25]].map(([t, v]) => [BORN + t, v]);
-const made = (t) => (t <= BORN ? 0 : 90 * Math.sin((t - BORN) / (9 * H)) + (0.4 * (t - BORN)) / H), moved = (t, sign) => U.sum(MOVED.filter(([at, v]) => at < t && v * sign > 0), ([, v]) => Math.abs(v)), equity = (t) => moved(t, 1) - moved(t, -1) + made(t);
+/** its return since `from` as the exchange compounds it: hour by hour, each on the equity it began with and what was paid in during it */
+const HOURS = [1]; for (let t = Math.floor(BORN / H) * H, i = 0; i < 24 * 262; t += H, i++) { const base = equity(t) + moved(t + H, 1) - moved(t, 1); HOURS.push(HOURS[i] * (base > 1 ? 1 + (made(t + H) - made(t)) / base : 1)); }
+const index = (t) => { const i = (t - Math.floor(BORN / H) * H) / H, k = Math.max(0, Math.floor(i)), at = Math.floor(BORN / H) * H + k * H, base = equity(at) + moved(t, 1) - moved(at, 1); return i <= 0 ? 1 : i === k ? HOURS[k] : HOURS[k] * (base > 1 ? 1 + (made(t) - made(at)) / base : 1); };
+function made(t) { return (t <= BORN ? 0 : 90 * Math.sin((t - BORN) / (9 * H)) + (0.4 * (t - BORN)) / H); } function moved(t, sign) { return U.sum(MOVED.filter(([at, v]) => at < t && v * sign > 0), ([, v]) => Math.abs(v)); } function equity(t) { return moved(t, 1) - moved(t, -1) + made(t); }
 /** The archive's answers about it: a range from one bucket to the resolution's longest, up to now and not past it, from the start of
  *  its first bucket; the P&L runs on from there, the transfers are each bucket's own */
 const archive = (asked = []) => (u) => {
   const q = u.searchParams, now = Date.now(), res = q.get('resolution'), ms = A.RES[res].ms, start = +q.get('startTime'), end = q.has('endTime') ? +q.get('endTime') : now; asked.push(last(u) + ' ' + res);
   if (last(u) !== 'performance-history') return [500, {}]; if (end > now || end - start < ms || end - start > { hour1: 3, hour2: 7, hour8: 30, day1: 120 }[res] * D) return [400, { message: 'date range out of bounds' }];
-  const rows = [], first = Math.floor(Math.max(start, BORN) / ms) * ms; for (let t = first; t <= end; t += ms) { const e = Math.min(t + ms, now); rows.push({ time: t, equityUsd: String(equity(e)), depositsUsd: String(moved(e, 1) - moved(t, 1)), withdrawalsUsd: String(moved(e, -1) - moved(t, -1)), pnlUsd: String(made(e) - made(first)), timeWeightedReturn: '0' }); }
+  const rows = [], first = Math.floor(Math.max(start, BORN) / ms) * ms; for (let t = first; t <= end; t += ms) { const e = Math.min(t + ms, now); rows.push({ time: t, equityUsd: String(equity(e)), depositsUsd: String(moved(e, 1) - moved(t, 1)), withdrawalsUsd: String(moved(e, -1) - moved(t, -1)), pnlUsd: String(made(e) - made(first)), timeWeightedReturn: String(index(e) / index(first) - 1) }); }
   return [200, { data: rows, hasNext: false }];
 };
 
@@ -50,14 +53,42 @@ test('an interval takes one request of the history, at any minute of the day, an
   let two = 0;
   for (const now of nows) for (const iv of Object.keys(AN.INTERVALS)) {
     const asked = [], what = iv + ' at ' + new Date(now).toISOString(), ms = A.RES[AN.resFor(iv)].ms, rows = await on(archive(asked), now, () => AN.loadRows('s', iv, BORN, {}));
-    if (now % H >= H - 2 * MIN && /^(7|30)d$/.test(iv) && asked.length === 2) two++; else assert.deepEqual(asked, ['performance-history ' + AN.resFor(iv)], what);
+    if ((now % H >= H - 2 * MIN || now % H < 6 * MIN) && /^(7|30)d$/.test(iv) && asked.length === 2) two++;   // (or the first six: the exchange's answer can be from before the hour began) else assert.deepEqual(asked, ['performance-history ' + AN.resFor(iv)], what);
     const from = AN.startFor(iv, BORN, now), p = { from, opening: equity(from), deposits: moved(now, 1) - moved(from, 1), withdrawals: moved(now, -1) - moved(from, -1), pnl: made(now) - made(from) }, o = { iv, createdAt: BORN, now };
     const { bars } = AN.periodStats(p, rows, o); assert.ok(bars[0].t <= from && bars[0].t + ms > from, what + ': begins in its first bucket');
     bars.forEach((b, i) => { assert.equal(b.t, bars[0].t + i * ms, what); near(assert, b.v, made(Math.min(b.t + ms, now)) - made(Math.max(b.t, from)), 1e-6, what + ', bucket ' + i); }); assert.ok(bars[bars.length - 1].t + ms > now, what + ': ends now');
     // the same worked out without the exchange's figures: from the start of that first bucket
     const own = AN.periodStats(null, rows, o); near(assert, own.pnl, made(now) - made(own.from), 1e-6, what + ', without them'); near(assert, own.opening, equity(own.from), 1e-6, what); assert.ok(own.from <= from && own.from > from - ms, what);
+    // its return as well, whatever the length of the buckets: to the exchange's own compounding of the hours
+    near(assert, own.twr, (index(now) / index(own.from) - 1) * 100, 1e-6, what + ', return without them'); assert.equal(own.exact, true); assert.equal(own.ddFloor, iv !== '24h');
   }
   assert.ok(two > 0, 'the last two minutes were among them');
+});
+
+test('figures of the exchange from before the hour began: their first hour is in the chart, and nothing made after them is', async () => {
+  const hour = BORN + 27 * D + 19 * MIN, now = hour + 3 * MIN, at = hour - 2 * MIN;   // (09:41 + 19 min: a full hour; the answer is five minutes old)
+  for (const iv of ['24h', '7d', '30d']) {
+    const rows = await on(archive(), now, () => AN.loadRows('s', iv, BORN, {})), ms = A.RES[AN.resFor(iv)].ms, from = AN.startFor(iv, BORN, at), p = { from, opening: equity(from), deposits: moved(at, 1) - moved(from, 1), withdrawals: moved(at, -1) - moved(from, -1), pnl: made(at) - made(from) };
+    const x = AN.periodStats(p, rows, { iv, createdAt: BORN, now: at }); assert.ok(x.bars[0].t <= from, iv); near(assert, x.bars[0].v, made(Math.min(x.bars[0].t + ms, at)) - made(from), 1e-6, iv); near(assert, U.sum(x.bars, (b) => b.v), p.pnl, 1e-9); assert.ok(x.bars[x.bars.length - 1].t < at, iv + ': no bucket begun after it');
+    // a history that begins later all the same (a bucket is missing): what was made before is in its first bar, not in the last one
+    const late = AN.periodStats(p, rows.slice(2), { iv, createdAt: BORN, now: at }); near(assert, late.bars[0].v, made(late.bars[0].t + ms) - made(from), 1e-6, iv); near(assert, late.bars[late.bars.length - 1].v, x.bars[x.bars.length - 1].v, 1e-6, iv);
+  }
+});
+
+test('figures up to this moment: what the equity moved by since the exchange\'s answer goes on top; not where something may have been paid in or out', () => {
+  const now = BORN + 30 * D, at = now - 5 * MIN, one = { pnl: 50, twr: 5, dd: 3 }, perf = { at, equity: 1000, '24h': one, '7d': { ...one, twr: null }, '30d': one, all: one }, rows = [{ t: now - 2 * H, equity: 990, pnl: 4, ret: 0.01 }, { t: now - H, equity: 1000, pnl: 10, ret: 0.02 }];
+  const acct = { balance: 900, grossUpnl: 120 }, ledger = [{ t: now - 2 * H, balance: 800, deposit: 100, withdrawal: 0 }, { t: now - H, balance: 900, deposit: 0, withdrawal: 0 }], live = (o) => AN.upToNow({ perf, rows, ledger, acct, ms: H, now, ...o });
+  const x = live({}); assert.deepEqual([x.at, x.rows, x.perf.at, x.perf.equity], [now, rows, now, 1020]); assert.deepEqual(['24h', '7d', '30d', 'all'].map((iv) => x.perf[iv].pnl), [70, 70, 70, 70]); near(assert, x.perf.all.twr, (1.05 * 1.02 - 1) * 100, 1e-9); assert.equal(x.perf['7d'].twr, null); assert.equal(x.perf.all.dd, 3, 'measured at the end of each hour'); assert.equal(perf.all.pnl, 50, 'the answer itself stays as it is');
+  // the balance is not in the ledger yet, a transfer in the hour of the answer or after it, no equity known: as the exchange said, of when it said it
+  for (const o of [{ acct: { balance: 1400, grossUpnl: 120 } }, { ledger: [] }, { ledger: [ledger[0], { ...ledger[1], deposit: 25 }] }, { ledger: [ledger[0], { ...ledger[1], withdrawal: 25 }] }, { acct: null }, { perf: { ...perf, equity: null } }]) { const y = live(o); assert.equal(y.at, at, JSON.stringify(o)); assert.equal(y.perf.all.pnl, 50); assert.equal(y.rows, rows); }
+  // none from the exchange: the bucket in progress goes on in its place
+  const own = live({ perf: null }); assert.deepEqual([own.at, own.perf, own.rows.length, own.rows[0]], [now, null, 2, rows[0]]); assert.deepEqual([own.rows[1].equity, own.rows[1].pnl], [1020, 30]); near(assert, own.rows[1].ret, 1.02 * 1.02 - 1, 1e-12); assert.equal(live({ perf: null, rows: [] }).at, now);
+  assert.equal(live({ perf: null, rows: [rows[0], { ...rows[1], ret: undefined }] }).rows[1].ret, undefined, 'from the ledger, which has no returns');
+});
+
+test('a return left over from adding and subtracting is none: three that moved are three', () => {
+  const t0 = BORN, rows = Array.from({ length: 40 }, (_, i) => ({ t: Math.floor(t0 / D) * D + i * D, equity: 1000, deposit: i ? 0 : 1000, withdrawal: 0, pnl: i < 2 ? 5 : 1e-13, ret: 0 })), o = { iv: 'all', createdAt: t0, now: Math.floor(t0 / D) * D + 40 * D - 1 };
+  assert.equal(AN.periodStats(null, rows, o).sharpe, null); rows[5].pnl = -3; assert.ok(AN.periodStats(null, rows, o).sharpe != null);
 });
 
 test('a longer history comes in several requests and has every bucket once, each with what it made by itself', async () => {

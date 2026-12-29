@@ -168,7 +168,7 @@ test('TP / SL as Meridian\'s app: the whole-position stops nearest the price, pa
 });
 
 test('what is at risk at the stops: each part of a position once, at the first stop the price reaches, and what has none is named', () => {
-  const pos = (long, o) => ({ long, abs: 10, mark: 100, entry: 90, liqPrice: long ? 50 : 150, sl: [], tp: [], ...o }), stop = (price, qty = null, kind = 'stop') => ({ price, qty, kind }), at = (...rows) => { const { open, ...x } = AN.riskAtStops(rows); return { ...x, open: open.map((e) => e.qty) }; };
+  const pos = (long, o) => ({ long, abs: 10, mark: 100, entry: 90, liqPrice: long ? 50 : 150, sl: [], tp: [], ...o }), stop = (price, qty = null, kind = 'stop', order = {}) => ({ price, qty, kind, order: { status: 'PENDING', ...order } }), at = (...rows) => { const { open, ...x } = AN.riskAtStops(rows); return { ...x, open: open.map((e) => e.qty) }; };
   assert.deepEqual(at(), { change: 0, covered: 0, bare: 0, open: [] });
   assert.deepEqual(at(pos(true, { sl: [stop(80)] })), { change: -200, covered: 1000, bare: 0, open: [] }, 'a long, whole'); assert.deepEqual(at(pos(false, { sl: [stop(130)] })), { change: -300, covered: 1000, bare: 0, open: [] }, 'a short, whole');
   // two partial ones, listed the far one first: 4 at 95, 6 of the 8 at 85, nothing left for the third
@@ -177,6 +177,13 @@ test('what is at risk at the stops: each part of a position once, at the first s
   assert.deepEqual(at(pos(true, { sl: [stop(50)] }), pos(false, { sl: [stop(160, 5), stop(110, 5)] })), { change: -50, covered: 500, bare: 1500, open: [10, 5] }, 'one at or behind the liquidation never fires');
   assert.deepEqual(at(pos(true, { liqPrice: 0, sl: [stop(1)] })), { change: -990, covered: 1000, bare: 0, open: [] }, 'never liquidated'); assert.deepEqual(at(pos(true, { liqPrice: null, sl: [stop(80, 5)] })).open, [5]);
   assert.deepEqual(at(pos(true, { sl: [stop(80, null, 'limit')], tp: [stop(120)] })), { change: 0, covered: 0, bare: 1000, open: [10] }, 'a limit order and a take profit stop no loss');
+  // a stop-limit that has fired rests in the book, and one of an order that has not filled waits for that order: neither ends a loss now
+  for (const o of [{ status: 'NEW' }, { status: 'FILLED_PARTIAL' }, { triggered: 'NOT_TRIGGERED', clientOrderId: 'ui0otoc0a1b2' }]) assert.deepEqual(at(pos(true, { sl: [stop(80, null, 'stop', o)] })), { change: 0, covered: 0, bare: 1000, open: [10] }, JSON.stringify(o));
+  assert.equal(at(pos(true, { sl: [stop(80, null, 'stop', { triggered: 'NOT_TRIGGERED', clientOrderId: 'ui0stop0a1b2' })] })).change, -200, 'one that waits for its price');
+  // two positions of one pool with $150 in it, 200 and 100 to their stops: it is liquidated before the last; another pool is on its own
+  const pool = { equity: 150 }, other = { equity: 5000 }; assert.equal(at(pos(true, { pool, sl: [stop(80)] }), pos(false, { pool, sl: [stop(110)] })).change, -150); assert.equal(at(pos(true, { pool, sl: [stop(80)] }), pos(false, { pool: other, sl: [stop(110)] })).change, -150 - 100);
+  // no oracle price just now: from the price the exchange's unrealized PnL is at (a long from 90, $100 up: 100; a short from 110, $100 up: 100)
+  assert.equal(at(pos(true, { mark: 0, upnl: 100, sl: [stop(80)] })).change, -200); assert.equal(at(pos(false, { mark: 0, entry: 110, upnl: 100, sl: [stop(130)] })).change, -300);
 });
 
 test('Closed P&L as Meridian\'s app: realized less funding settled and trading fees, position fees left out', () => {

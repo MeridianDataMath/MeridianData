@@ -82,8 +82,9 @@ the sections follow (Markets dashboard, Favorites, Leaderboard, …).
   open positions, orders & stops, fills, position history and deposits/withdrawals/conversions.
   PnL, trading return, win rate, drawdown and volume, the PnL and equity charts, unrealized PnL
   with its P&L %, Closed PnL, TP / SL and the pool figures are Meridian's own (see
-  [metrics.md](metrics.md)); the line over the tiles says since when they count. The tiles are read
-  again with every auto-refresh. The Funding tile counts funding when it is charged (what the open
+  [metrics.md](metrics.md)); the line over the tiles says since when they count, and up to when where
+  that is more than ten minutes ago. The tiles are read again with every auto-refresh, and go on
+  with the equity between two answers of the exchange; the state card never waits for them. The Funding tile counts funding when it is charged (what the open
   positions owe included; "Funding settled" when the hourly charges cannot be read: they are read
   only where there can be any, and for all time only for the Funding chart), Fees include the mPerp
   position fees, Sharpe is the site's. Line charts plot each archive bucket at its end and end on the
@@ -156,8 +157,8 @@ another tab shows at once.
 Every subaccount on the exchange, ranked; sortable columns and filters for
 interval (24h/7d/30d/all; it opens on all time, by PnL: on 30d until 2026-11-10), equity,
 volume, PnL, ROI, win rate, Sharpe, max drawdown, trading
-style. Every figure but equity, positions and trading style follows the interval; all but Sharpe are
-Meridian's own (see [metrics.md](metrics.md)). **#** is the account's rank on the whole leaderboard in the current
+style. Every figure but equity, positions and trading style follows the interval; all but ROI and
+Sharpe are Meridian's own (see [metrics.md](metrics.md)). **#** is the account's rank on the whole leaderboard in the current
 sort, also while a search or filter hides other rows. A snapshot is published every 30 minutes
 by the deploy workflow; **Update** rebuilds one in your browser (about a dozen API calls per account,
 a few minutes), cached in `localStorage`; cancelling it drops the partial build and keeps

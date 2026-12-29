@@ -24,7 +24,7 @@ async function build(world, before) {
   const answers = { '/v1/product': [product()], '/v1/token': [{ id: 't1', address: USD, name: 'USD' }], '/v1/product/market-price': [{ productId: 'p1', oraclePrice: '50100', bestBidPrice: '50099', bestAskPrice: '50101' }],
     '/v1/subaccount/all': Array.from({ length: 8 }, (_, i) => ({ id: 's' + i, account: '0x' + String(i).repeat(40), createdAt: T })), '/v1/subaccount/balance': [balance()], '/v1/position': [position()], ...Object.fromEntries(Object.entries(world).filter(([k]) => k.startsWith('/'))) };
   // the archive answers at some of the same addresses with rows of its own (an account's balance over time)
-  const { performance: figures = performance, traded = '900', ...rest } = world, archive = { '/v1/subaccount/performance': figures, '/v1/subaccount/performance-history': [{ time: T, equityUsd: '1050', depositsUsd: '1000', withdrawalsUsd: '0', pnlUsd: '50', timeWeightedReturn: '0' }], '/v1/subaccount/total-volume': { volumeUsd: traded }, '/v1/subaccount/balance': [{ time: T, tokenId: 't1', balance: '1000', deposit: '1000', withdrawal: '0', realizedPnl: '0', realizedFunding: '0', tradingFee: '0' }], '/v1/subaccount/unrealized-pnl': [{ time: T, tokenId: 't1', unrealizedPnl: '0' }] };
+  const { performance: figures = performance, traded = '900', ledger = {} } = world, archive = { '/v1/subaccount/performance': figures, '/v1/subaccount/performance-history': [{ time: T, equityUsd: '1050', depositsUsd: '1000', withdrawalsUsd: '0', pnlUsd: '50', timeWeightedReturn: '0' }], '/v1/subaccount/total-volume': { volumeUsd: traded }, '/v1/subaccount/balance': [{ time: T, tokenId: 't1', balance: '1000', deposit: '1000', withdrawal: '0', realizedPnl: '0', realizedFunding: '0', tradingFee: '0', ...ledger }], '/v1/subaccount/unrealized-pnl': [{ time: T, tokenId: 't1', unrealizedPnl: '0' }] };
   fs.writeFileSync(at('stub.mjs'), `import fs from 'node:fs'; const wait = globalThis.setTimeout, answers = ${JSON.stringify(answers)}, archive = ${JSON.stringify(archive)};
     globalThis.setTimeout = (f, ms, ...a) => wait(f, ms > 60000 ? ms : 0, ...a);   // (the build's own end stays)
     globalThis.fetch = async (url) => { const u = new URL(url); if (!/meridian\\.xyz$/.test(u.host) || /thedatahub/.test(u.host)) return new Response('', { status: 404 }); fs.appendFileSync('${at('asked.txt').replace(/\\/g, '/')}', u.host.split('.')[0] + u.pathname + '\\n'); const b = (/^archive/.test(u.host) ? archive : answers)[u.pathname]; if (b === 'down') return new Response('{"message":"not calculated yet"}', { status: 503 }); return new Response(JSON.stringify(b && !Array.isArray(b) ? b : { data: b || [] })); };`); if (before) { fs.mkdirSync(at('out')); fs.writeFileSync(at('out/leaderboard.json'), JSON.stringify(before)); }
@@ -47,11 +47,27 @@ test('the exchange gives no figures of its own, or others than its ledger: the b
 });
 
 test('an account that holds nothing and has not traded for a month keeps its row after three small reads: unless something moved, a day passed, or the row is an older build\'s', async () => {
-  const idle = { '/v1/position': [] }, first = await build(idle), read = 'archive/v1/subaccount/performance'; assert.equal(first.r.status, 0, first.r.stderr); assert.equal(first.asked[read], 8); assert.ok(first.rows.every((x) => x.fullAt > T && x.stats['30d'].volume === 0));
-  const was = (change) => ({ ...first.file, rows: first.rows.map((x) => ({ ...x, fullAt: Date.now(), ...change })) }), [same, moved, traded, old, app] = await Promise.all([build(idle, was()), build({ ...idle, '/v1/subaccount/balance': [balance({ amount: '1001' })] }, was()), build({ ...idle, traded: '901' }, was()), build(idle, was({ fullAt: Date.now() - 86400000 })), build(idle, was({ basis: 'app' }))]);
-  for (const x of [same, moved, traded, old, app]) { assert.equal(x.r.status, 0, x.r.stderr); assert.equal(x.rows.length, 8); }
+  const quiet = { ...performance, periods: performance.periods.map((p) => (p.period === 'all' ? p : { ...p, openingEquityUsd: '1050', depositsUsd: '0', pnlUsd: '0' })) }, idle = { '/v1/position': [], performance: quiet }, first = await build(idle), read = 'archive/v1/subaccount/performance'; assert.equal(first.r.status, 0, first.r.stderr); assert.equal(first.asked[read], 8); assert.ok(first.rows.every((x) => x.fullAt > T && x.stats['30d'].volume === 0));
+  const was = (change) => ({ ...first.file, rows: first.rows.map((x) => ({ ...x, fullAt: Date.now(), ...change })) }), month = JSON.parse(JSON.stringify(first.rows[0].stats)), [same, moved, traded, old, app, fee] = await Promise.all([build(idle, was()), build({ ...idle, '/v1/subaccount/balance': [balance({ amount: '1001' })] }, was()), build({ ...idle, traded: '901' }, was()), build(idle, was({ fullAt: Date.now() - 86400000 })), build(idle, was({ basis: 'app' })), build(idle, was({ stats: { ...month, '30d': { ...month['30d'], pnl: -1 } } }))]);
+  for (const x of [same, moved, traded, old, app, fee]) { assert.equal(x.r.status, 0, x.r.stderr); assert.equal(x.rows.length, 8); }
   assert.equal(same.asked[read], undefined, 'nothing moved: its figures are not read again'); assert.deepEqual([same.asked['api/v1/subaccount/balance'], same.asked['archive/v1/subaccount/total-volume']], [8, 8]); assert.match(same.r.stdout, /8 accounts as they were/); assert.deepEqual(same.rows.map((x) => x.stats), first.rows.map((x) => x.stats));
-  assert.deepEqual([moved, traded, old, app].map((x) => x.asked[read]), [8, 8, 8, 8]); assert.equal(moved.rows[0].balance, 1001);
+  assert.deepEqual([moved, traded, old, app, fee].map((x) => x.asked[read]), [8, 8, 8, 8, 8], 'the last one: something in its month will leave it during the day'); assert.equal(moved.rows[0].balance, 1001);
+});
+
+test('an account that paid in and out again without trading: what that cost it is on its row, read once a day', async () => {
+  const cost = { ...performance, equityUsd: '0', periods: performance.periods.map((p) => (p.period === 'all' ? { ...p, depositsUsd: '100', withdrawalsUsd: '99', pnlUsd: '-1', timeWeightedReturn: '-0.01' } : { ...p, depositsUsd: '0', pnlUsd: '0', timeWeightedReturn: null, maxDrawdown: null })) };
+  const empty = { '/v1/position': [], '/v1/subaccount/balance': [balance({ amount: '0', available: '0', totalUsed: '0' })], traded: '0', performance: cost }, first = await build(empty); assert.equal(first.r.status, 0, first.r.stderr);
+  for (const x of first.rows) { assert.equal(x.inactive, true); assert.deepEqual([x.stats.all.pnl, x.stats.all.roi, x.stats.all.twr, x.stats['30d'].pnl, x.stats.all.closed], [-1, -1, -1, 0, 0]); assert.equal(x.soft, undefined); }
+  const again = await build(empty, first.file); assert.equal(again.r.status, 0, again.r.stderr); assert.equal(again.asked['archive/v1/subaccount/performance'], undefined); assert.deepEqual(again.rows.map((x) => x.stats), first.rows.map((x) => x.stats));
+  const none = await build({ ...empty, performance: 'down' }); assert.ok(none.rows.every((x) => x.inactive && x.stats.all.pnl === 0 && x.stats.all.roi === null && x.stats.all.ddPct === null), 'nothing known of it: nothing there');
+});
+
+test('the build\'s own count: a price that has moved is no difference, a ledger it cannot count with is none either, and figures that are 0 for everybody are not published', async () => {
+  // the exchange worked its figures out at 1,050 of equity; the price is 1.5 % lower by now (0.5 of a coin at 49,350: 325 under its entry)
+  const [moved, bare, zero] = await Promise.all([build({ '/v1/product/market-price': [{ productId: 'p1', oraclePrice: '49350', bestBidPrice: '49349', bestAskPrice: '49351' }] }), build({ ledger: { realizedPnl: undefined } }), build({ performance: { ...performance, periods: performance.periods.map((p) => ({ ...p, pnlUsd: '0' })) } })]);
+  assert.equal(moved.r.status, 0, moved.r.stderr); assert.equal(moved.rows[0].equity, 675); assert.deepEqual(moved.file.control.pnl, { of: 8, off: 0, max: 0 }); assert.doesNotMatch(moved.r.stderr, /::warning::/);
+  assert.equal(bare.r.status, 0, bare.r.stderr); assert.ok(bare.rows.every((x) => x.stats.all.pnl === 50 && !x.carried)); assert.equal(bare.file.control.pnl.of, 0);
+  assert.equal(zero.r.status, 1, zero.r.stdout); assert.equal(zero.rows, null); assert.match(zero.r.stderr, /leaderboard\.json not written: the exchange gives a net PnL of 0 for 8 of 8 accounts/);
 });
 
 test('a field of the balances, positions, products or prices missing or renamed: the build stops, names it, and writes nothing', async () => {
@@ -81,4 +97,6 @@ test('the fields a row needs: every one is asked for, text that is no number is 
   const w = fieldWatch(), good = Array.from({ length: 9 }, () => balance()); assert.equal(w.see('/v1/subaccount/balance', good), good); assert.equal(w.gone(), null);
   assert.throws(() => w.see('/v1/subaccount/balance', [balance({ amount: null })]), /balances came without amount/, 'this account is built from its earlier row');
   assert.equal(w.gone(), null, 'one of ten'); assert.throws(() => w.see('/v1/position', [position({ cost: '' })])); assert.match(w.gone(), /positions came without cost/); assert.equal(w.gone(5), null, 'not on one row alone');
+  // the ledger is for the site's own count: the account that cannot do without it fails, the build does not end
+  const spare = fieldWatch(), ledger = lists.find((at) => /balance$/.test(at)); assert.throws(() => spare.see(ledger, [{ ...real[ledger], realizedPnl: undefined }]), /daily ledger came without realizedPnl/); assert.equal(spare.gone(), null);
 });

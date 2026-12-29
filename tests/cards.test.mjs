@@ -37,6 +37,9 @@ test('an account card: headline in the account\'s colour, its curve, no stray va
   assert.match(svg, />19\.38%</); assert.match(t.description, / · 19\.38% max drawdown · /);
   const tiny = Object.assign({}, row, { stats: { all: { pnl: 0.5, roi: 0.5, ddPct: 0.00469 } } });
   assert.match(K.accountSvg(tiny), />&lt;0\.01%</); assert.match(K.accountText(tiny).description, / · <0\.01% max drawdown · /);
+  // its list of positions is cut at 5,000: the exchange's own count is the whole one, without it (or in a file from before) there are more
+  for (const [r, said] of [[{ basis: 'net', positionsCount: 9034, posTrunc: true }, '9,034'], [{ basis: 'own', positionsCount: 5000, posTrunc: true }, '5,000+'], [{ positionsCount: 5000, posTrunc: true }, '5,000+'], [{ basis: 'net', positionsCount: 12 }, '12']])
+    for (const hide of [false, true]) assert.ok(K.flexSvg(Object.assign(K.accountInput(Object.assign({}, row, r)), { hide })).includes('>' + said + '<'), said);
   const none = Object.assign({}, row, { stats: { all: { pnl: 10, roi: 1, ddPct: 0 } } });
   assert.doesNotMatch(K.accountText(none).description, /max drawdown/);
 });

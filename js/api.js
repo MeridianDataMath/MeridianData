@@ -313,22 +313,27 @@
   const PERIODS = { '24h': '24h', '7D': '7d', '30D': '30d', all: 'all' };
   /** {at (the answer's moment: the figures are live), equity, '24h', '7d', '30d', all}, each period {from, opening (equity
    *  then), deposits, withdrawals, pnl (net: equity now − then − deposits + withdrawals), twr (time-weighted return, %), dd (the
-   *  largest fall of that return at hourly closes, %), closed, winRate (%)}; equity is balance + unrealized PnL at the oracle
-   *  price, before the funding and position fees not settled yet. twr, dd and winRate are null where there is none. Null: the
+   *  largest fall of that return at hourly closes, %), peak and trough (when that fall began and ended), closed, winRate (%)};
+   *  equity is balance + unrealized PnL at the oracle price, before the funding and position fees not settled yet. It works
+   *  them out about every five minutes (AN.upToNow goes on from there). twr, dd and winRate are null where there is none. Null: the
    *  exchange has not worked them out (503) or does not know the account (404) */
   A.performance = (sid, o) => A.get(A.ARCHIVE + '/v1/subaccount/performance' + qs({ subaccountId: sid }), { ttl: (o && o.ttl) || 0, signal: o && o.signal, want: (b) => Array.isArray(b.periods) && Object.keys(PERIODS).every((k) => b.periods.some((p) => p && p.period === k && U.known(p.pnlUsd) != null && U.known(p.openingEquityUsd) != null)) })
     .then((b) => {
       const pct = (x) => { const n = U.known(x); return n == null ? null : n * 100; }, out = { at: U.num(b.asOf) || U.now(), equity: U.known(b.equityUsd) };
-      for (const p of b.periods) if (PERIODS[p.period]) out[PERIODS[p.period]] = { from: U.num(p.startTime), opening: U.num(p.openingEquityUsd), deposits: U.num(p.depositsUsd), withdrawals: U.num(p.withdrawalsUsd), pnl: U.num(p.pnlUsd), twr: pct(p.timeWeightedReturn), dd: pct(p.maxDrawdown), closed: U.known(p.closedPositions), winRate: pct(p.winRate) };
+      for (const p of b.periods) if (PERIODS[p.period]) out[PERIODS[p.period]] = { from: U.num(p.startTime), opening: U.num(p.openingEquityUsd), deposits: U.num(p.depositsUsd), withdrawals: U.num(p.withdrawalsUsd), pnl: U.num(p.pnlUsd), twr: pct(p.timeWeightedReturn), dd: pct(p.maxDrawdown), peak: U.known(p.peakTime), trough: U.known(p.troughTime), closed: U.known(p.closedPositions), winRate: pct(p.winRate) };
       return out;
     }, (e) => { if (e && (e.status === 503 || e.status === 404)) return null; throw e; });
   /** The same figures over time, a row per bucket since `start`, oldest first: {t (its start), equity (at its end), deposit,
-   *  withdrawal, pnl (net, made in it)}. The archive's P&L runs on from the first bucket of each request; as what each bucket
-   *  made by itself, the rows of several requests join without a seam. The bucket in progress follows within minutes */
+   *  withdrawal, pnl (net, made in it), ret (its return, a fraction: its hours' compounded; null: none)}. The archive's P&L and
+   *  return run on from the first bucket of each request; as what each bucket made by itself, the rows of several requests join
+   *  without a seam. The bucket in progress follows within minutes */
   A.performanceHistory = (sid, o) => A.history('performance-history', sid, Object.assign({}, o, { own: (rows) => {
     if (rows.some((r) => U.known(r.pnlUsd) == null || U.known(r.equityUsd) == null)) throw unread(200, A.ARCHIVE + '/v1/subaccount/performance-history');   // (a renamed field must not read as $0)
-    let was = 0; return rows.map((r) => { const pnl = U.num(r.pnlUsd) - was; was += pnl; return { time: r.time, equity: U.num(r.equityUsd), deposit: U.num(r.depositsUsd), withdrawal: U.num(r.withdrawalsUsd), pnl }; }); } }))
-    .then((rows) => rows.map((r) => ({ t: U.num(r.time), equity: r.equity, deposit: r.deposit, withdrawal: r.withdrawal, pnl: r.pnl })));
+    let was = 0, idx = 1; return rows.map((r) => {
+      const sum = U.num(r.pnlUsd), pnl = sum - was, all = U.known(r.timeWeightedReturn), ret = all == null || !(idx > 0) ? null : (1 + all) / idx - 1; was = sum; if (all != null) idx = 1 + all;
+      return { time: r.time, equity: U.num(r.equityUsd), deposit: U.num(r.depositsUsd), withdrawal: U.num(r.withdrawalsUsd), pnl, ret };
+    }); } }))
+    .then((rows) => rows.map((r) => ({ t: U.num(r.time), equity: r.equity, deposit: r.deposit, withdrawal: r.withdrawal, pnl: r.pnl, ret: r.ret })));
   /** Hourly funding charges on a subaccount's positions since `start` (archive; fundingCharge: + = paid). The archive serves
    *  1 hour to 3 days per request (it rejects less or more) and floors startTime to the hour, so the windows are 71 hours
    *  each on one grid, back from the grid edge after now, a few at a time; the newest starts 2 hours back at the latest,

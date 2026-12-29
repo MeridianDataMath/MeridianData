@@ -5,6 +5,11 @@
   const TABS = [['overview', 'Overview'], ['live', 'Live'], ['performance', 'Performance'], ['rewards', 'Rewards'], ['predict', 'Predict']];
   const RANGES = [{ v: '24h', label: '24h' }, { v: '7d', label: '7d' }, { v: '30d', label: '30d' }, { v: 'all', label: 'All time' }];
 
+  /** The account as it is now, for figures that end at this moment (AN.upToNow), and its open positions */
+  const stateNow = async (sid, ref, o) => {
+    const [balances, open] = await Promise.all([A.balances(sid, o), A.openPositions(sid, o)]), ids = Array.from(new Set(open.map((p) => p.productId)));
+    return { open, acct: AN.accountState({ balances, positions: open, ref, prices: ids.length ? await A.marketPrices(ids, o) : {} }) };
+  };
   // Equity curve flex (js/flex.js): the account's card for a period, from the same series and figures as the Overview tab
   const FLEX_PERIODS = [{ v: '24h', label: '24 hours' }, { v: '7d', label: '7 days' }, { v: '30d', label: '30 days' }, { v: 'all', label: 'All time' }];
   function openFlex(addr, sa, ref) {
@@ -13,14 +18,15 @@
       address: addr, what: 'account', periods: FLEX_PERIODS, period: 'all', shareUrl: A.shareUrl('a', addr),
       build: async (p) => {
         posP = posP || A.positions(sid, Object.assign({ maxPages: AN.POS_PAGES }, o));
-        const [perf, rows, positions, open, volume] = await Promise.all([A.performance(sid).catch(() => null), AN.loadRows(sid, p, born, o), posP, A.openPositions(sid),
-          p === 'all' ? A.totalVolume(sid, o) : AN.volumeRows(sid, p, born, o).then((v) => U.sum(v, (b) => b.volume))]);
-        const x = AN.periodStats(perf && perf[p], rows, { iv: p, createdAt: born, now: perf ? perf.at : U.now() });
+        const [perf, rows, positions, { open, acct }, ledger, volumes] = await Promise.all([A.performance(sid).catch(() => null), AN.loadRows(sid, p, born, o), posP, stateNow(sid, ref, { ttl: 5000 }),
+          AN.loadSeries(sid, { start: U.now() - U.DAY, resolution: 'hour1', withVolume: false, withUpnl: false, ttl: 5000 }).catch(() => []), p === 'all' ? A.totalVolume(sid, o) : AN.volumeRows(sid, p, born, o)]);
+        const live = AN.upToNow({ perf: perfNow(perf), rows, ledger, acct, ms: U.HOUR }), x = AN.periodStats(live.perf && live.perf[p], live.rows, { iv: p, createdAt: born, now: live.at });
+        const from = AN.appWindow(p, born, live.at).from, volume = p === 'all' ? volumes : U.sum(volumes.filter((b) => b.t >= from), (b) => b.volume);
         const curve = x.curve.map((c) => [Math.round(c.t / 1000), Math.round(c.v * 100) / 100]);
         // the positions of the period: those open now and those closed in it. Without the exchange's count, those open or
         // updated since its start (a close is the last update)
         const all = AN.positionStats(positions, ref), ps = p === 'all' ? all : AN.positionStats(positions.filter((q) => U.num(q.size) !== 0 || U.num(q.updatedAt) >= x.from), ref);
-        const wr = x.closed == null ? ps.winRate : x.winRate, n = U.fmtNum(x.closed == null ? ps.count : x.closed + open.length, 0), dd = U.fmtDd(x.ddPct), wrTxt = wr == null ? '—' : U.fmtPct(wr, { dp: 0 });
+        const wr = x.closed == null ? ps.winRate : x.winRate, n = U.fmtNum(x.closed == null ? ps.count : x.closed + open.length, 0), dd = (x.ddFloor && x.ddPct > 0 ? '≥ ' : '') + U.fmtDd(x.ddPct), wrTxt = wr == null ? '—' : U.fmtPct(wr, { dp: 0 });
         const style = all.style && all.style !== '—' ? all.style : null;
         return {
           kind: 'perps', address: addr, period: FLEX_PERIODS.find((q) => q.v === p).label, pnl: x.pnl, roi: x.roi, curve, periodRange: K.range(curve[0][0] * 1000, curve[curve.length - 1][0] * 1000),
@@ -68,6 +74,15 @@
   const TWR_TITLE = 'As Meridian\'s Trade Stats (Trading Return): each hour\'s return on the money then in the account, compounded, so a deposit or a withdrawal is neither a gain nor a loss.';
   const DD_TITLE = 'As Meridian\'s Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour.';
   const WIN_TITLE = 'As Meridian\'s Trade Stats: the share of the closed positions that made money or broke even, funding and all fees counted.';
+  /** The exchange works those figures out about every five minutes: an answer that has stood still for a quarter of an hour is
+   *  none any more, and the site works them out itself (AN.periodStats) */
+  const perfNow = (perf) => (perf && U.now() - perf.at < 15 * 60000 ? perf : null);
+  /** What the tooltips say where it did. every: the time between two points of the history they come from */
+  const OWN = '\n\nThe exchange gave no figures of its own just now: worked out by the site from its history, ';
+  const ownNote = (perf) => (perf ? '' : OWN + 'by the same definition.'), ownTwrNote = (perf, x, every) => (perf ? '' : OWN + (x.exact ? 'by the same definition.' : `one return for each ${every} instead of for each hour, so it is an estimate.`));
+  const ownDdNote = (perf, x, every) => (perf ? '' : OWN + (x.ddFloor ? `read once for each ${every} instead of for each hour: the real one is this or larger.` : 'by the same definition.'));
+  /** When the largest fall began and ended, as the exchange dates it ("Dec 16 – Dec 25") */
+  const fallDates = (p) => (p && p.dd > 0 && p.peak && p.trough ? Array.from(new Set([p.peak, p.trough].map(U.fmtDateShort))).join(' – ') : null);
   /** The funding and position fees charged to the open positions and not settled yet, which that PnL leaves out until then */
   const owedNote = (owed) => (Math.abs(owed) >= 0.01 ? `\n\nNot in it yet: ${fmtS(-owed)} of funding and position fees charged to the open positions, which count when they settle.` : '');
   const withTitle = (el, title) => { if (title) el.title = title; return el; };
@@ -291,9 +306,10 @@
       let slotted = null;   // (moved only when its place changes: a phone's keyboard resizes the window, and a part moved loses the focus)
       const placeHead = () => { if (slotted === narrow.matches) return; slotted = narrow.matches; if (slotted) { headSlot.appendChild(head); MD.setTopbar('Account'); } else { MD.setTopbar(head, 'Account ' + U.shortAddr(addr, 4)); } };
       placeHead(); narrow.addEventListener('change', placeHead); window.addEventListener('resize', placeHead); ctx.onCleanup(() => { narrow.removeEventListener('change', placeHead); window.removeEventListener('resize', placeHead); });
-      // (its card is the all-time PnL of the wallet: another subaccount, tab or range is lost there)
+      // (its card is the all-time PnL of one subaccount: another tab or range is lost there, and of a wallet with several it shows the one
+      // with the most volume, which need not be the one on the page)
       const plain = { address: addr, sub: subs[0].id, tab: 'overview', range: 'all', metric: 'pnl' };
-      MD.router.shareAs(ctx, (r) => (r.name === 'account' && Object.entries(r.params).every(([k, v]) => v.toLowerCase() === plain[k]) ? A.shareUrl('a', addr) : null));
+      MD.router.shareAs(ctx, (r) => (subs.length === 1 && r.name === 'account' && Object.entries(r.params).every(([k, v]) => v.toLowerCase() === plain[k]) ? A.shareUrl('a', addr) : null));
 
       // ---- tabs ----
       let tab = TABS.some((t) => t[0] === route.params.tab) ? route.params.tab : 'overview';
@@ -368,14 +384,18 @@
 
     // ---- state + tables (base data) ----
     let base = null;
+    // the exchange's figures of every range come at their own pace: a slow answer holds up neither the balances nor the
+    // positions. Until the first one, or for 4 seconds, the chart and its figures wait for it; one that comes later draws itself
+    let given = null, held = true;   // given: its last answer (A.performance); a failed read leaves the one before (perfNow)
+    const readGiven = () => { let late = false; const got = A.performance(sid, cx).then((p) => { given = p; }, (e) => { if (isAbort(e)) throw e; }).then(() => { if (late && !cx.signal.aborted) drawChart(); }); got.catch(() => {}); return () => Promise.race([got, U.sleep(4000, cx.signal)]).then(() => { late = true; held = false; }); };
     async function loadBase(refresh) {
       // a failed read of the orders or the stops keeps the list last read (and says so), never an empty one: "Open orders
       // 0" and no TP / SL on a failed refresh read as an account without any
       const failed = [];
+      const figures = readGiven();
       const orRead = (p, k) => p.catch((e) => { if (isAbort(e)) throw e; failed.push(k); return base && base[k + 'Read'] ? base[k + 'Read'] : null; });
-      const [balances, positions, working0, pending0, vol, perf] = await Promise.all([
+      const [balances, positions, working0, pending0, vol] = await Promise.all([
         A.balances(sid, cx), A.openPositions(sid, cx), orRead(A.openOrders(sid, cx), 'working'), orRead(A.pendingOrders(sid, cx), 'pending'), A.totalVolume(sid, { signal: cx.signal, ttl: 60000 }).catch(() => null),
-        A.performance(sid, cx).catch((e) => { if (isAbort(e)) throw e; return base && base.perf; }),   // the exchange's figures of every range, live
       ]);
       const working = working0 || [], pending = pending0 || [];
       // ordersErr: null when both lists were read now; else whether an earlier read stands in for the failed one (old), or
@@ -395,11 +415,11 @@
       // but its buckets go on and its funding is charged every hour
       const hourOf = (t) => Math.floor((t - 5 * 60000) / U.HOUR);
       if (series && hourOf(U.now()) > hourOf(series.loadedAt)) seriesStale = true;
-      base = { balances, positions, orders, working, pending, workingRead: working0, pendingRead: pending0, ordersErr, ordersAt, acct, vol, prices, perf };
+      base = { balances, positions, orders, working, pending, workingRead: working0, pendingRead: pending0, ordersErr, ordersAt, acct, vol, prices };
       lastLoad = U.now(); updLbl.textContent = 'updated just now';
       renderState();
       if (refresh) { ttCounts(); if (tt === 'positions' || tt === 'orders') renderTT(); } else renderTables();
-      drawChart();
+      await figures(); drawChart();
       if (refresh && seriesStale) reloadSeries().catch((e) => { if (!isAbort(e)) console.warn('series reload', e); });
     }
     function renderState() {
@@ -440,7 +460,7 @@
           ...kv('Open positions', String(a.positions.length)),
           ...kv('Open orders', base.workingRead ? String(base.working.length) : '—', '', base.workingRead ? null : 'The open orders could not be read'),
           ...kv('Stop orders (TP/SL)', base.pendingRead ? String(base.pending.length) : '—', '', base.pendingRead ? null : 'The stop orders could not be read'),
-          ...(risk && risk.covered ? kv('If every stop fires', [fmtS(risk.change), all != null ? h('span.dim.xs', ' (' + U.fmtPct(all, { sign: true, dp: 1 }) + ')') : null], U.pnlClass(risk.change), `What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from ${U.fmtUsd(a.equity)} to ${U.fmtUsd(a.equity + risk.change)}. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted`) : []),
+          ...(risk && risk.covered ? kv('If every stop fires', [fmtS(risk.change), all != null ? h('span.dim.xs', ' (' + U.fmtPct(all, { sign: true, dp: 1 }) + ')') : null], U.pnlClass(risk.change), `What the equity moves by from here if the price runs against every open position and its stop losses fill at their triggers, the nearest first: from ${U.fmtUsd(a.equity)} to ${U.fmtUsd(a.equity + risk.change)}. Before slippage and fees: a price that jumps past a stop fills worse. A stop behind the liquidation price is not counted, nor one of an order that has not filled, and a pool loses no more than what is in it: then it is liquidated before its last stop`) : []),
           ...(risk && risk.bare ? kv('Without a stop', U.fmtUsd(risk.bare), '', `Open at the oracle price with no stop loss to end it: ${bare.join(', ')}. It loses with the price until it is closed or liquidated`) : []),
           h('span.sep.lo'),
           ...kv('Volume (all time)', base.vol == null ? '—' : U.fmtUsd(base.vol)),
@@ -661,12 +681,12 @@
     // the archive can trail the live balance briefly (or a range comes from the 60 s request cache): such a series is
     // reloaded on a later refresh, at most once a minute and three times per balance change (an account whose archive
     // never catches up, such as the exchange's fee account, would otherwise reload the whole range on every refresh)
-    const trails = (ledger) => { const last = ledger[ledger.length - 1]; return !last || !base || Math.abs(last.balance - base.acct.balance) > 0.01; };
+    const trails = (ledger) => !base || AN.behind(ledger, base.acct.balance);
     /** A range's history: rows (equity and net PnL per bucket, AN.loadRows), the exchange's ledger (balance, fees, settled
      *  funding) and the volume of Meridian's window. funding: the charges, once they are read (readFunding) */
     async function readRange(r, ttl) {
-      const o = { signal: cx.signal, ttl }, born = sa.createdAt, loadedAt = U.now();
-      const [rows, ledger, volume] = await Promise.all([AN.loadRows(sid, r, born, o), AN.loadSeries(sid, Object.assign({ start: AN.startFor(r, born), resolution: AN.resFor(r), withVolume: false, withUpnl: false }, o)), AN.volumeRows(sid, r, born, o)]);
+      const born = sa.createdAt, loadedAt = U.now(), at = Math.min(given ? given.at : loadedAt, loadedAt - 6 * 60000), o = { signal: cx.signal, ttl, at };   // (at: the windows of an answer from before this hour began)
+      const [rows, ledger, volume] = await Promise.all([AN.loadRows(sid, r, born, o), AN.loadSeries(sid, Object.assign({ start: AN.startFor(r, born, at), resolution: AN.resFor(r), withVolume: false, withUpnl: false }, o)), AN.volumeRows(sid, r, born, o)]);
       return { rows, ledger, volume, loadedAt, funding: undefined };
     }
     async function reloadSeries() {
@@ -708,13 +728,13 @@
     function drawChart() {
       U.$$('.overlay', chartBox).forEach((o) => o.remove());
       const s = loadingRange ? null : series, over = (...kids) => { C.destroy(chartCanvas); chartBox.appendChild(h('div.overlay', ...kids)); };
-      if (loadingRange || (!s && !seriesErr)) { over(h('span.loading', h('span.spinner'), 'Loading history…')); return; }
+      if (loadingRange || held || (!s && !seriesErr)) { over(h('span.loading', h('span.spinner'), 'Loading history…')); return; }
       if (s) readFunding(s, range);
-      const ms = A.RES[AN.resFor(range)].ms, perf = base && base.perf, nowT = perf ? perf.at : U.now();
-      const x = AN.periodStats(perf && perf[range], s ? s.rows : [], { iv: range, createdAt: sa.createdAt, now: nowT });
+      const ms = A.RES[AN.resFor(range)].ms, live = AN.upToNow({ perf: perfNow(given), rows: s ? s.rows : [], ledger: s ? s.ledger : [], acct: base && base.acct, ms }), perf = live.perf, nowT = live.at;
+      const x = AN.periodStats(perf && perf[range], live.rows, { iv: range, createdAt: sa.createdAt, now: nowT });
       const from = x.from, ledger = s ? s.ledger.filter((b) => b.t + ms > from) : [], owed = base ? base.acct.unsettledFunding : 0, owedFees = base ? base.acct.unsettledPositionFee : 0;
       const charged = s && s.funding ? s.funding.filter((c) => U.num(c.time) >= from) : null, asCharged = !!charged || range === 'all';   // (for all time: all that settled + what is owed)
-      sinceLine.textContent = (range === 'all' ? 'Since the account was created, ' : 'Since ') + U.fmtDateTime(from);
+      sinceLine.textContent = (range === 'all' ? 'Since the account was created, ' : 'Since ') + U.fmtDateTime(from) + (U.now() - nowT > 10 * 60000 ? ', up to ' + U.fmtHM(nowT) : '');   // (figures that are not up to now are said to be)
       drawTiles();
       if (!s) { over(h('div', { style: { textAlign: 'center' } }, h('div', 'History unavailable: ' + (seriesErr.message || seriesErr)), h('button.btn.sm', { style: { marginTop: '8px' }, onclick: () => loadRange() }, 'Retry'))); return; }
       const level = metric === 'balance' || metric === 'equity', line = level || cumulative;
@@ -747,18 +767,22 @@
       /** The range's figures. A figure the history is needed for is "—" without one, and the funding "…" until its charges are read */
       function drawTiles() {
         const tile = (k, v, sub, cls, title) => withTitle(UI.stat(k, v, sub, cls), title), pct = (v) => (v == null ? '—' : U.fmtPct(v, { sign: true, dp: 1 }));
-        const src = perf ? '' : '\n\nThe exchange gave no figures of its own just now: worked out by the site from its history, by the same definition.';
+        const every = { '24h': 'hour', '7d': '2 hours', '30d': '8 hours', all: 'day' }[range], src = ownNote(perf), hourly = ms <= U.HOUR;
         const settled = U.sum(ledger, (b) => b.funding), fund = charged ? -U.sum(charged, (c) => U.num(c.fundingCharge)) : settled - (range === 'all' ? owed : 0);
         const fee = U.sum(ledger, (b) => b.fee), pfee = U.sum(ledger, (b) => b.posFee) + (range === 'all' ? owedFees : 0);
+        const unsettled = range !== 'all' && owedFees >= 0.005, countedFrom = ledger.length && ledger[0].t < from ? ` Counted from ${U.fmtDateTime(ledger[0].t)}, in steps of ${every === 'hour' ? 'an hour' : every === 'day' ? 'a day' : every}.` : '';   // (the ledger's bucket that the range begins in counts whole)
         const known = !!(perf || s), waiting = s && s.funding === undefined && range !== 'all', byHour = asCharged || waiting || !s, win = AN.appWindow(range, sa.createdAt, nowT);
         U.replace(tiles,
-          tile('PnL', known ? fmtS(x.pnl) : '—', x.roi != null ? 'ROI ' + pct(x.roi) : null, U.pnlClass(x.pnl), PNL_TITLE + ` ROI: on the ${U.fmtUsd(x.opening)} of equity at the start` + (x.deposits ? ` and the ${U.fmtUsd(x.deposits)} deposited since.` : '.') + owedNote(owed + owedFees) + src),
-          tile('Trading return', pct(x.twr), null, U.pnlClass(x.twr), TWR_TITLE + src),
+          tile('PnL', known ? fmtS(x.pnl) : '—', x.roi != null ? 'ROI ' + pct(x.roi) : null, U.pnlClass(x.pnl), PNL_TITLE + ` ROI: on the ${U.fmtUsd(Math.max(x.opening, 0))} of equity at the start` + (x.deposits ? ` and the ${U.fmtUsd(x.deposits)} deposited since.` : '.') + owedNote(owed + owedFees) + src),
+          tile('Trading return', pct(x.twr), x.exact || x.twr == null ? null : 'an estimate', U.pnlClass(x.twr), TWR_TITLE + ownTwrNote(perf, x, every)),
           tile('Win rate', x.winRate == null ? '—' : U.fmtPct(x.winRate, { dp: 1 }), x.closed == null ? null : `${U.fmtNum(x.closed, 0)} position${x.closed === 1 ? '' : 's'} closed`, '', WIN_TITLE),
-          tile('Max drawdown', U.fmtDd(x.ddPct), s && x.ddUsd ? U.fmtUsd(x.ddUsd) : null, '', DD_TITLE + (s && x.ddUsd ? ' In dollars: the largest fall of the PnL between the points of its chart.' : '') + src),
-          tile('Volume', range === 'all' && base ? (base.vol == null ? '—' : U.fmtUsd(base.vol)) : s ? U.fmtUsd(U.sum(s.volume, (b) => b.volume)) : '—', null, '', 'As Meridian\'s Trade Stats: what was traded ' + (win.all ? 'since the account was created.' : 'since ' + U.fmtDateTime(win.from) + (range === '24h' ? ', in whole hours.' : ', in whole UTC days.'))),
-          tile(byHour ? 'Funding' : 'Funding settled', waiting ? h('span.dim', '…') : s ? fmtS(fund) : '—', null, waiting || !s ? '' : U.pnlClass(fund), byHour ? 'The funding charged every hour, settled into the balance or still owed (received +, paid −).' : 'The hourly charges could not be read: the funding that settled into the balance (received +, paid −), whenever it was charged.'),
-          tile('Fees', s ? U.fmtUsd(fee + pfee) : '—', s && Math.abs(pfee) > 0.005 ? U.fmtUsd(fee) + ' trading · ' + U.fmtUsd(pfee) + ' position (mPerps)' : null, '', 'Trading fees' + (Math.abs(pfee) > 0.005 ? ' and the position fees of the mPerps, ' + (range === 'all' ? 'settled into the balance or still owed.' : 'as they settle into the balance.') : '.') + (range !== 'all' && owedFees >= 0.005 ? ` Not in it yet: ${U.fmtUsd(owedFees)} of position fees charged to the open positions.` : '')),
+          // (in dollars only where the chart has a point for every hour, which is when it is measured: read between the days, the
+          // fall of all time came out smaller than that of its last 30 days)
+          tile('Max drawdown', U.fmtDd(x.ddPct), hourly ? (s && x.ddUsd ? U.fmtUsd(x.ddUsd) : null) : x.ddFloor ? (x.ddPct == null ? null : 'or larger') : fallDates(perf && perf[range]), '',
+            DD_TITLE + (hourly ? (s && x.ddUsd ? ' In dollars: the largest fall of the PnL at those moments.' : '') : fallDates(perf && perf[range]) ? ' The dates: when it began and when it ended.' : '') + ownDdNote(perf, x, every)),
+          tile('Volume', range === 'all' && base && base.vol != null ? U.fmtUsd(base.vol) : s ? U.fmtUsd(U.sum(s.volume.filter((b) => b.t >= win.from), (b) => b.volume)) : '—', null, '', 'As Meridian\'s Trade Stats: what was traded ' + (win.all ? 'since the account was created.' : 'since ' + U.fmtDateTime(win.from) + (range === '24h' ? ', in whole hours.' : ', in whole UTC days.'))),
+          tile(byHour ? 'Funding' : 'Funding settled', waiting ? h('span.dim', '…') : s ? fmtS(fund) : '—', null, waiting || !s ? '' : U.pnlClass(fund), byHour ? 'The funding charged every hour, settled into the balance or still owed (received +, paid −).' : 'The hourly charges could not be read: the funding that settled into the balance (received +, paid −), whenever it was charged.' + countedFrom),
+          tile('Fees', s ? U.fmtUsd(fee + pfee) : '—', !s ? null : unsettled ? `+ ${U.fmtUsd(owedFees)} of position fees not settled yet` : Math.abs(pfee) > 0.005 ? U.fmtUsd(fee) + ' trading · ' + U.fmtUsd(pfee) + ' position (mPerps)' : null, '', 'Trading fees' + (Math.abs(pfee) > 0.005 ? ' and the position fees of the mPerps, ' + (range === 'all' ? 'settled into the balance or still owed.' : 'as they settle into the balance.') : '.') + (unsettled ? ` Not in it yet: ${U.fmtUsd(owedFees)} of position fees charged to the open positions.` : '') + (unsettled && Math.abs(pfee) > 0.005 ? ` ${U.fmtUsd(fee)} trading, ${U.fmtUsd(pfee)} position fees.` : '') + countedFrom),
           tile('Sharpe', s ? U.ratioFmt(x.sharpe) : '—', range === '24h' ? 'too short for one' : 'annualized · ' + ({ '7d': '2-hourly', '30d': '8-hourly', all: 'daily' })[range] + ' returns', '', 'The site\'s own figure: the mean of the returns in the exchange\'s history over how much they vary.'
             + (x.sharpe == null ? ` Worked out from at least ${AN.SHARPE.returns} returns over ${AN.SHARPE.days} days.` : ` Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(x.sharpe, range, sa.createdAt) ? '.' : ': within chance.'))));
       }
@@ -1135,13 +1159,14 @@
     const { sa, ref } = st; const sid = sa.id;
     U.replace(el, UI.loading('Crunching positions and history…'));
     const o = { signal: cx.signal, ttl: 60000 }, born = sa.createdAt;
-    const [positions, fills, rows, ledger, perf, openPos, volAll] = await Promise.all([
+    const [positions, fills, rows, ledger, given, { open: openPos, acct }, volAll] = await Promise.all([
       A.positions(sid, Object.assign({ maxPages: AN.POS_PAGES }, o)),
       A.fills(sid, { maxPages: 5, signal: cx.signal }).catch(() => []),
       AN.loadRows(sid, 'all', born, o), AN.loadSeries(sid, Object.assign({ start: AN.startFor('all', born), resolution: 'day1', withVolume: false, withUpnl: false }, o)),
-      A.performance(sid, cx).catch((e) => { if (isAbort(e)) throw e; return null; }), A.openPositions(sid, cx), A.totalVolume(sid, o).catch(() => null),
+      A.performance(sid, cx).catch((e) => { if (isAbort(e)) throw e; return null; }), stateNow(sid, ref, { signal: cx.signal, ttl: 5000 }), A.totalVolume(sid, o).catch(() => null),
     ]);
-    const ps = AN.positionStats(positions, ref), x = AN.periodStats(perf && perf.all, rows, { iv: 'all', createdAt: born, now: perf ? perf.at : U.now() });
+    const live = AN.upToNow({ perf: perfNow(given), rows, ledger, acct, ms: U.DAY }), perf = live.perf;
+    const ps = AN.positionStats(positions, ref), x = AN.periodStats(perf && perf.all, live.rows, { iv: 'all', createdAt: born, now: live.at });
     // the exchange counts every position ever closed; the list above ends at the newest 5,000
     const closed = x.closed == null ? ps.closed.length : x.closed, winRate = x.closed == null ? ps.winRate : x.winRate, won = Math.round((closed * U.num(winRate)) / 100);
     const owed = U.sum(openPos, (p) => U.num(p.fundingUsd)), owedFees = U.sum(openPos, (p) => U.num(p.positionFeeUsd));   // charged to the open positions, not settled yet
@@ -1152,15 +1177,14 @@
     // (sixteen equal tiles stood before the first chart: 1,480 px of them on a phone)
     const m = (k, v, s, cls, title) => withTitle(UI.stat(k, v, s, cls), title);
     const row = (k, v, s, cls, title) => h('div.fig', h('div.k', h('span', { title: title || null }, k), s ? h('div.s', U.kid(s)) : null), h('div.v', { class: cls || '' }, v));
-    const src = perf ? '' : ' The exchange gave no figures of its own just now: worked out by the site from its history, by the same definition.';
     const grid = h('div.stats',
-      m('Total PnL', fmtS(x.pnl), 'net · incl. unrealized', U.pnlClass(x.pnl), PNL_TITLE + owedNote(owed + owedFees) + src),
+      m('Total PnL', fmtS(x.pnl), 'net · incl. unrealized', U.pnlClass(x.pnl), PNL_TITLE + owedNote(owed + owedFees) + ownNote(perf)),
       m('ROI', x.roi != null ? U.fmtPct(x.roi, { sign: true, dp: 1 }) : '—', 'on deposits', U.pnlClass(x.roi), 'Total PnL ÷ the deposits since the account was created'),
-      m('Trading return', x.twr != null ? U.fmtPct(x.twr, { sign: true, dp: 1 }) : '—', 'transfers left out', U.pnlClass(x.twr), TWR_TITLE + src),
+      m('Trading return', x.twr != null ? U.fmtPct(x.twr, { sign: true, dp: 1 }) : '—', 'transfers left out', U.pnlClass(x.twr), TWR_TITLE + ownTwrNote(perf, x, 'day')),
       m('Win rate', winRate != null ? U.fmtPct(winRate, { dp: 1 }) : '—', `${won}W / ${closed - won}L of ${closed} closed`, '', WIN_TITLE),
       m('Profit factor', ps.profitFactor == null ? '—' : ps.profitFactor === Infinity ? '∞' : U.fmtNum(ps.profitFactor, 2), 'net wins ÷ net losses'),
       m('Expectancy', ps.expectancy != null ? fmtS(ps.expectancy) : '—', 'avg net per closed position', U.pnlClass(ps.expectancy)),
-      m('Max drawdown', U.fmtDd(x.ddPct), x.ddUsd ? U.fmtUsd(x.ddUsd) : null, '', DD_TITLE + (x.ddUsd ? ' In dollars: the largest fall of the PnL at the end of a day.' : '') + src),
+      m('Max drawdown', U.fmtDd(x.ddPct), x.ddFloor ? (x.ddPct == null ? null : 'or larger') : fallDates(perf && perf.all), '', DD_TITLE + (fallDates(perf && perf.all) ? ' The dates: when it began and when it ended.' : '') + ownDdNote(perf, x, 'day')),
       m('Sharpe', U.ratioFmt(x.sharpe), 'daily returns, annualized', '', 'The site\'s own figure: the mean of the daily returns in the exchange\'s history over how much they vary'));
     const figures = h('div.figs',   // (read down: how it trades, then what it cost and moved)
       row('Avg win / loss', (ps.avgWin != null ? U.fmtUsd(ps.avgWin) : '—') + ' / ' + (ps.avgLoss != null ? U.fmtUsd(ps.avgLoss) : '—')),

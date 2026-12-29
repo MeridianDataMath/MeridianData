@@ -17,21 +17,32 @@ wording).
   (and an account younger than the interval) from the hour the subaccount was created in
   (`AN.startFor`).
 * **Their history** comes from `/v1/subaccount/performance-history` (`A.performanceHistory`): equity,
-  transfers and PnL per bucket of 1 hour (24h), 2 hours (7d), 8 hours (30d) or 1 day (all), in one
-  request a range up to 120 days. The archive's PnL runs on from the first bucket of a request;
-  the reader turns it into what each bucket made, so requests join without a seam.
+  transfers, PnL and trading return per bucket of 1 hour (24h), 2 hours (7d), 8 hours (30d) or 1 day
+  (all), in one request a range up to 120 days. The archive's PnL and return run on from the first
+  bucket of a request; the reader turns them into what each bucket made, so requests join without a
+  seam. In the first minutes of an hour the exchange's figures are still those of the hour before,
+  so the rows are asked for from there on (`readAt`).
   `AN.periodStats` puts the two together: the curve starts at 0 and ends at the PnL, the bucket in
   progress takes what is left between the last whole bucket and now, and a first bucket that began
   before the interval counts from the interval's start. It is the one place where the account page,
   the cards and the leaderboard's rows get these figures.
+* **Between two answers.** The exchange works its figures out anew about every five minutes
+  (`asOf`). On an account's page `AN.upToNow` moves PnL, trading return and equity on by what the
+  equity has moved since that moment, so the tiles, the chart's end and the card go with the state
+  card beside them; not where the ledger is behind the balances or has a transfer in a bucket
+  reaching past that moment, since a transfer is no gain. An answer older than 15 minutes counts as
+  none. The published leaderboard has the figures as the exchange gave them.
 * **Without the exchange's figures** (it answers 503 until it has worked an account out, or a read
   fails) the same function works them out from the history, and without the history from the daily
-  ledger (`AN.ledgerRows` of `AN.loadSeries`), by the same definition, with the drawdown at the
-  buckets' ends; the tooltip says so, and a leaderboard row carries `basis: 'own'`.
+  ledger (`AN.ledgerRows` of `AN.loadSeries`), by the same definition; the tooltip says so, and a
+  leaderboard row carries `basis: 'own'`. The drawdown is then read at the buckets' ends, up to a day
+  apart: a floor, and the account page writes "or larger" beside it (`ddFloor`). From the ledger
+  alone the trading return of a bucket with a transfer is an estimate, and is called one (`exact`).
 * **The control**: a build of the leaderboard also counts each account's all-time PnL by itself
-  (balance + unrealized PnL − deposits + withdrawals of the ledger's running totals) and the closed
-  positions and wins of its position list; how many accounts differ, and by how much at most, is on
-  Data status (`AN.controlOf`, `control` in `leaderboard.json`).
+  (the equity its figures are from − deposits + withdrawals of the ledger's running totals) and the
+  closed positions and wins of its position list; how many accounts differ, and by how much at most,
+  is on Data status (`AN.controlOf`, `control` in `leaderboard.json`). Where the exchange says 0
+  for most of the accounts that made or lost money, no leaderboard is written and the last one stays.
 * **Volume** = the traded notional of the app's window (`AN.appWindow`): 24h from the start of the
   hour 24 hours before the current one, 7d / 30d from the start of the UTC day holding the moment 7
   or 30 days before the current hour began; all time the archive's total.
@@ -48,8 +59,9 @@ wording).
   take-profit / stop-loss trigger prices, partial groups counted (`AN.appTpSl`); the site's
   nearest exit levels in the tooltip.
 * **ROI** = PnL ÷ (equity at the start of the interval + deposits during it).
-* **Drawdown in dollars** (account page, below the percentage) = the largest fall of the PnL curve between
-  its points.
+* **Below the drawdown** the account page has the dollars of it for 24h (the largest fall of the PnL
+  curve between its hours); for the longer ranges, whose curves have wider steps, from when to when the
+  account fell, as the exchange gives it (`peakTime`, `troughTime`).
 * **Sharpe** = the site's own: mean ÷ stdev of the returns of the history's buckets (each bucket's PnL
   on the equity it started with plus that bucket's deposits, so topping up or withdrawing and paying in
   again changes nothing), annualized; shown only with at least 10 returns, at

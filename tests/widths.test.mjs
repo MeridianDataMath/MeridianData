@@ -77,6 +77,6 @@ test('a table kept as one beside another card lists its rows after all where it 
 test('css/app.css: a bar of tabs fades at every width, paper gets whole figures and full pages, high contrast marks what is chosen', () => {
   const css = read('css/app.css'), print = css.slice(css.indexOf('@media print {')).split('\n}\n')[0], high = css.slice(css.indexOf('@media (forced-colors: active) {')).split('\n}\n')[0];
   assert.match(css, /^\.tabs \{ -webkit-mask-image: linear-gradient/m, 'outside every media query'); assert.match(css, /^\.tabs\.fits \{ -webkit-mask-image: none;/m);
-  assert.match(print, /\n {2}\.stats \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\) !important; \}/, 'js/ui.js writes the columns on the element'); assert.match(print, /\.card \{ break-inside: auto;/); assert.match(print, /tr, \.stat, \.card-head, \.metric \{ break-inside: avoid; \}/); assert.match(print, /\.tabs \{ -webkit-mask-image: none;/);
+  assert.match(print, /\n {2}\.stats \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\) !important; \}/, 'js/ui.js writes the columns on the element'); assert.match(print, /\.card \{ break-inside: auto;/); assert.match(print, /tr, \.stat, \.card-head \{ break-inside: avoid; \}/); assert.match(print, /\.tabs \{ -webkit-mask-image: none;/);
   for (const what of ['.tabs .on', '.seg .on', '.rail a.nav.active']) assert.ok(high.includes(what), what); assert.match(high, /outline: 2px solid Highlight/);
 });
