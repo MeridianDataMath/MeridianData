@@ -12,13 +12,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { load } from './_load.mjs';
 
 const builder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/build-snapshot.mjs');
-const S = load(['js/util.js', 'js/router.js', 'js/pages/status.js']).router.pages.status;
+const MD = load(['js/util.js', 'js/router.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/pages/status.js']), S = MD.router.pages.status, P = MD.predict;
 const hex = (n, len) => '0x' + n.toString(16).padStart(len, '0'), NOW = Math.floor(Date.now() / 1000), WEI = '000000000000000000';
-/** Prediction i as the exchange lists it, on a question of its own: placed `ago` seconds ago, open or lost */
-const node = (i, ago, settled) => {
+/** Prediction i as the exchange lists it, on a question of its own: placed `ago` seconds ago, open or lost; c: what else is known of the question */
+const node = (i, ago, settled, c = {}) => {
   const result = settled ? 'COUNTERPARTY_WINS' : 'UNRESOLVED', at = (s) => new Date((NOW - s) * 1000).toISOString(), id = hex(i + 70000, 64);
   return { predictionId: hex(i + 1, 64), createdAt: at(ago), settledAt: settled ? at(ago - 600) : null, settled, result, predictor: hex(4096 + (i % 7), 40), counterparty: hex(8192, 40), predictorCollateral: '1' + WEI, counterpartyCollateral: '1' + WEI,
-    pickConfig: { pickConfigId: hex(i + 9, 64), resolved: settled, result, endsAt: null, picks: [{ conditionId: id, predictedOutcome: 'YES', condition: { conditionId: id, question: 'Question ' + i, endTime: NOW + 86400, settled, resolvedToYes: false, estimatedPrice: 0.5, category: { name: 'Sports', slug: 'sports' }, tags: [] } }] } };
+    pickConfig: { pickConfigId: hex(i + 9, 64), resolved: settled, result, endsAt: null, picks: [{ conditionId: id, predictedOutcome: 'YES', condition: Object.assign({ conditionId: id, question: 'Question ' + i, endTime: NOW + 86400, settled, resolvedToYes: false, estimatedPrice: 0.5, category: { name: 'Sports', slug: 'sports' }, tags: [] }, c) }] } };
 };
 /** The build over these predictions, of which the exchange counts `extra` more than it lists; site: the published files
  *  (none: a first build), code: how the build is to end, cache: the price cache it finds (text), kalshi: every question is
@@ -51,8 +51,8 @@ function build(nodes, extra, { site = {}, code = 0, cache = null, kalshi = false
 }
 
 test('predictions the exchange counts and the build has not read: read once more, then counted and named; the status file names every part that failed, the last one too', () => {
-  // 1,210 questions with open bets, 1,020 whose bets settled within the last ten days
-  const open = Array.from({ length: 1210 }, (_, i) => node(i, 20 * 86400 + i * 60, false)), settled = Array.from({ length: 1020 }, (_, i) => node(2000 + i, 7200 + i * 600, true));
+  // 1,210 questions with open bets (7 of them past their listed end, 5 settled while the bet is not yet), 1,020 whose bets settled within the last ten days
+  const open = Array.from({ length: 1210 }, (_, i) => node(i, 20 * 86400 + i * 60, false, i < 7 ? { endTime: NOW - 3600 } : i < 12 ? { settled: true, resolvedToYes: true } : {})), settled = Array.from({ length: 1020 }, (_, i) => node(2000 + i, 7200 + i * 600, true));
   const { asked, status, snapshot, list } = build(open.concat(settled), 15), h = status.health;
   assert.equal(h.missing, 15); assert.ok(asked.windows >= 24, 'a window a week since launch'); assert.equal(asked.Preds, 2 * asked.windows, 'everything was read twice'); assert.equal(h.complete, true, 'too few to hold the snapshot back');
   for (const p of ['predictions', 'prices', 'kalshi-prices', 'claims', 'questions', 'cash']) assert.ok(h.failed.includes(p), p + ' is named');
@@ -61,6 +61,7 @@ test('predictions the exchange counts and the build has not read: read once more
   assert.deepEqual(snapshot.health, h, 'the snapshot says the same'); assert.equal(snapshot.builtAt, status.builtAt); assert.equal(status.dataAt, (NOW - 7200) * 1000, 'when the newest prediction was placed');
   // the question list: every question with money on it, and 1,000 of the settled ones, the newest settled first
   assert.equal(status.questionsLive, 1210); assert.equal(list.length, 2210); assert.equal(status.questions, 2210);
+  assert.equal(status.questionsOpen, 1198, 'the open ones, by the rule of the Questions page'); assert.equal(list.filter((q) => P.questionOpen(q, status.builtAt)).length, 1198);
   assert.deepEqual(list.slice(1210).map((q) => q.q), settled.slice(0, 1000).map((n) => n.pickConfig.picks[0].condition.question)); assert.equal(status.recentFrom, Date.parse(settled[999].settledAt), 'how far back they reach');
 });
 

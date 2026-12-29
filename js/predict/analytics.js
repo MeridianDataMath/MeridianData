@@ -1129,6 +1129,18 @@
     ev: c.conditionGroup && c.conditionGroup.externalEventId != null ? String(c.conditionGroup.externalEventId) : undefined,   // its match (the snapshot's matches)
     g: c.conditionGroup && c.conditionGroup.groupId != null ? String(c.conditionGroup.groupId) : undefined,   // its group (the Hot lists' groups)
     end: c.endTime ? c.endTime * 1000 : null, created: c.createdAt ? P.ms(c.createdAt) : null, settled: !!c.settled, yes: c.resolvedToYes, nd: !!c.nonDecisive, pub: c.isPublic == null ? null : !!c.isPublic, src: c.similarMarket && c.similarMarket.markets ? c.similarMarket.markets[0] : null });
+  /** An open bet on a question (q.op in the snapshot) whose bettor sold all its tokens to market makers (x): paid out
+   *  through the secondary market, the makers hold both sides and nobody else waits for its settlement. */
+  P.cashedOut = (p) => p.x === 1;
+  /** An unsettled question none of whose open bets is anyone's money still owed: each was cashed out to the makers, or is
+   *  lost(p), a leg of it resolved against its bettor, which only a page knows that asked the source market
+   *  (R.questionDead). Only the makers are waiting, so lists and counts leave it out. Unknown without the open bets. */
+  P.questionDead = (q, lost = () => false) => !q.settled && !!(q.op && q.op.length) && q.op.every((p) => P.cashedOut(p) || lost(p));
+  /** Money rides on a question: not settled on the exchange, with open bets on it or an escrow not claimed yet */
+  P.atStake = (q) => !q.settled && (q.oi > 0 || q.b > 0 || q.b == null);
+  /** An open question, by the one rule of the Questions page's Open tab, which every count of them goes by (Home, Data
+   *  status): money rides on it, its listed end is not past at t, and it is not dead. */
+  P.questionOpen = (q, t, dead = P.questionDead) => P.atStake(q) && !(q.end && q.end < t) && !dead(q);
   /** A question's source-market volume as Meridian's app shows it, from a live API row or a snapshot row
    *  (P.compactQuestion): all = all time (its market page's "… Vol"), d24 / d7 = the windows its list cards show sorted
    *  Hot / Top (the Filtered fields: its lists leave out low-odds trading by default, excludeLowOdds), h1 / h4 the

@@ -11,7 +11,7 @@ Round trip0 msYour clockwithin 1 s of the exchangeMaintenanceoffWebSocket (this 
 This is this browser tab's own connection, not the exchange's service. It opens only while something uses it (the dashboard, an account's Live tab, a paper copy in the copy simulator, leader alerts) and closes 20 seconds after the last one stops, so "closed" here is normal.
 Predict snapshot
 fresh
-Built10m ago · Dec 24, 2026 12:20Newest prediction2h ago · Dec 24, 2026 10:30Parts of itall read, none carried over from an earlier buildBuilderthe site owner's computerPredictions42Bettors · market makers3 · 1Questions page list50: 5 with money on them, then the 45 other questions of the most recently settled predictionsPriced at bet time34 of 42
+Built10m ago · Dec 24, 2026 12:20Newest prediction2h ago · Dec 24, 2026 10:30Parts of itall read, none carried over from an earlier buildBuilderthe site owner's computerPredictions42Bettors · market makers3 · 1Questions page list50: 8 open, 4 more in bets still open or not claimed yet, then the 38 other questions of the most recently settled predictionsPriced at bet time34 of 42
 Used by: every Predict page, the Predict tab of an account, the tax center's Predict ledger, and the Predict ideas on Copy trading.
 Exchange configuration
 as Meridian's API reports it

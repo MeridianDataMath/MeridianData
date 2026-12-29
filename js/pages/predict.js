@@ -1468,7 +1468,6 @@
       if (st.cat && !cats.some(([slug]) => slug === st.cat)) st.cat = '';   // (a link's category that is none of these: all, as the select reads)
       let page = st.page; const wrap = h('div'); const summary = h('span.dim.small');
       const search = h('input.input', { placeholder: 'Search questions with Meridian bets', 'aria-label': 'Search questions with Meridian bets', value: st.search, style: { maxWidth: '360px' }, oninput: U.debounce((e) => { st.search = e.target.value.trim().toLowerCase(); page = 1; render(); }, 250) });
-      const exposure = (q) => !q.settled && (q.oi > 0 || q.b > 0 || q.b == null);   // money still riding on it (not settled: open bets or escrow not yet claimed)
       // on the Open and Ended tabs: an unsettled question whose open predictions have all lost on Polymarket (a leg
       // resolved against the bettor, or 50/50) or were cashed out to the makers (sold to them before Meridian settled,
       // so a maker holds both sides) has nothing at stake for anyone betting; only the makers are waiting for Meridian's
@@ -1481,8 +1480,8 @@
       const ENDED_TRIES = 5, endedIds = new Set(), loadedEnded = new Set(); let endedTries = 0, endedPause = 0, endedAsk = 'first';   // (endedPause: until when, on this device; endedAsk: first, again, given up)
       // whether anything is at stake on it is not known: Polymarket's state is missing for an ended leg of every open
       // prediction on it that is not known to be lost or cashed out
-      const unread = (q) => alive(q) && !!(q.op && q.op.length) && q.op.every((p) => R.cashedOut(p) || R.predictionState(p.k).code === 'lost' || p.k.some(([id]) => endedIds.has(id) && !R.get(id).loaded));
-      const endedLabel = () => { const t = U.now(), rows = all.filter((q) => exposure(q) && q.end && q.end < t && alive(q)); return 'Ended · unsettled' + (rows.length ? ' (' + (rows.some(unread) ? 'up to ' : '') + rows.length + ')' : ''); };
+      const unread = (q) => alive(q) && !!(q.op && q.op.length) && q.op.every((p) => P.cashedOut(p) || R.predictionState(p.k).code === 'lost' || p.k.some(([id]) => endedIds.has(id) && !R.get(id).loaded));
+      const endedLabel = () => { const t = U.now(), rows = all.filter((q) => P.atStake(q) && q.end && q.end < t && alive(q)); return 'Ended · unsettled' + (rows.length ? ' (' + (rows.some(unread) ? 'up to ' : '') + rows.length + ')' : ''); };
       if (!['open', 'ended', 'settled', 'all'].includes(st.status)) st.status = 'open';
       // Meridian's most used tags (snap.tags) that these questions carry, as filter buttons
       const tagSet = new Set(all.flatMap((q) => q.tags || []));
@@ -1503,11 +1502,11 @@
       const backlog = h('div');
       const renderBacklog = () => {
         if (st.status !== 'ended') { U.clear(backlog); return; }
-        const stuck = all.filter((q) => exposure(q) && alive(q) && R.state(q, qId(q)).stuck);
+        const stuck = all.filter((q) => P.atStake(q) && alive(q) && R.state(q, qId(q)).stuck);
         if (!stuck.length) { U.clear(backlog); return; }
         // predictions, not questions: a combo touching several stuck questions is one payout
         const preds = new Map(); let oldest = 0;
-        for (const q of stuck) for (const p of q.op || []) { const ps = R.predictionState(p.k); if (ps.code !== 'won' || R.cashedOut(p) || !(ps.at > 0)) continue; const d = Math.floor((U.now() - ps.at) / 86400000); if (d < R.STUCK_DAYS) continue; preds.set(p.id, p.s || 0); if (d > oldest) oldest = d; }
+        for (const q of stuck) for (const p of q.op || []) { const ps = R.predictionState(p.k); if (ps.code !== 'won' || P.cashedOut(p) || !(ps.at > 0)) continue; const d = Math.floor((U.now() - ps.at) / 86400000); if (d < R.STUCK_DAYS) continue; preds.set(p.id, p.s || 0); if (d > oldest) oldest = d; }
         const waiting = Array.from(preds.values()).reduce((a, x) => a + x, 0);
         // why: Meridian learns a result only when a relay transaction on Polygon sends it over LayerZero; the settlement
         // bot sends one for every listed question and skips unlisted ones (isPublic false)
@@ -1519,7 +1518,7 @@
       let renderSeq = 0, shown = []; const tracked = new Set();
       const loadEnded = () => {
         const t = U.now();
-        const ids = Array.from(new Set(all.filter((q) => exposure(q) && q.end && q.end < t).flatMap((q) => [qId(q)].concat(R.legIds(q))))).filter((id) => !loadedEnded.has(id));
+        const ids = Array.from(new Set(all.filter((q) => P.atStake(q) && q.end && q.end < t).flatMap((q) => [qId(q)].concat(R.legIds(q))))).filter((id) => !loadedEnded.has(id));
         ids.forEach((id) => endedIds.add(id));
         if (!ids.length || Date.now() < endedPause) return;
         ids.forEach((id) => loadedEnded.add(id));
@@ -1547,9 +1546,9 @@
         if (st.search) { const s = st.search.toLowerCase(); rows = rows.filter((q) => (q.q + ' ' + (q.tags || []).join(' ')).toLowerCase().includes(s)); }   // a linked ?q= keeps its case
         if (st.cat) rows = rows.filter((q) => q.slug === st.cat);
         if (st.tag) rows = rows.filter((q) => (q.tags || []).includes(st.tag));
-        if (st.status === 'open') rows = rows.filter((q) => exposure(q) && !(q.end && q.end < t));
+        if (st.status === 'open') rows = rows.filter((q) => P.questionOpen(q, t, () => false));   // (the dead ones too: counted, then left out below)
         else if (st.status === 'settled') rows = rows.filter((q) => q.settled);
-        else if (st.status === 'ended') rows = rows.filter((q) => exposure(q) && q.end && q.end < t);
+        else if (st.status === 'ended') rows = rows.filter((q) => P.atStake(q) && q.end && q.end < t);
         // after the search and category filters, so the count of the ones left out follows them too
         const hideDead = st.status === 'ended' || st.status === 'open';
         const deadN = hideDead ? rows.filter((q) => !alive(q)).length : 0;

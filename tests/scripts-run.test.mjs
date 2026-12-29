@@ -23,7 +23,8 @@ const norms = predictions.map((x) => P.norm(x)), rows = [row(W('a'), 900, 1), ro
 function site() {
   const d = tmp(), at = now - 600000; for (const f of ['index.html', 'robots.txt']) if (fs.existsSync(path.join(root, f))) fs.copyFileSync(path.join(root, f), path.join(d, f));
   const agg = P.aggregate(norms, { trades: [] }); agg.bettors.push({ ...agg.bettors[0], address: OUT }); agg.bigWins.unshift({ ...agg.bigWins[0], p: OUT, pnl: 99999 }); agg.bigBets.unshift({ ...agg.bigBets[0], predictor: OUT, stake: 99999 });
-  put(d, 'data/leaderboard.json', { builtAt: at, rows, accounts: rows.length }); put(d, 'data/predict.json', { builtAt: at, predictions: norms.length, agg, trades: [] }); put(d, 'data/predict-status.json', { builtAt: at, predictions: norms.length });
+  put(d, 'data/leaderboard.json', { builtAt: at, rows, accounts: rows.length }); put(d, 'data/predict.json', { builtAt: at, predictions: norms.length, agg, trades: [] }); put(d, 'data/predict-status.json', { builtAt: at, predictions: norms.length, questionsLive: 3 });
+  put(d, 'data/predict-questions.json', { builtAt: at, questionsWithOi: [{ settled: false, oi: 5, b: 1, end: now + 86400000 }, { settled: false, oi: 5, b: 1, end: now - 1000 }, { settled: true, oi: 5, b: 1, end: null }] });
   put(d, 'data/slips/00.json', { slips: Object.fromEntries(norms.slice(-8).map((n) => [n.id, P.slim(n, { stx: true, vt: true })])) });
   return { d, agg };
 }
@@ -32,7 +33,7 @@ test('build-home writes what Home shows, without a left-out wallet; with nothing
   const { d } = site(), r = await run('build-home.mjs', '--data', path.join(d, 'data')); assert.equal(r.code, 0, r.said);
   const text = fs.readFileSync(path.join(d, 'data/home.json'), 'utf8'), h = JSON.parse(text);
   assert.deepEqual(h.lb.top.map((x) => x.account || x.a), [W('a'), W('b'), W('c')].slice(0, h.lb.top.length)); assert.ok(h.lb.books.length && h.predict.wins.length && h.predict.bets.length);
-  assert.ok(!text.toLowerCase().includes(OUT), 'a left-out wallet is in home.json'); assert.match(r.said, new RegExp(`: ${(text.length / 1024).toFixed(1).replace('.', '\\.')} KB · ${h.lb.top.length} top wallets`));
+  assert.equal(h.status.questionsOpen, 1, 'the open questions, counted by the deploy: the status file of an older builder lacks them'); assert.ok(!text.toLowerCase().includes(OUT), 'a left-out wallet is in home.json'); assert.match(r.said, new RegExp(`: ${(text.length / 1024).toFixed(1).replace('.', '\\.')} KB · ${h.lb.top.length} top wallets`));
   assert.ok(!('levels' in h), 'no levels.json, nothing said of it'); put(d, 'data/levels.json', { v: 1, builtAt: now - 60000, failed: 1, rows: [{ sid: 'sid-1', account: W('a') }, { sid: 'sid-2', account: W('b'), ok: false }] }); await run('build-home.mjs', '--data', path.join(d, 'data')); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'data/home.json'), 'utf8')).levels, { builtAt: now - 60000, accounts: 2, failed: 1 });
   const none = tmp(), e = await run('build-home.mjs', '--data', none); assert.equal(e.code, 0); assert.match(e.said, /nothing to summarise, no data\/home\.json written/); assert.deepEqual(fs.readdirSync(none), []);
 });

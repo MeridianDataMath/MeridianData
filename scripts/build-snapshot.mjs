@@ -1332,7 +1332,7 @@ async function buildPredict() {
     if (n.decided && n.settled) continue;   // open, or decided and not yet claimed: still someone's money
     for (const k of n.picks) { if (!seenQ.has(k.id)) { seenQ.add(k.id); if (keepCond(k.id)) withOi.push(rowOf(k)); } }
   }
-  const questionsLive = withOi.length;   // questions with money still on them; the rest of the list is the questions of the most recently settled predictions
+  const questionsLive = withOi.length;   // the questions in bets still open or not claimed yet, settled ones among them (questionsOpen counts the open ones); the rest of the list is the questions of the most recently settled predictions
   // … and the questions of predictions settled (decided) in the last 30 days, newest settlement first, up to
   // SETTLED_QUESTIONS of them, so "Settled" shows what people bet on; dated by the settlement, not by when a winner
   // claimed. The cap usually cuts the 30-day window to some days: recentFrom says how far back it reaches (the settlement
@@ -1507,7 +1507,7 @@ async function buildPredict() {
   out.health.failed = Array.from(new Set(failed));
   fs.writeFileSync(path.join(outDir, 'predict.json'), JSON.stringify(out));
   // a few hundred bytes the site's status page can read without the 1 MB snapshot
-  fs.writeFileSync(path.join(outDir, 'predict-status.json'), JSON.stringify({ builtAt: out.builtAt, dataAt: norms.reduce((t, n) => Math.max(t, n.t || 0), 0) || undefined, source: out.source, predictions: norms.length, apiTotal: probe, preLaunch, bettors: agg.bettors.length, makers: P.splitMakers(agg.makers).makers.length, questions: withOi.length, questionsLive, recentFrom, vigCoverage: agg.vig.coverage.withAtBet, vigTotal: agg.vig.coverage.total, vigClean: agg.vig.coverage.clean, vigSameEvent: agg.vig.coverage.sameEvent, selfMatched: agg.totals.selfMatched || 0, trades: trades.length, tradesMapped: trades.filter((t) => t.pc).length, requests: P.stats.requests, retries: P.stats.retries, durationMs: out.durationMs, health: out.health }));
+  fs.writeFileSync(path.join(outDir, 'predict-status.json'), JSON.stringify({ builtAt: out.builtAt, dataAt: norms.reduce((t, n) => Math.max(t, n.t || 0), 0) || undefined, source: out.source, predictions: norms.length, apiTotal: probe, preLaunch, bettors: agg.bettors.length, makers: P.splitMakers(agg.makers).makers.length, questions: withOi.length, questionsLive, questionsOpen: withOi.filter((q) => P.questionOpen(q, out.builtAt)).length, recentFrom, vigCoverage: agg.vig.coverage.withAtBet, vigTotal: agg.vig.coverage.total, vigClean: agg.vig.coverage.clean, vigSameEvent: agg.vig.coverage.sameEvent, selfMatched: agg.totals.selfMatched || 0, trades: trades.length, tradesMapped: trades.filter((t) => t.pc).length, requests: P.stats.requests, retries: P.stats.retries, durationMs: out.durationMs, health: out.health }));
   if (badWallets.size) console.warn(`  predict: skipped ${badWallets.size} wallet values that are not addresses (${dropped} predictions left out, the rest trade parties without a file), e.g. ${Array.from(badWallets).slice(0, 3).map(shown).join(', ')}`);
   if (badConds.size) console.warn(`  predict: skipped ${badConds.size} question ids that are not condition ids (no question file, not in the list), e.g. ${Array.from(badConds).slice(0, 3).map(shown).join(', ')}`);
   // the settled predictions for the next build (mergeRaw). A test run (--limit) read only a slice and keeps nothing; a read

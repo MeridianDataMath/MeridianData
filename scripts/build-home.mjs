@@ -1,7 +1,7 @@
 /**
  * Writes data/home.json, the home page's summary (js/home-summary.js), from the snapshots this deploy publishes:
- * data/leaderboard.json, data/predict.json, data/predict-status.json and data/levels.json. The home page then reads a few KB instead of
- * both snapshots. A missing or broken input leaves its part out; with nothing to summarise no file is written, and the
+ * data/leaderboard.json, data/predict.json, data/predict-questions.json, data/predict-status.json and data/levels.json. The home
+ * page then reads a few KB instead of both snapshots. A missing or broken input leaves its part out; with nothing to summarise no file is written, and the
  * home page builds the summary from the snapshots in the browser, as it did before.
  *
  *   node scripts/build-home.mjs [--data <dir>]     (default: data/)
@@ -24,9 +24,9 @@ for (const f of ['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.j
 const { MD } = globalThis;
 
 const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(dataDir, f), 'utf8')); } catch (e) { console.warn(`home: ${f} not read (${e.message})`); return null; } };
-const lb = read('leaderboard.json'), predict = read('predict.json'), status = read('predict-status.json'), levels = read('levels.json');
+const lb = read('leaderboard.json'), predict = read('predict.json'), status = read('predict-status.json'), list = read('predict-questions.json'), levels = read('levels.json');
 // the left-out wallets go here too (P.dropExcluded), as the Predict pages drop them from any snapshot they load
-const out = MD.homeSummary.build({ lb: lb && Array.isArray(lb.rows) ? lb : null, snap: predict && predict.agg ? MD.predict.dropExcluded(predict) : null, status, levels });
+const out = MD.homeSummary.build({ lb: lb && Array.isArray(lb.rows) ? lb : null, snap: predict && predict.agg ? MD.predict.dropExcluded(predict) : null, status, questions: list && Array.isArray(list.questionsWithOi) ? list.questionsWithOi : null, levels });
 if (!out.lb && !out.predict) { console.warn('home: nothing to summarise, no data/home.json written'); process.exit(0); }
 const text = JSON.stringify(out);
 fs.writeFileSync(path.join(dataDir, 'home.json'), text);

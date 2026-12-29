@@ -41,8 +41,8 @@ test('the Dashboard shows its tiles with their labels, and the Markets\' place, 
 test('Home keeps the line under each of its figures, and the place of its two tables, until their answers', async () => {
   const p = await open('home'), lines = () => p.all('.stats .stat .soon').length;
   assert.equal(p.all('.stats .stat').length, 5); assert.equal(lines(), 5); assert.equal(p.all('.five .empty .loading').length, 2); assert.match(p.all('.card-head .soon')[0].textContent, /the 8 biggest books/);
-  await answer({ 'data/home.json': { builtAt: Date.now(), lb: { builtAt: Date.now(), cov: null, accounts: 3, copyable: 0, top: [], books: [] }, predict: null, status: { builtAt: Date.now(), bettors: 835, predictions: 16300, questionsLive: 531 } } });
-  assert.equal(lines(), 3, 'the Predict figures are there: their lines are read, no longer kept'); assert.match(p.one('.stats').textContent, /16,300 predictions.*with money on them/);
+  await answer({ 'data/home.json': { builtAt: Date.now(), lb: { builtAt: Date.now(), cov: null, accounts: 3, copyable: 0, top: [], books: [] }, predict: null, status: { builtAt: Date.now(), bettors: 835, predictions: 16300, questionsLive: 531, questionsOpen: 121 } } });
+  assert.equal(lines(), 3, 'the Predict figures are there: their lines are read, no longer kept'); assert.match(p.one('.stats').textContent, /16,300 predictions.*Open questions121with bets on them/);
   await p.go();
 });
 

@@ -325,13 +325,8 @@
   };
   /** Every leg id of a question's open predictions (q.op from the snapshot), for one R.load. */
   R.legIds = (q) => Array.from(new Set((q.op || []).flatMap((p) => p.k.map((k) => k[0])).filter(Boolean)));
-  /** An open prediction (q.op) whose bettor sold all its tokens to market makers (the snapshot's x): paid out through
-   *  the secondary market, the makers hold both sides and nobody else waits for its settlement. */
-  R.cashedOut = (p) => p.x === 1;
-  /** An unsettled question none of whose open predictions is anyone's money still owed: each has a leg resolved against
-   *  its bettor, or was cashed out to the makers. Only the makers are waiting, so lists of questions leave it out.
-   *  Unknown without the open predictions. */
-  R.questionDead = (q) => { if (q.settled || !q.op || !q.op.length) return false; return q.op.every((p) => R.cashedOut(p) || R.predictionState(p.k).code === 'lost'); };
+  /** P.questionDead with what the source markets say so far of the legs of its open predictions */
+  R.questionDead = (q) => P.questionDead(q, (p) => R.predictionState(p.k).code === 'lost');
   /** Open predictions on a question that are fully won, i.e. payouts owed; those won STUCK_DAYS or more ago are the
    *  settlement backlog. One cashed out to the makers is no one's payout whatever its legs did (a win paid through the
    *  sale, a loss escaped by it): counted apart (cashed: cashedWon of them won, cashedLost lost), never as owed. lost:
@@ -341,7 +336,7 @@
     const out = { won: 0, stake: 0, stuck: 0, stuckStake: 0, oldestD: 0, cashed: 0, cashedWon: 0, cashedLost: 0, lost: 0 };
     for (const p of q.op || []) {
       const st = R.predictionState(p.k);
-      if (R.cashedOut(p)) { out.cashed++; if (st.code === 'won') out.cashedWon++; else if (st.code === 'lost') out.cashedLost++; continue; }
+      if (P.cashedOut(p)) { out.cashed++; if (st.code === 'won') out.cashedWon++; else if (st.code === 'lost') out.cashedLost++; continue; }
       if (st.code === 'lost') { out.lost++; continue; }
       if (st.code !== 'won') continue;
       out.won++; out.stake += p.s || 0; const d = st.at ? Math.floor((now - st.at) / 86400000) : 0; if (d >= R.STUCK_DAYS) { out.stuck++; out.stuckStake += p.s || 0; if (d > out.oldestD) out.oldestD = d; }

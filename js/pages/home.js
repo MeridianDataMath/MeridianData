@@ -183,7 +183,9 @@
         UI.stat(h('span', { title: 'Long and short positions added together, as Meridian reports open interest' }, 'Open interest'), ex ? U.fmtUsd(ex.oi, { compact: true }) : '—', under(ex, ex ? 'long + short · one side ' + U.fmtUsd(ex.oi / 2, { compact: true }) : soon('long + short · one side $5.55M'))),
         UI.stat('Perps accounts', acc ? U.fmtNum(acc.n, 0) : '—', under(acc, !acc ? soon('newest 20m ago') : acc.newest ? 'newest ' + U.fmtAgo(acc.newest) : null)),
         UI.stat('Predict bettors', ps ? U.fmtNum(ps.bettors, 0) : '—', ps ? U.fmtNum(ps.predictions, 0) + ' predictions' : soon('16,300 predictions')),
-        UI.stat('Live questions', ps ? U.fmtNum(ps.questionsLive, 0) : '—', ps ? 'with money on them' : soon('with money on them')));
+        // (a status file from before questionsOpen has only the questions of every bet not claimed yet, settled ones among them)
+        ps && ps.questionsOpen == null ? UI.stat('Questions', U.fmtNum(ps.questionsLive, 0), 'in open or unclaimed bets')
+          : UI.stat(h('span', { title: 'Questions with a bet on them that are not past their listed end, as the Questions page lists them under Open' }, 'Open questions'), ps ? U.fmtNum(ps.questionsOpen, 0) : '—', ps ? 'with bets on them' : soon('with bets on them')));
       renderTiles();
 
       const card = (icon, color, title, note, href, linkText, body) => h('div.card.tight', h('div.card-head', h('span.card-ic', { class: 'ic-' + color }, U.icon(icon)), h('h2', title), note, h('span.grow'), h('a.small', { href }, linkText)), body);

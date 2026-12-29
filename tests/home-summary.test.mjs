@@ -7,7 +7,7 @@ import { load } from './_load.mjs';
 const MD = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/home-summary.js']);
 const HS = MD.homeSummary, P = MD.predict, U = MD.util;
 const DAY = 86400000, NOW = Date.UTC(2026, 9, 18, 12);
-const addr = (n) => '0x' + String(n).padStart(40, '0');
+const addr = (n) => '0x' + String(n).padStart(40, '0'), json = (x) => JSON.parse(JSON.stringify(x));
 
 test('top wallets and books: traders only, the biggest PnL and the biggest open books first', () => {
   const row = (n, pnl, o = {}) => Object.assign({ account: addr(n), sid: 's' + n, volumeAll: 1000, positionsCount: 3, openCount: 0, notional: 0, stats: { all: { pnl, roi: 10 } } }, o);
@@ -49,7 +49,7 @@ test('Predict: the latest big wins, the newest big bets (or the big ones among t
   assert.equal(s.predict.fullBets, true);
   assert.equal(s.predict.week.n, 6, 'the last 7 UTC days, today included');
   assert.equal(s.predict.week.wagered, 100 + 50 + 10 + 150 + 99 + 2000);
-  assert.deepEqual(s.status, { builtAt: NOW, bettors: 1, predictions: 7, questionsLive: 4 }, 'the status file\'s figures, nothing else');
+  assert.deepEqual(json(s.status), { builtAt: NOW, bettors: 1, predictions: 7, questionsLive: 4 }, 'the status file\'s figures, nothing else');
   // a snapshot from before agg.bigBets: the big ones among its newest predictions (the tape)
   const old = { builtAt: snap.builtAt, agg: Object.assign({}, snap.agg, { bigBets: undefined }) };
   const s2 = HS.build({ snap: old, now: NOW });
@@ -57,4 +57,14 @@ test('Predict: the latest big wins, the newest big bets (or the big ones among t
   assert.deepEqual(s2.predict.bets.map((x) => x.id), ['b3', 'b1', 'w1', 'old']);
   // nothing to summarise: no parts
   assert.deepEqual(Object.keys(HS.build({ now: NOW })), ['builtAt']);
+});
+
+test('open questions: money on them, not settled and not past their end, counted at the moment of the summary; without the list as the status file has them', () => {
+  const q = (o) => Object.assign({ settled: false, oi: 40, b: 1, end: NOW + DAY, op: [{ id: 'p', s: 20, k: [['c', 1]] }] }, o), sold = { id: 'p2', s: 5, k: [['c', 1]], x: 1 };
+  const open = [q(), q({ end: null }), q({ oi: 0 }), q({ b: 0, op: undefined }), q({ op: [sold, { id: 'p', s: 20, k: [['c', 1]] }] })];
+  const not = [q({ settled: true }), q({ end: NOW - 1 }), q({ oi: 0, b: 0, op: undefined }), q({ op: [sold] })];   // settled at the exchange, past its end, nothing on it, every open bet cashed out to a maker
+  const status = { builtAt: NOW - 3600000, bettors: 1, predictions: 7, questionsLive: 9, questionsOpen: 6 }, of = (o) => HS.build(Object.assign({ status, now: NOW }, o)).status;
+  assert.equal(of({ questions: open.concat(not) }).questionsOpen, open.length); for (const x of not) assert.equal(of({ questions: [x] }).questionsOpen, 0, JSON.stringify(x));
+  assert.equal(of({ questions: open, now: NOW + 2 * DAY }).questionsOpen, 1, 'a day later all but the one without an end are past it'); assert.equal(of({}).questionsOpen, 6); assert.equal(of({ questions: open.concat(not) }).questionsLive, 9);
+  assert.equal(HS.build({ status: { builtAt: NOW, questionsLive: 9 }, now: NOW }).status.questionsOpen, undefined, 'a status file from before it: not known');
 });

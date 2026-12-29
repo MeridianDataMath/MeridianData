@@ -279,7 +279,11 @@
   leg of the combo with its own state, since a combo pays only if all legs resolve for the bettor.
   On the Open and Ended tabs, an unsettled question none of whose open predictions can still win
   (each has a leg resolved against its bettor, or 50/50, on Polymarket, or was cashed out to a
-  market maker) is left out and counted under the list; Settled and All list every question. The ended questions and every leg of their open
+  market maker) is left out and counted under the list; Settled and All list every question. What is open is one rule
+  (`P.questionOpen`), and every other place counts by it: Home's *Open questions*, counted by each deploy from the
+  questions' file, and the list's line on Data status (`questionsOpen` in the status file). Home had shown `questionsLive`,
+  the questions of every bet still open or not claimed yet, settled ones included, as live ones with money on them: 505 on
+  28 December 2026, when 121 were open. The ended questions and every leg of their open
   predictions are loaded for this, again on each 30-second tick, so a question that passes its
   end while the page is open joins the tab and its count. A request that fails (40 questions each, `R.markets`)
   leaves only its own questions unread: they are asked for again after the pause the refusal names (`Retry-After`,

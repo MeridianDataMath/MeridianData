@@ -221,6 +221,12 @@ run('Home: the figures of a refresh that failed say since when, and one never re
   fail = () => false; await minutes(1); assert.match(tile(p, '24h volume'), /all markets/); assert.match(tile(p, 'Perps accounts'), /3newest/);
 });
 
+run('Home counts the open questions; a file from before they were counted has another figure, under its own name', async (visit) => {
+  const own = files['data/home.json'], tile = (p, k) => p.root.querySelectorAll('.stat').map((s) => s.textContent).find((t) => t.startsWith(k)), status = { builtAt: Date.now(), bettors: 836, predictions: 16447, questionsLive: 505 };
+  const home = async (st) => { files['data/home.json'] = () => Object.assign(own(), { status: st }); const p = await visit('home'); try { return [tile(p, 'Open questions'), tile(p, 'Questions')]; } finally { p.close(); } };
+  try { assert.deepEqual(await home(Object.assign({ questionsOpen: 121 }, status)), ['Open questions121with bets on them', undefined]); assert.deepEqual(await home(status), [undefined, 'Questions505in open or unclaimed bets']); } finally { files['data/home.json'] = own; }
+});
+
 run('Leader alerts: a setting typed in while another tab writes is kept, beside what the other tab wrote', async (visit) => {
   const KEY = 'md.alerts.v1', kept = () => JSON.parse(tab.store.get(KEY)), p = await visit('copytrade'), field = (s) => p.root.querySelectorAll('input').find((x) => x.placeholder.includes(s) || (x.parentNode.textContent.includes(s) && x.type === 'number'));
   for (const [name, value, read] of [['ntfy topic', 'k7f2-a-name-nobody-guesses-91', (s) => s.ntfy.topic], ['Only orders of at least', '2500', (s) => s.minNotional]]) {

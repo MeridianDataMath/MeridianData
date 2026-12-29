@@ -93,6 +93,12 @@ test('Questions: each tab, its search, category and tag; sorted by a column, up 
   await visit(kinds(), { q: 'win', cat: 'nonsense', status: 'all', tag: 'nonsense' }, (p) => assert.deepEqual(p.names().sort(), ['Alcaraz wins', 'Lakers win'], 'a link\'s unknown category or tag is none'));
 });
 
+test('Home and Data status count the open questions by the rule of the Open tab; only the page knows what Polymarket has settled since', async () => {
+  market(9); market(10, LOST); const sold = { id: 'p9', s: 10, p: ME, k: [[id(9), 1]], x: 1 };
+  const list = kinds().concat(question(9, { q: 'Everybody sold?', op: [sold] }), question(10, { q: 'Lost on Polymarket?', end: NOW + DAY })), counted = () => list.filter((q) => P.questionOpen(q, NOW)).map((q) => q.q.replace('?', '')).sort();
+  await visit(list, {}, async (p) => { assert.deepEqual(counted(), ['Bitcoin above 100k', 'Lakers win', 'Lost on Polymarket']); assert.deepEqual(p.names().sort(), ['Bitcoin above 100k', 'Lakers win']); assert.match(p.note(), /^2 questions with Meridian bets · 2 more not listed: nothing is at stake on them any more/); });
+});
+
 test('Questions, ended: the furthest along first, the payout Meridian owes before all, and none with nothing at stake', async () => {
   await visit(kinds(), { status: 'ended' }, async (p) => {
     assert.deepEqual(p.names(), ['Waiting for Meridian', 'Proposed', 'Still trading']); assert.equal(p.tab(), 'Ended · unsettled (3)'); assert.match(p.note(), /^3 ended, not settled yet · 1 more not listed: nothing is at stake on it any more/);

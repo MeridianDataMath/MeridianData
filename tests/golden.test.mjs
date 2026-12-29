@@ -36,11 +36,11 @@ async function publish() {
   const agg = P.aggregate(norms, { trades: [] }), health = { complete: true, missing: 0, failed: [] }, builtAt = NOW - 10 * 60000, n = norms.length;
   files['data/leaderboard.json'] = { builtAt, dataAt: builtAt - 3 * 60000, rows, partial: false, soft: 0, control, source: 'github-actions', accounts: rows.length, failed: 0, skipped: 0, retried: 0, carried: 1, missing: 0, fullAt: builtAt, track: AN.track(rows) };
   files['data/predict.json'] = { builtAt, source: 'pc', fromSec: Math.floor(NOW / 1000) - 90 * 86400, predictions: n, apiTotal: n, preLaunch: 0, oiFrom: 'chain', competitions: [], questionsFile: 'predict-questions.json', questions: { all: 50, open: 5, settled: 45 }, agg, recentFrom: NOW - 10 * D, trades: [], tradesTotal: 0, health };
-  files['data/predict-status.json'] = { builtAt, dataAt: Math.max(...norms.map((x) => x.t)), source: 'pc', predictions: n, apiTotal: n, preLaunch: 0, bettors: 3, makers: 1, questions: 50, questionsLive: 5, vigCoverage: 34, vigTotal: n, health };
+  files['data/predict-status.json'] = { builtAt, dataAt: Math.max(...norms.map((x) => x.t)), source: 'pc', predictions: n, apiTotal: n, preLaunch: 0, bettors: 3, makers: 1, questions: 50, questionsLive: 12, questionsOpen: questions.filter((q) => P.questionOpen(q, builtAt)).length, vigCoverage: 34, vigTotal: n, health };
   files['data/predict-ideas.json'] = { builtAt, criteria: P.IDEAS, ...P.ideas(norms, agg, NOW) };
   for (const who of [wallet('a1'), wallet('b2'), wallet('f6'), MAKER]) { const mine = norms.filter((x) => x.predictor === who || x.counterparty === who); files[`data/bettors/${who}.json`] = { address: who, total: mine.length, truncated: false, newest: mine.length, predictions: mine.map((x) => P.slim(x, { stx: true, vt: true })), claim: [], cash: null }; }
   files['data/predict-questions.json'] = { builtAt, questionsWithOi: questions, matches, hot: { at: builtAt, h1: [], h4: [], d1: [{ k: 'm', id: 'KXGAME-1', q: 'North vs South', cat: 'Sports', ev: 'KXGAME-1', t: NOW + 5 * 3600000, lg: 'cup', v: 240 }], d7: [], stakes: true }, tags: ['Today', 'Football'] };
-  files['data/home.json'] = MD.homeSummary.build({ lb: json(files['data/leaderboard.json']), snap: json(files['data/predict.json']), status: files['data/predict-status.json'], levels: files['data/levels.json'], now: NOW - 5 * 60000 });
+  files['data/home.json'] = MD.homeSummary.build({ lb: json(files['data/leaderboard.json']), snap: json(files['data/predict.json']), status: files['data/predict-status.json'], questions, levels: files['data/levels.json'], now: NOW - 5 * 60000 });
 }
 
 // ---- a page in words: a line per block, cells between bars, a tooltip in {}, a link's address in <>, a chart as it is read out

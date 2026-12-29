@@ -73,5 +73,7 @@ test('the Predict card says how many predictions the build has not read; a file 
   const few = await card({ health: { complete: true, missing: 4, failed: [] } }); assert.match(few, /4 more counted by the exchange, not read yet/); assert.match(few, /all read, none carried over/); assert.doesNotMatch(few, /Fewer predictions than/);
   const many = await card({ health: { complete: true, missing: 85, failed: ['predictions'] } }); assert.match(many, /1 part failed/); assert.match(many, /85 predictions the exchange counts: missing from every figure/);
   assert.doesNotMatch(await card({ health: { complete: true, missing: 0, failed: [] } }), /not read yet|Fewer predictions than/);
+  // what the list of the Questions page is made of: how many of its questions are open, where the file says so
+  const list = { questions: 1506, questionsLive: 505 }; assert.match(await card(Object.assign({ questionsOpen: 121 }, list)), /Questions page list1,506: 121 open, 384 more in bets still open or not claimed yet, then the 1,001 other questions of the most recently settled predictions/); assert.match(await card(list), /Questions page list1,506: 505 in bets still open or not claimed yet, then the 1,001 other questions/);
   assert.match(await card({ health: { complete: true, failed: [] } }), /Fewer predictions than the API counts/, 'an older file: 85 short of the exchange\'s total'); assert.doesNotMatch(await card({ apiTotal: 16040 }), /Fewer predictions than|not read yet/);
 });
