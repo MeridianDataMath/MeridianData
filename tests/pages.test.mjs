@@ -145,6 +145,20 @@ run('Leaderboard: sorted by a rate, luck and pocket money come after the others,
   } finally { files['data/leaderboard.json'] = file; globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }
 });
 
+run('Leaderboard: a drawdown of 0 is said, one of an interval without anything in it ranks last; a cut list of positions shows the exchange\'s count; an Update that reads almost nothing leaves the list', async (visit) => {
+  const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt, LB._mem], media = globalThis.matchMedia, file = files['data/leaderboard.json'];
+  const row = (i, o, all) => ({ sid: 's' + i, account: '0x' + String(i).repeat(40), createdAt: Date.now() - 100 * U.DAY, equity: 5000, positionsCount: 5, closedCount: 5, winRate: 50, style: 'Swing', basis: 'net', ...o, stats: { all: { pnl: 100, volume: 5, roi: 2, twr: 2, ...all } } });
+  const rows = [row(1, { positionsCount: 9034, posTrunc: true }, { ddPct: 0 }), row(2, { basis: 'own', positionsCount: 5000, posTrunc: true }, { ddPct: 4 }), row(3, {}, { ddPct: 0, pnl: 0, volume: 0, roi: 0 }), row(4, {}, { ddPct: null })];
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); files['data/leaderboard.json'] = () => ({ builtAt: Date.now(), rows });
+  try {
+    [LB._remote, LB._remoteAt, LB._mem] = [undefined, 0, undefined]; const p = await visit('leaderboard'), heads = () => p.root.querySelectorAll('th'), at = (label) => heads().findIndex((x) => x.textContent === label);
+    const cells = (label) => p.root.querySelectorAll('tbody tr').filter((r) => r.children.length > 1).map((r) => r.children[1].textContent.match(/0x(\d)/)[1] + ' ' + r.children[at(label)].textContent);
+    heads()[at('Max DD')].click(); await settle(); assert.deepEqual(cells('Max DD'), ['1 0.00%', '2 4.00%', '3 0.00%', '4 —'], 'the least first'); assert.deepEqual(cells('Positions').slice(0, 3), ['1 9,034', '2 5,000+', '3 5']);
+    assert.match(p.root.querySelectorAll('tbody tr')[1].children[at('Max DD')].querySelector('span').title, /The exchange gave no figures/, 'worked out by the site: said here too');
+    fail = (path) => /^\/v1\/(subaccount\/balance|position)/.test(path); await p.press('Update'); await minutes(1); assert.match(p.text(), /Most accounts could not be read, so the list from before stays/); assert.equal(cells('Max DD').length, 4);
+  } finally { fail = () => false; files['data/leaderboard.json'] = file; globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }
+});
+
 run('Home: a ranking that did not load offers a Retry; only one that does not exist is to be built here', async (visit) => {
   const need = MD.need, predict = MD.predict, LB = pages.leaderboard, was = [LB._remote, LB._remoteAt]; MD.need = async () => {}; MD.predict = { loadSnapshot: async () => null, snapshotFile: async () => null };
   try {

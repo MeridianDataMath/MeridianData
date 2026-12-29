@@ -1,5 +1,5 @@
 5 accounts · snapshot 13m ago · published snapshot · 1 from an earlier build {1 account could not be rebuilt for this snapshot: its row is carried over from an earlier build (the oldest from Dec 24, 07:30, 5h ago) and marked "older" where listed}
-24h7d30dAll {The figures are those of the selected interval, as Meridian's Trade Stats has them; equity, positions and trading style are the account's own, whatever the interval}
+24h7d30dAll {The figures are those of the selected interval, all but ROI and Sharpe as Meridian's Trade Stats has them; equity, positions and trading style are the account's own, whatever the interval}
 Filters
 Update
 Sort byAccountEquityPnLVolumeROIPositionsWin rateSharpeMax DDTrading style↓ {Reverse the order}
@@ -16,7 +16,7 @@ Reset all
 All★ Favorites
 Interval
 24h7d30dAll
-The figures are those of the selected interval, as Meridian's Trade Stats has them; equity, positions and trading style are the account's own, whatever the interval
+The figures are those of the selected interval, all but ROI and Sharpe as Meridian's Trade Stats has them; equity, positions and trading style are the account's own, whatever the interval
 Account metrics
 Equity
 [Min]$
@@ -74,7 +74,7 @@ How are these calculated? <#>
 3 | {Favorite}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy}older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} | $3,155.46$3,155 | +$155.56 {Not in it yet: -$0.10 of funding and position fees charged to the open positions, which count when they settle} | $88,812.07$88.8K | +5.2% {Trading return (each hour's return compounded, transfers left out): +5.2%} | 15 (1) | 78.6% {14 positions closed} | 7.70 | 17.86% | Intraday
 4 | {Favorite}0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {0x9797979797979797979797979797979797979797} {Copy} | $1,538.82$1,539 | +$38.82 | $9,938.00$9,938 | +2.6% {Trading return (each hour's return compounded, transfers left out): +2.6%} | 3 | 66.7% {3 positions closed} | — | 2.96% | Intraday
 > 24h
-1 | {Favorite}0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} {Copy} | $1,689.07$1,689 | $0.00 {Not in it yet: -$0.50 of funding and position fees charged to the open positions, which count when they settle} | $0.00$0 | 0.0% {Trading return (each hour's return compounded, transfers left out): 0.0%} | 4 (1) | — | — | — | Long-term
+1 | {Favorite}0xc3c3…c3c3 <#/account?address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&sub=01a00030-0000-7000-8000-000000000003> {0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3} {Copy} | $1,689.07$1,689 | $0.00 {Not in it yet: -$0.50 of funding and position fees charged to the open positions, which count when they settle} | $0.00$0 | 0.0% {Trading return (each hour's return compounded, transfers left out): 0.0%} | 4 (1) | — | — | 0.00% | Long-term
 2 | {Favorite}0xa1a1…a1a1 <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1} {Copy} | $16,177.59$16.2K | +$35.81 {Not in it yet: -$5.25 of funding and position fees charged to the open positions, which count when they settle} | $0.00$0 | +0.2% {Trading return (each hour's return compounded, transfers left out): +0.2%} | 14 (3) | — | — | 0.08% | Swing
 3 | {Favorite}0xb2b2…b2b2 <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2} {Copy}older {This account could not be rebuilt for the latest snapshot: its figures are from the build of Dec 24, 07:30 (5h ago)} | $3,155.46$3,155 | +$19.08 {Not in it yet: -$0.10 of funding and position fees charged to the open positions, which count when they settle} | $3,080.00$3,080 | +0.6% {Trading return (each hour's return compounded, transfers left out): +0.6%} | 15 (1) | — | — | 1.41% | Intraday
 4 | {Favorite}0x9797…9797 <#/account?address=0x9797979797979797979797979797979797979797&sub=01a00030-0000-7000-8000-000000000004> {0x9797979797979797979797979797979797979797} {Copy} | $1,538.82$1,539 | -$46.89 | $1,860.00$1,860 | -3.0% {Trading return (each hour's return compounded, transfers left out): -3.0%} | 3 | 0.0% {1 position closed} | — | 2.96% | Intraday

@@ -1,10 +1,10 @@
 /* MeridianDataHub — Leaderboard: every subaccount, ranked, with a client-side build engine + cache */
 (function () {
   const MD = window.MD; const U = MD.util; const A = MD.api; const AN = MD.analytics; const UI = MD.ui; const h = U.h;
-  // v4: rows with Meridian's PnL (AN.buildLeaderboardRow basis 'app'); a browser build of the site's figures alone (v3)
-  // would outrank a newer published snapshot for up to half an hour, so it is dropped
-  const KEY = 'md.lb.v4';
-  U.storage.del('md.lb.v3');
+  // v5: rows with the exchange's own figures (AN.buildLeaderboardRow basis 'net'); one built here before them (v3, v4) would
+  // outrank a newer published snapshot for up to half an hour, with figures by another definition, so it is dropped
+  const KEY = 'md.lb.v5';
+  for (const old of ['md.lb.v3', 'md.lb.v4']) U.storage.del(old);
   const INTERVALS = [{ v: '24h', label: '24h' }, { v: '7d', label: '7d' }, { v: '30d', label: '30d' }, { v: 'all', label: 'All' }];
   const STYLES = AN.STYLES.map(([name]) => name);
   const PAGE = 25;
@@ -96,10 +96,10 @@
         { key: 'pnl', label: 'PnL', num: true, best: 'desc', sortVal: (r) => (s(r) ? s(r).pnl : 0), title: 'As Meridian\'s Trade Stats (Net P&L): what the account made in the interval, unrealized PnL, funding and all fees included, deposits and withdrawals left out', render: (r) => (s(r) ? h('span', { title: AN.pnlTitle(r) }, U.pnlEl(s(r).pnl)) : '—') },
         { key: 'volume', label: 'Volume', num: true, best: 'desc', sortVal: (r) => (s(r) ? s(r).volume : 0), title: 'As Meridian\'s Trade Stats: 24h in whole hours, 7d and 30d in whole UTC days', render: (r) => (s(r) ? h('span', { title: AN.rowNote(r) }, UI.money2(s(r).volume)) : '—') },
         { key: 'roi', label: 'ROI', num: true, best: 'desc', sortVal: (r) => (s(r) ? s(r).roi : null), enough: enough('roi'), few: SMALL, title: `PnL ÷ capital: the equity at the start of the interval + the deposits since. ${LAST}. Hover or hold a cell for the trading return, which Meridian's Trade Stats shows`, render: (r) => h('span', { title: AN.rowNote(r) || (s(r) && s(r).twr != null ? 'Trading return (each hour\'s return compounded, transfers left out): ' + U.fmtPct(s(r).twr, { sign: true, dp: 1 }) : null) }, UI.pct(s(r) ? s(r).roi : null)) },
-        { key: 'positions', label: 'Positions', num: true, best: 'desc', phHide: true, sortVal: (r) => r.positionsCount, title: 'Total positions (open in brackets)', render: (r) => h('span', r.posTrunc ? { title: `The newest ${r.positionsCount.toLocaleString('en-US')} positions were read; the account has more` } : {}, String(r.positionsCount) + (r.posTrunc ? '+' : ''), r.openCount ? h('span.dim.xs', ' (' + r.openCount + ')') : null) },
+        { key: 'positions', label: 'Positions', num: true, best: 'desc', phHide: true, sortVal: (r) => r.positionsCount, title: 'Total positions (open in brackets)', render: (r) => h('span', r.posTrunc ? { title: r.basis === 'net' ? 'Its trading style is worked out from the newest 5,000 of them' : `The newest ${U.fmtNum(r.positionsCount, 0)} positions were read; the account has more` } : {}, U.fmtPositions(r), r.openCount ? h('span.dim.xs', ' (' + r.openCount + ')') : null) },
         { key: 'winRate', label: 'Win rate', num: true, best: 'desc', sortVal: (r) => winRate(r), enough: enough('winRate'), few: `Fewer than ${AN.RANKED.closed} positions closed in this interval`, title: `As Meridian's Trade Stats: the share of the positions closed in the interval that made money or broke even, funding and all fees counted. Accounts with fewer than ${AN.RANKED.closed} closed come after the others`, render: (r) => (winRate(r) == null ? h('span.dim', '—') : h('span', { title: s(r).closed != null ? `${U.fmtNum(s(r).closed, 0)} position${s(r).closed === 1 ? '' : 's'} closed` : null }, U.fmtPct(winRate(r), { dp: 1 }))) },
         { key: 'sharpe', label: 'Sharpe', num: true, best: 'desc', phHide: true, sortVal: (r) => (s(r) && state.interval !== '24h' ? s(r).sharpe : null), enough: enough('sharpe'), few: (desc) => `Not clearly ${desc ? 'above' : 'below'} zero, or under $${AN.RANKED.capital} of capital`, title: `The site's own figure, from the returns in the exchange's history. Coloured only when it says more than chance (two standard errors from zero: about 14 for 7d, 7 for 30d, less the older the account for all time): those are ranked first. None for 24h, which is too short for one. ${LAST}`, render: (r) => { const v = s(r) ? s(r).sharpe : null; return v == null || state.interval === '24h' ? h('span.dim', '—') : AN.sharpeStands(v, state.interval, r.createdAt) ? h('span', { class: U.pnlClass(v) }, U.fmtNum(v, 2)) : h('span.muted', { title: 'Within chance: its standard error is about ' + U.fmtNum(AN.sharpeError(state.interval, r.createdAt), 1) }, U.fmtNum(v, 2)); } },
-        { key: 'ddPct', label: 'Max DD', num: true, best: 'asc', sortVal: (r) => (s(r) && s(r).ddPct > 0 ? s(r).ddPct : null), enough: enough('ddPct'), few: SMALL, title: `Max drawdown, as Meridian's Trade Stats: the largest fall of the trading return from an earlier peak in the interval, measured at the end of each hour. ${LAST}`, render: (r) => { const v = s(r) ? s(r).ddPct : null; return v == null || !(v > 0) ? h('span.dim', '—') : U.fmtDd(v); } },
+        { key: 'ddPct', label: 'Max DD', num: true, best: 'asc', sortVal: (r) => { const x = s(r); return x && (x.ddPct > 0 || x.volume || x.pnl) ? x.ddPct : null; }, enough: enough('ddPct'), few: SMALL, title: `Max drawdown, as Meridian's Trade Stats: the largest fall of the trading return from an earlier peak in the interval, measured at the end of each hour. ${LAST}`, render: (r) => { const v = s(r) ? s(r).ddPct : null; return v == null ? h('span.dim', '—') : h('span', { title: AN.rowNote(r) }, U.fmtDd(v)); } },   // (0 where nothing moved is ranked last, it says nothing)
         { key: 'style', label: 'Trading style', sortVal: (r) => { const i = STYLES.indexOf(r.style); return i < 0 ? null : i; }, render: (r) => (r.style === '—' ? h('span.dim', '—') : r.style) },
       ];
       const colOf = (k) => cols.find((x) => x.key === k && x.sortVal);
@@ -119,7 +119,7 @@
       // narrow screens stack the filters under the table, so a toolbar above it carries the interval and a Filters toggle
       const lbEl = h('div.lb', { class: pr.filters === '1' ? 'open' : '' });
       const toolbar = h('div.row.lb-toolbar');
-      const intervalNote = 'The figures are those of the selected interval, as Meridian\'s Trade Stats has them; equity, positions and trading style are the account\'s own, whatever the interval';
+      const intervalNote = 'The figures are those of the selected interval, all but ROI and Sharpe as Meridian\'s Trade Stats has them; equity, positions and trading style are the account\'s own, whatever the interval';
       const renderToolbar = () => { const seg = UI.seg(INTERVALS, state.interval, (v) => { state.interval = v; state.page = 1; MD.router.setParams({ interval: v }, { silent: true }); renderFilters(); renderTable(); }, 'sm'); seg.title = intervalNote; U.replace(toolbar, seg, h('button.btn.sm', { class: lbEl.classList.contains('open') ? 'on' : '', 'aria-expanded': String(lbEl.classList.contains('open')), dataset: { focusKey: 'lb:filters' }, onclick: () => { lbEl.classList.toggle('open'); MD.router.setParams({ filters: lbEl.classList.contains('open') ? '1' : null }, { silent: true }); renderToolbar(); } }, U.icon('filter'), lbEl.classList.contains('open') ? 'Hide filters' : 'Filters')); };
       const filtersCard = h('div.card.filters', filters);
       // one header row: what is shown, then (narrow screens) the interval and the filters toggle, then Update
@@ -235,7 +235,7 @@
           if (ctx.signal.aborted) return;
           // a cancelled build is dropped: the snapshot already shown stays (home, favorites and the dashboard read the same cache)
           if (cancel) { U.replace(progress); return; }
-          const ok = rows.filter(Boolean);
+          const ok = rows.filter(Boolean); if (ok.length * 2 < subs.length) throw new Error('Most accounts could not be read, so the list from before stays: try again in a moment');
           const snapshot = { builtAt: U.now(), rows: ok, partial: ok.length < subs.length, accounts: subs.length };   // accounts: how many are missing (P.coverage)
           if (!U.storage.set(KEY, snapshot)) U.toast('Snapshot too large for local storage; shown for this session only');
           P._mem = snapshot;
