@@ -1012,6 +1012,19 @@
     if (s.tk) n.viaToken = true;   // a file from before tk: every claimed record reads as the API's own claim
     return P.applyAtBet(n, picks.map((k) => k.priceAtBet));
   };
+  /** What the exchange's answers do not carry: each leg's price when the bet was placed. kept: the records of the wallet's
+   *  published file (P.slim, the newest first). A bet's legs never change and stand in the same order on both sides (P.norm);
+   *  not told by their text, which Meridian words anew at times. A bet placed after the newest record is marked unpriced: its
+   *  price comes with the next snapshot. */
+  P.priceFromFile = function (norms, kept) {
+    const by = new Map((kept || []).map((s) => [s.id, s.k || []])), newest = kept && kept.length ? kept[0].t : 0;
+    const same = (p, x) => (!x[5] || x[5] === p.id) && !!x[1] === p.yes;   // (a claimed bet's file record has no ids)
+    for (const n of norms) {
+      const k = by.get(n.id); if (!k) { n.unpriced = n.t > newest; continue; }
+      if (k.length !== n.picks.length || !n.picks.every((p, i) => same(p, k[i]))) continue;
+      n.picks.forEach((p, i) => { p.event = k[i][7] || null; }); P.applyAtBet(n, k.map((x) => x[6]));
+    }
+  };
   /** Any stored prediction row as a full record: a full record as it is, a slim one (big wins, wallet and question
    *  files) unslimmed, a tape row (P.compact) through the slim form. A tape row from before rows kept every leg has the
    *  first one only: marked partial, with its real leg count, so a page can complete it from the bettor's file. */

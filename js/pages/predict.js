@@ -68,7 +68,7 @@
    *  something to collect (its win, or a void's refund): a loss is simply lost, whether or not the winner has claimed. */
   const resultChip = (n, asMaker, held = 1, claims = true) => { const r = P.resultFor(n, asMaker, held, claims); return h('span.chip', { class: r.tone, title: r.title || '' }, r.label); };
   const vigTone = (v) => (v > 0.02 ? 'neg' : v < -0.02 ? 'pos' : '');
-  const vigCell = (v, n) => (v == null ? h('span.dim', '—') : h('span', { class: vigTone(v) }, pp(v), n && n.sameEvent ? h('span.dim.xs', { title: 'Legs on the same match or asset: fair assumes independence, so this includes correlation pricing' }, ' corr.') : null));
+  const vigCell = (v, n) => (v == null ? h('span.dim', { title: n.unpriced ? 'The next snapshot brings the source market\'s price at the moment of this bet (published every 30 minutes)' : 'The source market\'s price at the moment of this bet is not known for every leg' }, '—') : h('span', { class: vigTone(v) }, pp(v), n.sameEvent ? h('span.dim.xs', { title: 'Legs on the same match or asset: fair assumes independence, so this includes correlation pricing' }, ' corr.') : null));
   // An average vig rests on the predictions with a price at the bet for every leg: agg.vig.coverage counts them for the
   // averages over everyone, vigN in a bettor's or a maker's row. Where they are fewer than half (of the last 30 days'
   // predictions, or of the row's own) the average is mostly about other bets than those a reader has in mind: it is
@@ -904,7 +904,7 @@
                 // lost on its legs, only the settlement pending: what the bettor stands to lose, not what it could win
                 : pv === 'lost' ? UI.stat('Bettor PnL', cents(-P.ownStake(n) * held || 0, { sign: true }), (held < 0.999 ? 'on the tokens it still holds, ' : '') + 'once the prediction is settled', 'neg')
                   : UI.stat('To win', cents((n.cp + (n.sponsored || 0)) * held, { sign: true }), held < 0.999 ? 'on the tokens it still holds' : 'the maker\'s collateral' + (paidBy ? ' and the sponsor\'s part of the stake' : '')),
-          UI.stat('Vig', n.vig == null || self ? '—' : pp(n.vig), self ? 'not counted: one wallet on both sides' : 'odds vs the source market at bet time' + (n.sameEvent ? ' · some legs on one match or asset' : ''))),
+          UI.stat('Vig', n.vig == null || self ? '—' : pp(n.vig), self ? 'not counted: one wallet on both sides' : n.unpriced ? 'priced with the next snapshot' : 'odds vs the source market at bet time' + (n.sameEvent ? ' · some legs on one match or asset' : ''))),
         h('div.kv', { style: { marginBottom: '14px' } },
           kv('Bettor', who(n.predictor)), kv(makerRow && P.isMarketMaker(makerRow.n) ? 'Market maker' : 'Counterparty', n.counterparty ? who(n.counterparty) : null),
           kv('Note', self ? 'Self-matched: the same wallet is the bettor and the market maker, so it nets to zero. It is left out of the Predict figures (totals, leaderboards, vig, the wallet\'s own page and the Questions page).' : null),
@@ -1864,13 +1864,13 @@
         P.account(addr, { interval: 'DAY', fromSec: P.EXCHANGE_START_SEC, signal: ctx.signal, ttl: 60000 }),
         P.predictionsOf(addr, { maxPages: 12, signal: ctx.signal }),
         P.positionsOf(addr, { settled: false, signal: ctx.signal }).catch(() => ({ nodes: [], totalCount: null })),
-        P.snapshotFile('bettors/' + addr + '.json', { signal: ctx.signal }).catch(() => null),   // the wallet's secondary-market trades, tied to their predictions by the snapshot builder
+        P.snapshotFile('bettors/' + addr + '.json', { signal: ctx.signal }).catch(() => null),   // the wallet's secondary-market trades, tied to their predictions by the snapshot builder, its cash, and the price of each leg at the bet
         // its Claimable Payout as the app reads it (a list cut short would understate it: then the old way)
         P.claimableOf(addr, { signal: ctx.signal, maxPages: 40 }).then((r) => (r.truncated ? null : r)).catch((e) => { if (isAbort(e)) throw e; return null; }),
       ]).catch((e) => { if (isAbort(e)) throw e; refused = e; return null; });
     if (got) {
       const [acct, raw, openPos, tf, claimRaw] = got;
-      const all = raw.map(P.norm);
+      const all = raw.map(P.norm); P.priceFromFile(all, tf && tf.predictions);
       const norms = all.filter((n) => (n.predictor === addr || n.counterparty === addr) && !P.selfMatch(n) && !P.excluded(n));   // a bet against itself moves no money
       P.markTokenClaims(norms);   // decided predictions a claim on the same token already paid
       // the exchange's figures count a self-match (both sides of its volume, pending until its verdict); the site leaves it out

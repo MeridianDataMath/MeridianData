@@ -72,6 +72,23 @@ test('live, the exchange\'s own account gives the same figures, with the cash an
   try { for (const [s, open] of [[own({ verdict: WON, claimed: false }), 1], [own({}), 2]]) { live({ list: [a, b, d, s], truncated: true, history: [[T, 100, 150, 1, 0, 1], [T + DAY, 40, -40, 0, 1, 1], [T + 5 * DAY, 32, 0, 2 - open, 0, 2]] }); assert.equal((await P.walletHeadline(ME, ctx())).F.openPreds, 1); } } finally { P.live = async () => false; }
 });
 
+test('the vig of each bet stands there live as well, from the wallet\'s file; a bet placed since says when it comes', async () => {
+  // in the file: a single priced at 35% where it locked 40%, one without a price, a combo on one match, a loss whose question has been worded anew since, and a record that is not of these legs
+  const list = [['a', { t: T, stake: 100, cp: 150, verdict: WON }], ['b', { t: T + DAY, stake: 40, cp: 60, verdict: LOST }], ['m', { t: T + 2 * DAY, stake: 25, cp: 75, legs: [{ id: 'q2' }, { id: 'q1', yes: false }] }], ['w', { t: T + 3 * DAY, stake: 50, cp: 50, verdict: LOST }], ['x', { t: T + 4 * DAY, stake: 50, cp: 50, verdict: LOST }]];
+  const kept = of(list), at = { a: [0.35], m: [0.6, 0.5], w: [0.5], x: [0.4] }; for (const n of kept) { n.picks.forEach((k) => { k.event = n.id === 'm' ? 'e1' : null; }); P.applyAtBet(n, at[n.id] || [null]); }
+  const f = file({ claim: [] }, kept); const rec = (id) => f.predictions.find((p) => p.id === id); rec('w').k[0][0] = 'Worded otherwise?'; rec('x').k[0][1] = 0;
+  const seen = (p) => { const t = p.table('Vig'); return t.rows.map((r, i) => { const c = t.col('Vig')[i], x = c.querySelector('[title]'); return [t.col('Vig')[i].textContent, x ? x.title : '']; }); };
+  assert.deepEqual((await page(f, seen)).slice(1).map((x) => x[0]), ['0.0 pp', '+5.0 pp corr.', '—', '+5.0 pp']);
+  live({ list: list.concat([['new', { t: NOW - 60000, stake: 10, cp: 10 }]]) });
+  await page({ ['bettors/' + ME + '.json']: f }, async (p) => {
+    const now = seen(p); assert.deepEqual(now.map((x) => x[0]), ['—', '—', '0.0 pp', '+5.0 pp corr.', '—', '+5.0 pp']); assert.match(now[0][1], /^The next snapshot brings /); for (const i of [1, 4]) assert.match(now[i][1], /not known for every leg/);
+    p.table('Vig').rows[0].click(); await settle(); const said = () => Array.from(document.querySelectorAll('.modal .stat')).find((s) => s.querySelector('.k').textContent === 'Vig').textContent; assert.equal(said(), 'Vig—priced with the next snapshot'); document.querySelector('.modal-bg').remove();
+    p.table('Vig').rows[3].click(); await settle(); assert.match(said(), /^Vig\+5\.0 pp/); assert.match(document.querySelector('.modal').textContent, /NOQuestion m\?.*40\.0%.*YESQuestion m\?.*50\.0%/, 'each leg at its own price'); document.querySelector('.modal-bg').remove();
+  });
+  // no file yet (a wallet's first bet): the same
+  live({ list: [['new', { t: NOW - 60000, stake: 10, cp: 10 }]] }); await page({}, (p) => assert.match(seen(p)[0][1], /^The next snapshot brings /));
+});
+
 test('a wallet with more predictions than are loaded: its figures cover all of them, and the page says which ones its tables show', async () => {
   const row = { address: ME, n: 900, wagered: 50000, pnl: -1234, won: 300, lost: 590, appWon: 280, appLost: 580, appV: P.APP_V, open: 10, openPos: 8, openWagered: 700, unclaimedWon: 20, unclaimedPayout: 900, roi: -2.5, avgOdds: 0.4, avgLegs: 2, first: T - 60 * DAY, last: T };
   const cut = file({ truncated: true, total: 900, newest: 4, aggRow: { role: 'bettor', row }, curve: [[(T - 60 * DAY) / 1000, 0], [T / 1000, -1234]], daily: [[Math.floor(T / DAY) * DAY - DAY, 40000], [Math.floor(T / DAY) * DAY, 10000]] });

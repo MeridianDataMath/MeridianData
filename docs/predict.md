@@ -435,7 +435,9 @@
   `statsHistory` (at most 365 days an answer: `P.account` asks for a longer history in pieces of 364) books PnL and
   won / lost at the verdict (its cumulative PnL equals the sum of every decided prediction's result, claimed or not), so a
   bettor page takes both as the exchange reports them; from a snapshot file it counts them from
-  the predictions. The page loads a wallet's newest 300 predictions (600 in a snapshot
+  the predictions. The exchange's answers carry no price at the bet: live, the history's *Vig* and a dialog's *Source
+  at bet* come from the wallet's snapshot file, loaded for its token trades anyway (`P.priceFromFile`), and a bet newer
+  than that file has a dash which says so. The page loads a wallet's newest 300 predictions (600 in a snapshot
   file); beyond that (every market maker, heavy bettors), and from a market maker's snapshot file whatever its size, the record, win rate, ROI, open count,
   open stake (less the open positions it sold out of, all of which the file holds) and unclaimed
   winnings come from the snapshot's aggregate for the wallet, which covers all of them; the
