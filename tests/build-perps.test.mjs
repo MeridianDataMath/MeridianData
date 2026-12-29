@@ -20,7 +20,7 @@ const performance = { asOf: Date.now(), equityUsd: '1050', periods: ['24h', '7D'
 const H = 3600000, bucket = (ago = 0) => ({ time: Math.floor((Date.now() - ago) / (2 * H)) * 2 * H, equityUsd: '1050', depositsUsd: '1000', withdrawalsUsd: '0', pnlUsd: '50', timeWeightedReturn: '0' });
 /** The build against eight accounts (world.accounts) with these rows each, `before` the leaderboard published before it, `kept` what the
  *  build before it kept; its time is up after so many answers of the exchange (world.endAfter), and the exchange's figures of the first
- *  so many accounts (world.hang) are two days old: { r: the process, file and rows: the leaderboard, null when none was written, asked:
+ *  so many accounts (world.hang) are two days old: { r: the process, file and rows: the leaderboard, null when none was written, levels: data/levels.json, or null, asked:
  *  how often each address was read, saved: whether it left the next build a copy, cache: what else the next build finds } */
 async function build(world, before, kept) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-perps-')), at = (f) => path.join(dir, f);
@@ -34,8 +34,8 @@ async function build(world, before, kept) {
     globalThis.fetch = async (url) => { const u = new URL(url); if (!/meridian\\.xyz$/.test(u.host) || /thedatahub/.test(u.host)) return new Response('', { status: 404 }); fs.appendFileSync('${at('asked.txt').replace(/\\/g, '/')}', u.host.split('.')[0] + u.pathname + '\\n'); if (left && !--left && end) end(); let b = (/^archive/.test(u.host) ? archive : answers)[u.pathname]; if (u.pathname.endsWith('/performance') && Number(u.searchParams.get('subaccountId').slice(1)) < ${world.hang || 0}) b = { ...b, asOf: b.asOf - 2 * 86400000 }; if (b === 'down') return new Response('{"message":"not calculated yet"}', { status: 503 }); return new Response(JSON.stringify(b && !Array.isArray(b) ? b : { data: b || [] })); };`); if (before) { fs.mkdirSync(at('out')); fs.writeFileSync(at('out/leaderboard.json'), JSON.stringify(before)); }
   const keptAt = at('data/cache/perps-funding.json'); if (kept) { fs.mkdirSync(path.dirname(keptAt), { recursive: true }); fs.writeFileSync(keptAt, JSON.stringify(kept)); }
   const r = await new Promise((done) => execFile(process.execPath, ['--import', pathToFileURL(at('stub.mjs')).href, at('scripts/build-snapshot.mjs'), '--perps', '--out', at('out')], { timeout: 60000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr })));
-  const json = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null), file = json(at('out/leaderboard.json')), cache = json(keptAt), asked = {}; for (const x of fs.readFileSync(at('asked.txt'), 'utf8').split('\n')) asked[x] = (asked[x] || 0) + 1;
-  const saved = fs.existsSync(at('data/cache/leaderboard-last.json')); fs.rmSync(dir, { recursive: true, force: true }); return { r, file, rows: file && file.rows, asked, saved, cache };
+  const json = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null), file = json(at('out/leaderboard.json')), levels = json(at('out/levels.json')), cache = json(keptAt), asked = {}; for (const x of fs.readFileSync(at('asked.txt'), 'utf8').split('\n')) asked[x] = (asked[x] || 0) + 1;
+  const saved = fs.existsSync(at('data/cache/leaderboard-last.json')); fs.rmSync(dir, { recursive: true, force: true }); return { r, file, rows: file && file.rows, levels, asked, saved, cache };
 }
 
 test('with every field there the leaderboard is written, each account at its money and with the exchange\'s figures, which the build counts again', async () => {
@@ -43,6 +43,15 @@ test('with every field there the leaderboard is written, each account at its mon
   assert.equal(rows.length, 8); assert.ok(rows.every((x) => x.equity === 1050 && x.balance === 1000 && x.openCount === 1), 'equity: 1,000 of balance and 50 of open PnL');
   assert.ok(rows.every((x) => x.basis === 'net' && !x.soft && !('own' in x) && ['24h', '7d', '30d', 'all'].every((iv) => x.stats[iv].pnl === 50 && x.stats[iv].roi === 5 && x.stats[iv].twr === 5 && x.stats[iv].ddPct === 1))); assert.deepEqual(file.control.pnl, { of: 8, off: 0, max: 0 }); assert.equal(file.soft, 0); assert.equal(file.dataAt, performance.asOf, 'how far the data goes');
   assert.equal(asked['archive/v1/subaccount/performance'], 8); assert.ok(!asked['archive/v1/subaccount/funding'] && !asked['archive/v1/subaccount/position-fee'], 'no charge is read'); assert.doesNotMatch(r.stderr, /::warning::/);
+});
+
+test('after the leaderboard the levels of the accounts with a position, four reads each; when those fail the leaderboard stands and no levels are written', async () => {
+  const stop = { id: 'o1', productId: 'p1', side: 1, quantity: '0', filled: '0', price: '0', stopPrice: '48000', stopType: 1, stopPriceType: 1, status: 'PENDING', triggered: 'NOT_TRIGGERED', reduceOnly: true, close: true };
+  const [good, bad, none] = await Promise.all([build({ '/v1/order': [stop] }), build({ '/v1/order': 'down' }), build({ '/v1/position': [] })]); for (const x of [good, bad, none]) { assert.equal(x.r.status, 0, x.r.stderr); assert.equal(x.rows.length, 8); }
+  const { levels, asked } = good; assert.deepEqual([levels.v, levels.failed, levels.pools, levels.markets], [1, 0, { [USD]: 1000 }, [{ id: 'p1', ticker: 'BTC-USD', name: 'Bitcoin' }]]); assert.ok(levels.builtAt >= good.file.builtAt, 'the leaderboard first');
+  assert.deepEqual(levels.rows.map((x) => [x.sid, x.positions[0].size, x.pending[0].stopPrice, x.balances[0].amount]), good.rows.map((x) => [x.sid, 0.5, 48000, 1000]));
+  assert.deepEqual(['order', 'position', 'subaccount/balance'].map((k) => asked['api/v1/' + k]), [16, 24, 17], 'the orders twice each, their positions and balances once more, and the liquidator\'s pools'); assert.match(good.r.stdout, /levels\.json: 8 accounts with an open position, .* KB, 33 requests in/);
+  assert.equal(bad.levels, null); assert.match(bad.r.stderr, /::warning::levels\.json not written: \d of 8 accounts could not be read/); assert.equal(none.levels, null); assert.match(none.r.stderr, /levels\.json not written: no account holds a position/); assert.equal(none.asked['api/v1/order'], undefined, 'nobody to ask about');
 });
 
 test('the exchange gives no figures of its own, or others than its ledger: the build goes on, and says so', async () => {

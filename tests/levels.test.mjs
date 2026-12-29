@@ -1,0 +1,47 @@
+// data/levels.json (levelsOf in scripts/build-snapshot.mjs): the maps and the markets' pages are drawn from it as from the
+// exchange itself, though it keeps only what they go by (AN.slimExits). A wallet the site leaves out is not even asked for,
+// and a file with holes is not made: the last one stays.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { withClock } from './_load.mjs';
+import { answer, accounts, wallet } from './_world.mjs';
+import { levelsOf } from '../scripts/build-snapshot.mjs';
+
+const { api: A, analytics: AN, util: U } = globalThis.MD; let asked = [], down = () => false;
+globalThis.fetch = async (url, o) => {
+  if (o && o.signal && o.signal.aborted) throw new DOMException('Aborted', 'AbortError'); asked.push(String(url)); const bad = down(String(url)), t = JSON.stringify(bad ? { message: 'down' } : answer(String(url)));
+  return { ok: !bad, status: bad ? 503 : 200, statusText: '', headers: { get: () => null }, text: async () => t };
+};
+const ref = await A.ref(), prices = await A.marketPrices(ref.active.map((p) => p.id)), mark = (p) => prices[p.id].oraclePrice, json = (x) => JSON.parse(JSON.stringify(x));
+const held = accounts.map((sa, i) => ({ sid: sa.id, account: sa.account, openCount: [3, 1, 1, 0, 0][i] })), levels = (sa, r) => AN.accountLevels(sa, r, { ref, mark });
+const state = (r) => AN.accountState({ balances: r.balances, positions: r.positions, ref, prices }).positions.map(({ abs, long, entry, upnl, net, notional, liqPrice, trigPrice, distPct }) => ({ abs, long, entry, upnl, net, notional, liqPrice, trigPrice, distPct }));
+
+test('drawn from the file every stop, target, liquidation price and position is what a read of the exchange gives', async () => {
+  asked = []; const { file, asked: said } = await levelsOf(held, ref); assert.equal(asked.length, said); assert.equal(said, 3 * 4 + 1, 'four reads an account that holds something, none for the others, and the liquidator\'s pools');
+  const rows = json(file).rows; assert.deepEqual(rows.map((r) => r.account), ['a1', 'b2', 'c3'].map(wallet)); let n = 0, liq = 0;
+  for (const r of rows) { const live = await AN.readExits(r.sid), sa = { id: r.sid, account: r.account }, l = levels(sa, live); n += l.length; assert.deepEqual(levels(sa, r), l); assert.deepEqual(state(r), state(live)); liq += l.filter((x) => x.kind === 'LIQ' && x.bk > 0).length; }
+  assert.ok(n >= 6 && liq >= 3, n + ' levels, ' + liq + ' liquidations'); assert.deepEqual(json(file).markets.slice(0, 3), [['BTC', 'Bitcoin'], ['ETH', 'Ethereum'], ['XAU', 'Gold']].map(([t, name]) => ({ id: ref.active.find((p) => p.baseTokenName === t).id, ticker: t + '-USD', name }))); assert.ok(!('ok' in rows[0]) && file.failed === 0 && file.pools);
+});
+
+test('of every kind of order as much is kept as the maps go by: partly filled, in a group, for a part, triggered by the last price, opening, and in a market the account is not in', async () => {
+  const [btc, eth, xau] = ref.active, r = await AN.readExits(accounts[0].id), sa = { id: accounts[0].id, account: accounts[0].account }; let n = 0;
+  const o = (p, x) => ({ id: 'order-' + ++n, clientOrderId: 'c', productId: p.id, side: 1, type: 'MARKET', quantity: '0', availableQuantity: '0', filled: '0', price: '0', stopPrice: '0', stopType: null, stopPriceType: 1, reduceOnly: true, close: false, status: 'PENDING', triggered: 'NOT_TRIGGERED', groupId: null, groupContingencyType: null, createdAt: 1, sender: '0x1', ...x });
+  const pending = [o(btc, { stopPrice: '90000', stopType: 1, quantity: '0.05', groupId: 'g1', groupContingencyType: 1 }), o(btc, { stopPrice: '99000', stopType: 0, quantity: '0.05', groupId: 'g1', groupContingencyType: 1, stopPriceType: 0 }), o(eth, { side: 0, stopPrice: '3300.5', stopType: 1, close: true }), o(eth, { side: 1, reduceOnly: false, quantity: '2', price: '2950', stopPrice: '2960', stopType: 1 }), o(ref.active[3], { side: 0, reduceOnly: false, quantity: '4', stopPrice: '700', stopType: 1 })];
+  const working = [o(btc, { status: 'FILLED_PARTIAL', type: 'LIMIT', quantity: '0.08', availableQuantity: '0.06', filled: '0.02', price: '101000' }), o(xau, { status: 'NEW', type: 'LIMIT', quantity: '0.4', availableQuantity: '0.4', price: '4300' }), o(btc, { status: 'NEW', type: 'LIMIT', side: 0, reduceOnly: false, quantity: '1', availableQuantity: '1', price: '80000' }), o(ref.active[3], { status: 'NEW', type: 'LIMIT', quantity: '3', availableQuantity: '3', price: '720' })];
+  const all = { ...r, pending, working }, slim = json(AN.slimExits(all)), l = levels(sa, all); assert.deepEqual(levels(sa, slim), l); assert.deepEqual(l.filter((x) => x.kind !== 'LIQ').map((x) => x.kind + ' ' + x.price).sort(), ['ENTRY 2960', 'ENTRY 700', 'SL 3300.5', 'SL 90000', 'TP 101000', 'TP 4300', 'TP 99000']);
+  assert.equal(slim.working.length, 2, 'a limit order that closes nothing is on no map'); assert.doesNotMatch(JSON.stringify(slim), /order-|0x1"|createdAt|clientOrderId/);
+});
+
+test('a wallet the site leaves out is not asked for and not in the file', async () => {
+  const { isExcluded } = U; U.isExcluded = (a) => a === accounts[0].account; asked = [];
+  try { const { file } = await levelsOf(held, ref); assert.equal(file.rows.length, 2); assert.ok(!asked.some((u) => u.includes(accounts[0].id))); assert.ok(!JSON.stringify(file).includes(accounts[0].account) && !JSON.stringify(file).includes(accounts[0].id)); } finally { U.isExcluded = isExcluded; }
+});
+
+test('no file with holes: nobody holds a position, five accounts in a row or one in ten unread, or no time left; one of many is said in it', () => withClock(async (pass) => {
+  const many = Array.from({ length: 24 }, (_, i) => ({ sid: 's' + i, account: wallet('e' + (i % 10)), openCount: 1 })), of = (u) => +/subaccountId=s(\d+)/.exec(u)?.[1], made = async (rows, bad, o) => { down = bad; asked = []; let out; levelsOf(rows, ref, o).then((x) => { out = x; }, (e) => { out = e; }); for (let i = 0; i < 60 && !out; i++) await pass(1000); down = () => false; return out; };
+  assert.match((await made(held.map((r) => ({ ...r, openCount: 0 })), () => false)).message, /no account holds a position/); assert.equal(asked.length, 0);
+  assert.match((await made(many, () => true)).message, /^\d+ of 24 accounts could not be read$/); assert.ok(new Set(asked.map(of)).size <= 8, 'the others are not asked of an exchange that does not answer');
+  assert.match((await made(many, (u) => of(u) % 8 === 1)).message, /^3 of 24 accounts could not be read$/);
+  const one = await made(many, (u) => of(u) === 9 && /isPending/.test(u)); assert.equal(one.file.failed, 1); assert.deepEqual(one.file.rows.filter((r) => r.ok === false).map((r) => r.sid), ['s9']);
+  const c = new AbortController(); c.abort(); assert.match(String((await made(many, () => false, { signal: c.signal })).message), /abort|time was up/i); assert.equal(asked.length, 0);
+}));

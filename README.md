@@ -101,7 +101,8 @@ js/tax/*.js             tax center modules (MD.tax): core (presets, currencies, 
                         writer), exports (the registry of export files, the tax-tool rows, Form 8949), ui (downloads,
                         progress), view-perps (the perps cards), view-predict (the Predict card), view-lots (the USDe
                         lots card), view-holdings (the Holdings card); pure except load, fx.load, fx.usde, ui and view-*
-scripts/build-snapshot.mjs  the snapshots every visitor reads: data/leaderboard.json (at each deploy) and Predict's (on the snapshot
+scripts/build-snapshot.mjs  the snapshots every visitor reads: data/leaderboard.json and data/levels.json (stops and liquidations of the
+                        accounts with a position; both at each deploy) and Predict's (on the snapshot
                         machine: its API refuses data centres), with the site's own scripts; scripts/burns.mjs reads for it when
                         position tokens were redeemed
 scripts/build-cards.mjs the deploy: the card images and the pages behind share links (dist/cards, dist/a, dist/p, dist/s)
@@ -109,7 +110,7 @@ scripts/build-fx.mjs    deploy-time official exchange rates for the tax center (
                         DefiLlama's USDe/USD price (the USDe lots' market valuation)
 scripts/check-snapshot.mjs  the deploy's gate for the Predict snapshot: published names only, JSON, caps on files and size, whole
                         and no step back; a refused one is replaced by the last accepted one
-scripts/keep-live.mjs   the deploy: what a build failed to write (the leaderboard, an exchange-rate source) from the live site
+scripts/keep-live.mjs   the deploy: what a build failed to write (the leaderboard, the levels, an exchange-rate source) from the live site
 scripts/deploy-health.mjs  after the deploy: fails the run when the live site does not answer as it should, or its data or the timer
                         has stopped: when first seen, after six hours, then daily
 scripts/minify.mjs      the deploy: the scripts and stylesheets of dist/ made smaller, a source map beside each script

@@ -2,6 +2,8 @@
 /**
  * Builds the shared snapshots the site serves to every visitor:
  *   data/leaderboard.json — perps leaderboard (every subaccount, all intervals)
+ *   data/levels.json      — the stops, targets and liquidation prices of every account with an open position, and the markets
+ *                           (levelsOf below: read after the leaderboard is written)
  *   data/predict.json     — Meridian Predict aggregates (bettors, makers, vig, categories, combos, daily series, tape, big wins)
  *                           plus bettors/<address>.json, questions/<conditionId>.json and slips/<2 hex>.json (every prediction by id)
  *   data/predict-ideas.json — winning bettors and their slips the site still offers to copy (undecided, no leg past its
@@ -1701,6 +1703,29 @@ export function archiveClock(now = Date.now) {
     behind(least = 1) { const s = first(), age = s ? now() - s.t : 0; return age > BEHIND_MAX && s.n >= least ? `the exchange's ${s.what} stopped at ${new Date(s.t).toISOString().slice(0, 16).replace('T', ' ')} UTC, ${(age / 3600000).toFixed(1)} h ago` : null; },
   };
 }
+/** data/levels.json: what the stop map, the liquidation map and the markets' pages stand on (js/markets.js). Of every account
+ *  that holds an open position (rows: the leaderboard's) its stops, its closing orders, its positions and its balances
+ *  (AN.slimExits), read as the maps read them, four accounts at a time; the liquidator's pools; and the markets of the day, for
+ *  their pages (scripts/build-pages.mjs). A left-out wallet (U.EXCLUDED) is not in it. Throws when nobody holds a position, or
+ *  five accounts in a row or one in ten could not be read: the last file is better than one with holes. `asked`: the
+ *  requests it took */
+export async function levelsOf(rows, ref, { signal } = {}) {
+  const held = rows.filter((r) => r && r.openCount > 0 && !U.isExcluded(r.account)), got = new Array(held.length); let down = 0, failed = 0, asked = 1;
+  if (!held.length) throw new Error('no account holds a position');
+  const one = async (r, i) => {
+    if (down >= 5) return;
+    const x = await AN.readExits(r.sid, { signal }); down = x.ok ? 0 : down + 1; if (!x.ok) failed++;
+    asked += 2 + (x.positions.length || x.pending.length ? 1 : 0) + (x.positions.length ? 1 : 0);
+    got[i] = Object.assign({ sid: r.sid, account: r.account }, x.ok ? null : { ok: false }, AN.slimExits(x));
+  };
+  await U.pLimit(held.map((r, i) => () => one(r, i)), 4);
+  if (signal && signal.aborted) throw new Error('its time was up');
+  if (down >= 5 || failed > held.length / 10) throw new Error(`${failed} of ${held.length} accounts could not be read`);
+  const pools = await A.balances(AN.LIQUIDATOR_SID, { signal }).catch(() => null);
+  return { file: { v: 1, builtAt: Date.now(), failed, pools: pools && Object.fromEntries(pools.map((b) => [String(b.tokenAddress).toLowerCase(), U.num(b.amount)])),
+    markets: ref.active.map((p) => ({ id: p.id, ticker: p.displayTicker, name: AN.marketName(p) || undefined })), rows: got }, asked };
+}
+const LEVELS_MAX = 60000;   // the longest the levels may take (about 400 requests: 10 to 30 s), and never past the build's own end
 async function buildPerps() {
   const started = Date.now();
   // a 429 waits what Retry-After asks, up to a minute (Meridian asks 20 to 60 s; the browsers' 10 s cap made every request of
@@ -1875,6 +1900,14 @@ async function buildPerps() {
   console.log(`  a copier's share: ${shares.filter(([x, y]) => Math.abs(x - y) >= 10).length} of ${shares.length} moved by 10 points or more without a new closed position`);
   console.log(`wrote ${path.join(outDir, 'leaderboard.json')}: ${rows.length} rows (${built.size} built${softN ? ` (${softN} with a part read in vain)` : ''}, ${carried} carried over, ${missing} missing; ${profiled} with fill drift, ${ctx.copy.candles.size()} candle windows${ctx.copy.candles.failed() ? ', ' + ctx.copy.candles.failed() + ' of them unread' : ''}), ${failed} failed (${failedAt.length} retried), ${skipped} skipped, ${((Date.now() - started) / 1000).toFixed(1)}s`);
   if (!built.size) process.exit(1);   // (not reached: a run that built nothing writes no file, above)
+  // the levels last, once the leaderboard is written, in the time that is left: whatever goes wrong here leaves it as it is, and
+  // the site the levels it has (keep-live)
+  const t0 = Date.now(), room = Math.min(LEVELS_MAX, deadline - t0), file = path.join(outDir, 'levels.json');
+  try {
+    if (room < 10000) throw new Error('the build took all of its time');
+    const { file: levels, asked } = await levelsOf(rows, ref, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(room)]) }), text = JSON.stringify(levels); writeAtomic(file, text);
+    console.log(`wrote ${file}: ${levels.rows.length} accounts with an open position${levels.failed ? ` (${levels.failed} of them not read whole)` : ''}, ${(text.length / 1024).toFixed(1)} KB, ${asked} requests in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  } catch (e) { console.warn(`::warning::levels.json not written: ${e.message}. The maps go on from the last one`); }
 }
 if (doPerps) {
   // a failure before any row is written leaves no file: the deploy then sends the published one out again (keep-live)

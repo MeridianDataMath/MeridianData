@@ -3,10 +3,11 @@
 How the site goes out, what watches it and how to go back. [← README](../README.md)
 
 `.github/workflows/pages.yml` runs on every push, every 30 minutes and on demand. It builds the
-perps snapshot (`data/leaderboard.json`), adds the Predict snapshot from the MeridianData-snapshots
+perps snapshot (`data/leaderboard.json`, and `data/levels.json` for the maps and the markets' pages),
+adds the Predict snapshot from the MeridianData-snapshots
 repository, reads the Tax center's official exchange rates and the USDe/USD price (`data/fx/`, see
 [tax.md](tax.md)), assembles `dist/` and deploys it. A builder that fails does not stop the
-deploy: its file from the live site goes out again (`scripts/keep-live.mjs`: the leaderboard, each
+deploy: its file from the live site goes out again (`scripts/keep-live.mjs`: the leaderboard, the levels, each
 exchange-rate source; a leaderboard file cut short counts as none, and a run that built no account
 writes none, so the published file goes out with its own build time). The leaderboard comes from the build's
 own copy in the Actions cache where that is no older: it has the curves the accounts' cards are drawn from,
@@ -240,6 +241,15 @@ virtual base tokens, names only), each with the block it was added in; and the A
 this browser's budget on each host from the `RateLimit-*` headers of the last answer
 (`A.rateLimits`, kept by `rawGet`; 20,000 points a window per address, Oct 21) and what each
 route costs from `/v1/rate-limit/config` (`routeCost`: fixed, or a base plus a share a row).
+
+**The levels.** Once the leaderboard is written, the build reads the accounts that hold a position in it (95 of 554 on 28
+December): their stops and targets, the orders that close a position, positions and balances, four accounts at a time.
+`data/levels.json` (`levelsOf`, `AN.slimExits`) keeps of that what the Dashboard's two maps and the markets' pages are drawn
+from, so that they stand at once, and the day's markets, for their addresses. It takes four requests an account and one for
+the liquidator's pools, 377 that day, and has 70 KB (13 KB as sent). It gets a minute at most and never more than the build
+has left. When five accounts in a row or one in ten cannot be read, or the time is up, the run only warns: the leaderboard
+stands as it is, and the published levels go out again with their own age. Without the file, or with one over two hours old,
+the Dashboard reads the accounts in the browser.
 
 ## Privacy notes
 

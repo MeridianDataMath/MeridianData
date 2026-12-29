@@ -199,6 +199,17 @@
     }
     return out;
   };
+  /** What data/levels.json keeps of AN.readExits' answers (scripts/build-snapshot.mjs --perps): the fields AN.accountLevels
+   *  and AN.accountState go by, under the same names, so the maps and a market's page are drawn from the file as from the
+   *  exchange. Its figures as numbers, zeros left out, an order's id as its number in the account; of the limit orders only
+   *  those that close a position it holds. */
+  AN.slimExits = function (r) {
+    const held = new Set(r.positions.map((p) => p.productId)); let n = 0;
+    const slim = (x, figures, rest = []) => { const o = {}; for (const k of figures) { const v = U.num(x[k]); if (v) o[k] = v; } for (const k of rest) if (x[k] != null && x[k] !== false) o[k] = x[k]; return o; };
+    const orders = (list) => list.filter((o) => U.num(o.stopPrice) > 0 || ((o.reduceOnly || o.close) && held.has(o.productId)))
+      .map((o) => Object.assign({ id: ++n }, slim(o, ['quantity', 'availableQuantity', 'filled', 'price', 'stopPrice'], ['productId', 'side', 'status', 'stopType', 'stopPriceType', 'reduceOnly', 'close', 'groupContingencyType']), o.groupId ? { groupId: 1 } : null));
+    return { pending: orders(r.pending), positions: r.positions.map((p) => slim(p, ['size', 'cost', 'fundingUsd', 'positionFeeUsd'], ['productId'])), working: orders(r.working), balances: r.balances.map((b) => slim(b, ['amount'], ['tokenAddress'])) };
+  };
 
   /**
    * One market's live order book from its L2Book messages (m.data: t, pt, a and b as [price, size]). The first message
@@ -594,6 +605,15 @@
   AN.mperpText = (label, products, of) => {
     const names = (products || []).filter((p) => p.marginMode === 'ISOLATED' && (!of || of(p))).map((p) => p.baseTokenName || p.displayTicker);
     return names.length ? `${label} (${names.join(', ')})` : label;
+  };
+  // what a market's asset is called by those who do not know its ticker; a market without a name here goes by its ticker alone
+  const MARKET_NAMES = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', HYPE: 'Hyperliquid', NEAR: 'NEAR Protocol', ZEC: 'Zcash', VVV: 'Venice Token', ENA: 'Ethena', LIT: 'Lighter', XAU: 'Gold', XAG: 'Silver', SPY: 'S&P 500 ETF', QQQ: 'Nasdaq-100 ETF', NVDA: 'Nvidia', AAPL: 'Apple' };
+  AN.marketName = (p) => MARKET_NAMES[String((p && p.baseTokenName) || '').toUpperCase()] || null;
+  /** The market a search or an address means, in any case: its ticker (ETH-USD, ethusd), its asset (eth) or the asset's name
+   *  (gold, nasdaq: from four letters on its beginning is enough). One open for trading before one that is not; null: none */
+  AN.marketOf = (text, products) => {
+    const key = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''), q = key(text), list = q ? products.slice().sort((a, b) => (b.status === 'ACTIVE') - (a.status === 'ACTIVE')) : [];
+    return [(p) => key(p.displayTicker) === q || key(p.ticker) === q, (p) => key(p.baseTokenName) === q, (p) => q.length > 3 && key(AN.marketName(p)).startsWith(q)].reduce((m, is) => m || list.find(is), null) || null;
   };
 
   // ---------- How big a market's asset is outside Meridian (the Dashboard lists each category by it, the largest first) ----------

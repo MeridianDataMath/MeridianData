@@ -4,6 +4,7 @@
  * from the live site, so a failed step deploys the last good file again instead of dropping it.
  *   data/leaderboard.json   when the perps build wrote none: the published one, as it is (its builtAt says how old, and
  *                           the pages show that age), from the build's own copy of it where that is at hand
+ *   data/levels.json        the same: the stops and liquidation prices of the accounts with a position, and the markets
  *   data/fx/                every exchange-rate source the FX build did not write: the published file, and its entry
  *                           in data/fx/index.json
  * What the live site does not have either stays out, as before; nothing here fails the deploy.
@@ -47,6 +48,18 @@ export async function keepLeaderboard({ site, data, fetchImpl = globalThis.fetch
   }
 }
 
+/** data/levels.json from the live site when this run has none, or one that is none. → what was done, in words (null: nothing) */
+export async function keepLevels({ site, data, fetchImpl = globalThis.fetch }) {
+  const f = path.join(data, 'levels.json'), good = (j) => !!j && j.builtAt > 0 && Array.isArray(j.rows) && Array.isArray(j.markets) && j.markets.length > 0;
+  if (good(readJson(f))) return null;
+  fs.rmSync(f, { force: true });
+  try {
+    const { json, text } = await getLive(site, 'data/levels.json', fetchImpl); if (!good(json)) throw new Error('it is not one');
+    fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(f, text);
+    return `no levels.json from this run: the published one (built ${new Date(json.builtAt).toISOString()}) goes out again`;
+  } catch (e) { return `no levels.json from this run, and the published one was not read (${e.message}): the maps read the accounts in the browser, the markets have no files of their own`; }
+}
+
 /** The FX sources this run did not write, from the live site. → what was done, in words (null: nothing) */
 export async function keepFx({ site, data, fetchImpl = globalThis.fetch }) {
   const dir = path.join(data, 'fx'); const idxFile = path.join(dir, 'index.json');
@@ -74,7 +87,7 @@ export async function keepFx({ site, data, fetchImpl = globalThis.fetch }) {
 async function main(argv) {
   const at = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
   const site = String(at('--site', 'https://meridian.thedatahub.xyz')).replace(/\/+$/, ''), data = path.resolve(at('--data', 'data'));
-  for (const said of [await keepLeaderboard({ site, data }), await keepFx({ site, data })]) if (said) warn(said);
+  for (const said of [await keepLeaderboard({ site, data }), await keepLevels({ site, data }), await keepFx({ site, data })]) if (said) warn(said);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).catch((e) => warn(`keep-live: ${e.message}`));

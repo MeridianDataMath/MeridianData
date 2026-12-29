@@ -58,11 +58,11 @@ test('build-cards makes a page and a card for every account, wallet and shared s
 });
 
 test('keep-live, started by the deploy, puts back what a builder did not write', async () => {
-  const live = { 'data/leaderboard.json': { builtAt: now - 1800000, rows: [row(W('a'), 1, 1)] }, 'data/fx/index.json': { v: 1, builtAt: now, files: { ecb: { file: 'ecb.json' } } }, 'data/fx/ecb.json': { dates: ['2026-12-24'], rates: {} } };
+  const live = { 'data/leaderboard.json': { builtAt: now - 1800000, rows: [row(W('a'), 1, 1)] }, 'data/levels.json': { v: 1, builtAt: now, markets: [{ id: 'p', ticker: 'BTC-USD' }], rows: [] }, 'data/fx/index.json': { v: 1, builtAt: now, files: { ecb: { file: 'ecb.json' } } }, 'data/fx/ecb.json': { dates: ['2026-12-24'], rates: {} } };
   const s = http.createServer((q, a) => { const j = live[q.url.slice(1)]; a.writeHead(j ? 200 : 404, { 'content-type': 'application/json' }).end(j ? JSON.stringify(j) : ''); }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   try {
     const d = tmp(), r = await run('keep-live.mjs', '--site', `http://127.0.0.1:${s.address().port}/`, '--data', d); assert.equal(r.code, 0, r.said);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'leaderboard.json'), 'utf8')), live['data/leaderboard.json']); assert.ok(fs.existsSync(path.join(d, 'fx/ecb.json')) && JSON.parse(fs.readFileSync(path.join(d, 'fx/index.json'), 'utf8')).files.ecb);
+    for (const f of ['leaderboard.json', 'levels.json']) assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')), live['data/' + f]); assert.ok(fs.existsSync(path.join(d, 'fx/ecb.json')) && JSON.parse(fs.readFileSync(path.join(d, 'fx/index.json'), 'utf8')).files.ecb);
     assert.match(r.said, /the perps build wrote no leaderboard\.json: the published one .* goes out again/);
   } finally { s.close(); }
 });

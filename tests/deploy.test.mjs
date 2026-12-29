@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { pick, problems, usage, excludedWallets, MAX_FILES, MAX_AGE, NEAR, NAME } from '../scripts/check-snapshot.mjs';
-import { keepLeaderboard, keepFx } from '../scripts/keep-live.mjs';
+import { keepLeaderboard, keepLevels, keepFx } from '../scripts/keep-live.mjs';
 import { versionPage, unversioned, buildId, stampBuild, nameFor, toKeep, KEEP_MAX, main as nameAssets } from '../scripts/version-assets.mjs';
 import { PAGES } from '../scripts/build-pages.mjs';
 
@@ -203,6 +203,13 @@ test('a perps build that wrote nothing deploys the published leaderboard again; 
     fs.rmSync(path.join(k, 'leaderboard.json')); fs.writeFileSync(path.join(k, 'cache', 'leaderboard-last.json'), JSON.stringify({ builtAt: live.builtAt + min * 60000, rows: [{ sid: 'k', curve: [[1, 0], [2, 5]] }] }));
     assert.match(await keepLeaderboard({ site, data: k, fetchImpl: fakeSite({ 'data/leaderboard.json': live }) }), words); assert.equal(JSON.parse(fs.readFileSync(path.join(k, 'leaderboard.json'), 'utf8')).rows[0].sid, sent);
   }
+});
+
+test('the levels this run did not write are the published ones again; a published file that is none stays out', async () => {
+  const d = tmp(), site = 'https://site.test', f = path.join(d, 'levels.json'), live = { v: 1, builtAt: Date.UTC(2026, 11, 24, 12), markets: [{ id: 'p', ticker: 'BTC-USD' }], rows: [] }, keep = (file) => keepLevels({ site, data: d, fetchImpl: fakeSite(file ? { 'data/levels.json': file } : {}) });
+  assert.match(await keep(live), /the published one \(built 2026-12-24T12:00:00\.000Z\) goes out again/); assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), live);
+  assert.equal(await keep({ ...live, builtAt: 1 }), null, 'this run\'s file stays'); assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).builtAt, live.builtAt);
+  fs.writeFileSync(f, '{"v":1,"builtAt":5,"mark'); for (const file of [null, { ...live, markets: [] }, { rows: [] }, '<!doctype html>']) { assert.match(await keep(file), /the published one was not read/); assert.equal(fs.existsSync(f), false, 'no half file either'); }
 });
 
 test('an exchange-rate source this run did not write comes from the live site, with its index entry', async () => {

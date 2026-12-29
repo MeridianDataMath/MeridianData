@@ -581,6 +581,14 @@ test('a candle host that fails or hangs costs a bounded number of requests and s
   } finally { A.candles = real; }
 });
 
+test('a market by its ticker, its asset or the asset\'s name, in any case; the one open for trading first', () => {
+  const m = (base, status = 'ACTIVE', quote = 'USD') => ({ baseTokenName: base, ticker: base + quote, displayTicker: base + '-' + quote, status }), list = ['BTC', 'ETH', 'ENA', 'XAU', 'QQQ', 'SPY', 'NVDA', 'ANT'].map((b) => m(b)), of = (x, l = list) => { const p = AN.marketOf(x, l); return p && p.displayTicker; };
+  for (const [text, ticker] of [['eth', 'ETH-USD'], ['ETH-USD', 'ETH-USD'], ['ethusd', 'ETH-USD'], ['eth/usd', 'ETH-USD'], [' Ether', 'ETH-USD'], ['gold', 'XAU-USD'], ['Nasdaq', 'QQQ-USD'], ['s&p 500', 'SPY-USD'], ['nvda', 'NVDA-USD'], ['Nvidia', 'NVDA-USD'], ['ant', 'ANT-USD']]) assert.equal(of(text), ticker, text);
+  for (const text of ['', '-', 'usd', 'eth usd gold', 'bit', 'doge', '0x12', null]) assert.equal(of(text), null, String(text) + ': no market is guessed');
+  assert.equal(of('ETH-USD', [m('ETH', 'HALTED'), m('ETH')]), 'ETH-USD'); assert.equal(AN.marketOf('eth', [m('ETH', 'HALTED', 'USDE'), m('ETH')]).status, 'ACTIVE'); assert.equal(AN.marketOf('eth', [m('ETH', 'HALTED')]).status, 'HALTED', 'its page says that it is not open');
+  assert.equal(AN.marketName(m('XAG')), 'Silver'); assert.equal(AN.marketName(m('ANT')), null, 'a ticker without a name here goes by itself');
+});
+
 test('market categories as Hyperliquid files them: a cross market is crypto; an mPerp an index, commodity, currency or pre-IPO by name, else a stock', () => {
   const cat = (base, mode = 'ISOLATED') => AN.marketCategory({ baseTokenName: base, marginMode: mode });
   assert.deepEqual(AN.MARKET_CATS.map(([k]) => k), ['crypto', 'stocks', 'indices', 'commodities', 'fx', 'preipo'], 'Hyperliquid\'s order: Crypto, then its Tradfi tabs');
