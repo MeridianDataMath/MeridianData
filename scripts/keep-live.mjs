@@ -8,7 +8,9 @@
  *   data/fx/                every exchange-rate source the FX build did not write: the published file, and its entry
  *                           in data/fx/index.json
  * What the live site does not have either stays out, as before; nothing here fails the deploy.
- *   node scripts/keep-live.mjs [--site https://…] [--data data]
+ *   node scripts/keep-live.mjs [--site https://…] [--data data] [--all]
+ * --all is for a copy of the site on a PC, whose data/ is empty or old: every published file the pages open with, also over
+ * one that is there. (Not the 2,000 and more small ones behind one bettor, question or slip: a page that misses one says so.)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,7 +46,7 @@ export async function keepLeaderboard({ site, data, fetchImpl = globalThis.fetch
     put(last && last.builtAt >= json.builtAt ? JSON.stringify(last) : text); return `${what}: ${said}`;
   } catch (e) {
     if (last) { put(JSON.stringify(last)); return `${what}, and the published one was not read (${e.message}): the last one built here ${built(last)} goes out instead`; }
-    return `${what}, and the published one was not read (${e.message}): the pages build it in the browser`;
+    return `${what}, and the published one was not read (${e.message}): the page can only offer to build one in the browser`;
   }
 }
 
@@ -60,15 +62,15 @@ export async function keepLevels({ site, data, fetchImpl = globalThis.fetch }) {
   } catch (e) { return `no levels.json from this run, and the published one was not read (${e.message}): the maps read the accounts in the browser, the markets have no files of their own`; }
 }
 
-/** The FX sources this run did not write, from the live site. → what was done, in words (null: nothing) */
-export async function keepFx({ site, data, fetchImpl = globalThis.fetch }) {
+/** The FX sources this run did not write (all: every one), from the live site. → what was done, in words (null: nothing) */
+export async function keepFx({ site, data, all = false, fetchImpl = globalThis.fetch }) {
   const dir = path.join(data, 'fx'); const idxFile = path.join(dir, 'index.json');
-  let live; try { live = (await getLive(site, 'data/fx/index.json', fetchImpl)).json; } catch (e) { return fs.existsSync(idxFile) ? null : `no exchange rates this run, and the published ones were not read (${e.message})`; }
+  let live; try { live = (await getLive(site, 'data/fx/index.json', fetchImpl)).json; } catch (e) { return fs.existsSync(idxFile) && !all ? null : `no exchange rates this run, and the published ones were not read (${e.message})`; }
   const idx = readJson(idxFile) || { v: live.v, builtAt: live.builtAt, floor: live.floor, files: {} };
   idx.files = idx.files || {};
   const kept = [];
   for (const [id, entry] of Object.entries(live.files || {})) {
-    if (idx.files[id] && fs.existsSync(path.join(dir, idx.files[id].file))) continue;   // written this run
+    if (!all && idx.files[id] && fs.existsSync(path.join(dir, idx.files[id].file))) continue;   // written this run
     if (!entry || !/^[a-z0-9-]+\.json$/.test(String(entry.file))) continue;   // a plain name in data/fx/, nothing else
     try {
       const { json, text } = await getLive(site, 'data/fx/' + entry.file, fetchImpl);
@@ -80,13 +82,29 @@ export async function keepFx({ site, data, fetchImpl = globalThis.fetch }) {
   }
   if (!kept.length) return null;
   if (idx.failed && !Object.keys(idx.failed).length) delete idx.failed;
+  if (all) Object.assign(idx, { v: live.v, builtAt: live.builtAt, floor: live.floor });
   fs.writeFileSync(idxFile, JSON.stringify(idx));
-  return `exchange rates: ${kept.join(', ')} not built this run; the published ${kept.length > 1 ? 'files go' : 'file goes'} out again`;
+  return all ? `fx: ${kept.join(', ')}, built ${live.builtAt}` : `exchange rates: ${kept.join(', ')} not built this run; the published ${kept.length > 1 ? 'files go' : 'file goes'} out again`;
+}
+
+/** What the pages open with, beside the exchange rates */
+const PUBLISHED = ['leaderboard.json', 'home.json', 'predict.json', 'predict-status.json', 'predict-questions.json', 'predict-ideas.json'];
+/** --all: these files and the exchange rates from the live site; one that cannot be read there stays here as it is. → a line for each */
+export async function fetchAll({ site, data, fetchImpl = globalThis.fetch }) {
+  const said = []; fs.mkdirSync(data, { recursive: true });
+  for (const name of PUBLISHED) {
+    try {
+      const { json, text } = await getLive(site, 'data/' + name, fetchImpl); if (!(json.builtAt > 0)) throw new Error('it has no build time');
+      fs.writeFileSync(path.join(data, name), text); said.push(`${name}: built ${new Date(json.builtAt).toISOString()}`);
+    } catch (e) { said.push(`${name}: not read (${e.message})`); }
+  }
+  return said.concat(await keepFx({ site, data, all: true, fetchImpl }) || 'fx: none read');
 }
 
 async function main(argv) {
   const at = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
   const site = String(at('--site', 'https://meridian.thedatahub.xyz')).replace(/\/+$/, ''), data = path.resolve(at('--data', 'data'));
+  if (argv.includes('--all')) return console.log((await fetchAll({ site, data })).join('\n'));
   for (const said of [await keepLeaderboard({ site, data }), await keepLevels({ site, data }), await keepFx({ site, data })]) if (said) warn(said);
 }
 

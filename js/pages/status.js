@@ -104,7 +104,7 @@
               s.control ? ['Counted again by the site', controlText(s.control)] : null,   // (how many of the exchange's figures its own ledger and position lists confirm)
               ['Copy profiles', `${U.fmtNum(s.rows.filter((r) => r.copy && r.copy.driftN).length, 0)} accounts with their price move after a fill measured`],
               s.durationMs ? ['Build took', U.fmtDuration(s.durationMs)] : null,
-            ]) : LB && LB._remoteErr ? UI.error(LB._remoteErr, () => drawPerps(true)) : h('div.empty', 'No published perps snapshot: the leaderboard is built in each visitor\'s browser instead.'),
+            ]) : LB && LB._remoteErr ? UI.error(LB._remoteErr, () => drawPerps(true)) : h('div.empty', 'No published perps snapshot. The Leaderboard page can build one in the browser.'),
             h('div.dim.xs', { style: { marginTop: '10px' } }, 'Used by: Leaderboard, Copy trading (scores, also in the simulator), Home (top wallets), Favorites (PnL 30d), Dashboard (stop map account list).'));
         } catch (e) { if (!isAbort(e)) U.replace(perps, UI.error(e)); }
       };

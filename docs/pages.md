@@ -163,10 +163,11 @@ volume, PnL, ROI, win rate, Sharpe, max drawdown, trading
 style. Every figure but equity, positions and trading style follows the interval; all but ROI and
 Sharpe are Meridian's own (see [metrics.md](metrics.md)). **#** is the account's rank on the whole leaderboard in the current
 sort, also while a search or filter hides other rows. A snapshot is published every 30 minutes
-by the deploy workflow; **Update** rebuilds one in your browser (about a dozen API calls per account,
+by the deploy workflow; **Update** rebuilds one in your browser (about ten API calls per account,
 a few minutes), cached in `localStorage`; cancelling it drops the partial build and keeps
-the snapshot shown. The page starts such a build by itself only when there is no snapshot at all,
-never because the published one is old: its age shows.
+the snapshot shown. The page never starts such a build by itself: a published snapshot that is old shows its age,
+and where there is none at all, as in a fresh copy of the site, the page says so and offers the build with a button.
+Such a copy gets the published data with `node scripts/keep-live.mjs --all`, about a dozen files from the published site.
 Subaccounts that never traded (the exchange's fee collector) are tagged *no trades*; the
 exchange's own subaccount 0x1598… (it took over a liquidated trader's position and is credited
 the mPerps position fees; `AN.EXCHANGE`) is tagged *exchange account*.

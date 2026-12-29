@@ -37,6 +37,8 @@ directly to Meridian's public APIs, which allow cross-origin requests:
   There is nothing to configure: such a copy keeps the addresses of its pages behind a `#` (`#/leaderboard`), so the
   host needs to know only `index.html`. The published site has real ones ([docs/publishing.md](docs/publishing.md),
   *An address for every page*).
+* A fresh copy has no published files: `node scripts/keep-live.mjs --all` fetches them from the published site into `data/`
+  (the leaderboard, the Predict snapshot, the exchange rates), and newer ones when run again.
 
 ## Publish it
 

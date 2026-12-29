@@ -171,12 +171,21 @@ run('Home: a ranking that did not load offers a Retry; only one that does not ex
   } finally { absent = false; MD.need = need; MD.predict = predict; [LB._remote, LB._remoteAt] = was; }
 });
 
+run('Leaderboard: without a published file it says so and asks the exchange nothing; its button says what a build takes, and starts one', async (visit) => {
+  const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt, LB._mem], media = globalThis.matchMedia; globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  try {
+    [LB._remote, LB._remoteAt, LB._mem] = [undefined, 0, undefined]; absent = true; fail = (path) => path.startsWith('data/'); const p = await visit('leaderboard'); await minutes(3);
+    assert.match(p.text(), /The leaderboard has not been built yet\.Build leaderboardA build sends Meridian several thousand requests from this browser, about ten for each account, and takes a few minutes\./); assert.deepEqual(asked.filter((x) => !x.startsWith('data/')), []);
+    await p.press('Build leaderboard'); assert.ok(asked.includes('/v1/subaccount/all')); assert.ok(p.root.querySelectorAll('button').some((x) => x.textContent === 'Cancel'));
+  } finally { absent = false; globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }
+});
+
 run('Leaderboard: a published file that did not load is a Retry, never a build of its own; ranks begin at 1', async (visit) => {
   const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt, LB._mem], media = globalThis.matchMedia, row = (i, pnl) => ({ sid: 's' + i, account: '0x' + String(i).repeat(40), equity: 10, stats: { all: { pnl, roi: 1, volume: 5 } } }), file = files['data/leaderboard.json'];
   globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   try {
     [LB._remote, LB._remoteAt, LB._mem] = [undefined, 0, undefined]; fail = (path) => path.startsWith('data/'); const p = await visit('leaderboard'); await minutes(2);
-    assert.ok(!asked.includes('/v1/subaccount/all'), 'a build in the browser is some 25,000 requests: never because a file did not come'); assert.match(p.text(), /did not load/);
+    assert.ok(!asked.includes('/v1/subaccount/all'), 'a build in the browser is thousands of requests: never because a file did not come'); assert.match(p.text(), /did not load/);
     fail = () => false; files['data/leaderboard.json'] = () => ({ builtAt: Date.now(), rows: [row(1, 50), row(2, 900)] }); await p.press('Retry');
     assert.deepEqual(p.root.querySelectorAll('tbody tr').map((r) => r.textContent.match(/^\D*(\d+).*?0x(\d)/).slice(1)), [['1', '2'], ['2', '1']], 'the best first, as number 1');
   } finally { files['data/leaderboard.json'] = file; globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }

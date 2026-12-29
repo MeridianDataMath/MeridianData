@@ -168,7 +168,7 @@
         const data = P.cache(true);
         // a published file that did not load is not a missing one: a Retry, never a browser build behind the visitor's back
         if ((!data || !data.rows) && P._remoteErr) { U.replace(tableWrap, UI.error(P._remoteErr, retryRemote)); U.replace(summary, ''); return; }
-        if (!data || !data.rows) { U.replace(tableWrap, h('div.empty', h('div', { style: { marginBottom: '10px' } }, 'The leaderboard has not been built yet.'), h('button.btn.primary', { onclick: () => build(true) }, 'Build leaderboard'))); U.replace(summary, ''); return; }
+        if (!data || !data.rows) { U.replace(tableWrap, h('div.empty', h('div', { style: { marginBottom: '10px' } }, 'The leaderboard has not been built yet.'), h('button.btn.primary', { onclick: () => build(true) }, 'Build leaderboard'), h('div.xs', { style: { marginTop: '10px' } }, 'A build sends Meridian several thousand requests from this browser, about ten for each account, and takes a few minutes.'))); U.replace(summary, ''); return; }
         const rows = rowsFiltered(data);
         const total = rows.length; const pages = Math.max(1, Math.ceil(total / PAGE)); if (state.page > pages) state.page = pages;
         const slice = rows.slice((state.page - 1) * PAGE, state.page * PAGE);
@@ -245,18 +245,15 @@
           if (e.name !== 'AbortError') U.replace(progress, UI.error(e, () => build(true)));
         } finally { building = false; updateBtn.disabled = false; }
       }
-      // a browser build by itself only without any snapshot: one is some 25,000 requests, five minutes or more of the
-      // visitor's own rate limit, and an old snapshot is most likely Meridian's API in trouble already (its age shows, and
-      // Update builds one on request). Never when the published file only failed to load (P._remoteErr): that is a Retry
-      function autoBuild() { if (!P._remoteErr && !P.cache(true)) build(false); }
       async function retryRemote() {
         U.replace(tableWrap, UI.loading('Loading the leaderboard…'));
         await P.loadRemote(true, true);
         if (ctx.signal.aborted) return;
-        renderTable(); autoBuild();
+        renderTable();
       }
+      // (no build of its own accord, without any snapshot either: that is thousands of requests, minutes of the visitor's own
+      // rate limit, and a copy of the site without data/ sent them at every visit)
       renderTable();
-      autoBuild();
     },
   });
 

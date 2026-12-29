@@ -1,6 +1,6 @@
 // The Leaderboard's read of the published snapshot (data/leaderboard.json): a file that failed to load is not a missing
-// one. Only a missing one makes the page build the leaderboard in the visitor's browser (thousands of requests); a failed
-// read is kept in P._remoteErr and offered as a Retry.
+// one. Only for a missing one does the page offer to build the leaderboard in the visitor's browser (thousands of requests,
+// at the press of a button: pages.test.mjs); a failed read is kept in P._remoteErr and offered as a Retry.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
