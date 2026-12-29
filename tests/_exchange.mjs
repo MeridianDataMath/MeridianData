@@ -33,8 +33,9 @@ export const OWN = '11111111-1111-1111-1111-111111111111', LEADER = '22222222-22
 /** The exchange's side of things, for a test to turn: the market, our account, the leader's positions; `down(path)`: this
  *  request gets no answer; `lag`: ms by which its positions run behind its fills; `pieces`: fills per order of ours;
  *  `lose`: our next order gets no answer and goes in that many ms later; `slow`: it is taken in at once and matched that
- *  many ms later; `after`: called once it is in; `still`: the mark does not move at all (its market is shut) */
-export const X = { mark: 100, bid: 99.99, ask: 100.01, balance: 1000, own: { size: 0, cost: 0 }, leader: { size: 0, at: 0, liquidated: false }, orders: [], pushes: [], sent: [], requests: 0, markets: 1, down: null, lag: 0, pieces: 1, lose: 0, slow: 0, after: null, still: false, refuse: false };
+ *  many ms later; `after`: called once it is in; `still`: the mark does not move at all (its market is shut);
+ *  `depth`: no order fills more than that; `ntfyDown`: no push gets through */
+export const X = { mark: 100, bid: 99.99, ask: 100.01, balance: 1000, own: { size: 0, cost: 0 }, leader: { size: 0, at: 0, liquidated: false }, orders: [], pushes: [], sent: [], requests: 0, markets: 1, down: null, lag: 0, pieces: 1, lose: 0, slow: 0, after: null, still: false, refuse: false, depth: 0, ntfyDown: false };
 const known = {}, before = []; let ids = 0; const socks = [];
 const product = (i) => ({ id: i ? 'p-' + i : SOL, ticker: i ? 'M' + i + 'USD' : 'SOLUSD', displayTicker: i ? 'M' + i + '-USD' : 'SOL-USD', onchainId: 3 + i, status: 'ACTIVE', lotSize: '0.001', tickSize: '0.01', minQuantity: '0.1', maxQuantity: '2000', maxPositionNotionalUsd: '2000000', takerFee: '0.000175' });
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
@@ -56,7 +57,7 @@ export const book = (bps) => { const mid = X.mark * (1 - bps / 1e4); X.bid = +(m
 export const price = (p) => { X.mark = p; book(0); };
 const order = (body) => {
   const d = body.data, buy = d.side === 0, want = d.close ? Math.abs(X.own.size) : Number(d.quantity), was = X.own.size;
-  let f = d.type === 'MARKET' || (buy ? Number(d.price) >= X.ask : Number(d.price) <= X.bid) ? want : 0; if (d.reduceOnly) f = Math.min(f, Math.max(0, buy ? -was : was));
+  let f = d.type === 'MARKET' || (buy ? Number(d.price) >= X.ask : Number(d.price) <= X.bid) ? want : 0; if (d.reduceOnly) f = Math.min(f, Math.max(0, buy ? -was : was)); if (X.depth) f = Math.min(f, X.depth);
   const px = buy ? X.ask : X.bid, dq = buy ? f : -f, id = 'o' + (++ids);
   if (f) {
     const entry = was ? Math.abs(X.own.cost / was) : 0, size = +(was + dq).toFixed(9);
@@ -69,7 +70,7 @@ const order = (body) => {
 };
 globalThis.fetch = async (u, o = {}) => {
   const url = new URL(String(u)), p = url.pathname, q = url.searchParams, sub = q.get('subaccountId');
-  if (url.hostname === 'ntfy.test') { X.pushes.push(o.headers.Title + ': ' + o.body); return json({}); }
+  if (url.hostname === 'ntfy.test') { if (X.ntfyDown) throw new Error('fetch failed'); X.pushes.push(o.headers.Title + ': ' + o.body); return json({}); }
   X.requests++; await new Promise((r) => setTimeout(r, 20));
   if (X.down && X.down(p)) throw new Error('network down');
   if (p === '/v1/time') return json({ time: now });

@@ -414,7 +414,7 @@ Hardening of the key-holding process:
 - **Linking.** The page's link step shows the signer it is about to authorise, and warns when it
   differs from the running agent's.
 - **Checksum.** The SHA-256 of `copy-agent.mjs` as published is
-  `16e7e1fe996235e26235bc7540ea3c9a1b48610c6f02c14ae2946a3a8cdadccd` (`tests/agent.test.mjs` fails when this line is
+  `8b46797ae98d7c627515eebd3efe6270317007b7f912c9759bc7a00433089a3f` (`tests/agent.test.mjs` fails when this line is
   stale). Check a download with `certutil -hashfile copy-agent.mjs SHA256` (Windows) or
   `shasum -a 256 copy-agent.mjs`; the page points here, a channel apart from the site that serves the file.
 - **Requests.** Each has a time limit (15 s for reads, 10 s for orders). Reads are tried again

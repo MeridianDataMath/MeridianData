@@ -579,9 +579,10 @@ async function run() {
   const pushedAt = {};
   const push = async (title, msg, key, every = 600000) => {
     if (!(cfg.ntfy && cfg.ntfy.topic)) return;
-    if (key != null) { const k = title + '|' + key; if (Date.now() - (pushedAt[k] || 0) < every) return; pushedAt[k] = Date.now(); }
-    try { const r = await fetch(((cfg.ntfy.server || 'https://ntfy.sh').replace(/\/+$/, '')) + '/' + encodeURIComponent(cfg.ntfy.topic), { method: 'POST', body: msg, headers: { Title: title, Tags: 'robot', Priority: '4' }, signal: AbortSignal.timeout(10000) }); if (!r.ok) log('warn', `push "${title}" refused by ntfy: HTTP ${r.status}`); }
-    catch (e) { log('warn', `push "${title}" not sent: ${e.message}`); }
+    const k = key == null ? null : title + '|' + key, now = Date.now(); if (k) { if (now < (pushedAt[k] || 0)) return; pushedAt[k] = now + every; }
+    const failed = (why) => { if (k) pushedAt[k] = Math.min(pushedAt[k], now + 600000); log('warn', `push "${title}" ${why}`); };   // (one that did not get through does not use up its day)
+    try { const r = await fetch(((cfg.ntfy.server || 'https://ntfy.sh').replace(/\/+$/, '')) + '/' + encodeURIComponent(cfg.ntfy.topic), { method: 'POST', body: msg, headers: { Title: title, Tags: 'robot', Priority: '4' }, signal: AbortSignal.timeout(10000) }); if (!r.ok) failed(`refused by ntfy: HTTP ${r.status}`); }
+    catch (e) { failed(`not sent: ${e.message}`); }
   };
   const who = (l) => (l.name && l.name !== 'primary' ? l.name : l.address.slice(0, 6) + '…' + l.address.slice(-4));
   if (moved) note('start', moved);
@@ -785,7 +786,7 @@ async function run() {
         if (r && !final && reduceOnly && !close) (S.cuts[prod.id] || (S.cuts[prod.id] = { since: Date.now(), tries: 0 })).next = Date.now() + 330000;
         if (!close && got < q - 1e-12) carry(q - got, rec.status === 'rejected' ? 'was rejected' : 'did not fill inside the slippage cap');   // an opening is never chased; a reduction is owed
         // (while the mark stands still, two small quotes of one person can make that price: the owner hears of it at once)
-        if (cr.from === 'book' && got > 1e-12 && Math.abs(cr.gapPct) > 2) push('Copy agent closed off the mark', `${prod.displayTicker}: ${got} ${side ? 'sold' : 'bought'} about ${Math.abs(cr.gapPct).toFixed(1)}% ${cr.gapPct < 0 ? 'under' : 'over'} a mark that has not moved for ${Math.round((Date.now() - tk.since) / 60000)} minutes, at the price in the book: its market is likely closed`, prod.displayTicker);
+        if (cr.from === 'book' && got > 1e-12 && Math.abs(cr.gapPct) > 2) push('Copy agent closed off the mark', `${prod.displayTicker}: ${got}${got < q - 1e-12 ? ' of ' + q : ''} ${side ? 'sold' : 'bought'} about ${Math.abs(cr.gapPct).toFixed(1)}% ${cr.gapPct < 0 ? 'under' : 'over'} a mark that has not moved for ${Math.round((Date.now() - tk.since) / 60000)} minutes, at the price in the book: its market is likely closed`, prod.displayTicker + ' ' + Math.floor(Math.abs(cr.gapPct)));   // (once for each whole percent: a close goes out in parts, and the price can move on between them)
       }
     } catch (e) {
       rec.status = 'rejected'; rec.error = e.message; S.errors++; S.lastError = { t: Date.now(), msg: e.message };

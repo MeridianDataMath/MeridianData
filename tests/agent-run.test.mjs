@@ -104,6 +104,18 @@ agent('a frozen mark with its book elsewhere: a cut is priced off the book, like
   E.book(500); await E.wait(3000); E.leaderTrades(-5); await E.wait(5000); near(X.own.size, 0, 1e-9); assert.equal(X.pushes.filter((p) => /SOL-USD: 1 sold about 5\.0% under a mark that has not moved for \d+ minutes/.test(p)).length, 1, 'closed 5 % under the mark: said on the phone, once: ' + X.pushes.join(' | '));
 });
 
+agent('a close off a mark that stands still goes out in parts: a part at a price a percent worse is said too, with how much there was to close', async (E) => {
+  const { X } = E; X.still = true; await E.start(dir, await E.folder(dir, AGENT));
+  E.leaderTrades(10); await E.wait(6 * 60000); X.depth = 0.5; E.book(210); await E.wait(3000); X.after = () => E.book(900); E.leaderTrades(-10); await E.wait(60000); near(X.own.size, 0, 1e-9);
+  const said = X.pushes.filter((p) => /under a mark/.test(p)); assert.equal(said.length, 2, said.join(' | ')); assert.match(said[0], /: 0\.5 of 2 sold about 2\.1% under/); assert.match(said[1], /: 0\.5 of 1\.5 sold about 9\.0% under/);
+});
+
+agent('what is said once a day comes later when ntfy cannot be reached at that moment', async (E) => {
+  const { X } = E; await E.start(dir, await E.folder(dir, AGENT)); X.ntfyDown = true; const often = () => X.pushes.filter((p) => /opens too often/.test(p)).length;
+  for (let i = 0; i < 60; i++) { E.leaderTrades(0.12); await E.wait(5000); E.leaderTrades(-X.leader.size); await E.wait(55000); if (i === 30) X.ntfyDown = false; }
+  assert.equal(often(), 1, 'once ntfy answers again, and once only');
+});
+
 agent('an order that fills in forty small pieces is copied, and cut in proportion', async (E) => {
   const { X } = E; await E.start(dir, await E.folder(dir, AGENT));
   for (let i = 0; i < 40; i++) { E.leaderTrades(1, 'slow', 40); await E.wait(2000); }   // $5 for us each: below the exchange's minimum
