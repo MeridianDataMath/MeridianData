@@ -125,6 +125,17 @@ test('a question opens over the page, from its row and by its address: its chanc
   } finally { globalThis.fetch = get; UI.closeModals(); }
 });
 
+test('an ended question of Polymarket\'s Protocol V2 with a proposal: named in its row, and the details say by whom and until when', async () => {
+  const get = globalThis.fetch, now = Date.now(), iso = (t) => new Date(t).toISOString(), list = [question(201, { q: 'Rain in Porto?', end: now - 2 * H })]; market(201, { version: 'v2', outcomePrices: '["0.01","0.99"]', endDate: iso(now - 2 * H), resolvedBy: '0x' + '0a'.repeat(20) });
+  globalThis.fetch = async (url, o) => (String(url).startsWith(R.RESOLUTIONS) ? { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ data: [{ condition_id: id(201), status: 'active', extended_review: false, uma: { state: 'proposed', cycle: 1, requested_at: iso(now - 30 * H), proposal: { proposer: '0x' + 'd9'.repeat(20), price: '0', proposed_at: iso(now - 6 * 60000), expires_at: iso(now + 24 * 60000) } } }] }) } : get(url, o));
+  try {
+    await visit(list, { status: 'ended' }, async (p) => {
+      const row = p.table('Question').rows[0]; assert.match(row.textContent, /No proposed 6m ago/); assert.match(row.textContent, /challenge window ends .* \(in 24m\)/); assert.match(row.textContent, /proposed: No/);
+      row.querySelector('.res-info').click(); await settle(); const said = document.querySelectorAll('.modal').pop().textContent; assert.match(said, /Oracle requestopened /); assert.match(said, /ProposalNo by 0xd9d9d9…d9d9d9 · challenge window ends /, said.slice(0, 900)); assert.match(said, /Challenge window30 min(?! ·)/); assert.doesNotMatch(said, /NaN|1970|undefined/); UI.closeModals();
+    });
+  } finally { globalThis.fetch = get; UI.closeModals(); }
+});
+
 test('a slip is offered for copying until the first leg\'s listed end, by the exchange\'s clock', async () => {
   const now = Date.now(), pid = id(0xabc), n = json(P.slim(pred(pid, { legs: [{ q: 'Ends in an hour?' }] }))); n.k[0][3] = now + H;
   const get = globalThis.fetch, skew = U.clockSkew; P._snap = null; globalThis.fetch = async (url) => (/slips\//.test(url) ? { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ builtAt: now, slips: { [pid]: n } }) } : get(url));

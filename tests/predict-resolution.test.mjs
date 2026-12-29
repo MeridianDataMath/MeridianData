@@ -354,6 +354,43 @@ test('an address that never answers counts as failed: the oracle is read at the 
   assert.deepEqual(asked, R.RPCS); assert.equal(R.get('0xhangs').loaded, true); assert.equal(R.get('0xhangs').o, null, 'the second address had no such question'); assert.equal(R.get('0xgame').hv, undefined, 'no prices, so nothing said about whether it was played');
 });
 
+// Protocol V2, which every new market of Polymarket's is since December 2026: Gamma's record has none of the uma fields, and what
+// became of the request is in the Data API's (its records of 28 December 2026: FC Porto vs. CD Nacional, goals in the first half)
+test('a market of Polymarket\'s Protocol V2: what is proposed and until when it can be challenged are in its Data API; where that says nothing, neither does the site', async () => {
+  const U = MD.util, T = (s) => Date.parse('2026-12-28T' + s + 'Z'), now = T('21:36:40'), get = globalThis.fetch, RECORD = new Map(), asked = []; let down = false;
+  const bet = (id, uma, row = {}, gamma = {}) => {
+    market(id, Object.assign({ version: 'v2', resolutionStatus: 'active', resolvedBy: '0x' + '0a'.repeat(20), outcomes: '["Over", "Under"]', outcomePrices: '["0.001", "0.999"]', endDate: '2026-12-28T20:45:00Z' }, gamma));
+    RECORD.set(id, Object.assign({ condition_id: id, status: 'active', extended_review: false, was_disputed: false }, uma ? { uma: Object.assign({ cycle: 1, requested_at: '2026-12-21T10:01:05Z', proposal_count: 0, dispute_count: 0 }, uma) } : {}, row)); return id;
+  };
+  const proposal = { proposer: '0x' + 'd9'.repeat(20), price: '0', proposed_at: '2026-12-28T21:34:04Z', expires_at: '2026-12-28T22:04:04Z' }, dispute = { disputer: '0x' + 'e8'.repeat(20), disputed_at: '2026-12-28T21:50:00Z' };
+  globalThis.fetch = async (url, o) => {
+    if (!String(url).startsWith('https://data-api.polymarket.com/v2/resolutions?condition=')) { assert.ok(!R.RPCS.includes(url), 'not asked of the older markets\' contracts'); return get(url, o); }
+    const ids = String(url).split('=')[1].split(','); asked.push(ids); if (down) return { ok: false, status: 503, json: async () => ({}) }; return { ok: true, json: async () => ({ data: ids.map((id) => RECORD.get(id)).filter(Boolean) }) };
+  };
+  const say = (id, at = now) => { const s = R.state({ end: T('20:45:00'), settled: false }, id, at); return [s.code, s.chip[0], s.main, s.sub].join(' | '); };
+  try {
+    const open = bet('0xv2open', { state: 'proposed', proposal }), wait = bet('0xv2wait', { state: 'requested' }), again = bet('0xv2again', { state: 'requested', cycle: 2, dispute_count: 1 }), second = bet('0xv2second', { state: 'proposed', cycle: 2, proposal: Object.assign({}, proposal, { price: '1000000000000000000' }) });
+    const vote = bet('0xv2vote', { state: 'disputed', cycle: 2, proposal, dispute }), done = bet('0xv2done', { state: 'settled', proposal, settled_price: '0' }), paid = bet('0xv2paid', null, { status: 'resolved', payouts: [1000000, 0], resolved_at: '2026-12-28T21:30:19Z' }), fair = bet('0xv2fair', { state: 'settled', settled_price: '420000000000000000' }, {}, { outcomePrices: '["0.42", "0.58"]' }), court = bet('0xv2court', { state: 'requested' }, { status: 'arbitration' });
+    const candle = bet('0xv2candle', null, {}, { outcomes: '["Up", "Down"]' }), odd = bet('0xv2odd', { state: 'withdrawn' }), none = bet('0xv2none'); RECORD.delete(none); const soon = bet('0xv2soon', { state: 'proposed', proposal }, {}, { endDate: '2027-01-01T17:00:00Z', outcomes: '["Yes", "No"]' }), far = bet('0xv2far', { state: 'requested' }, {}, { endDate: '2027-01-01T17:00:00Z', outcomePrices: '["0.4", "0.6"]' });
+    const next = bet('0xv3', { state: 'proposed', proposal }, {}, { version: 'v3', umaResolutionStatus: 'proposed' }), game = bet('0xv3game', null, {}, { version: 'v3', sportsMarketType: 'totals', gameStartTime: '2026-12-28 20:45:00+00', outcomePrices: '["0.4", "0.6"]' });
+    await R.load([open, wait, again, second, vote, done, paid, fair, court, candle, odd, none, soon, far, next, game], { now }); assert.deepEqual(asked, [[open, wait, again, second, vote, done, paid, fair, court, candle, odd, none, soon]], 'one request; not for one that trades openly before its end, nor for a version this code does not know');
+    assert.match(say(open), /^proposed \| proposed: Under \| Under proposed .*\| challenge window ends .* \(in 27m\)$/); assert.equal(R.state({ end: T('20:45:00') }, open, now).at, T('22:04:04')); assert.match(say(soon), /^proposed \| proposed: No \|/, 'before its listed end too');
+    assert.match(say(open, T('22:10:00')), /^settling \| proposed: Under \| Under proposed · window closed .*\| no dispute · Polymarket finalizes next, then Meridian settles$/); RECORD.get(second).extended_review = true;
+    assert.equal(say(wait), 'awaiting | awaiting proposal | Market ended ' + U.fmtAgo(T('20:45:00')) + ' | Polymarket prices Under at 99.9% · nobody has proposed it yet · a proposal opens a challenge window', 'how long its window will be, nothing says before');
+    assert.equal(say(again), 'disputed | disputed | First proposal disputed | waiting for a new proposal · then another challenge window'); assert.match(say(second), /^proposed \| proposed: Over \|.* \(in 27m\) · 2nd proposal$/); assert.match(say(vote), /^vote \| UMA vote \| Proposal disputed twice → UMA vote \|/);
+    assert.match(say(done), /^resolved \| resolved · settling \| Resolved Under \|/); assert.equal(R.state({ end: T('20:45:00') }, paid, now).at, T('21:30:19')); assert.match(say(fair), /Resolved a fair price \(\$0\.42\)/); assert.equal(say(court), 'paused | arbitration | In arbitration on Polymarket | no timeline');
+    for (const id of [candle, odd, none, next]) { assert.match(say(id), /^awaiting \| awaiting result \| Market ended .* · Polymarket resolves it next, then Meridian settles$/, id); assert.doesNotMatch(say(id), /propos/); }
+    assert.match(say(game), /^inplay \| in play \|.* \| being played · Polymarket resolves it once the final result is in$/);
+    // read again after a minute; a review past the window's end is told
+    const now0 = Date.now; Date.now = () => now0() + R.TTL_ORACLE + 1000; try { await R.load([second], { now }); } finally { Date.now = now0; } assert.equal(asked.length, 2); assert.match(say(second, T('22:30:00')), /^settling \| proposed: Over \|.*\| no dispute · the proposal is in an extended review, then Polymarket finalizes and Meridian settles$/);
+    // twenty questions a request, and one that fails leaves the lines without a word about proposals
+    const many = Array.from({ length: 45 }, (_, i) => bet('0xv2n' + i, { state: 'requested' })); asked.length = 0; await R.load(many, { now }); assert.deepEqual(asked.map((x) => x.length), [20, 20, 5]);
+    down = true; const lost = bet('0xv2lost', { state: 'proposed', proposal }), play = bet('0xv2play', { state: 'proposed', proposal }, {}, { sportsMarketType: 'totals', gameStartTime: '2026-12-28 20:45:00+00' }); await R.load([lost, play], { now }); assert.match(say(lost), /^awaiting \| awaiting result \|/); assert.doesNotMatch(say(lost) + say(play), /propos/);
+    // settled on Meridian: a resolved V2 market's time is when it closed
+    const over = bet('0xv2over', null, {}, { closed: true, acceptingOrders: false, closedTime: '2026-12-23 23:45:31.776594+00', outcomePrices: '["0", "1"]' }); await R.load([over], { now }); assert.equal(R.state({ settled: true, yes: false }, over, now).sub, 'Polymarket resolved ' + U.fmtDateTime(Date.parse('2026-12-23T23:45:31.776Z')));
+  } finally { globalThis.fetch = get; }
+});
+
 // (last in this file: the pause a refusal asks for is kept to by whatever comes after it)
 test('questions whose request failed: named, with the pause before asking again; the others are read all the same', async () => {
   const id = (i) => '0xgap' + i, ids = Array.from({ length: 100 }, (_, i) => id(i)); ids.forEach((x) => market(x)); const get = globalThis.fetch, now0 = Date.now; let asked = 0, down = null, late = 0;

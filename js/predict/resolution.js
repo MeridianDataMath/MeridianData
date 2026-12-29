@@ -3,14 +3,16 @@
  * UMA's optimistic oracle: someone proposes an outcome with a bond, a challenge window runs, a dispute sends it to a
  * second proposal and finally a UMA token vote. Meridian settles the question after Polymarket has resolved it.
  * This module reads (1) the market from Polymarket's public Gamma API and (2) the live oracle request from the
- * UMA CTF adapter + optimistic oracle on Polygon, and turns them into one "where is this in the pipeline" state.
- * Both sources allow browser requests from any origin; nothing here needs the Predict API. */
+ * UMA CTF adapter + optimistic oracle on Polygon, or of a Protocol V2 market (all new ones since December 2026) from
+ * Polymarket's Data API, and turns them into one "where is this in the pipeline" state.
+ * These sources allow browser requests from any origin; nothing here needs the Predict API. */
 (function () {
   const MD = window.MD; const U = MD.util; const P = MD.predict; const h = U.h;
   const R = (P.res = {});
 
   R.GAMMA = 'https://gamma-api.polymarket.com/markets/keyset';   // (/markets itself is announced to end: "sunset: 1 May 2026")
   R.RPCS = ['https://polygon-bor-rpc.publicnode.com', 'https://1rpc.io/matic'];
+  R.RESOLUTIONS = 'https://data-api.polymarket.com/v2/resolutions';
   R.LIVENESS = 7200;                 // UMA default challenge window (s); many sports, price and weather markets set a shorter customLiveness
   R.TTL_MARKET = 5 * 60000; R.TTL_ORACLE = 60000;
   R.RETRY_MS = 15000;                // the pause before questions whose request failed are asked for again, where the refusal names none
@@ -92,8 +94,9 @@
     // a game's slug keeps the date it was first listed for ("mls-sea-rsl-2026-04-12") when the fixture is re-dated
     const slug = txt(m.slug); const sd = /(\d{4})-(\d{2})-(\d{2})/.exec(evSlug || slug);
     const source = String((ev && ev.resolutionSource) || m.resolutionSource || '');
+    const version = lc(txt(m.version)) || 'v1';   // v2: Polymarket's Protocol V2, with none of the uma fields below
     return {
-      id: lc(m.conditionId), slug, question: txt(m.question),
+      id: lc(m.conditionId), version, slug, question: txt(m.question),
       url: 'https://polymarket.com/event/' + (evSlug || slug) + (evSlug && evSlug !== slug ? '/' + slug : ''),
       endAt, listedEnd, startAt: ts(m.startDate), gameAt: ts(m.gameStartTime), closed: !!m.closed, closedAt: ts(m.closedTime), acceptingOrders: !!m.acceptingOrders,
       // sports only: weather markets carry a gameStartTime too (the day being measured)
@@ -102,10 +105,10 @@
       // and Meridian keep taking bets until the market resolves
       ended: !!(ev && ev.ended),
       source: /^https?:\/\//i.test(source) ? source : null, tokens: jsonArr(m.clobTokenIds) || [],
-      uma: String(m.umaResolutionStatus || '').toLowerCase(), umaHistory: (jsonArr(m.umaResolutionStatuses) || []).map(txt), resolvedAt: ts(m.umaEndDate),
+      uma: version === 'v1' ? String(m.umaResolutionStatus || '').toLowerCase() : '', umaHistory: (jsonArr(m.umaResolutionStatuses) || []).map(txt), resolvedAt: ts(m.umaEndDate) || (m.closed ? ts(m.closedTime) : null),
       // the neg-risk adapter (0x69c47De9…) keys its request by negRiskRequestID: getQuestion(questionID) there is empty
       adapter: txt(m.resolvedBy) || null, questionId: txt(m.negRisk && m.negRiskRequestID ? m.negRiskRequestID : m.questionID) || null, negRisk: !!m.negRisk,
-      outcomes, prices, rules: txt(m.description), liveness: Number(m.customLiveness) || R.LIVENESS, bond: Number(m.umaBond) || null,
+      outcomes, prices, rules: txt(m.description), liveness: Number(m.customLiveness) || (version === 'v1' ? R.LIVENESS : 0), bond: Number(m.umaBond) || null,
     };
   };
   /** The outcome Polymarket resolved to, from the settled token prices. */
@@ -254,8 +257,10 @@
     return { proposer: addr(hex, 0), disputer: addr(hex, 1), settled: uint(hex, 3) === 1n, bond: uint(hex, 9), liveness: Number(uint(hex, 10)), proposedPrice: int(hex, 11), resolvedPrice: int(hex, 12), expiration: Number(uint(hex, 13)) * 1000 || null };
   }
   const priceName = (p, q, m) => {
-    const names = q.names || (m && m.outcomes.length === 2 && /^yes$/i.test(m.outcomes[0]) ? [m.outcomes[1], m.outcomes[0], 'unknown/50-50'] : null);
-    if (p === 0n) return names ? names[0] : 'p1'; if (p === E18) return names ? names[1] : 'p2'; if (p === HALF) return '50/50'; if (p === INT_MIN) return 'too early to resolve'; return String(p);
+    if (p == null) return null;
+    const names = q.names || (m && m.outcomes.length === 2 && (m.version === 'v2' || /^yes$/i.test(m.outcomes[0])) ? [m.outcomes[1], m.outcomes[0], 'unknown/50-50'] : null);
+    if (p === 0n) return names ? names[0] : 'p1'; if (p === E18) return names ? names[1] : 'p2'; if (p === HALF) return '50/50'; if (p === INT_MIN) return 'too early to resolve';
+    return p > 0n && p < E18 ? 'a fair price ($' + (Number(p) / 1e18).toFixed(2) + ')' : String(p);   // (Polymarket's "last fair market price", for an event without a result)
   };
 
   R.oracle = async function (list, { signal } = {}) {
@@ -283,14 +288,38 @@
     reqs.forEach((c, i) => { const r = parseRequest(res2[i]); if (r) Object.assign(c.o, r, { liveness: r.liveness || c.o.liveness || R.LIVENESS }); });
   };
 
+  // ---------------------------------------------------------------- Protocol V2 (Polymarket's Data API)
+  /** The Data API's record of a V2 market in the oracle's own words above; null where it says nothing about a proposal: a
+   *  market UMA does not resolve ("Up or Down": Chainlink's prices do), or a state this code does not know. Every dispute
+   *  starts a new cycle, and the record tells the current one: from the second on, the first proposal was disputed. */
+  const requestV2 = (x) => {
+    const u = x.uma || {}, p = u.proposal || {}, d = u.dispute || {}, big = (s) => { try { return BigInt(s); } catch (e) { return null; } };
+    const o = { requestTs: ts(u.requested_at) / 1000, reset: u.cycle > 1 }, pays = Array.isArray(x.payouts) ? big(x.payouts[0]) : null;
+    if (x.status === 'resolved' || u.state === 'settled') return Object.assign(o, { settled: true, resolvedPrice: pays == null ? big(u.settled_price) : pays * 10n ** 12n, resolvedAt: ts(x.resolved_at) });
+    if (x.status === 'arbitration') return Object.assign(o, { arbitration: true });
+    if (u.state === 'requested') return o;
+    const from = ts(p.proposed_at), to = ts(p.expires_at); if (!/^(proposed|disputed)$/.test(u.state) || !from || !to || (u.state === 'disputed' && !txt(d.disputer))) return null;
+    return Object.assign(o, { proposer: txt(p.proposer), proposedPrice: big(p.price), expiration: to, liveness: (to - from) / 1000, review: !!x.extended_review, disputer: u.state === 'disputed' ? txt(d.disputer) : null });
+  };
+  R.resolutions = async function (list, { signal } = {}) {
+    const now = Date.now(), todo = list.filter((m) => !(oracles.get(m.id) && now - oracles.get(m.id).at < R.TTL_ORACLE));
+    for (let i = 0; i < todo.length; i += 20) {
+      const chunk = todo.slice(i, i + 20); let rows;
+      try { rows = (await within(signal, async (signal) => { const r = await fetch(R.RESOLUTIONS + '?condition=' + chunk.map((m) => m.id).join(','), { signal }); if (!r.ok) throw new Error('resolutions ' + r.status); return r.json(); })).data; if (!Array.isArray(rows)) throw new Error('resolutions: bad response'); } catch (e) { if (isAbort(e)) throw e; return; }   // (what was read before stays, and the page's next round asks again)
+      const by = new Map(rows.filter(Boolean).map((x) => [lc(x.condition_id), x]));
+      for (const m of chunk) oracles.set(m.id, { at: now, o: by.has(m.id) ? requestV2(by.get(m.id)) : null });
+    }
+  };
+
   // ---------------------------------------------------------------- loading + lookup
   /** Fetch Polymarket records for these Meridian condition ids and, for the ones past their end or in resolution, the oracle request.
    *  Resolves with what R.markets could not read ({ failed, wait }). */
   R.load = async function (ids, { signal, deep = true, now = U.now() } = {}) {
     const read = await R.markets(ids, { signal });
     if (!deep) return read;
-    const need = ids.map(lc).map((id) => (markets.get(id) || {}).m).filter((m) => m && !m.closed && (m.uma || !m.acceptingOrders || (m.endAt && m.endAt < now) || (m.gameAt && m.gameAt < now)));
-    if (need.length) await R.oracle(need, { signal });
+    // (Gamma says when an older market has a proposal before its end; of a V2 one that trades as good as decided it is asked)
+    const need = ids.map(lc).map((id) => (markets.get(id) || {}).m).filter((m) => m && !m.closed && (m.uma || !m.acceptingOrders || (m.endAt && m.endAt < now) || (m.gameAt && m.gameAt < now) || (m.version === 'v2' && (R.leader(m) || {}).p >= R.DECIDED)));
+    if (need.length) await Promise.all([R.oracle(need.filter((m) => m.version === 'v1'), { signal }), R.resolutions(need.filter((m) => m.version === 'v2'), { signal })]);
     // games long past their start with no result and no proposal: were they played at all?
     const late = need.filter((m) => m.sport && m.gameAt && now - m.gameAt >= R.NO_RESULT_HOURS * 3600000 && !m.uma && !(R.leader(m) && R.leader(m).p >= R.DECIDED) && !R.feedStatus(m.period));
     if (late.length) await R.history(late, { signal, now });
@@ -421,7 +450,7 @@
     // the bond is set per market (Gamma umaBond, $250 or $500 on nearly every question); unknown, no amount is stated
     const bond = o && o.bond ? Number(o.bond) / 1e6 : m.bond;
     if (m.closed || m.uma === 'resolved' || (o && o.settled)) {
-      const out = R.resolvedOutcome(m) || (o && o.settled ? priceName(o.resolvedPrice, o, m) : null); const at = m.resolvedAt || m.closedAt;
+      const out = R.resolvedOutcome(m) || (o && o.settled ? priceName(o.resolvedPrice, o, m) : null); const at = m.resolvedAt || m.closedAt || (o && o.resolvedAt) || null;
       // settlement normally follows within a day or two; beyond a week the question is stuck on Meridian's side
       const stuckD = at ? Math.floor((now - at) / 86400000) : 0;
       const owed = q.op ? R.owed(q, now) : null;
@@ -450,19 +479,26 @@
           : owed && owed.won ? owed.won + ' won prediction' + (owed.won > 1 ? 's' : '') + ' awaiting settlement on Meridian' : paidOut ? ''
             : noneOwed ? nb(owed.lost, 'bet') + ' on it lost on Polymarket: nothing is owed, only Meridian\'s settlement is pending' : 'on Polymarket · not settled on Meridian yet') + cashed + lostToo + why + unlistedNote, at, outcome: out, m, o };
     }
+    if (o && o.arbitration) return { code: 'paused', chip: ['arbitration', 'amber'], main: 'In arbitration on Polymarket', sub: 'no timeline', m, o };
     if (o && o.paused) return { code: 'paused', chip: ['paused', 'amber'], main: 'Resolution paused by Polymarket', sub: 'under review · no timeline', m, o };
     if (o && !isZero(o.disputer)) return { code: 'vote', chip: ['UMA vote', 'red'], main: 'Proposal disputed' + (o.reset ? ' twice' : '') + ' → UMA vote', sub: 'UMA token holders vote on the outcome · Polymarket\'s docs: a 24–48 h debate, then about 48 h of voting', m, o };
     if (o && !isZero(o.proposer)) {
       const out = priceName(o.proposedPrice, o, m); const at = o.expiration; const since = at ? at - liveness * 1000 : null;
-      if (at && at < now) return { code: 'settling', chip: ['proposed: ' + out, 'accent'], main: out + ' proposed · window closed ' + cd(at), sub: 'no dispute · Polymarket finalizes next, then Meridian settles', at, outcome: out, m, o };
+      if (at && at < now) return { code: 'settling', chip: ['proposed: ' + out, 'accent'], main: out + ' proposed · window closed ' + cd(at), sub: 'no dispute · ' + (o.review ? 'the proposal is in an extended review, then Polymarket finalizes and Meridian settles' : 'Polymarket finalizes next, then Meridian settles'), at, outcome: out, m, o };
       return { code: 'proposed', chip: ['proposed: ' + out, 'accent'], main: out + ' proposed' + (since ? ' ' + cd(since) : ''), sub: 'challenge window ends ' + (at ? U.fmtHM(at) + ' (' + cd(at) + ')' : 'in ' + live(liveness)) + (o.reset ? ' · 2nd proposal' : ''), at, outcome: out, m, o };
     }
-    if (o && o.reset) return { code: 'disputed', chip: ['disputed', 'red'], main: 'First proposal disputed', sub: 'waiting for a new proposal · then another ' + live(liveness) + ' challenge window', m, o };
+    const challenge = (liveness ? live(liveness) + ' ' : '') + 'challenge window';   // (how long a V2 market's is, only its proposal says: 15 min to 2 h)
+    if (o && o.reset) return { code: 'disputed', chip: ['disputed', 'red'], main: 'First proposal disputed', sub: 'waiting for a new proposal · then another ' + challenge, m, o };
     if (/disput|challeng/.test(m.uma)) return { code: 'disputed', chip: ['disputed', 'red'], main: 'Proposal disputed', sub: 'a second proposal comes next; disputed again, it goes to a vote of UMA token holders (4–6 days in all, per Polymarket\'s docs)', m, o };
     // Gamma says proposed but the oracle request is not known here (not read yet, the slip page, an RPC failure): Gamma's
     // updatedAt is a batch-refresh stamp, not the proposal time, so no time is stated
     if (/propos/.test(m.uma)) return { code: 'proposed', chip: ['proposed', 'accent'], main: 'Outcome proposed on UMA', sub: 'challenge window ' + live(liveness) + ' from the proposal', at: null, m, o };
-    const proposal = (bond ? '$' + U.fmtNum(bond, 0) + ' bond, then a ' : 'a proposal opens a ') + live(liveness) + ' challenge window';
+    // Whether anything is proposed Gamma says of the older markets, and of a V2 one only its record (R.resolutions: not read
+    // yet, failed, or without a word of it); of a kind this code does not know, nothing here does. Without it the lines speak
+    // of the result, never of a proposal nobody made
+    const told = m.version === 'v1' || !!o, proposal = (bond ? '$' + U.fmtNum(bond, 0) + ' bond, then a ' : 'a proposal opens a ') + challenge;
+    const waits = [told ? 'awaiting proposal' : 'awaiting result', 'amber'], played = told ? 'the outcome is proposed once the final result is in · ' + proposal : 'Polymarket resolves it once the final result is in';
+    const nobody = (x) => (x ? 'Polymarket prices ' + x.name + ' at ' + pct(x.p) + ' · ' : '') + (told ? (x ? 'nobody has proposed it yet · ' : 'nobody has proposed an outcome yet · ') + proposal : 'Polymarket resolves it next, then Meridian settles');
     const lead = R.leader(m); const known = lead && lead.p >= R.DECIDED ? lead : null;
     // Sports markets carry the fixture time; the listed end date is only a placeholder (for many leagues start + 7 days).
     // A postponed game keeps its market open until the make-up game has been played, and one cancelled with no make-up
@@ -493,10 +529,10 @@
       const per = String(m.period || '').trim();
       const livePeriod = !!per && !feed && !/^(ns|tbd|sched|pre|ft|fin|final|end|aet|ap)\b/i.test(per);
       if (!m.ended && (livePeriod || ((!per || /^ns$/i.test(per)) && m.acceptingOrders && now - game < R.IN_PLAY_HOURS * 3600000))) {
-        return Object.assign(base, { code: 'inplay', chip: ['in play', 'accent'], main: what + ' started ' + cd(game) + (moved ? ' (postponed' + was + ')' : '') + (livePeriod ? ' · ' + per : '') + (known ? ' · Polymarket prices ' + known.name + ' at ' + pct(known.p) : ''), sub: 'being played · the outcome is proposed once the final result is in · ' + proposal });
+        return Object.assign(base, { code: 'inplay', chip: ['in play', 'accent'], main: what + ' started ' + cd(game) + (moved ? ' (postponed' + was + ')' : '') + (livePeriod ? ' · ' + per : '') + (known ? ' · Polymarket prices ' + known.name + ' at ' + pct(known.p) : ''), sub: 'being played · ' + played });
       }
       // a price this lopsided can come minutes before the end, so "started", not "over"
-      if (known) return Object.assign(base, { code: 'awaiting', chip: ['awaiting proposal', 'amber'], main: what + ' started ' + cd(game) + ' · Polymarket prices ' + known.name + ' at ' + pct(known.p), sub: 'the outcome is proposed once the final result is in · ' + proposal });
+      if (known) return Object.assign(base, { code: 'awaiting', chip: waits, main: what + ' started ' + cd(game) + ' · Polymarket prices ' + known.name + ' at ' + pct(known.p), sub: played });
       if (feed === 'postponed') return Object.assign(base, { code: 'postponed', chip: ['postponed', 'amber'], main: 'Postponed · not played on ' + day, sub: 'Polymarket\'s game feed marks it postponed · no new date listed yet · ' + postponedText(m) });
       if (now - game >= R.NO_RESULT_HOURS * 3600000) {
         const after = U.fmtCountdown(now - game);
@@ -505,15 +541,15 @@
           sub: hv ? 'the odds moved after the start, but no winner is priced in (' + R.oddsText(m) + ') · ' + unfinishedText(m) + '; if it was postponed, ' + postponedText(m)
             : 'no result ' + after + ' after the scheduled start · if it was postponed, ' + postponedText(m) });
       }
-      return Object.assign(base, { code: 'awaiting', chip: ['awaiting proposal', 'amber'], main: what + ' started ' + cd(game) + (moved ? ' (postponed' + was + ')' : ''), sub: 'the outcome is proposed once the final result is in · ' + proposal });
+      return Object.assign(base, { code: 'awaiting', chip: waits, main: what + ' started ' + cd(game) + (moved ? ' (postponed' + was + ')' : ''), sub: played });
     }
     // a market whose listed end date was earlier than the question's own deadline runs to that deadline (compact())
     const listed = m.listedEnd ? 'Polymarket lists ' + U.fmtDate(m.listedEnd) + ' as its end date, earlier than the deadline in the question' : null;
     // Gamma's endDate is only the listed date: a market still taking orders with no outcome priced in has not ended
     // (Karen Bass: listed Jun 3, runoff Nov 3)
     if (m.endAt && m.endAt < now && m.acceptingOrders && !known) return { code: 'trading', chip: ['open', 'accent'], main: 'Still trading on Polymarket · its listed end date (' + U.fmtDate(m.endAt) + ') has passed', sub: ['no outcome priced in yet' + (m.prices.length ? ' (' + R.oddsText(m) + ')' : ''), 'resolves as its rules state', meridianEnd].filter(Boolean).join(' · '), at: m.endAt, m, o };
-    if (m.endAt && m.endAt < now) return { code: 'awaiting', chip: ['awaiting proposal', 'amber'], main: 'Market ended ' + cd(m.endAt), sub: (known ? 'Polymarket prices ' + known.name + ' at ' + pct(known.p) + ' · nobody has proposed it yet · ' : 'nobody has proposed an outcome yet · ') + proposal, at: m.endAt, m, o };
-    if (!m.acceptingOrders) return { code: 'awaiting', chip: ['awaiting proposal', 'amber'], main: 'Trading halted on Polymarket', sub: 'nobody has proposed an outcome yet · ' + proposal, at: m.endAt, m, o };
+    if (m.endAt && m.endAt < now) return { code: 'awaiting', chip: waits, main: 'Market ended ' + cd(m.endAt), sub: nobody(known), at: m.endAt, m, o };
+    if (!m.acceptingOrders) return { code: 'awaiting', chip: waits, main: 'Trading halted on Polymarket', sub: nobody(null), at: m.endAt, m, o };
     if (!m.endAt) return { code: 'trading', chip: ['open', 'accent'], main: 'No end date on Polymarket', sub: meridianEnd || 'resolves when the outcome is known · see rules', m, o };
     // the end date is a listing or a deadline, not a resolution time: the market resolves when its rules say
     return { code: 'trading', chip: ['open', 'accent'], main: (m.listedEnd ? 'Deadline in the question ' : 'Polymarket end date ') + U.fmtDateTime(m.endAt) + ' (' + cd(m.endAt) + ')', sub: [meridianEnd, listed, 'Polymarket resolves it once the outcome is known under its rules, which can be before or after this date · see rules'].filter(Boolean).join(' · '), at: m.endAt, m, o };
@@ -532,7 +568,7 @@
     const s = R.state(q, id);
     return h('div.res-line', MD.ui.chip(s.chip[0], s.chip[1]), ' ', h('span.small', { class: s.code === 'unknown' ? 'dim' : '' }, s.main));
   };
-  R.explainer = () => 'How a question resolves: Polymarket markets settle through UMA\'s optimistic oracle. After the event, one of the proposers UMA has approved for Polymarket proposes the outcome and posts a bond, set per market ($250 or $500 on nearly every question here; a question\'s row shows it once its market has ended); a challenge window follows (2 h by default, 10–60 min on most sports, price and weather markets). An undisputed proposal resolves the market. A dispute forces a second proposal; a second dispute goes to a vote of UMA token holders (a 24–48 h debate, then about 48 h of voting: 4–6 days in all, per Polymarket\'s docs). Meridian settles the question once the result has been relayed from Polygon, usually within minutes of Polymarket resolving (a median of 8 min); its settlement bot skips unlisted questions, which stay unsettled until someone else sends the relay transaction (anyone can' + (R.relayFee ? ', for a fee of about ' + R.relayFee + ' POL' : ', for a small fee in POL') + '). Each sports market\'s rules say what a postponed game does: most keep the question open until the make-up game has been played (one cancelled without a make-up game resolves 50/50), some allow 14 days. On Meridian a leg that resolves 50/50 counts as a loss for the bettor.';
+  R.explainer = () => 'How a question resolves: Polymarket markets settle through UMA\'s optimistic oracle ("Up or Down" ones by Chainlink\'s prices, without a proposal). After the event, one of the proposers UMA has approved for Polymarket proposes the outcome and posts a bond, set per market ($250 or $500 on nearly every question here; a question\'s row shows it once its market has ended); a challenge window follows (2 h by default, 10–60 min on most sports, price and weather markets). An undisputed proposal resolves the market. A dispute forces a second proposal; a second dispute goes to a vote of UMA token holders (a 24–48 h debate, then about 48 h of voting: 4–6 days in all, per Polymarket\'s docs). Meridian settles the question once the result has been relayed from Polygon, usually within minutes of Polymarket resolving (a median of 8 min); its settlement bot skips unlisted questions, which stay unsettled until someone else sends the relay transaction (anyone can' + (R.relayFee ? ', for a fee of about ' + R.relayFee + ' POL' : ', for a small fee in POL') + '). Each sports market\'s rules say what a postponed game does: most keep the question open until the make-up game has been played (one cancelled without a make-up game resolves 50/50), some allow 14 days. On Meridian a leg that resolves 50/50 counts as a loss for the bettor.';
 
   R.openDetails = function (q, id, opts = {}) {
     const s = R.state(q, id); const m = s.m, o = s.o; const UI = MD.ui;
@@ -568,10 +604,10 @@
       if (q.pub === false) row('Listed on Meridian', 'no — an unlisted question. Meridian\'s settlement bot does not relay results for unlisted questions from Polygon, so once Polymarket resolves it, it stays unsettled on Meridian until someone sends the relay transaction');
       row('Trading on Polymarket', m.closed ? 'closed' : m.acceptingOrders ? 'open' : 'halted (pending resolution)');
       if (o) {
-        row('Oracle request', 'opened ' + U.fmtDateTime(o.requestTs * 1000) + (o.reset ? ' · reset after a dispute' : ''));
+        row('Oracle request', o.requestTs ? 'opened ' + U.fmtDateTime(o.requestTs * 1000) + (o.reset ? ' · reset after a dispute' : '') : null);
         if (!isZero(o.proposer)) row('Proposal', h('span', s.outcome ? h('b', s.outcome) : null, ' by ', short(o.proposer), o.expiration ? ' · challenge window ends ' + U.fmtDateTime(o.expiration) : ''));
         if (!isZero(o.disputer)) row('Disputed by', short(o.disputer));
-        row('Challenge window', (o.liveness / 60).toFixed(0) + ' min · bond ' + U.fmtUsd(Number(o.bond) / 1e6));
+        row('Challenge window', [o.liveness ? (o.liveness / 60).toFixed(0) + ' min' : null, o.bond ? 'bond ' + U.fmtUsd(Number(o.bond) / 1e6) : null].filter(Boolean).join(' · '));
         if (o.names) row('Outcomes', o.names[0] + ' / ' + o.names[1] + ' / ' + o.names[2]);
       } else if (m.uma) row('UMA status', m.uma + (m.umaHistory.length ? ' (' + m.umaHistory.join(' → ') + ')' : ''));
       const out = R.resolvedOutcome(m); if (out && (m.closed || m.uma === 'resolved')) row('Polymarket outcome', out + (m.resolvedAt ? ' · ' + U.fmtDateTime(m.resolvedAt) : ''));

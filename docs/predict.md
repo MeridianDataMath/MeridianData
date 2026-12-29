@@ -325,7 +325,8 @@
        original date stays listed. For these, a sports game `R.NO_RESULT_HOURS` (12) past its start
        with no result and no proposal gets its odds checked (`R.playedCheck`: hourly prices from
        Polymarket's Data API, `v2/prices-history`, CORS `*`; the CLOB's own `prices-history` answers 410
-       since 2026-12-11).
+       since 2026-12-11, and until 2026-12-29 the site's own Content-Security-Policy did not name the new
+       host, so no browser could ask it).
        - A played game moves its odds: the winner reaches 99 % within hours, and a tie goes to
          50-50.
        - Median odds that stay within `R.MOVE` (10 points) of the pre-game level over the stretch
@@ -853,5 +854,15 @@ window and any disputer. Neg-risk (multi-outcome) markets use a different adapte
 so they are read through that id. Before the oracle has been read (or where it is never read,
 as on a slip page) a market Gamma marks *proposed* reads *Outcome proposed on UMA* with no time:
 Gamma's `updatedAt` is a batch-refresh stamp, not the proposal time.
+
+A market of Polymarket's *Protocol V2* (`version: "v2"` in Gamma's record, every new one since December 2026) has none of
+Gamma's `uma…` fields and no request on those contracts. What is proposed on it comes from Polymarket's Data API
+(`data-api.polymarket.com/v2/resolutions?condition=…`, 20 questions a request, `R.resolutions`): the proposal, the end of its
+challenge window, a dispute and which round it is, a review past the window's end, the result. How long the window is,
+only a proposal says (15 minutes, 30 minutes or 2 hours in 99 of them), so before one no length is stated. Where that API
+says nothing (an *Up or Down* market, which Chainlink's prices resolve without a proposal; a request that failed; a slip
+page, which does not ask), and for a version this code does not know, the lines speak of the result and not of a
+proposal. Before that the missing fields read *nobody has proposed an outcome yet*: of 100 ended V2 markets on
+28 December 2026, 21 had an open proposal.
 
 [← README](../README.md)
