@@ -68,9 +68,9 @@
     return () => { if (document.hidden) missed = true; else fn(); };
   };
   /** Every account but the wallets the site leaves out (U.EXCLUDED: neither counted nor listed); their subaccounts go into
-   *  `hidden`, so that their trades and liquidations are left out too. As long as the list was never read (hidden.unread) nobody
-   *  can tell whose they are: trades and liquidations are shown without their accounts */
-  M.accounts = async (hidden, o) => { if (hidden.unread == null) hidden.unread = true; const list = await A.allSubaccounts(o); hidden.unread = false; for (const sa of list) if (U.isExcluded(sa.account)) hidden.add(sa.id); return list.filter((sa) => !hidden.has(sa.id)); };
+   *  `hidden`, so that their trades and liquidations are left out too. As long as the list was never read whole (hidden.unread)
+   *  nobody can tell whose they are: trades and liquidations are shown without their accounts */
+  M.accounts = async (hidden, o) => { if (hidden.unread == null) hidden.unread = true; const list = await A.allSubaccounts(o); for (const sa of list) if (U.isExcluded(sa.account)) hidden.add(sa.id); if (!list.truncated) hidden.unread = false; return list.filter((sa) => !hidden.has(sa.id)); };
   /** Whether the prices are live: a dot, a word, and where they come from; show(F) after each change */
   M.liveLine = () => {
     const dot = h('span.status-dot.warn'), txt = h('span.dim.small', 'connecting'), via = h('span', 'prices via WebSocket');
@@ -171,6 +171,7 @@
         }), part(read.projected, async () => { Object.assign(projected, await A.projectedFunding(own, ctx)); })]);
         if (ctx.signal.aborted) return;
         on.rest();
+        if (F.hidden.unread) F.subs = await M.accounts(F.hidden, { signal: ctx.signal, ttl: 300000 }).catch(() => F.subs);   // (until then no trade and no liquidation says whose it is)
         try { await readGaps(); on.gaps(); } catch (_) {}
         if (!ctx.signal.aborted) on.last();
       }));

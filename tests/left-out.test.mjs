@@ -17,9 +17,9 @@ const tab = page(); mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Da
 Object.assign(location, { hostname: 'localhost', href: 'http://localhost/' });
 Object.assign(globalThis, { scrollTo() {}, requestAnimationFrame: (f) => setTimeout(f, 16), WebSocket: class { constructor() { this.readyState = 0; } send() {} close() {} } });
 const MD = load([...fs.readFileSync(path.join(repo, 'index.html'), 'utf8').matchAll(/<script(?: defer)? src="(js\/[^"?]+)"/g)].map((m) => m[1])), { api: A, analytics: AN, router: R, util: U } = MD;
-const files = {}; let asked = [];
+const files = {}; let asked = [], noList = false;   // noList: the list of accounts gets no answer; 'cut': one that says there is more, not how to ask for it
 globalThis.fetch = async (url, o) => {
-  const f = /^(data\/[^?]+)/.exec(String(url)); asked.push(String(url)); const b = f ? files[f[1]] : answer(String(url), o), t = JSON.stringify(b === undefined ? null : b);
+  const f = /^(data\/[^?]+)/.exec(String(url)); asked.push(String(url)); const list = noList && /\/subaccount\/all/.test(String(url)); if (list && noList !== 'cut') throw new TypeError('no answer'); const b = f ? files[f[1]] : list ? { data: [], hasNext: true } : answer(String(url), o), t = JSON.stringify(b === undefined ? null : b);
   return { ok: b !== undefined, status: b === undefined ? 404 : 200, statusText: '', headers: { get: (k) => (/content-type/i.test(k) ? 'application/json' : null) }, text: async () => t, json: async () => JSON.parse(t) };
 };
 const turn = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); }, pass = async (s) => { for (let i = 0; i < s * 4; i++) { mock.timers.tick(250); await turn(2); } await turn(); };
@@ -60,4 +60,13 @@ test('left out: a list built in the browser neither reads nor counts them, and t
     const c = P.cache(true); assert.equal(c.accounts, accounts.length - 2); assert.equal(c.rows.length, accounts.length - 2); gone('a build in the browser'); for (const a of OUT) assert.deepEqual(asked.filter((u) => u.includes(a.id)), []);
   } finally { files['data/leaderboard.json'] = kept; files['data/leaderboard-lite.json'] = lite; }
   for (const hash of ['#/account?address=' + main.account, '#/account?sub=' + main.id, '#/copytrade/sim?address=' + main.account, '#/tax?address=' + main.account]) { await go(hash); assert.match(root.textContent, /This account is not shown on this site/, hash); }
+});
+
+test('left out: also when the list of accounts could not be read at first, and is read later', async () => {
+  const table = () => root.querySelectorAll('table').find((x) => /Cause/.test(x.textContent) && /Liq\. price/.test(x.textContent));
+  for (const how of ['cut', true]) {
+    await pass(400); noList = how; try { await go('#/market/eth-usd'); } finally { noList = false; }
+    assert.match(table().textContent, /—LONG/, how + ': the liquidation, without its account'); gone('while nobody can tell whose it is');
+    await pass(how === 'cut' ? 430 : 190); gone('the list was read since'); assert.ok(asked.some((u) => /\/subaccount\/all/.test(u))); assert.ok(!table() || !/LONG/.test(table().textContent), 'and now it is known to be left out');
+  }
 });

@@ -132,8 +132,8 @@
         try { rows = await A.liquidations(back ? 20 : 200, ctx); if (back && rows.length >= 20 && first() > seen) rows = await A.liquidations(200, ctx); } catch (e) { if (!isAbort(e) && !back) U.replace(liqBody, UI.error(e, loadLiq)); return; }
         if (!back) back = rows.length ? first() : U.now();
         seen = Math.max(seen, ...rows.map((r) => r.createdAt));
-        const known = new Set(liqs.map((r) => r.id)), fresh = rows.filter((r) => r.productId === p.id && !known.has(r.id) && !F.hidden.has(r.subaccountId));
-        liqs = U.sortBy(fresh.concat(liqs), (r) => r.createdAt, true);
+        const known = new Set(liqs.map((r) => r.id)), fresh = rows.filter((r) => r.productId === p.id && !known.has(r.id));
+        liqs = U.sortBy(fresh.concat(liqs).filter((r) => !F.hidden.has(r.subaccountId)), (r) => r.createdAt, true);   // (all of them, each time: the list of accounts may have been read since)
         const week = U.now() - DAYS * U.DAY, l = liqs.filter((r) => r.createdAt > week); liq = { n: l.length, usd: U.sum(l, (r) => U.num(r.cost)), from: rows.length >= 200 && back > week ? back : liq && liq.from };
         liqNote.textContent = liqs.length ? `latest ${Math.min(ROWS, liqs.length)}` : ''; renderNow();
         U.replace(liqBody, liqs.length ? M.liqTable(liqs.slice(0, ROWS), F, true) : UI.empty(`No position in this market was liquidated since ${U.fmtWhen(back)}.`));
