@@ -253,11 +253,12 @@
     // figure, without position fees, would count those as copying costs)
     const T = { leaderApp: 0, leaderNet: 0, leaderScaled: 0, copierNet: 0, fees: 0, drift: 0, slip: 0, funding: 0, posFee: 0, n: rows.length, wins: 0, open: 0, liq: 0, capped: 0, notional: 0, partial, noFunding, unmarked };
     let cum = 0, cumL = 0, peak = 0, dd = 0; const curve = [], curveL = [];
-    for (const r of rows) {
+    for (const [i, r] of rows.entries()) {
       const lAtC = r.L.entryQty ? r.L.net * (r.C.entryQty / r.L.entryQty) : 0;   // the leader's result at the copier's size, by quantity: by dollars, a leader's fill near $0 made it any multiple
       T.leaderApp += r.L.app; T.leaderNet += r.L.net; T.leaderScaled += lAtC; T.copierNet += r.C.net; T.fees += r.C.fees; T.drift += r.C.driftCost; T.slip += r.C.slipCost; T.funding += r.C.funding; T.posFee += r.C.posFee; T.notional += r.C.notional;
       if (r.C.net > 0) T.wins++; if (r.open) T.open++; if (r.liq) T.liq++; if (r.C.capped) T.capped++;
       cum += r.C.net; cumL += lAtC; curve.push({ x: r.t1, y: cum }); curveL.push({ x: r.t1, y: cumL });
+      if (r.open && rows[i + 1] && rows[i + 1].open) continue;   // (what is open is all booked now, at one moment)
       if (cum > peak) peak = cum; if (peak - cum > dd) dd = peak - cum;
     }
     T.maxDd = dd; T.winRate = rows.length ? (T.wins / rows.length) * 100 : null; T.held = S.held(rows);

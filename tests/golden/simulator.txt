@@ -33,8 +33,8 @@ Funding
 -$1
 the leader's, scaled to your size
 Max drawdown (realized) {The deepest fall of the copier's cumulative result, each position booked when it closes: a position that went deep into a loss and recovered before closing shows no drawdown here, so the real one, open positions marked to the market, can be larger}
-$34
-1.7% of an average position · by position close, open dips not counted
+$33
+1.6% of an average position · by position close, open dips not counted
 If instant
 +$401
 the same copy with zero delay: what latency costs is the gap

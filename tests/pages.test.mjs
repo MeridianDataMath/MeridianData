@@ -45,6 +45,13 @@ const run = (name, fn) => test(name, async () => {
 });
 const FAV = 'md.favorites.v1', fav = (i) => ({ subaccountId: 'f' + i, address: '0x' + String(i).padStart(2, '0').repeat(20), label: 'wallet ' + i, addedAt: Date.now() });
 
+run('the Leaderboard shows the win rate of an account the exchange gave no figures for: the site\'s own count, by which it is ranked', async (visit) => {
+  const was = files['data/leaderboard.json'], st = (more) => Object.fromEntries(['24h', '7d', '30d', 'all'].map((iv) => [iv, { pnl: 900, volume: 5000, roi: 9, twr: null, sharpe: 1, ddPct: 5, closed: null, winRate: null, ...more }]));
+  const row = (i, more) => ({ sid: 's' + i, account: '0x' + String(i).repeat(40), createdAt: 1, equity: 9000 + i, balance: 9000, upnl: i, notional: 0, openCount: 0, positionsCount: 14, closedCount: 14, volumeAll: 5000, winRate: 78.57, basis: 'net', stats: st({ closed: 14, winRate: 50 }), ...more });
+  files['data/leaderboard.json'] = () => ({ builtAt: Date.now(), rows: [row(1, { basis: 'own', stats: st() }), row(2, { winRate: 50 }), row(3, { winRate: 50 })] });
+  try { Object.assign(pages.leaderboard, { _remote: undefined, _remoteAt: 0 }); const p = await visit('leaderboard'); assert.match(p.row('0x1111'), /78\.6%|79%/); } finally { files['data/leaderboard.json'] = was; Object.assign(pages.leaderboard, { _remote: undefined, _remoteAt: 0 }); }
+});
+
 run('Favorites reads its figures again every minute, says how old they are, and rests while the tab is hidden', async (visit) => {
   tab.store.set(FAV, JSON.stringify([fav(1), fav(2)])); cash.f1 = 1000; cash.f2 = 2000;
   const p = await visit('favorites');

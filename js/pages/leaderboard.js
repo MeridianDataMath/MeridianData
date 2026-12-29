@@ -85,7 +85,7 @@
       // others), the direction that puts the best first (best: the medals go with that order only: sorted the other way, the
       // biggest loss took gold; none for a column without a best) and whether a phone leaves it out (phHide). A rate ranks the
       // accounts with enough behind it (enough, few: UI.sortRows); the others come after them and take no medal
-      const s = (r) => r.stats && r.stats[state.interval], winRate = (r) => (s(r) && s(r).winRate !== undefined ? s(r).winRate : state.interval === 'all' ? r.winRate : null);   // (a row carried over from an older build has the all-time one only)
+      const s = (r) => r.stats && r.stats[state.interval], winRate = (r) => (s(r) && s(r).winRate != null ? s(r).winRate : state.interval === 'all' ? r.winRate : null);   // (a row carried over from an older build, or without the exchange's figures, has the all-time one only)
       const enough = (key) => (r, desc) => AN.ranksBy(r, key, state.interval, desc), SMALL = `Under $${AN.RANKED.capital} of capital in this interval`, LAST = `Accounts with under $${AN.RANKED.capital} of capital come after the others`;
       let rankOf = new Map(), podium = () => false;
       const cols = [

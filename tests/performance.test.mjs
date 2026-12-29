@@ -65,6 +65,16 @@ test('an interval takes one request of the history, at any minute of the day, an
   assert.ok(two > 0, 'the last two minutes were among them');
 });
 
+test('on the day an account is opened its volume by days comes too: the archive refuses a span under one bucket, and without the volume there was no chart and no leaderboard row', async () => {
+  const born = Date.UTC(2026, 9, 5, 3, 7), midnight = Date.UTC(2026, 9, 6), traded = (from, to) => (from <= born + MIN && born + MIN < to ? 750 : 0);
+  const volume = (late) => (u) => { const q = u.searchParams, now = Date.now() - late, ms = A.RES[q.get('resolution')].ms, start = +q.get('startTime'), end = q.has('endTime') ? +q.get('endTime') : now; if (end > now || end - start < ms) return [400, { message: 'date range (' + (end - start) + ') is less than the minimum' }];
+    const data = []; for (let t = Math.floor(start / ms) * ms; t <= end; t += ms) data.push({ time: t, volumeUsd: String(traded(t, Math.min(t + ms, now))) }); return [200, { data, hasNext: false }]; };
+  for (const now of [born + 6 * MIN, born + H, born + 9 * H, midnight - 1, midnight, midnight + 30000, midnight + 9 * H, midnight + D, midnight + 9 * D]) for (const late of [0, 60000]) for (const iv of Object.keys(AN.INTERVALS)) {
+    const rows = await on(volume(late), now, () => AN.volumeRows('s', iv, born, {})), from = AN.appWindow(iv, born, now - 6 * MIN).from, what = iv + ' at ' + new Date(now).toISOString() + ', its clock ' + late + ' ms behind';
+    assert.equal(U.sum(rows, (b) => b.volume), from <= born ? 750 : 0, what); assert.equal(rows[0].t, from, what + ': nothing before the window');
+  }
+});
+
 test('figures of the exchange from before the hour began: their first hour is in the chart, and nothing made after them is', async () => {
   const hour = BORN + 27 * D + 19 * MIN, now = hour + 3 * MIN, at = hour - 2 * MIN;   // (09:41 + 19 min: a full hour; the answer is five minutes old)
   for (const iv of ['24h', '7d', '30d']) {
@@ -73,6 +83,13 @@ test('figures of the exchange from before the hour began: their first hour is in
     // a history that begins later all the same (a bucket is missing): what was made before is in its first bar, not in the last one
     const late = AN.periodStats(p, rows.slice(2), { iv, createdAt: BORN, now: at }); near(assert, late.bars[0].v, made(late.bars[0].t + ms) - made(from), 1e-6, iv); near(assert, late.bars[late.bars.length - 1].v, x.bars[x.bars.length - 1].v, 1e-6, iv);
   }
+});
+
+test('money paid in after the exchange worked its figures out is no profit of the account\'s first day', async () => {
+  const paid = BORN + 60 * D, now = paid + 3 * MIN, at = paid - 2 * MIN;   // ($25 paid in; the history has it, the figures of five minutes ago have not)
+  const rows = await on(archive(), now, () => AN.loadRows('s', 'all', BORN, {})), from = AN.startFor('all', BORN, at), p = { from, opening: 0, deposits: moved(at, 1), withdrawals: moved(at, -1), pnl: made(at) };
+  const { bars, curve } = AN.periodStats(p, rows, { iv: 'all', createdAt: BORN, now: at }); assert.equal(moved(now, 1) - moved(at, 1), 25);
+  bars.forEach((b) => near(assert, b.v, made(Math.min(b.t + D, at)) - made(Math.max(b.t, from)), 1e-6, new Date(b.t).toISOString())); near(assert, curve[1].v, made(bars[0].t + D), 1e-6); near(assert, curve[curve.length - 1].v, p.pnl, 1e-9);
 });
 
 test('figures up to this moment: what the equity moved by since the exchange\'s answer goes on top; not where something may have been paid in or out', () => {

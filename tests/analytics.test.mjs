@@ -352,6 +352,12 @@ test('copyability: results first; a profitable, steady account is Copyable and a
   assert.equal(busy.verdict, 'Copyable', 'score ' + busy.total);
 });
 
+test('the word beside a score is that of the number shown: 60 is Copyable, 59 is not, 45 is with care, 44 is hard to copy', () => {
+  const seen = new Set(); for (let pnl = 500; pnl < 12000; pnl += 1) for (const top of [12, 95]) { const sc = AN.copyScore(with_({ closed: 12, tStat: 1, weeksActive: 3, weeksPos: 1, hold: { scalp: 60, intra: 30, swing: 10, long: 0 }, netTrimBps: 12, drift1: 2.2, top }, { pnl, roi: pnl / 400, ddPct: 45 }));
+    assert.equal(sc.verdict, sc.total >= AN.COPY.copyableAt ? 'Copyable' : sc.total >= AN.COPY.careAt ? 'Copy with care' : 'Hard to copy', `${sc.total} at $${pnl}`); seen.add(sc.total); }
+  for (const at of [44, 45, 59, 60]) assert.ok(seen.has(at), 'a score of ' + at + ' was among them: ' + [...seen].sort((x, y) => x - y).join(' '));
+});
+
 test('copyability limits: only the hard ones cap the score, each with its reason; a small winner is listed, never Copyable', () => {
   const cases = [
     [with_({}, { pnl: -10 }), 30, /not profitable/],

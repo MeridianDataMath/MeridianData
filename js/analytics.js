@@ -106,8 +106,9 @@
     const dep = U.sum(bars, (b) => b.dep), wd = U.sum(bars, (b) => b.wd);
     // a bucket that began before the interval did (30 days back falls inside an 8-hour one) counts from the interval's first
     // moment: its last equity less the opening one, less what was moved in after that moment. So does one that begins later:
-    // what was made before it, in a bucket that is missing, is in it
-    if (p && first && first.t !== from) {
+    // what was made before it, in a bucket that is missing, is in it. Not the bucket the account was created in: nothing was before
+    // it, and money paid in since p's moment, which the rows have and p has not, was drawn as a profit of that first day
+    if (p && first && first.t !== from && !(first.t < from && from <= AN.startFor('all', createdAt, now))) {
       const since = (sum, later, own) => U.clamp(sum - later, 0, first.t > from ? Infinity : own), paid = since(p.deposits, dep - first.dep, first.dep);
       first.v = first.eq - opening - paid + since(p.withdrawals, wd - first.wd, first.wd); first.dep = paid;
     }
@@ -279,7 +280,12 @@
     return { from: Math.floor(U.num(createdAt) / U.DAY) * U.DAY, unit: U.DAY, all: true };
   };
   /** That window's buckets, [{t, volume}], in the interval's resolution or another one (o.at: readAt; one more at its start then) */
-  AN.volumeRows = (sid, iv, createdAt, o) => A.history('volume', sid, Object.assign({ start: AN.appWindow(iv, createdAt, readAt(o)).from, resolution: AN.resFor(iv) }, o)).then((x) => x.map((r) => ({ t: U.num(r.time), volume: U.num(r.volumeUsd) })));
+  AN.volumeRows = async (sid, iv, createdAt, o) => {
+    // (the archive refuses a span under one bucket, which all time by days is on the day an account is opened: a bucket more)
+    const { from } = AN.appWindow(iv, createdAt, readAt(o)), resolution = AN.resFor(iv), { ms } = A.RES[resolution];
+    const rows = await A.history('volume', sid, Object.assign({ start: U.now() - from < 2 * ms ? from - ms : from, resolution }, o));
+    return rows.map((r) => ({ t: U.num(r.time), volume: U.num(r.volumeUsd) })).filter((b) => b.t >= from);
+  };
   /** The trading styles by the time positions are held on average: [name, up to]. The Leaderboard's filter and the glossary
    *  (js/app.js) take them from here. */
   AN.STYLES = [['Scalper', U.HOUR], ['Intraday', U.DAY], ['Swing', 7 * U.DAY], ['Long-term', Infinity]];
@@ -1059,8 +1065,8 @@
     if (!losing && c.mirror >= AN.MIRROR.share) cap(K.copyableAt - 1, `${U.fmtPct(c.mirror * 100, { dp: 0 })} of its gains came from positions another account held the other way round in the same minutes: one half of a hedge`);
     if (!losing && quiet >= K.quietDays) cap(K.copyableAt - 1, `no trade for ${Math.floor(quiet)} days and nothing open: it may have stopped`);
     if (!losing && c.closed < K.fullClosed) cap(K.copyableAt - 1, `${c.closed} closed positions: under ${K.fullClosed}, too few to tell skill from luck`);
-    const verdict = losing ? 'Losing so far' : total >= K.copyableAt ? 'Copyable' : total >= K.careAt ? 'Copy with care' : 'Hard to copy';
-    return { total: Math.round(total), raw: Math.round(raw), results: Math.round(results), risk: Math.round(risk), friction: Math.round(friction), verdict, losing, parts, caps: caps.filter((x) => x.at <= Math.round(total) + 0.5) };
+    const shown = Math.round(total), verdict = losing ? 'Losing so far' : shown >= K.copyableAt ? 'Copyable' : shown >= K.careAt ? 'Copy with care' : 'Hard to copy';   // (59.6 is shown as 60)
+    return { total: shown, raw: Math.round(raw), results: Math.round(results), risk: Math.round(risk), friction: Math.round(friction), verdict, losing, parts, caps: caps.filter((x) => x.at <= Math.round(total) + 0.5) };
   };
 
   /** row.since = {at, pnl, closed}: when the site first called the account Copyable, with its all-time PnL and closed

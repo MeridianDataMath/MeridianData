@@ -181,6 +181,12 @@ test('what is still open is held to now, and the average is never above the most
   near(assert, H.usd, Math.max(...R.rows.flatMap((r) => r.C.legs.map((l) => value(l.t)))), 1e-6, 'counted anew at every fill'); assert.ok(H.avg > 0 && H.avg < H.usd);
 });
 
+test('positions still open count in the drawdown together, at one moment: up on the one what it is down on the other is no fall', async () => {
+  const dd = async (...episodes) => (await replayed(episodes)).T.maxDd, down = ep('p', leg(0, 1, 110)), up = ep('q', leg(0, 1, 90)), loss = 2000 * 10 / 110, gain = 2000 * 10 / 90;
+  near(assert, (await replayed([down, up])).T.copierNet, gain - loss, 1e-6); assert.equal(await dd(down, up), 0); assert.equal(await dd(up, down), 0);
+  near(assert, await dd(down), loss, 1e-6, 'one alone'); near(assert, await dd(ep('p', leg(0, 1), leg(1, -1, 90)), down), 200 + loss, 1e-6, 'on top of what was lost before');
+});
+
 test('how much of the net the five best positions made, and the median one', async () => {
   const made = (...gains) => replayed(gains.map((g, i) => ep('m' + i, leg(i, 1), leg(i + 0.5, -1, 100 + g))), { mode: 'ratio', ratio: 1 }).then((R) => [R.T.copierNet, R.T.best5, R.T.median].map((x) => (x == null ? null : Math.round(x * 1e6) / 1e6)));
   assert.deepEqual(await made(10, 20, -5, 40, 30, 1, -50), [46, 101, 10]); assert.deepEqual(await made(10, 20, -5, 40, 30, 1), [96, 101, 15], 'between the middle two'); assert.deepEqual(await made(-3), [-3, -3, -3]); assert.deepEqual(await made(), [0, 0, null]);
