@@ -174,8 +174,8 @@
   the price of a bet as a share of its stake (`cost`, `costLo`, `costHi` in each of its groups, `singles` and `combos`
   in a week, `d30`, `same`: *Vig & edge*). A snapshot without them has the points alone: the pages then show those,
   under their name.
-* *Bettors* – every bettor ranked by net PnL with ROI, win rate, average odds, combo share,
-  average vig paid, best win and last bet; click through to a bettor page. The count line
+* *Bettors* – every bettor ranked by net PnL with ROI, win rate, bets won against the number its odds implied,
+  average odds, combo share, average vig paid, best win and last bet; click through to a bettor page. The count line
   says what is filtered (*364 of 733 bettors · 3+ predictions*; the page opens on every
   bettor, on those with 3+ predictions until 2026-11-10), `#` is the place on the
   filtered board, and a full address is found whatever the filters. Meridian's own PnL
@@ -197,7 +197,17 @@
     predictions (claimed or not) plus the sold share of open ones (a sale books its result before
     the verdict, so its stake joins the base); a dash where those are under half a cent (a sponsor paid
     them all). A bettor page counts it the same way, and a maker's
-    page reads the maker's own row (ROI on its committed collateral, Avg odds = its bettors' odds).
+    page reads the maker's own row (ROI on its committed collateral, Avg odds = its bettors' odds). On this board
+    only, a bettor with a sponsored stake shows the return of the same bets at the full stake, held to the verdict
+    (`heldRoi`), and its own money's in the tooltip: by its own the board was led by +3,379%, made on $4 of a
+    bettor's money by bets that had lost 53% of $299 (28 December 2026).
+  - *Sorted by ROI or win rate*, bettors with under 10 decided bets (`P.IDEAS.minDecided`, counted as `rec` counts them)
+    come after the others whichever way the column is sorted: greyed, without a medal, under a line that says why.
+    Nobody leaves the board and no figure changes. By ROI, 19 of the first 25 had had fewer than 5 decided
+    bets. Any table does it whose column has `enough` and `few` (`UI.sortRows`, `UI.ranks`).
+  - *Won / expected* (`rec`): decided bets won and the number the locked odds implied (*106 / 91.9*), as the ideas'
+    record counts them (predictions linked by a shared question are one bet); the tooltip says how often luck alone
+    gives a record this good. Sorted by the difference: by the ratio one long shot that hit (*1 / 0.1*) came first.
   - *Best win*: the largest net result on one decided prediction; where the bettor traded the
     tokens, its own result with the sale (as the Overview's big wins count it).
   - *Top category*: the category with the most predictions; a tie goes to the larger stake, then

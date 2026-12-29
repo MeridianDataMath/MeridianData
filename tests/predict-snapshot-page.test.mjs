@@ -46,7 +46,7 @@ test('where the exchange answers this site, the browser builds one of the last 1
 // ---- the Bettors table: 60 wallets, each worth a little less than the one before
 const who = (i) => wallet((0x10 + i).toString(16)), CATS = ['Crypto', 'Sports', 'Politics'];
 const board = () => { const a = agg(), base = a.bettors[0]; a.bettors = Array.from({ length: 60 }, (_, i) => Object.assign({}, base, { address: who(i), n: i % 4 === 0 ? 2 : i % 4 === 1 ? 5 : i % 4 === 2 ? 12 : 30, wagered: 100 + i, pnl: 1000 - i * 50, roi: i === 7 ? null : i, topCat: CATS[i % 3], biggestWin: i, last: NOW - i * DAY, won: 1, lost: 1, appWon: i, appLost: 60 - i, appWinRate: (i / 60) * 100 })); return a; };
-const bettors = async (params, fn) => { P.loadSnapshot = async () => ({ remote: true, builtAt: NOW, agg: board(), trades: [], predictions: 60 }); const p = await open('/predict/bettors', params); p.list = () => p.table('Bettor').rows.map((r) => r.querySelector('a.addr').title); p.places = () => p.table('Bettor').rows.map((r) => r.children[0].textContent); try { await fn(p); } finally { p.close(); } };
+const bettors = async (params, fn, rows) => { const a = board(); if (rows) a.bettors = rows; P.loadSnapshot = async () => ({ remote: true, builtAt: NOW, agg: a, trades: [], predictions: 60 }); const p = await open('/predict/bettors', params); p.list = () => p.table('Bettor').rows.map((r) => r.querySelector('a.addr').title); p.places = () => p.table('Bettor').rows.map((r) => r.children[0].textContent); try { await fn(p); } finally { p.close(); } };
 
 test('Bettors: the best net PnL first, 25 to a page; a column\'s head turns the order, and the place is that of the order shown', async () => {
   await bettors({}, (p) => {
@@ -63,6 +63,44 @@ test('a snapshot from a builder that counted the claimed predictions only: the c
   P.loadSnapshot = async () => ({ remote: true, builtAt: NOW, agg: old, trades: [], predictions: 4 });
   const p = await open('/predict'); const t = p.tile('Bettor win rate'); assert.equal(t.v, '75.00%'); assert.equal(t.sub, 'of decided predictions'); assert.match(t.title, /^Every decided prediction at its verdict/); p.close();
   const q = await open('/predict/bettors'), c = q.table('Bettor').col('Win rate')[0]; assert.equal(c.textContent, '75.00%'); assert.match(c.querySelector('[title]').title, /predates the app's counts/); q.close();
+});
+
+test('Bettors by ROI or win rate: under 10 decided bets come after the others, grey, under a line and without a medal', async () => {
+  // every third wallet has 12 bets behind its rates, the others one; ROI and win rate rise with the number of the wallet
+  const rows = board().bettors.map((b, i) => Object.assign(b, { roi: i, decided: 40, rec: Object.assign({}, b.rec, { n: i % 3 ? 1 : 12 }) })), enough = (i) => i % 3 === 0;
+  await bettors({ sort: 'roi' }, (p) => {
+    const first = Array.from({ length: 20 }, (_, i) => who(57 - 3 * i)), rest = Array.from({ length: 60 }, (_, i) => 59 - i).filter((i) => !enough(i)).map(who), lines = () => p.table('Bettor').el.querySelectorAll('tbody tr').map((r) => (r.classList.contains('group') ? r.textContent : r.classList.contains('few') ? 'few' : ''));
+    assert.deepEqual(p.list(), first.concat(rest.slice(0, 5))); assert.deepEqual(p.places().slice(18, 22), ['19', '20', '21', '22']); assert.match(p.text(), /60 of 60 bettors · /, 'every one stays on the board');
+    assert.deepEqual(lines().slice(19), ['', 'Under 10 decided bets (predictions that share a question count as one): too few for this rate to say much', 'few', 'few', 'few', 'few', 'few']); assert.equal(p.root.querySelectorAll('.medal').length, 3);
+    p.table('Bettor').sort('ROI'); assert.deepEqual(p.list().slice(0, 21), first.slice().reverse().concat(who(1)), 'from the worst up as well'); assert.equal(p.root.querySelectorAll('.medal').length, 0);
+    p.table('Bettor').sort('Win rate'); assert.deepEqual(p.list(), first.concat(rest.slice(0, 5))); assert.match(p.table('Bettor').el.querySelectorAll('th').find((x) => x.textContent === 'Win rate').title, /Sorted by it, bettors with under 10 decided bets come after the others$/);
+    p.table('Bettor').sort('Best win'); assert.equal(p.list()[0], who(59)); assert.ok(lines().every((x) => !x), 'an amount is no rate');
+    p.press('25'); p.table('Bettor').sort('ROI'); assert.equal(p.list().length, 15); p.press('1');
+  }, rows);
+  // the few only: no medal for the first of them
+  await bettors({ sort: 'roi' }, (p) => { assert.equal(p.root.querySelectorAll('.medal').length, 0); assert.equal(p.places()[0], '1'); }, rows.filter((_, i) => !enough(i)));
+});
+
+test('Bettors: a sponsored bettor\'s ROI is that of its bets at the full stake; its own money\'s stands in the tooltip', async () => {
+  // 129 bets, $299 staked, $295 of it by a sponsor: the bets lost $160, the bettor made $135 on $4
+  const rows = board().bettors.slice(0, 3); Object.assign(rows[0], { roi: 3379.2, sponsored: 295, heldPnl: -160, heldStake: 299, heldRoi: -53.4 }); Object.assign(rows[1], { roi: null, sponsored: 50, heldRoi: 10 }); Object.assign(rows[2], { roi: 5, heldRoi: 8, sponsored: undefined });
+  const cells = (p) => p.table('Bettor').col('ROI').map((c) => [c.textContent, (c.querySelector('[title]') || {}).title]);
+  await bettors({ sort: 'roi' }, (p) => {
+    assert.deepEqual(p.list(), [who(1), who(2), who(0)], 'by the figure shown'); const c = cells(p); assert.deepEqual(c.map((x) => x[0]), ['+10%', '+5%', '-53%'], 'nobody paid for the second: its own');
+    assert.match(c[2][1], /at the full stake, held to the verdict\. A sponsor paid \$295 of it; on its own money, as Net PnL counts it: \+3,379%$/); assert.match(c[0][1], /A sponsor paid all of it \(\$50\.00\), so there is none on its own money$/); assert.equal(c[1][1], undefined);
+    assert.match(p.table('Bettor').el.querySelectorAll('th').find((x) => x.textContent === 'ROI').title, /Where a sponsor paid part of them: the return of the same bets at the full stake/);
+  }, rows);
+  for (const r of rows) delete r.heldRoi;   // a snapshot from before
+  await bettors({ sort: 'roi' }, (p) => { const c = cells(p); assert.deepEqual(c.map((x) => x[0]), ['+3,379%', '+5%', '—']); assert.match(c[0][1], /count its own money only/); assert.doesNotMatch(p.titles(), /at the full stake/); }, rows);
+});
+
+test('Bettors: bets won against the number the odds implied, by the difference, with the chance of luck in the tooltip', async () => {
+  const rows = board().bettors.slice(0, 4), rec = [{ n: 1, won: 1, expected: 0.0753, luck: 0.0753, predictions: 1 }, { n: 305, won: 106, expected: 91.9083, luck: 0.0288, predictions: 700 }, { n: 318, won: 39, expected: 47.72, luck: 0.93, predictions: 318 }, null]; rows.forEach((r, i) => { r.rec = rec[i]; });
+  await bettors({ sort: 'rec' }, (p) => {
+    assert.deepEqual(p.table('Bettor').col('Won / expected').map((c) => c.textContent), ['106 / 91.9', '1 / 0.1', '39 / 47.7', '—']); const t = p.table('Bettor').col('Won / expected').map((c) => (c.querySelector('[title]') || {}).title);
+    assert.match(t[0], /^305 decided bets \(700 predictions: .*\), 106 won where the locked odds implied 91\.9\. If every bet had exactly the chance its odds priced, a record this good would come about 1 in 34 times by luck alone\.$/); assert.match(t[1], /^1 decided bet, 1 won .* about 1 in 13 times by luck alone/); assert.match(t[2], /about 93% of the time by luck alone/);
+    p.table('Bettor').sort('Won / expected'); assert.deepEqual(p.table('Bettor').col('Won / expected').map((c) => c.textContent), ['39 / 47.7', '1 / 0.1', '106 / 91.9', '—']);
+  }, rows);
 });
 
 test('Bettors: the filters shorten the board and its places, a full address is found whatever they are', async () => {

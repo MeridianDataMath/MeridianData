@@ -555,6 +555,8 @@ table.tbl .empty td { text-align: center; color: var(--text-3); padding: 28px; }
 table.tbl tr.group td { background: var(--bg-3); padding: 8px 12px; }
 table.tbl tbody tr.group:hover { background: none; }
 table.tbl tr.group + tr.empty td { padding: 12px; font-size: 12px; }
+/* sorted by a rate: a row with too little behind it (UI.ranks) */
+table.tbl tr.few td, table.tbl tr.few :is(.pos, .neg, .muted, .addr) { color: var(--text-3); }
 .mkt-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 12px; position: sticky; left: 12px; width: max-content; }
 .mkt-group .name { font-weight: 600; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-1); }
 .seg button .n { color: var(--text-3); font-variant-numeric: tabular-nums; }
