@@ -390,8 +390,8 @@ Hardening of the key-holding process:
   again that had been made smaller, whatever the leader's own trade was; an add to a copy that was only ever built up does
   not count, nor an order that bought nothing. Each costs fees and up to `slippageBps`, both ways, whatever the
   leader makes of it: one who goes in and out all day, or trades against a second account of their own that fills the
-  copies, would take the daily loss in minutes. Beyond the limit an opening is listed under *Not copied* and pushed (at
-  most every ten minutes for one leader), until older ones are a day old; closes and reductions still follow. The count
+  copies, would take the daily loss in minutes. Beyond the limit an opening is listed under *Not copied* and pushed
+  (once a day for one leader), until older ones are a day old; closes and reductions still follow. The count
   is in the state file, so a restart does not begin it afresh. Like the ceilings it is never off: left out it is 20, and
   0 is refused. An agent from before 28 Dec 2026 has no such limit and stops at the name in `config.json` (one from
   before 24 Dec passes it over): fetch `copy-agent.mjs` again with the config; the page says so when such an agent runs.
@@ -430,7 +430,9 @@ Hardening of the key-holding process:
   key file ethers cannot read is reported without its content.
 - **Pushes.** Each gets 10 s and a refusal is logged; a rejected order (read back or refused at
   once) is pushed once per market every 10 minutes, so a burst cannot use up ntfy's limit before
-  a stop's push.
+  a stop's push. One that is told once a day and does not get through is tried again after ten
+  minutes. A close priced from the book more than 2 % off a mark that stands still is told at once,
+  with how much of it has filled, and again for each whole percent worse.
 - **Markets.** Read again hourly: one listed after the start is copied from then on, and a fill
   in a market not known yet is listed as missed.
 - **Leader fills.** A fill whose side reads neither 0 / BUY nor 1 / SELL is not used; the

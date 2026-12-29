@@ -30,7 +30,8 @@ wording).
   (`asOf`). On an account's page `AN.upToNow` moves PnL, trading return and equity on by what the
   equity has moved since that moment, so the tiles, the chart's end and the card go with the state
   card beside them; not where the ledger is behind the balances or has a transfer in a bucket
-  reaching past that moment, since a transfer is no gain. An answer older than 15 minutes counts as
+  reaching past that moment, since a transfer is no gain, unless the exchange's own deposits and
+  withdrawals of the interval are the ledger's: then the transfer was before its answer. An answer older than 15 minutes counts as
   none. The published leaderboard has the figures as the exchange gave them.
 * **Without the exchange's figures** (it answers 503 until it has worked an account out, or a read
   fails) the same function works them out from the history, and without the history from the daily
