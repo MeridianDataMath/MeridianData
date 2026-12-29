@@ -133,14 +133,18 @@ test('Meridian\'s windows: 24h from the start of the hour a day ago, 7D and 30D 
 });
 
 test('the volume of a window: every bucket from its first hour or UTC day on, the same in 2-hour buckets as in days', async () => {
-  const history = A.history, clock = Date.now, now = Date.now(), asked = []; Date.now = () => now;
+  // (in the first six minutes of an hour, and of a UTC day, the reading begins a bucket earlier, which the page leaves out)
+  const history = A.history, clock = Date.now, today = Math.floor(clock() / U.DAY) * U.DAY; let now = 0, asked = []; Date.now = () => now;
   // 7 traded in every hour: a bucket holds what was traded in it so far
   A.history = async (kind, sid, o) => { asked.push([kind, o.resolution]); const ms = A.RES[o.resolution].ms, rows = []; for (let t = Math.floor(o.start / ms) * ms; t <= now; t += ms) rows.push({ time: t, volumeUsd: String(7 * (Math.min(t + ms, now) - t) / H) }); return rows; };
   try {
-    const sum = async (iv, o) => U.sum(await AN.volumeRows('s', iv, 0, o), (b) => b.volume), since = (iv) => 7 * (now - AN.appWindow(iv, 0, now).from) / H;
-    for (const iv of ['24h', '7d', '30d']) near(assert, await sum(iv), since(iv), 1e-6, iv);
-    near(assert, await sum('7d', { resolution: 'day1' }), since('7d'), 1e-6, 'the 7 days in whole days');
-    assert.deepEqual(asked, [['volume', 'hour1'], ['volume', 'hour2'], ['volume', 'hour8'], ['volume', 'day1']]);
+    for (now of [today + 20000, today + 4 * H + 60000, today + 13 * H + 27 * 60000, today + 24 * H - 1000]) {
+      const at = new Date(now).toISOString().slice(11, 19) + ' ', from = (iv) => AN.appWindow(iv, 0, now).from; asked = [];
+      const sum = async (iv, o) => U.sum((await AN.volumeRows('s', iv, 0, o)).filter((b) => b.t >= from(iv)), (b) => b.volume), since = (iv) => 7 * (now - from(iv)) / H;
+      for (const iv of ['24h', '7d', '30d']) near(assert, await sum(iv), since(iv), 1e-6, at + iv);
+      near(assert, await sum('7d', { resolution: 'day1' }), since('7d'), 1e-6, at + 'the 7 days in whole days');
+      assert.deepEqual(asked, [['volume', 'hour1'], ['volume', 'hour2'], ['volume', 'hour8'], ['volume', 'day1']]);
+    }
   } finally { A.history = history; Date.now = clock; }
 });
 
