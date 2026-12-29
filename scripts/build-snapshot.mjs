@@ -1769,10 +1769,13 @@ async function buildPerps() {
   // with fills and candles more. So past a good thousand accounts the build would outlast the job. Accounts not reached keep their earlier row (mergeRows) and the snapshot is marked partial
   // rather than the whole deploy failing.
   const budgetMs = (args.includes('--budget') ? Number(args[args.indexOf('--budget') + 1]) : 540) * 1000;
+  // no account is started after the build's own end either (`stop`, which only the rows being read at that moment heard: a build
+  // past its end went on with all the others, unstoppable now, up to the budget)
+  const over = () => stop.signal.aborted || Date.now() - started > budgetMs;
   let skipped = 0;
   // built stalest first (stalestFirst); results[i] is order[i]'s, mapped back to the account list's order here
   const byOrder = await U.pLimit(
-    order.map((sa) => async () => { if (Date.now() - started > budgetMs) { skipped++; return null; } return buildRow(sa); }),
+    order.map((sa) => async () => { if (over()) { skipped++; return null; } return buildRow(sa); }),
     4,
     (done, total) => { if (done % 25 === 0 || done === total) console.log(`  ${done}/${total} · ${((Date.now() - started) / 1000).toFixed(0)}s`); },
   );
@@ -1782,12 +1785,12 @@ async function buildPerps() {
   // why a row failed, in a form that adds up across accounts (no addresses, ids or URLs)
   const why = (r) => (r.ok ? 'time budget reached' : String((r.error && r.error.message) || 'error').replace(/https?:\/\/\S+/g, '').replace(/0x[0-9a-f]{6,}|[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '…').replace(/\s+/g, ' ').trim().slice(0, 80));
   results.forEach((r, i) => { if (r.ok) { if (r.value) built.set(subs[i].id, r.value); } else { failedAt.push(i); lastErr.set(i, why(r)); console.warn(`row failed ${subs[i].id}: ${r.error && r.error.message}`); } });
-  if (skipped) console.warn(`time budget of ${budgetMs / 1000}s reached: ${skipped} of ${subs.length} accounts not built this run`);
+  if (skipped) console.warn(`out of time after ${((Date.now() - started) / 1000).toFixed(0)}s: ${skipped} of ${subs.length} accounts not built this run`);
   // a failed row is built once more, after a pause and two at a time (one of its many requests timed out or was refused
   // under load), while the budget lasts
   if (failedAt.length) {
     await sleep(3000);
-    const again = await U.pLimit(failedAt.map((i) => async () => (Date.now() - started > budgetMs ? null : buildRow(subs[i]))), 2);
+    const again = await U.pLimit(failedAt.map((i) => async () => (over() ? null : buildRow(subs[i]))), 2);
     again.forEach((r, j) => { const sa = subs[failedAt[j]]; if (r.ok && r.value) built.set(sa.id, r.value); else { lastErr.set(failedAt[j], why(r)); console.warn(`row failed again ${sa.id}: ${r.ok ? 'time budget reached' : r.error && r.error.message}`); } });
   }
   // still failing: on GitHub's runners Meridian's API refuses some requests under load (built from a PC every account
@@ -1795,14 +1798,14 @@ async function buildPerps() {
   const left = failedAt.filter((i) => !built.has(subs[i].id));
   if (left.length && Date.now() - started + 20000 < budgetMs) {
     await sleep(20000);
-    const last = await U.pLimit(left.map((i) => async () => (Date.now() - started > budgetMs ? null : buildRow(subs[i]))), 1);
+    const last = await U.pLimit(left.map((i) => async () => (over() ? null : buildRow(subs[i]))), 1);
     last.forEach((r, j) => { const sa = subs[left[j]]; if (r.ok && r.value) built.set(sa.id, r.value); else { lastErr.set(left[j], why(r)); console.warn(`row failed a third time ${sa.id}: ${r.ok ? 'time budget reached' : r.error && r.error.message}`); } });
   }
   // rows built with a part read in vain (row.soft: volume, the exchange's own figures; fills or candles without an earlier
   // drift to stand in) are built once more while the budget lasts, and the fuller row kept
   const softIx = subs.map((sa, i) => i).filter((i) => needsRebuild(built.get(subs[i].id)));
   if (softIx.length && Date.now() - started + 10000 < budgetMs) {
-    const again = await U.pLimit(softIx.map((i) => async () => (Date.now() - started > budgetMs ? null : buildRow(subs[i]))), 2);
+    const again = await U.pLimit(softIx.map((i) => async () => (over() ? null : buildRow(subs[i]))), 2);
     again.forEach((r, j) => { const id = subs[softIx[j]].id; if (r.ok && r.value && (r.value.soft || []).length < (built.get(id).soft || []).length) built.set(id, r.value); });
   }
   // positions held the other way round by another account in the same minutes (AN.mirrorShare), over the rows built now

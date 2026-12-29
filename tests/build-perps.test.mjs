@@ -16,18 +16,19 @@ const balance = (o) => ({ tokenAddress: USD, tokenName: 'USD', amount: '1000', a
 const position = (o) => ({ id: 'x', productId: 'p1', side: 0, size: '0.5', cost: '25000', realizedPnl: '10', unrealizedPnl: '50', feesAccruedUsd: '1', fundingUsd: '0', fundingAccruedUsd: '0', positionFeeUsd: '0', positionFeeAccruedUsd: '0', totalIncreaseNotional: '25000', totalIncreaseQuantity: '0.5', totalDecreaseNotional: '0', totalDecreaseQuantity: '0', createdAt: T, updatedAt: T, isLiquidated: false, wasDeleveraged: false, ...o });
 // the exchange's own figures of such an account, which paid in 1,000 and has 50 of open PnL
 const performance = { asOf: Date.now(), equityUsd: '1050', periods: ['24h', '7D', '30D', 'all'].map((period) => ({ period, startTime: T, openingEquityUsd: '0', depositsUsd: '1000', withdrawalsUsd: '0', pnlUsd: '50', timeWeightedReturn: '0.05', maxDrawdown: '0.01', closedPositions: 0, winRate: null })) };
-/** The build against eight accounts with these rows each, `before` the leaderboard published before it: { r: the process, file and
- *  rows: the leaderboard, null when none was written, asked: how often each address was read } */
+/** The build against eight accounts (world.accounts) with these rows each, `before` the leaderboard published before it; its time is up
+ *  after so many answers of the exchange (world.endAfter): { r: the process, file and rows: the leaderboard, null when none was
+ *  written, asked: how often each address was read } */
 async function build(world, before) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-perps-')), at = (f) => path.join(dir, f);
   fs.cpSync(path.join(root, 'js'), at('js'), { recursive: true }); fs.mkdirSync(at('scripts')); fs.copyFileSync(path.join(root, 'scripts/build-snapshot.mjs'), at('scripts/build-snapshot.mjs'));
   const answers = { '/v1/product': [product()], '/v1/token': [{ id: 't1', address: USD, name: 'USD' }], '/v1/product/market-price': [{ productId: 'p1', oraclePrice: '50100', bestBidPrice: '50099', bestAskPrice: '50101' }],
-    '/v1/subaccount/all': Array.from({ length: 8 }, (_, i) => ({ id: 's' + i, account: '0x' + String(i).repeat(40), createdAt: T })), '/v1/subaccount/balance': [balance()], '/v1/position': [position()], ...Object.fromEntries(Object.entries(world).filter(([k]) => k.startsWith('/'))) };
+    '/v1/subaccount/all': Array.from({ length: world.accounts || 8 }, (_, i) => ({ id: 's' + i, account: '0x' + String(i).repeat(40).slice(0, 40), createdAt: T })), '/v1/subaccount/balance': [balance()], '/v1/position': [position()], ...Object.fromEntries(Object.entries(world).filter(([k]) => k.startsWith('/'))) };
   // the archive answers at some of the same addresses with rows of its own (an account's balance over time)
   const { performance: figures = performance, traded = '900', ledger = {} } = world, archive = { '/v1/subaccount/performance': figures, '/v1/subaccount/performance-history': [{ time: T, equityUsd: '1050', depositsUsd: '1000', withdrawalsUsd: '0', pnlUsd: '50', timeWeightedReturn: '0' }], '/v1/subaccount/total-volume': { volumeUsd: traded }, '/v1/subaccount/balance': [{ time: T, tokenId: 't1', balance: '1000', deposit: '1000', withdrawal: '0', realizedPnl: '0', realizedFunding: '0', tradingFee: '0', ...ledger }], '/v1/subaccount/unrealized-pnl': [{ time: T, tokenId: 't1', unrealizedPnl: '0' }] };
   fs.writeFileSync(at('stub.mjs'), `import fs from 'node:fs'; const wait = globalThis.setTimeout, answers = ${JSON.stringify(answers)}, archive = ${JSON.stringify(archive)};
-    globalThis.setTimeout = (f, ms, ...a) => wait(f, ms > 60000 ? ms : 0, ...a);   // (the build's own end stays)
-    globalThis.fetch = async (url) => { const u = new URL(url); if (!/meridian\\.xyz$/.test(u.host) || /thedatahub/.test(u.host)) return new Response('', { status: 404 }); fs.appendFileSync('${at('asked.txt').replace(/\\/g, '/')}', u.host.split('.')[0] + u.pathname + '\\n'); const b = (/^archive/.test(u.host) ? archive : answers)[u.pathname]; if (b === 'down') return new Response('{"message":"not calculated yet"}', { status: 503 }); return new Response(JSON.stringify(b && !Array.isArray(b) ? b : { data: b || [] })); };`); if (before) { fs.mkdirSync(at('out')); fs.writeFileSync(at('out/leaderboard.json'), JSON.stringify(before)); }
+    let end = null, left = ${world.endAfter || 0}; globalThis.setTimeout = (f, ms, ...a) => (left && ms > 60000 ? (end = f, { unref() {} }) : wait(f, ms > 60000 ? ms : 0, ...a));   // (the build's own end stays)
+    globalThis.fetch = async (url) => { const u = new URL(url); if (!/meridian\\.xyz$/.test(u.host) || /thedatahub/.test(u.host)) return new Response('', { status: 404 }); fs.appendFileSync('${at('asked.txt').replace(/\\/g, '/')}', u.host.split('.')[0] + u.pathname + '\\n'); if (left && !--left && end) end(); const b = (/^archive/.test(u.host) ? archive : answers)[u.pathname]; if (b === 'down') return new Response('{"message":"not calculated yet"}', { status: 503 }); return new Response(JSON.stringify(b && !Array.isArray(b) ? b : { data: b || [] })); };`); if (before) { fs.mkdirSync(at('out')); fs.writeFileSync(at('out/leaderboard.json'), JSON.stringify(before)); }
   const r = await new Promise((done) => execFile(process.execPath, ['--import', pathToFileURL(at('stub.mjs')).href, at('scripts/build-snapshot.mjs'), '--perps', '--out', at('out')], { timeout: 60000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr })));
   const at0 = at('out/leaderboard.json'), file = fs.existsSync(at0) ? JSON.parse(fs.readFileSync(at0, 'utf8')) : null, asked = {}; for (const x of fs.readFileSync(at('asked.txt'), 'utf8').split('\n')) asked[x] = (asked[x] || 0) + 1;
   fs.rmSync(dir, { recursive: true, force: true }); return { r, file, rows: file && file.rows, asked };
@@ -68,6 +69,12 @@ test('the build\'s own count: a price that has moved is no difference, a ledger 
   assert.equal(moved.r.status, 0, moved.r.stderr); assert.equal(moved.rows[0].equity, 675); assert.deepEqual(moved.file.control.pnl, { of: 8, off: 0, max: 0 }); assert.doesNotMatch(moved.r.stderr, /::warning::/);
   assert.equal(bare.r.status, 0, bare.r.stderr); assert.ok(bare.rows.every((x) => x.stats.all.pnl === 50 && !x.carried)); assert.equal(bare.file.control.pnl.of, 0);
   assert.equal(zero.r.status, 1, zero.r.stdout); assert.equal(zero.rows, null); assert.match(zero.r.stderr, /leaderboard\.json not written: the exchange gives a net PnL of 0 for 8 of 8 accounts/);
+});
+
+test('a build whose time is up starts no further account: the ones left keep their earlier row, and the file is written', async () => {
+  const before = (await build({ accounts: 40 })).file, { r, file, asked } = await build({ accounts: 40, endAfter: 100 }, before); assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /the build's time is up/);
+  const read = asked['archive/v1/subaccount/performance']; assert.ok(read < 15, `${read} of 40 accounts were read, most of them after the end`);
+  assert.equal(file.rows.length, 40); assert.ok(file.partial && file.skipped > 20 && file.carried >= file.skipped && file.carried === file.rows.filter((x) => x.carried).length, JSON.stringify({ ...file, rows: 0 }));
 });
 
 test('a field of the balances, positions, products or prices missing or renamed: the build stops, names it, and writes nothing', async () => {

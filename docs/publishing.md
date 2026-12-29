@@ -183,8 +183,8 @@ leaves a workflow somebody switched off as it is.
 The perps build has a time budget (`--budget` seconds, 9 minutes by default: four accounts are
 built at a time and one takes two to three seconds from a PC, about half that on the Action's
 runner; an active one with fills and candles takes more; the job has 15 minutes in all). Rows still being read
-9.5 minutes after the build started stop and are carried over, so the file is written before the
-step's 10-minute stop. What a build keeps for the next is in `data/cache/perps-funding.json` (in GitHub's
+9.5 minutes after the build started (8 after the job did, where that is earlier) stop and are carried
+over, as are the accounts not started by then, so the file is written before the step's 10-minute stop. What a build keeps for the next is in `data/cache/perps-funding.json` (in GitHub's
 cache, never deployed; the name is from when it held every account's funding charges). Only an account's newest 400 fills are read
 for the drift (none for a market maker), and no answer is kept in memory for the whole build;
 a row that fails is built once more after a pause, and an account still not built (or not reached)
