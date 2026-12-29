@@ -20,12 +20,16 @@ moment interpolated between one-minute oracle closes as the copy simulator price
 candles from the TradingView endpoint fetched in 3,000-bar windows and shared across
 accounts). A fill more than 5% from the oracle at the time (a dust order that swept a parked
 far quote) is left out: notional-weighted it would outweigh every other fill. The
-per-position result is the plain mean over positions (a fixed-size copier gets each position
-in equal measure); from 10 positions on, the most extreme 5% on each side (at least one
-position) is winsorized so one jackpot or blow-up cannot carry it, below 10 it is the plain
-mean (the breakdown says which, from `nTrim`), with a t-statistic saying whether it is clear
-of the noise. Funding and mPerp position fees count on both sides (a copier holding the same
-position receives or pays them too, `posFeeBps`). "Copier keeps" (`AN.copyKeep`) = the share
+per-position result is a mean over positions (a fixed-size copier gets each position in
+equal measure). From 10 positions on there are two, the plain one (`netMeanBps`) and the one
+with the most extreme 5% on each side (at least one position) winsorized (`netTrimBps`), and
+`AN.copyKeep` takes the lower: one jackpot does not carry a leader, and a blow-up a copier
+would have taken in full is not cut out of sight (on 28 Dec 2026, of the 42 leaders with 10
+or more closed positions and a share shown, copying every closed position at one size had
+lost money after costs with 11, while their cells said 12 to 93% kept). The t-statistic, the
+standard error (`seBps`) and the worst position (`worst`) are over every position, uncut:
+under t = 2 the label carries "could be luck", and the share is not green. Funding and mPerp
+position fees count on both sides (a copier holding the same position receives or pays them too, `posFeeBps`). "Copier keeps" (`AN.copyKeep`) = the share
 of that result left after a copier's own costs, in and out: the taker fees it pays beyond the
 leader's trading fees (`feesBps`), slippage for a $2,000 position (`AN.COPY_SIZE`, or the
 leader's median entry size when smaller) and the price move a minute after the leader's
@@ -49,9 +53,19 @@ for full marks, and ROI on deposits, 50% or more), 25% risk (drawdown, liquidati
 profitable weeks, the largest win's share of all wins) and 20% copy friction (what a copier
 keeps 45%, hold times 25%, slippage 15%, depth for a 90th-percentile order 15%), each pillar
 a weighted mean of its measured parts (unmeasured parts are left out, not zeroed). Only hard
-limits cap it, with the reason shown: not profitable → 30; no trade for 30 days, a drawdown
-of 60% or more or a quarter of positions liquidated → 50; under $500 made all-time, or
-nothing left for a copier after its own costs by `AN.copyKeep` → 59 (listed, never Copyable); fewer than 3 closed positions means no score. Verdicts: Copyable
+limits cap it, with the reason shown:
+
+- not profitable → 30
+- no trade for 30 days, a drawdown of 60% or more, or a quarter of positions liquidated → 50
+- listed, never Copyable → 59: under $500 made all-time; nothing left for a copier after its
+  own costs by `AN.copyKeep`; fewer than 10 closed positions (`AN.COPY.fullClosed`); nothing
+  open and no trade for 14 days (`AN.COPY.quietDays`: of the leaders as quiet as this on
+  11 Nov 2026, 2 of 12 traded again by 28 Dec, of those active in the week before 17 of 18);
+  more than a quarter of the profit from fills over 1% better than the market at that moment;
+  or half of the gains from positions another account held the other way round in the same
+  minutes (`AN.mirrorShare`)
+
+Fewer than 3 closed positions means no score. Verdicts: Copyable
 (60+), Copy with care (45+), Hard to copy, Losing so far. Meridian's own accounts, its
 market maker (0x2f46…56b2) and the eight automated quoters (left out at the user's request
 10-23; thousands of orders a day, none from Meridian's app, following the price, measured on

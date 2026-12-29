@@ -716,8 +716,7 @@
    * friction fields stay null and the score falls back to hold-time proxies.
    */
   AN.COPY_SIZE = 2000;   // the copier this score is written for: a $2,000 position, or the leader's median size when that is smaller
-  AN.buildCopyProfile = function ({ positions = [], daily = [], equity = 0, createdAt = null, ref, depth, decays }) {
-    const now = U.now();
+  AN.buildCopyProfile = function ({ positions = [], daily = [], equity = 0, createdAt = null, ref, depth, decays, now = U.now() }) {
     const ps = AN.positionStats(positions, ref);
     const closed = ps.closed;
     const r1 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 10) / 10);
@@ -760,14 +759,21 @@
     const wins5 = (arr) => { if (arr.length < 10) return arr.slice(); const s = arr.slice().sort((a, b) => a - b); const k = Math.max(1, Math.floor(0.05 * s.length)); const lo = s[k], hi = s[s.length - 1 - k]; return arr.map((x) => Math.min(hi, Math.max(lo, x))); };
     const perPos = (f) => withCost.map((c) => (f(c) / U.num(c.p.totalIncreaseNotional)) * 1e4);
     const wGross = wins5(perPos((c) => U.num(c.p.realizedPnl)));
-    const wNet = wins5(perPos((c) => U.num(c.p.realizedPnl) - U.num(c.p.feesAccruedUsd) - U.num(c.p.positionFeeAccruedUsd) - U.num(c.p.fundingAccruedUsd)));   // what the leader kept: gross − fees + funding received
+    const nets = perPos((c) => c.net), wNet = wins5(nets);   // what the leader kept (AN.netOf): after trading and position fees, with funding
     out.grossTrimBps = wGross.length ? r1(mean(wGross)) : null;
     out.nTrim = wNet.length;   // the count the mean is over: under 10 nothing is winsorized
     out.netTrimBps = wNet.length ? r1(mean(wNet)) : null;
-    const sd = wNet.length > 2 ? Math.sqrt(U.sum(wNet, (x) => (x - mean(wNet)) ** 2) / (wNet.length - 1)) : null;
+    // the same results uncut, with the standard error of their mean, and the worst of them: a copier takes a blow-up in full.
+    // One loss of 35% among 22 positions read as +0.47% a trade, 93% kept, and their plain mean was −0.68% (AN.copyKeep
+    // counts on the lower of the two; until 29 Dec 2026 the t below was worked out after the cut as well)
+    const m = mean(nets), se = nets.length > 2 ? Math.sqrt(U.sum(nets, (x) => (x - m) ** 2) / (nets.length - 1) / nets.length) : null, low = nets.indexOf(Math.min(...nets));
+    out.netMeanBps = r1(m);
+    out.worst = nets.length ? { bps: r1(nets[low]), t: withCost[low].ticker, at: U.num(withCost[low].p.updatedAt) } : null;
     // results all alike (a spread under 0.01 bps) leave no noise to measure against: no t (it came out in the billions);
     // beyond ±99.9 it says nothing more
-    out.tStat = sd > 0.01 ? r1(Math.max(-99.9, Math.min(99.9, mean(wNet) / (sd / Math.sqrt(wNet.length))))) : null;
+    const noisy = se != null && se * Math.sqrt(nets.length) > 0.01;
+    out.seBps = noisy ? r1(se) : null;
+    out.tStat = noisy ? r1(Math.max(-99.9, Math.min(99.9, m / se))) : null;
     const feesRaw = withCost.length ? mean(perPos((c) => U.num(c.p.feesAccruedUsd))) : null;   // the leader's trading fees per position: a copier pays its own instead
     out.feesBps = r1(feesRaw);
     out.posFeeBps = withCost.length ? r1(mean(perPos((c) => U.num(c.p.positionFeeAccruedUsd)))) : null;   // mPerp position fees: a copier holding the same position pays the same per unit, so they stay in the result, like funding
@@ -815,7 +821,9 @@
    * What a copier keeps of a leader's average result per position, in bps of entry notional, from a copy profile's
    * parts: the leader's result after its fees and funding, minus a copier's own costs on the way in and out (the
    * trading fees it pays beyond the leader's, slippage at the copy size, and the price move in the minute after the
-   * leader's fills). Nothing a copier cannot count on is credited: a leader who paid more in fees, or prices that moved
+   * leader's fills). The leader's result is the lower of two means of the same positions, the plain one and the one with the
+   * extremes cut back: neither one jackpot nor a blow-up left out of sight carries it (an older snapshot has the second
+   * only). Nothing a copier cannot count on is credited: a leader who paid more in fees, or prices that moved
    * in the copier's favour after the leader's fills (measured on most leaders, a few bps, mostly a resting order filled
    * just before the price turned), count as no cost, so a copier never keeps more than the leader (until 2026-10-23
    * they counted as gains, and "Edge left" read 877% for a leader making 1.7 bps a position).
@@ -825,7 +833,7 @@
   AN.copyKeep = (c) => {
     if (!c || [c.netTrimBps, c.feesBps, c.feeBps, c.slipBps, c.drift1].some((x) => x == null || !Number.isFinite(x))) return null;
     const r1 = (x) => Math.round(x * 10) / 10;
-    const lead = c.netTrimBps;
+    const lead = c.netMeanBps == null ? c.netTrimBps : Math.min(c.netTrimBps, c.netMeanBps);
     const fees = r1(Math.max(0, 2 * c.feeBps - c.feesBps)), slip = r1(2 * c.slipBps), drift = r1(2 * Math.max(0, c.drift1));
     const cost = r1(fees + slip + drift), copier = r1(lead - cost);
     return { lead, fees, slip, drift, cost, copier, kept: lead > 0 ? r1(Math.max(0, Math.min(100, (copier / lead) * 100))) : null };
@@ -894,18 +902,26 @@
    *   friction 20%  how much of the per-position result survives being copied a minute later at this size, hold times,
    *                 slippage, depth
    * Only hard limits cap it, each with its reason: not profitable (30), no trade for 30+ days, a drawdown of 60%+ or a
-   * quarter of positions liquidated (50 each), and, listed but never Copyable (59 each), under AN.COPY.minPnl made all-time
-   * or no measured gain left for a copier after its own costs (AN.copyKeep).
+   * quarter of positions liquidated (50 each), and, listed but never Copyable (59 each), under AN.COPY.minPnl made all-time,
+   * no measured gain left for a copier after its own costs (AN.copyKeep), a gain made off the market or by one half of a
+   * hedge, fewer than AN.COPY.fullClosed closed positions, or nothing open and no trade for AN.COPY.quietDays days.
    * Copyable from AN.COPY.copyableAt. Null with fewer than AN.COPY.minClosed closed positions.
    */
-  AN.COPY = { minClosed: 3, fullClosed: 10, minPnl: 500, copyableAt: 60, careAt: 45, fullPnl: 10000, fullRoi: 50 };
-  AN.copyScore = function (row) {
+  AN.COPY = { minClosed: 3, fullClosed: 10, minPnl: 500, copyableAt: 60, careAt: 45, fullPnl: 10000, fullRoi: 50, quietDays: 14, sureT: 2 };
+  /** Days since the last trade of an account that holds nothing open (0 while it holds something): it may have stopped. Of
+   *  the leaders called Copyable or Copy with care on 11 Nov 2026 that had been quiet like this for 14 to 31 days, 2 of 12
+   *  traded again by 28 Dec; of those active in the week before, 17 of 18. */
+  AN.quietDays = (c, now = U.now()) => (c && c.lastAt && !c.open ? Math.max(0, (now - c.lastAt) / U.DAY) : 0);
+  /** Whether chance alone can give a leader's average result per position: a mean less than AN.COPY.sureT standard errors
+   *  above zero (false where there is no t to tell by) */
+  AN.couldBeLuck = (c) => !!c && c.tStat != null && c.tStat < AN.COPY.sureT;
+  AN.copyScore = function (row, now = U.now()) {
     const c = row.copy; const s = (row.stats && row.stats.all) || {};
     const K = AN.COPY;
     if (!c || !(c.closed >= K.minClosed)) return null;
     const cl = (x, a, b) => Math.min(b, Math.max(a, x));
     const parts = [];
-    const daysSince = c.lastAt ? (U.now() - c.lastAt) / U.DAY : null;
+    const daysSince = c.lastAt ? (now - c.lastAt) / U.DAY : null, quiet = AN.quietDays(c, now);
     const add = (pillar, key, label, v, w, note) => { parts.push({ pillar, key, label, v: v == null ? null : cl(v, 0, 1), w, note }); };
     // results, on the all-time PnL the pages show beside the score (net: the exchange's own figure)
     add('results', 'profit', 'Profit', s.pnl > 0 ? cl(Math.log10(s.pnl) / Math.log10(K.fullPnl), 0, 1) : 0, 0.6, s.pnl > 0 ? `all-time PnL ${U.fmtUsd(s.pnl, { sign: true, dp: 0 })} (${U.fmtUsd(K.fullPnl, { dp: 0 })}+ for full marks)` : 'not profitable so far');
@@ -935,13 +951,14 @@
     const cap = (at, why) => { if (total > at) { total = at; } caps.push({ at, why }); };
     const losing = !(s.pnl > 0);
     if (losing) cap(30, 'not profitable so far');
-    if (daysSince != null && daysSince > 30) cap(50, `no trade for ${Math.round(daysSince)} days`);
+    if (daysSince != null && daysSince > 30) cap(50, `no trade for ${Math.floor(daysSince)} days`);
     if (s.ddPct != null && s.ddPct >= 60) cap(50, `max drawdown ${U.fmtDd(s.ddPct)}`);
     if (c.closed && c.liq / c.closed >= 0.25) cap(50, `${c.liq} of ${c.closed} positions ended in liquidation`);
     if (!losing && s.pnl < K.minPnl) cap(K.copyableAt - 1, `under ${U.fmtUsd(K.minPnl, { dp: 0 })} made all-time: listed, not counted as copyable`);
     if (!losing && KP && !(KP.kept > 0)) cap(K.copyableAt - 1, 'no measured gain for a copier: ' + (KP.kept == null ? 'the leader\'s positions make nothing after fees and funding' : 'its costs take all of the leader\'s result per position'));
     if (!losing && c.offUsd > 0.25 * s.pnl) cap(K.copyableAt - 1, `${U.fmtUsd(c.offUsd, { dp: 0 })} of its profit came from fills more than ${U.fmtPct(AN.OFF_MARKET * 100, { dp: 0 })} better than the market price at that moment: a copier does not get those`);
     if (!losing && c.mirror >= AN.MIRROR.share) cap(K.copyableAt - 1, `${U.fmtPct(c.mirror * 100, { dp: 0 })} of its gains came from positions another account held the other way round in the same minutes: one half of a hedge`);
+    if (!losing && quiet >= K.quietDays) cap(K.copyableAt - 1, `no trade for ${Math.floor(quiet)} days and nothing open: it may have stopped`);
     if (!losing && c.closed < K.fullClosed) cap(K.copyableAt - 1, `${c.closed} closed positions: under ${K.fullClosed}, too few to tell skill from luck`);
     const verdict = losing ? 'Losing so far' : total >= K.copyableAt ? 'Copyable' : total >= K.careAt ? 'Copy with care' : 'Hard to copy';
     return { total: Math.round(total), raw: Math.round(raw), results: Math.round(results), risk: Math.round(risk), friction: Math.round(friction), verdict, losing, parts, caps: caps.filter((x) => x.at <= Math.round(total) + 0.5) };

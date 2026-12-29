@@ -41,7 +41,7 @@ test('three lucky positions are not enough for the label', () => {
 });
 
 test('how the label has done counts everybody who ever had it, also the ones who lost it', () => {
-  const row = (sid, pnl, closed) => ({ sid, basis: 'app', stats: { all: { pnl, roi: 48, ddPct: 2 } }, copy: Object.assign(AN.buildCopyProfile({ positions: Array.from({ length: closed }, (_, i) => pos(i, true, 100, 102, 20, now - (30 - i) * D, now - (30 - i) * D + 3 * H)), daily, equity: 2500, createdAt: now - 40 * D, ref, depth: book, decays: { drift1: 1, drift5: 1, n: 9, offUsd: 0 } })) });
+  const row = (sid, pnl, closed) => ({ sid, basis: 'app', stats: { all: { pnl, roi: 48, ddPct: 2 } }, copy: Object.assign(AN.buildCopyProfile({ positions: Array.from({ length: closed }, (_, i) => pos(i, true, 100, 102, 20, now - (closed - i) * D, now - (closed - i) * D + 3 * H)), daily, equity: 2500, createdAt: now - 40 * D, ref, depth: book, decays: { drift1: 1, drift5: 1, n: 9, offUsd: 0 } })) });
   const first = { rows: AN.keepSince([row('a', 2000, 12), row('b', 3000, 12), row('c', 100, 12)], [], 1000) };
   assert.deepEqual(first.rows.map((r) => !!r.since), [true, true, false]);
   const later = AN.keepSince([row('a', 2600, 15), row('b', -500, 20), row('c', 100, 12)], [first], 2000), rec = AN.labelRecord(later);

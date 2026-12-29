@@ -92,20 +92,34 @@
     return card;
   }
 
-  /** The score as a pill: number + verdict; "—" with the reason when there is none. */
-  const SMALL_SAMPLE = 10;
+  /** What the label Copyable takes, for every place that says it */
+  const TAKES = () => `a score of ${AN.COPY.copyableAt} or more, at least ${U.fmtUsd(AN.COPY.minPnl, { dp: 0 })} made all-time, ${AN.COPY.fullClosed} closed positions, something open or a trade in the last ${AN.COPY.quietDays} days, and, where it can be measured, something left for a copier after its own costs`;
+  /** The figures in % of a position, from bps */
+  const pc = (v) => U.fmtPct(v / 100, { dp: 2, sign: true }), pcAbs = (v) => pc(Math.abs(v)).replace('+', '');
+  /** How sure a leader's average result per position is, a line per idea: its range (two standard errors) and its worst position.
+   *  Nothing from a snapshot built before they were kept. */
+  const sureLines = (c) => [
+    c.seBps == null ? null : `The plain average is ${pc(c.netMeanBps)}, give or take ${pcAbs(2 * c.seBps)} (t = ${U.fmtNum(c.tStat, 1)})` + (Math.abs(c.tStat) < AN.COPY.sureT ? ': chance alone can give that.' : '.'),
+    c.worst ? `Worst position: ${pc(c.worst.bps)}, ${c.worst.t}, ${U.fmtDate(c.worst.at)}.` : null,
+  ].filter(Boolean);
+  /** The score as a pill: number + verdict; "—" with the reason when there is none. Beside it, in two or three words each, what
+   *  a label that recommends rests on: few closed positions, a result chance alone can give, an account gone quiet. */
   function scorePill(sc, c) {
-    if (!sc) return h('span.dim.small', { title: `Fewer than ${AN.COPY.minClosed} closed positions: nothing to score yet` }, c ? `${c.closed} closed · too few` : 'no profile');
-    // a score that rests on few closed positions says so beside it (the verdict stays: results first, as ranked); fewer
-    // than SMALL_SAMPLE is a sample where luck can carry it
-    const few = c && c.closed < SMALL_SAMPLE ? h('span.xs', { style: { color: 'var(--amber)' }, title: `Scored on ${c.closed} closed positions only: a small sample, where one lucky or unlucky trade moves the score a lot` }, c.closed + ' closed') : null;
-    return h('div.row', { style: { gap: '4px 8px', flexWrap: 'wrap' }, title: sc.caps.length ? 'Capped: ' + sc.caps.map((x) => x.why).join(' · ') : `results ${sc.results} · risk ${sc.risk} · friction ${sc.friction}` }, h('span.row.row-tight', { style: { gap: '4px 8px' } }, h('span.score', { class: VERDICT_CLS[sc.verdict] || '' }, String(sc.total)), h('span.chip', { class: VERDICT_CLS[sc.verdict] || '' }, sc.verdict)), few);
+    const K = AN.COPY;
+    if (!sc) return h('span.dim.small', { title: `Fewer than ${K.minClosed} closed positions: nothing to score yet` }, c ? `${c.closed} closed · too few` : 'no profile');
+    const good = /^Cop/.test(sc.verdict), quiet = Math.floor(AN.quietDays(c));
+    const notes = [
+      c.closed < K.fullClosed ? [c.closed + ' closed', `Scored on ${c.closed} closed positions only: a small sample, where one lucky or unlucky trade moves the score a lot`] : null,
+      good && AN.couldBeLuck(c) ? ['could be luck', ['Its average result per position is not clearly above zero: that takes a t of ' + K.sureT + ' or more.', ...sureLines(c)].join('\n')] : null,
+      good && quiet >= K.quietDays ? [`quiet ${quiet} days`, `Nothing open and no trade for ${quiet} days: it may have stopped, and a copier would wait for trades that never come.\nOf 12 leaders as quiet as this on 11 Nov 2026, 2 had traded again by 28 Dec.`] : null,
+    ].filter(Boolean).map(([text, title]) => h('span.xs.caution', { title }, text));
+    return h('div.row', { style: { gap: '4px 8px', flexWrap: 'wrap' }, title: sc.caps.length ? 'Capped: ' + sc.caps.map((x) => x.why).join(' · ') : `results ${sc.results} · risk ${sc.risk} · friction ${sc.friction}` }, h('span.row.row-tight', { style: { gap: '4px 8px' } }, h('span.score', { class: VERDICT_CLS[sc.verdict] || '' }, String(sc.total)), h('span.chip', { class: VERDICT_CLS[sc.verdict] || '' }, sc.verdict)), notes);
   }
 
   /** The "Copier keeps" cell: the share of the leader's result per position left after a copier's costs (AN.copyKeep),
    *  the figures in % of a position in its tooltip */
   function keepCell(c, r) {
-    const K = AN.copyKeep(c), pc = (bps) => U.fmtPct(bps / 100, { dp: 2, sign: true });
+    const K = AN.copyKeep(c);
     if (!c) return h('span.dim', { title: 'No copy profile for this account in the snapshot' }, '—');
     if (!K) return h('span.dim', { title: 'Not measured yet: too few fills with one-minute candles after them, or no order-book data' }, 'not measured');
     // under the share, what it is a share of: the leader's average result per closed position (user 10-23: "none" beside
@@ -114,8 +128,12 @@
     const n = c.nTrim != null ? c.nTrim : c.closed;
     const cell = (cls, text, title, sub) => h('div', { title, style: { lineHeight: '1.25' } }, h('span', { class: cls }, text), h('div.xs.dim', { style: { whiteSpace: 'normal' } }, sub || (K.kept == null ? '' : 'of\u00a0') + pc(K.lead) + ' a\u00a0trade'));
     // its closed trades lose on average (or make nothing): no edge to keep (user 10-23: a word, not "—")
-    if (K.kept == null) return cell('dim', 'no edge', `The leader's closed positions ${K.lead < 0 ? 'lose ' + pc(K.lead).replace('-', '').replace('−', '') + ' each on average' : 'make nothing on average'} after fees and funding (${n} of them): nothing for a copier to keep`);
-    const title = `Per closed position, on average over ${n}: the leader makes ${pc(K.lead)} after its fees and funding; a copier's costs take ${pc(K.cost).replace('+', '')} (extra fees ${U.fmtNum(K.fees, 1)} bps, slippage ${U.fmtNum(K.slip, 1)} bps, a minute's delay ${U.fmtNum(K.drift, 1)} bps, in and out), leaving ${pc(K.copier)}. Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it` + (n < 10 ? ` · only ${n} positions, so one can move it` : '');
+    // (a line per idea; the lower of the plain average and the one without the extremes: AN.copyKeep)
+    const sure = sureLines(c).concat(c.netMeanBps != null && c.netTrimBps < c.netMeanBps ? [`Without the most extreme 5% on each side it is ${pc(c.netTrimBps)}: the lower one counts.`] : [], n < 10 ? [`Only ${n} positions, so one can move it.`] : []);
+    if (K.kept == null) return cell('dim', 'no edge', [`The leader's closed positions ${K.lead < 0 ? 'lose ' + pcAbs(K.lead) + ' each on average' : 'make nothing on average'} after fees and funding (${n} of them): nothing for a copier to keep.`, ...sure].join('\n'));
+    const title = [`Per closed position, on average over ${n}: the leader makes ${pc(K.lead)} after its fees and funding.`,
+      `A copier's costs take ${pcAbs(K.cost)} (extra fees ${U.fmtNum(K.fees, 1)} bps, slippage ${U.fmtNum(K.slip, 1)} bps, a minute's delay ${U.fmtNum(K.drift, 1)} bps, in and out), leaving ${pc(K.copier)}.`,
+      ...sure, 'Each position counts once whatever its size, as for a copier copying every position at the same size; open positions are not in it.'].join('\n');
     // nothing left to keep: why, rather than "none" (user 10-23). Its profit is in its open positions; the minute's delay
     // costs more than it makes a trade; or its closed trades make less than a copier's costs
     if (K.kept <= 0) {
@@ -124,7 +142,8 @@
       if (K.drift >= K.lead) return cell('caution', 'too fast to copy', `The price moves ${pc(K.drift / 2).replace('+', '')} against a copier in the minute after its fills, in and out: more than it makes a trade. ${title}`);
       return cell('caution', 'edge too thin', `Its closed trades make less than a copier's costs, so nothing would be left. ${title}`);
     }
-    return cell('num ' + (K.kept >= 80 ? 'pos' : K.kept >= 40 ? '' : 'neg'), U.fmtPct(K.kept, { dp: 0 }), title);
+    // green says "this can be counted on": never over a result chance alone can give (25 of the 38 green shares of 28 Dec 2026)
+    return cell('num ' + (K.kept < 40 ? 'neg' : K.kept >= 80 && c.tStat >= AN.COPY.sureT ? 'pos' : ''), U.fmtPct(K.kept, { dp: 0 }), title);
   }
 
   /** The full story behind one leader's score. */
@@ -142,7 +161,7 @@
     // a copier's costs (AN.copyKeep): what it pays beyond the leader, never a gain where prices or fees favoured it
     const K = AN.copyKeep(c), fn1 = (x) => U.fmtNum(x, 1);
     const wf = K ? [
-      ['Leader, per position', K.lead, `each position's result after ${after.length > 1 ? after.slice(0, -1).join(', ') + ' and ' + after[after.length - 1] : after[0]}, ` + (nMean >= 10 ? 'a plain mean over positions with the most extreme 5% on each side (at least one position) winsorized, so one jackpot or blow-up cannot carry it' : `a plain mean over ${nMean} positions, too few to winsorize, so one position can move it`)],
+      ['Leader, per position', K.lead, `each position's result after ${after.length > 1 ? after.slice(0, -1).join(', ') + ' and ' + after[after.length - 1] : after[0]}, ` + (nMean >= 10 ? (c.netMeanBps == null ? 'an average' : `the lower of two averages over ${nMean} positions: the plain one (${pc(c.netMeanBps)}) and the one`) + ' with the most extreme 5% on each side (at least one position) cut back' + (c.netMeanBps == null ? '' : ` (${pc(c.netTrimBps)})`) + ', so neither a jackpot nor a blow-up out of sight carries it' : `a plain mean over ${nMean} positions, too few to winsorize, so one position can move it`)],
       ['− Copier fees beyond theirs', -K.fees, `a copier pays ${fn1(c.feeBps)} bps taker fees in and out, ${fn1(2 * c.feeBps)} bps a position; the leader paid ${fn1(c.feesBps)} bps` + (2 * c.feeBps < c.feesBps ? ', more, which is not counted as a gain' : '') + '. Position fees and funding stay in the leader\'s result: a copier holding the same position pays or receives them too'],
       ['− Slippage for a copier', -K.slip, `${fn1(c.slipBps)} bps to fill ${usd0(c.copySize)} against today's books, in and out` + (c.slipOwnBps != null && c.slipOwnBps > c.slipBps ? ` · ${fn1(c.slipOwnBps)} bps at their own ${usd0(c.notMed)}` : '')],
       ['− A minute\'s delay', -K.drift, (c.drift1 > 0 ? `the price moved ${fn1(c.drift1)} bps against a copier in the minute after their fills, in and out` : c.drift1 < 0 ? `the price moved ${fn1(-c.drift1)} bps in a copier's favour in the minute after their fills: not counted, as a copier cannot count on it` : 'no move in the minute after their fills') + ` · measured over their latest ${U.fmtNum(c.driftN, 0)} fills (${fn1(c.drift5)} bps after five minutes)`],
@@ -155,14 +174,16 @@
     ], rows: wf }) : h('div.empty', 'The frictions are measured from the leader\'s fills against one-minute oracle candles and today\'s books; this account has too few fills for that yet.');
     const holdTotal = c.closed || 1;
     const holdBar = h('div.hold-bar', [['scalp', 'under 1h'], ['intra', '1h – 1d'], ['swing', '1 – 7d'], ['long', 'over 7d']].map(([k, label]) => { const n = c.hold[k]; return n ? h('span', { class: k, style: { flex: String(n) }, title: `${n} position${n === 1 ? '' : 's'} held ${label}` }, n / holdTotal > 0.12 ? U.fmtPct((n / holdTotal) * 100, { dp: 0 }) : '') : null; }));
-    const kv = (pairs) => h('div.kv', { style: { marginTop: '8px' } }, pairs.map(([k, v]) => [h('span.k', k), h('div', v)]));
+    const kv = (pairs) => h('div.kv', { style: { marginTop: '8px' } }, pairs.filter(Boolean).map(([k, v]) => [h('span.k', k), h('div', v)]));
     const facts = h('div.grid.cols-2',
       h('div.card.tight', { style: { padding: '12px 14px' } }, h('h3', 'How they trade'), kv([
         ['Hold times', h('div', holdBar, h('div.dim.xs', { style: { marginTop: '4px' } }, 'scalps · intraday · swing · long · median ' + (c.holdMed == null ? '—' : U.fmtDuration(c.holdMed))))],
         ['Typical size', h('span', usd0(c.notMed), h('span.dim.small', ` median · ${usd0(c.notP90)} at the 90th percentile` + (c.lev ? ` · ${U.fmtNum(c.lev, 1)}× equity` : '')))],
         ['Markets', h('div', h('div.row.wrap', { style: { gap: '4px' } }, c.markets.map((m) => UI.chip(`${m.t} ${U.fmtPct(m.share, { dp: 0 })}`, ''))), h('div.dim.xs', { style: { marginTop: '4px' } }, 'share of positions, closed and open' + (c.nMarkets > c.markets.length ? ` · top ${c.markets.length} of ${c.nMarkets} markets` : '')))],
         ['Positions', h('span', `${c.closed} closed · ${c.open} open · ${c.closed30} closed in 30d` + (c.liq ? ` · ${c.liq} liquidated` : '') + (c.adl ? ` · ${c.adl} deleveraged` : ''))],
-        ['Per position', h('span', bps(c.netTrimBps, { sign: true }), h('span.dim.small', ' after fees and funding · '), bps(c.grossMedBps, { sign: true }), h('span.dim.small', ' median gross' + (c.tStat != null ? ` · t = ${U.fmtNum(c.tStat, 1)}` : '')))]])),
+        ['Per position', h('span', bps(K ? K.lead : c.netTrimBps, { sign: true }), h('span.dim.small', ' after fees and funding · '), bps(c.grossMedBps, { sign: true }), h('span.dim.small', ' median gross'))],
+        c.seBps == null ? null : ['Likely range', h('span', bps(c.netMeanBps - 2 * c.seBps, { sign: true }), h('span.dim.small', ' to '), bps(c.netMeanBps + 2 * c.seBps, { sign: true }), h('span', { class: AN.couldBeLuck(c) ? 'small caution' : 'dim small' }, ` · t = ${U.fmtNum(c.tStat, 1)}` + (!AN.couldBeLuck(c) ? '' : c.tStat > -AN.COPY.sureT ? `, under ${AN.COPY.sureT}: could be luck` : ', clearly below zero')))],
+        c.worst ? ['Worst position', h('span', bps(c.worst.bps, { sign: true }), h('span.dim.small', ` · ${c.worst.t}, ${U.fmtDate(c.worst.at)}`))] : null])),
       h('div.card.tight', { style: { padding: '12px 14px' } }, h('h3', 'Track record'), kv([
         ['All-time PnL', h('span', { title: AN.pnlTitle(r) }, U.pnlEl(s.pnl, { dp: 0 }), h('span.dim.small', s.roi == null ? '' : ` · ROI ${U.fmtPct(s.roi, { dp: 1, sign: true })}`))],
         ['Win rate', h('span', r.winRate == null ? '—' : U.fmtPct(r.winRate, { dp: 0 }), h('span.dim.small', c.top == null ? '' : ` · largest win ${U.fmtPct(c.top, { dp: 0 })} of all wins`))],
@@ -173,7 +194,7 @@
     UI.modal({ wide: true,
       title: h('div.row.wrap', { style: { gap: '8px 10px' } }, UI.starBtn({ address: r.account, subaccountId: r.sid, name: r.name }), h('span', U.shortAddr(r.account, 6)), U.copyBtn(r.account), scorePill(sc, c), MD.router.pages.leaderboard ? MD.router.pages.leaderboard.carriedChip(r) : null, MD.bellBtn({ sid: r.sid, address: r.account, name: r.name }), h('span.grow'), h('a.btn.sm.primary', { href: '#/copytrade/sim?address=' + r.account + '&sub=' + r.sid }, 'Simulate'), h('a.btn.sm', { href: U.accountUrl(r.account, r.sid) }, 'Account page'), h('a.btn.sm.ghost', { href: '#/tax?address=' + r.account + '&sub=' + r.sid }, 'Tax')),
       body: h('div.stack',
-        h('div.dim.small', `Copyability ${sc.total}. Before caps: 55% results (${sc.results}) + 25% risk (${sc.risk}) + 20% copy friction (${sc.friction}) = ${sc.raw}` + (sc.raw !== sc.total ? `, capped at ${sc.total} (reasons below)` : '') + `. Copyable from ${AN.COPY.copyableAt} with at least ${U.fmtUsd(AN.COPY.minPnl, { dp: 0 })} made all-time and something left for a copier after its own costs. Parts that cannot be measured are left out of their pillar, not counted as zero.`),
+        h('div.dim.small', `Copyability ${sc.total}. Before caps: 55% results (${sc.results}) + 25% risk (${sc.risk}) + 20% copy friction (${sc.friction}) = ${sc.raw}` + (sc.raw !== sc.total ? `, capped at ${sc.total} (reasons below)` : '') + `. Copyable takes ${TAKES()}. Parts that cannot be measured are left out of their pillar, not counted as zero.`),
         sc.caps.length ? h('div.small', { style: { color: 'var(--amber)' } }, 'Capped: ', sc.caps.map((x, i) => [i ? ' · ' : null, `${x.at} — ${x.why}`])) : null,
         pillars,
         UI.card('What is left for a copier', wfTbl, h('span.dim.small', `the same moves one minute later, at taker fees, with a ${usd0(c.copySize || AN.COPY_SIZE)} position`)),
@@ -212,7 +233,9 @@
       const hero = h('div.card.ct-hero',
         h('h1', 'Copy trading on Meridian'),
         h('p', LOCAL ? 'Nothing on this page places orders. Copying itself is done by the copy agent, a program you run on your own machine with a Meridian linked signer (a key that can trade and never withdraw); this site is its control room.' : 'Nothing on this page places orders: it ranks the leaders, simulates copying one and paper-copies it in your browser.'),
-        UI.explain([h('p', `Leaders are ranked the way the large exchanges rank their lead traders: by what they made first (all-time PnL and ROI), then by the risk they took (drawdown, liquidations, steady weeks), then by how much of it a follower would keep, entering a minute later at taker fees against today's order books with a position the size of the leader's median one but no more than $2,000. Copyable: a score of ${AN.COPY.copyableAt} or more, at least ${U.fmtUsd(AN.COPY.minPnl, { dp: 0 })} made all-time and, where it can be measured, something left for a copier after its own costs. Every wallet with at least ${AN.COPY.minClosed} closed positions is scored, and the numbers behind each score are one click away.`),
+        UI.explain([h('p', `Leaders are ranked the way the large exchanges rank their lead traders: by what they made first (all-time PnL and ROI), then by the risk they took (drawdown, liquidations, steady weeks), then by how much of it a follower would keep, entering a minute later at taker fees against today's order books with a position the size of the leader's median one but no more than $2,000.`),
+          h('p', `Copyable takes ${TAKES()}. "Could be luck" beside a label: its average result per position is not clear of what chance can give.`),
+          h('p', `Every wallet with at least ${AN.COPY.minClosed} closed positions is scored, and the numbers behind each score are one click away.`),
         h('p', `Predict is copied by hand, one slip at a time: further down are open slips of bettors at least ${U.fmtUsd(MD.predict && MD.predict.IDEAS ? MD.predict.IDEAS.minPnl : 500, { dp: 0 })} in profit, the biggest winners first; each opens on Meridian Predict, where Add To Slip adds its picks to your slip.`)]),
         h('div.row.wrap', { style: { gap: '8px', marginTop: '4px' } }, LOCAL ? h('a.btn.primary.sm', { href: '#/copytrade/agent' }, 'Set up the copy agent') : null, LOCAL ? h('span.dim.small', 'simulate and paper-copy a leader first') : null, h('span.grow'),
           h('button.btn.sm', { type: 'button', onclick: () => { const a = U.$('#leader-alerts'); if (a) U.scrollTo(a); } }, U.icon('bell'), 'Leader alerts'),
@@ -267,8 +290,8 @@
             cols: [
               { key: 'rank', label: '#', render: (x) => { const i = rows.indexOf(x) + 1; return UI.rank(i, !!(x.sc && x.sc.verdict === 'Copyable')); } },
               { key: 'w', label: 'Wallet', render: (x) => h('div.row.cell-chips', h('span.row', { style: { gap: '6px', flexWrap: 'nowrap' } }, UI.starBtn({ address: x.r.account, subaccountId: x.r.sid, name: x.r.name }), MD.bellBtn({ sid: x.r.sid, address: x.r.account, name: x.r.name }), U.addrLink(x.r.account, x.r.sid), U.copyBtn(x.r.account)), AN.known(x.r) ? h('span.chip.amber', { title: AN.known(x.r).title }, AN.known(x.r).label) : null, LB ? LB.carriedChip(x.r) : null) },
-              { key: 'score', label: 'Copyability', sortVal: 1, title: `0–100: results (all-time PnL and ROI) 55%, risk 25%, copy friction 20%; Copyable from ${AN.COPY.copyableAt} with ${U.fmtUsd(AN.COPY.minPnl, { dp: 0 })}+ made all-time and something left for a copier after its own costs; click a row for the breakdown`, render: (x) => scorePill(x.sc, x.c) },
-              { key: 'edge', label: 'Copier keeps', num: true, cls: 'cell-tight', sortVal: 1, title: `How much of the leader's average result per position a copier keeps after its own costs: the trading fees it pays beyond the leader's, slippage at the leader's median position size (at most $2K) and the price move in the minute after the leader's fills (their latest, up to 400), in and out. A price move in the copier's favour is not counted, so it is never more than 100%. Hover or hold a cell for the figures, click a row for the breakdown`, render: (x) => keepCell(x.c, x.r) },
+              { key: 'score', label: 'Copyability', sortVal: 1, title: `0–100: results (all-time PnL and ROI) 55%, risk 25%, copy friction 20%.\nCopyable takes ${TAKES()}.\nClick a row for the breakdown`, render: (x) => scorePill(x.sc, x.c) },
+              { key: 'edge', label: 'Copier keeps', num: true, cls: 'cell-tight', sortVal: 1, title: `How much of the leader's average result per position a copier keeps after its own costs: the trading fees it pays beyond the leader's, slippage at the leader's median position size (at most $2K) and the price move in the minute after the leader's fills (their latest, up to 400), in and out.\nThe average is the lower of two, the plain one and the one without the extremes. A price move in the copier's favour is not counted, so it is never more than 100%.\nGreen: 80% or more of a result that is clear of chance (t of ${AN.COPY.sureT} or more).\nHover or hold a cell for the figures, click a row for the breakdown`, render: (x) => keepCell(x.c, x.r) },
               { key: 'pnl', label: state.win === 'all' ? 'All-time PnL' : `PnL ${WINDOWS.find((w) => w.v === state.win).label}`, num: true, sortVal: 1, title: `PnL over ${state.win === 'all' ? 'all time' : 'the ' + WIN_TXT[state.win]}, as Meridian's Trade Stats: unrealized PnL, funding and all fees included, deposits and withdrawals left out`, render: (x) => (win(x) ? h('span', { title: AN.pnlTitle(x.r) }, U.pnlEl(win(x).pnl, { dp: 0 })) : h('span.dim', '—')) },
               { key: 'roi', label: state.win === 'all' ? 'ROI' : `ROI ${WINDOWS.find((w) => w.v === state.win).label}`, num: true, sortVal: 1, title: `PnL over ${state.win === 'all' ? 'all time' : 'the ' + WIN_TXT[state.win]} ÷ (the equity at its start + the deposits since)`, render: (x) => (win(x) ? h('span', { title: AN.rowNote(x.r) }, UI.pct(win(x).roi, { dp: 1 })) : h('span.dim', '—')) },
               { key: 'winRate', label: 'Win rate', num: true, sortVal: 1, render: (x) => (x.r.winRate == null ? h('span.dim', '—') : U.fmtPct(x.r.winRate, { dp: 0 })) },
@@ -281,7 +304,7 @@
               { key: 'go', label: '', render: (x) => h('div.row', { style: { gap: '6px' } }, h('a.btn.sm', { href: '#/copytrade/sim?address=' + x.r.account + '&sub=' + x.r.sid, onclick: (e) => e.stopPropagation(), title: 'Replay this account as a copier' }, 'Simulate'), h('a.btn.sm.ghost', { href: U.accountUrl(x.r.account, x.r.sid), onclick: (e) => e.stopPropagation(), title: 'Open the account page' }, 'Account')) },
             ],
             phone: { lead: 'rank', title: 'w', wide: ['score', 'go'] },   // a phone: the score badge and the buttons two thirds of their line
-            rows: slice, empty: state.filter === 'copyable' ? `No wallet is copyable yet (a score of ${AN.COPY.copyableAt}+ with ${U.fmtUsd(AN.COPY.minPnl, { dp: 0 })}+ made all-time and something left for a copier after its own costs)` : state.filter === 'scored' ? `No wallet has ${AN.COPY.minClosed} closed positions yet` : 'No traders in the snapshot',
+            rows: slice, empty: state.filter === 'copyable' ? `No wallet is Copyable now: that takes ${TAKES()}` : state.filter === 'scored' ? `No wallet has ${AN.COPY.minClosed} closed positions yet` : 'No traders in the snapshot',
             onRow: (x) => { if (x.sc) openLeader(x.r, x.sc); else MD.router.go(U.accountUrl(x.r.account, x.r.sid)); },
           }),
           rows.length > PAGE ? UI.pager({ page: state.page, pageSize: PAGE, total: rows.length, onPage: (p) => { state.page = p; render(); tableWrap.scrollIntoView({ block: 'start' }); } }) : null));

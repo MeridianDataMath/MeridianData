@@ -353,6 +353,14 @@ test('copyability limits: only the hard ones cap the score, each with its reason
   for (const row of [with_({ closed: 10 }), with_({ tStat: 1.2 }), with_({ top: 70 }), with_({ depthOk: 30 }), with_({ netTrimBps: 12, drift1: 2.2 })]) assert.equal(AN.copyScore(row).caps.length, 0);
 });
 
+test('an account that holds nothing and has not traded for 14 days is never Copyable, however good its record; one with a position open is not quiet', () => {
+  const at = (days, open = 0) => AN.copyScore(with_({ lastAt: Date.now() - days * D, open }, { pnl: 1e6, roi: 500 })), full = at(1).total; assert.ok(full > 90);
+  assert.equal(at(13.7).total, full); assert.equal(at(13.7).caps.length, 0);
+  for (const days of [14, 29]) { const sc = at(days + 0.7); assert.equal(sc.total, AN.COPY.copyableAt - 1); assert.equal(sc.verdict, 'Copy with care'); assert.match(sc.caps[0].why, new RegExp(`no trade for ${days} days and nothing open`)); assert.equal(at(days, 1).total, full, 'a position still open'); }
+  assert.equal(at(31).total, 50); assert.deepEqual(at(31).caps.map((x) => x.why), ['no trade for 31 days'], 'the lower limit is the one shown');
+  assert.equal(AN.quietDays({ closed: 5 }), 0, 'no trade on record: nothing to say'); near(assert, AN.quietDays({ lastAt: Date.now() - 20 * D, open: 0 }), 20, 0.01);
+});
+
 test('copyability: a leader without a positive per-position result says so in its friction; nothing capped keeps raw = total', () => {
   const sc = AN.copyScore(with_({ netTrimBps: -3 }));
   const edge = sc.parts.find((p) => p.key === 'edge'); assert.match(edge.note, /do not make money/); assert.equal(edge.v, 0, 'nothing to keep: a measured zero');
@@ -384,6 +392,22 @@ test('copy profile: winsorized from 10 positions, one position on each side at 2
   assert.equal(p20.nTrim, 20);
   near(assert, p20.netTrimBps, (1 + 171 + 18) / 20, 1e-9, '−500 → 1 and 500 → 18: one clipped on each side');
   near(assert, p20.grossTrimBps, 9.5, 1e-9);
+});
+
+test('a blow-up counts in full and a jackpot does not: a copier counts on the lower of the two averages, and t is over every position', () => {
+  const book = { depth: { [P_ID]: tight }, decays: { drift1: 0, drift5: 0, n: 10 } }, of = (list) => AN.buildCopyProfile(Object.assign({ positions: list.map((b, i) => closedPos(i, { realizedPnl: atBps(b) })), ref: cref }, book));
+  const row = (c) => ({ stats: { all: { pnl: 50000, roi: 90, ddPct: 5 } }, copy: Object.assign(c, { lastAt: Date.now() }) });
+  // 21 positions at +1 % and one at −40 %: "keeps 94 % of +1.00 %" for a copier who lost 0.86 % a position
+  const blown = of(Array(21).fill(100).concat([-4000]));
+  assert.equal(blown.netTrimBps, 100); assert.equal(blown.netMeanBps, -86.4); assert.deepEqual(blown.worst, { bps: -4000, t: 'P-USD', at: T0 + 21 * 3600000 + 600000 });
+  assert.equal(AN.copyKeep(blown).kept, null); assert.equal(AN.copyKeep(blown).lead, -86.4); assert.equal(blown.leaderBps, -86.4); assert.equal(AN.copyScore(row(blown)).verdict, 'Copy with care');
+  near(assert, blown.seBps, 186.4, 0.05); assert.equal(blown.tStat, -0.5, 'the mean of all 22 over its error'); assert.equal(AN.couldBeLuck(blown), true);
+  // the other way round: one jackpot among small losses is no edge either
+  const lucky = of(Array(21).fill(-20).concat([4000])); assert.ok(lucky.netMeanBps > 100); assert.equal(AN.copyKeep(lucky).lead, -20); assert.equal(AN.copyKeep(lucky).kept, null);
+  // steady results: both averages alike, far from chance
+  const steady = of(Array.from({ length: 22 }, (_, i) => 80 + (i % 3) * 20)); assert.ok(steady.tStat > 20); assert.equal(AN.couldBeLuck(steady), false); assert.equal(AN.copyScore(row(steady)).verdict, 'Copyable');
+  assert.equal(AN.couldBeLuck({ tStat: null }), false); assert.equal(AN.couldBeLuck({ tStat: 1.9 }), true); assert.equal(AN.couldBeLuck({ tStat: 2 }), false);
+  assert.equal(AN.copyKeep({ netTrimBps: 60, feesBps: 1, feeBps: 0.5, slipBps: 1, drift1: 0 }).lead, 60, 'a snapshot from before the plain average was kept');
 });
 
 test('copy profile: the 90th percentile by nearest rank, weeks from Monday 00:00 UTC', () => {
