@@ -62,6 +62,12 @@ test('the share a copier keeps is green only over a result clear of chance, and 
   p.close();
 });
 
+test('why nothing is left for a copier: the profit is in open positions, a minute costs what a trade makes, or all costs together do; ten closed positions are no small sample any more', async () => {
+  const thin = { netTrimBps: 4, netMeanBps: 4, seBps: 1, tStat: 4 }, held = leader({ ...thin, drift1: 1 }, { upnl: 4500 }), quick = leader({ ...thin, drift1: 2 }), costs = leader({ ...thin, drift1: 1 }), nine = leader({ closed: 9, nTrim: 9 }), ten = leader({ closed: 10, nTrim: 10 }), p = await visit([held, quick, costs, nine, ten]);
+  assert.deepEqual([held, quick, costs].map((r) => p.keeps(r).textContent.replace(/of\u00a0.*|\$.*/, '')), ['unrealized profit', 'too fast to copy', 'edge too thin']); assert.match(tipOf(p.keeps(held)), /^\$4,500 of its \$9,000 all-time PnL/); assert.match(tipOf(p.keeps(quick)), /^The price moves 0\.02% against a copier/);
+  assert.deepEqual([nine, ten].map((r) => notes(p.score(r))), [['9 closed'], []]); p.close();
+});
+
 test('a drawdown of 0 is said, an unknown one is a dash, and a cut list of positions shows the exchange\'s count, or that there are more', async () => {
   const none = leader(), unknown = leader(), long = leader({ closed: 4998 }, { basis: 'net', posTrunc: true, positionsCount: 9034, closedCount: 9032 }), own = leader({ closed: 4998 }, { basis: 'own', posTrunc: true, positionsCount: 5000, closedCount: 4998 });
   none.stats.all.ddPct = 0; unknown.stats.all.ddPct = null; const p = await visit([none, unknown, long, own]), at = (label) => p.root.querySelectorAll('th').findIndex((x) => x.textContent.startsWith(label)), cellOf = (r, label) => p.score(r).parentNode.children[at(label)], cell = (r, label) => cellOf(r, label).textContent, ago = (r) => cellOf(r, 'Closed').querySelector('.xs').textContent;
@@ -120,4 +126,14 @@ test('a leader\'s breakdown names the range of its average and its worst positio
   assert.match(text, /Per position\+47\.0 bps after fees and funding/); assert.match(text, /Likely range-33\.0 bps to \+127\.0 bps · t = 1\.2, under 2: could be luck/); assert.match(text, /Worst position-80\.0 bps · BTC-USD, Dec 15, 2026/);
   assert.match(text, /the lower of two averages over 30 positions: the plain one \(\+0\.47%\) and the one with the most extreme 5% on each side \(at least one position\) cut back \(\+0\.60%\)/);
   p.close();
+});
+
+test('sorted by ROI, win rate or drawdown the leaders with something behind the figure come first, as on the Leaderboard, the others under a line', async () => {
+  // 145% made on $42, and three wins of three, led the list
+  const all = (r, more) => { Object.assign(r.stats.all, more); return r; }, big = all(leader({}, { winRate: 65 }), { pnl: 9000, roi: 60, winRate: 65, ddPct: 5 }), tiny = all(leader({}, { equity: 71 }), { pnl: 42, roi: 145, ddPct: 1 }), three = all(leader({ closed: 3, nTrim: 3 }, { closedCount: 3, winRate: 100 }), { closed: 3, winRate: 100, roi: 20, pnl: 4000, ddPct: 9 });
+  const p = await visit([tiny, three, big]), who = (tr) => { const i = [big, tiny, three].findIndex((x) => tr.textContent.includes(MD.util.shortAddr(x.account))); return i < 0 ? tr.textContent : ['big', 'tiny', 'three'][i]; };
+  const sort = async (label) => { p.root.querySelectorAll('th').find((x) => x.textContent.startsWith(label)).click(); await settle(); return p.root.querySelectorAll('table').find((x) => x.textContent.includes('Copyability')).querySelectorAll('tbody tr').map(who); };
+  assert.deepEqual(await sort('ROI'), ['big', 'three', 'Under $100 of capital', 'tiny']); assert.deepEqual(await sort('ROI'), ['three', 'big', 'Under $100 of capital', 'tiny'], 'the other way round too');
+  assert.deepEqual(await sort('Win rate'), ['big', 'tiny', 'Fewer than 10 closed positions', 'three']); assert.deepEqual(await sort('Max DD'), ['three', 'big', 'Under $100 of capital', 'tiny']);
+  assert.equal((await sort('Copyability')).length, 3, 'by its own score nobody is set apart'); p.close();
 });

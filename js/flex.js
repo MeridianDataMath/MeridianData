@@ -102,11 +102,11 @@
     const modal = MD.ui.modal({ title: 'Equity curve flex', body, wide: true });
     const show = (s) => { if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = URL.createObjectURL(new Blob([s], { type: 'image/svg+xml' })); img.src = previewUrl; };
     async function render() {
-      const my = ++seq;
+      const my = ++seq, v = period;   // (another one can be picked while its figures are read)
       svg = null; pngP = null; pngBlob = null; ready(false);
       try {
-        let inp = inputs.get(period);
-        if (!inp) { setBusy('Loading ' + ((o.periods.find((p) => p.v === period) || {}).label || '').toLowerCase() + '…'); inp = await o.build(period); inputs.set(period, inp); }
+        let inp = inputs.get(v);
+        if (!inp) { setBusy('Loading ' + ((o.periods.find((p) => p.v === v) || {}).label || '').toLowerCase() + '…'); inp = await o.build(v); inputs.set(v, inp); }
         const css = await FX.fonts();
         if (my !== seq) return;
         svg = K.flexSvg(Object.assign({}, inp, { hideAmounts: hide, fontCss: css }));

@@ -55,8 +55,8 @@ Scores come from the published snapshot (rebuilt every 30 minutes): the same pos
 > All-time PnL, ascending: -$3,814 | +$39 | +$156 | +$983
 > ROI, descending: +6.1% | +5.2% | +2.6% | -69.4%
 > ROI, ascending: -69.4% | +2.6% | +5.2% | +6.1%
-> Win rate, descending: 79% | 67% | 64% | 0%
-> Win rate, ascending: 0% | 64% | 67% | 79%
+> Win rate, descending: 79% | 64% |  | 67% | 0%
+> Win rate, ascending: 64% | 79% |  | 0% | 67%
 > Closed, descending: 1412h ago | 111d ago | 32d ago | 31d ago
 > Closed, ascending: 32d ago | 31d ago | 111d ago | 1412h ago
 > Median hold, descending: 3.8d | 1.3d | 14.0h | 1.1h
@@ -101,8 +101,8 @@ Sort byCopyabilityCopier keepsPnL 30DROI 30DWin rateClosedMedian holdTypical siz
 > PnL 30D, ascending: -$283 | +$39 | +$134 | +$433
 > ROI 30D, descending: +4.4% | +2.6% | +2.6% | -14.4%
 > ROI 30D, ascending: -14.4% | +2.6% | +2.6% | +4.4%
-> Win rate, descending: 79% | 67% | 64% | 0%
-> Win rate, ascending: 0% | 64% | 67% | 79%
+> Win rate, descending: 79% | 64% |  | 67% | 0%
+> Win rate, ascending: 64% | 79% |  | 0% | 67%
 > Closed, descending: 1412h ago | 111d ago | 32d ago | 31d ago
 > Closed, ascending: 32d ago | 31d ago | 111d ago | 1412h ago
 > Median hold, descending: 3.8d | 1.3d | 14.0h | 1.1h
