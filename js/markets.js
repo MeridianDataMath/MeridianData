@@ -374,7 +374,7 @@
     // a fresh list of the accounts (F.subs), so that those opened after the page loaded are in it; the last good one stands in
     // when the read fails, and with none at all the reading fails
     const accountList = async () => { try { F.subs = await M.accounts(F.hidden, { signal: ctx.signal, ttl: 60000 }); } catch (e) { if (isAbort(e) || !F.subs) throw e; } return F.subs; };
-    const snapshot = async () => { const LB = MD.router.pages.leaderboard; if (LB) await LB.loadRemote(); const c = LB && LB.cache(); return { at: (c && c.builtAt) || 0, row: new Map(((c && c.rows) || []).map((r) => [r.sid, r])) }; };
+    const snapshot = async () => { const LB = MD.router.pages.leaderboard; if (LB) await LB.loadRemote(false, true); const c = LB && LB.cache(true); return { at: (c && c.builtAt) || 0, row: new Map(((c && c.rows) || []).map((r) => [r.sid, r])) }; };
     /** The accounts that held a position in the leaderboard's snapshot, without a file that says so */
     const holders = async (snap, list, by) => {
       const r = await readAll(list, by, 'Reading the accounts with an open position…');

@@ -40,7 +40,7 @@ const text = (el = root) => el.textContent.replace(/\s+/g, ' '), card = (title) 
 const levels = (title) => [map(title).querySelectorAll('.lvl').map(text), map(title).querySelectorAll('button.ldot').length];
 /** Each test starts as a visitor does who has just opened the site: the maps know nothing yet */
 const fresh = (name, f) => test(name, async () => {
-  mock.timers.setTime(NOW); load(['js/markets.js', 'js/pages/dashboard.js', 'js/pages/market.js']); A.clearCache(''); tab.store.clear(); Object.assign(R.pages.leaderboard, { _remote: null, _remoteAt: 0, _mem: null }); files['data/leaderboard.json'] = { builtAt: NOW - 10 * 60000, rows, accounts: rows.length }; files['data/levels.json'] = file; held = null; threw.length = 0; location.hash = '#/'; R.current = null;
+  mock.timers.setTime(NOW); load(['js/markets.js', 'js/pages/dashboard.js', 'js/pages/market.js']); A.clearCache(''); tab.store.clear(); Object.assign(R.pages.leaderboard, { _remote: null, _remoteAt: 0, _mem: null }); files['data/leaderboard.json'] = { builtAt: NOW - 10 * 60000, rows, accounts: rows.length }; files['data/levels.json'] = file; delete files['data/leaderboard-lite.json']; held = null; threw.length = 0; location.hash = '#/'; R.current = null;
   try { await f(); assert.deepEqual(threw, []); } finally { if (R.ctx) { R.ctx.abort.abort(); for (const c of R.ctx.cleanup.splice(0)) c(); R.ctx.done = true; } held = null; free(); said = (t) => t; url0 = (u) => u; U.clear(root); await turn(); }
 });
 
@@ -55,6 +55,7 @@ fresh('the Dashboard\'s maps are closed at first and read nothing; opened, they 
 });
 
 fresh('without the file the accounts that held a position in the leaderboard are read first and drawn before the others', async () => {
+  files['data/leaderboard-lite.json'] = files['data/leaderboard.json']; delete files['data/leaderboard.json'];   // (who held one is in the light list too)
   delete files['data/levels.json']; await go('#/dashboard'); hold(new RegExp(NONE)); await press(card('Stop map').querySelector('.toggle-head')); await pass(1);
   assert.deepEqual([...reads().of].sort(), [...HELD, NONE, MD.analytics.LIQUIDATOR_SID].sort()); assert.match(text(map('Stop map')), /Reading the others…/); assert.ok(levels('Stop map')[1] >= 2, 'drawn while the others are read'); assert.ok(!reads().of.has(rows[4].sid), 'one that never held anything is not asked');
   let1(); await pass(1); assert.match(text(map('Stop map')), /4 of 5 accounts checked \(1 skipped: empty and never traded in the last snapshot\)/); asked = []; await pass(125); assert.deepEqual([...reads().of].sort(), [...HELD, MD.analytics.LIQUIDATOR_SID].sort(), 'from then on those that hold something');

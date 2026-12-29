@@ -38,9 +38,9 @@
     /** Fetch the snapshot published next to the site (built by GitHub Actions); resolves null if absent. Re-checks at most
      *  once a minute unless forced. A page that only ranks the accounts or looks one up says so (lite) and gets the light one,
      *  or the whole one where that is here already or the only one there is; whoever says nothing gets the whole one.
-     *  Absent is a 404, or a page served in its place (some hosts answer a missing file so). A read that fails (no answer, a 5xx, a cut-off body) is not "absent": P._remoteErr holds it, the
-     *  snapshot read before stays in use, and the page offers a Retry rather than a browser build, the thousands of
-     *  requests only a missing file justifies */
+     *  Absent is a 404, or a page served in its place (some hosts answer a missing file so). A read that fails (no
+     *  answer, a 5xx, a cut-off body) is not "absent": P._remoteErr holds it, the snapshot read before stays in use, and
+     *  the page offers a Retry rather than a browser build, the thousands of requests only a missing file justifies */
     async loadRemote(force, lite) {
       const whole = () => !!P._remote && !P._remote.lite;
       if (!force && P._remote !== undefined && (lite || !P._remote || whole()) && U.since(P._remoteAt) < 60000) return P._remote;

@@ -116,7 +116,7 @@ scripts/keep-live.mjs   the deploy: what a build failed to write (the leaderboar
 scripts/deploy-health.mjs  after the deploy: fails the run when the live site does not answer as it should, or its data or the timer
                         has stopped: when first seen, after six hours, then daily
 scripts/minify.mjs      the deploy: the scripts and stylesheets of dist/ made smaller, a source map beside each script
-scripts/build-pages.mjs the deploy: a file for every page (the list of them) and every market at its own address, 404.html, sitemap.xml
+scripts/build-pages.mjs the deploy: a file for every page (the list of them) and every market at its own address, 404.html, sitemap.xml, data/leaderboard-lite.json
 scripts/check-pages.mjs the deploy: opens every page of the finished dist/ in Chrome; a broken one stops the run
 scripts/version-assets.mjs  the deploy: every script and stylesheet named by its content (kept a year by browsers), the last two weeks' files kept
 js/copy/sim.js          copy simulator engine: fills → position episodes → a copier's replay
