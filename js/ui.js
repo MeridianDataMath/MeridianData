@@ -473,6 +473,8 @@
   UI.marketLink = (ticker) => (ticker && ticker !== '—' ? h('a.mkt-link', { href: '#' + U.marketPath(ticker) }, ticker) : '—');
   UI.marketCell = (ticker, sub) => h('div.mkt-row', h('div.tick', U.kid(ticker)), sub ? h('div.sub', U.kid(sub)) : null);
   UI.chip = (text, cls) => h('span.chip', { class: cls || '' }, text);
+  /** How near a liquidation price is to the mark, as a colour: red under 5%, amber under 15% */
+  UI.liqTone = (dist) => (dist < 5 ? { class: 'neg' } : dist < 15 ? { style: { color: 'var(--amber)' } } : {});
   UI.pct = (v, opts) => (v == null || !Number.isFinite(v) ? h('span.dim', '—') : h('span', { class: 'num ' + U.pnlClass(v) }, U.fmtPct(v, Object.assign({ sign: true, dp: 1 }, opts))));
   UI.usd = (v, opts) => h('span.num', U.fmtUsd(v, opts));
 })();

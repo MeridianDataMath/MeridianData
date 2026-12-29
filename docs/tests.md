@@ -34,7 +34,7 @@ the lines between `@pure-begin` and `@pure-end` in `agent/copy-agent.mjs`, loade
 since the agent needs ethers and a key) and its page's form against them (`agent-page`: every limit the agent knows is offered,
 and nothing the page writes stops the agent), account analytics, the copy profile and the
 copyability caps (`analytics`), the API client's time limit, retries, shared requests, answers it cannot
-read, windows on the exchange's clock and the snapshot build's kept funding windows (`api`), the
+read, windows on the exchange's clock and the account page's kept funding windows (`api`), the
 WebSocket client against a stand-in server (`stream`: subscribing again after a drop, the growing wait
 when a server accepts and closes, a connection whose other end is gone, closing for good, what a hidden tab gives up), the leader alerts (`alerts`, `alerts-gap`: what
 changed while nothing was listening), the clock's measurement and what the search box makes of its

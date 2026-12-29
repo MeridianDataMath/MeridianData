@@ -26,7 +26,7 @@
   const TITLES = { home: 'Home', account: 'Account', favorites: 'Favorites', leaderboard: 'Leaderboard', dashboard: 'Dashboard', market: 'Markets', tax: 'Tax center', copytrade: 'Copy trading', predict: 'Predict', status: 'Data status' };
   const PATH_TITLES = { '/predict': 'Predict · Overview', '/predict/bettors': 'Predict · Bettors', '/predict/questions': 'Predict · Questions', '/predict/makers': 'Predict · Market makers', '/predict/vig': 'Predict · Vig & edge', '/predict/bettor': 'Predict · Bettor' };
   const X_URL = 'https://x.com/meridiandotxyz';
-  const ALERTS_X_URL = 'https://x.com/LookonMeridian';   // this site's Meridian Predict alerts on X (the bot in bot/)
+  const ALERTS_X_URL = 'https://x.com/LookonMeridian';   // this site's Meridian Predict alerts on X (its bot is not in this repository)
 
   /** What the top bar shows. A text is the page's name and its h1; a node is the page's own: an account's header (`name`: the
    *  h1 then, for a screen reader only), or the title of a page with an h1 in it. A phone's bar has room for the last part of a name:

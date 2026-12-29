@@ -150,8 +150,8 @@
     and a multiplier below 1.01× keeps four decimals (1.0001×).
   - **Share slip** copies the page's link. `/predict/p` without an id takes a pasted Meridian
     link.
-  - The snapshot carries every prediction by id in `slips/<first two hex digits>.json`, about
-    25 KB each today and growing with the count, so a slip link loads one small file. Where the
+  - The snapshot carries every prediction by id in `slips/<first two hex digits>.json`, some
+    50 KB each in December 2026 and growing with the count, so a slip link loads one small file. Where the
     bettor traded its tokens, records carry `h` and `lp`, as big wins do, and so do the records
     in the question and wallet files: a prediction opened from a question or from its maker's
     page shows the bettor's side as it stood (sold, the payout to the token buyer, its own PnL).

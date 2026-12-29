@@ -80,7 +80,8 @@ wording).
   `P.rowRecord`), the site's count at the verdict in the tooltip. **Trading style** is the average
   holding time of closed positions: Scalper < 1h, Intraday < 1d, Swing < 7d, otherwise Long-term.
 * **Liquidation price** is an estimate from the app's pool maths: maintenance margin =
-  notional × (1 / (2 × maxLeverage) + takerFee), solved per position with the equity left after
+  notional × (the market's `maintenanceMargin` + takerFee; 1 / (2 × maxLeverage), what it is on every market so
+  far, stands in where the product list gives none), solved per position with the equity left after
   the other positions' maintenance margin, the other positions held at their marks. The exchange itself
   liquidates at the maintenance margin without the fee (seen in 60 of 60 liquidations of December 2026),
   a touch later: the dashboard's liquidation map uses that price (`trigPrice`). "none" when
@@ -104,4 +105,5 @@ wording).
 * What the site keeps, it keeps in this browser only: in `localStorage` what a visitor entered or chose (favorites, followed
   leaders and paper copies, the address and token of a copy agent on this computer, recent searches and the last account,
   preferences, the Tax center's currency and opening lots) and copies of published data, in `sessionStorage` the Tax center's
-  answers from frankfurter.dev and DefiLlama, and how far down each page of the tab was read.
+  answers from frankfurter.dev and DefiLlama, how far down each page of the tab was read, the code that came with a shared
+  slip's link (for that slip's own buttons), and how often the page has reloaded itself because a script did not load.

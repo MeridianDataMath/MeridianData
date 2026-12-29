@@ -154,8 +154,8 @@ test('where the exchange gives none, the row says so and has the same by the sam
   const [given, own, bare] = [await board(exchange()), await board(unread('performance')), await board(unread('performance', 'performance-history'))];
   given.forEach((g, i) => { if (g.inactive) return; for (const r of [own[i], bare[i]]) {
     assert.equal(r.basis, 'own'); assert.deepEqual(r.soft, ['performance']); assert.match(AN.rowNote(r), /^The exchange gave no figures for this account/); assert.equal(AN.pnlTitle(r), AN.rowNote(r));
-    for (const iv of ['24h', 'all']) { near(assert, r.stats[iv].pnl, g.stats[iv].pnl, 0.011, iv); near(assert, r.stats[iv].roi, g.stats[iv].roi, 1e-3, iv); assert.equal(r.stats[iv].closed, null); }
-    assert.ok(r.stats.all.ddPct <= g.stats.all.ddPct + 1e-6, 'at its days\' ends, never deeper than at every hour\'s'); assert.equal(r.closedCount, g.closedCount, 'counted from its positions'); near(assert, r.winRate, g.winRate, 1e-3); } });
+    for (const iv of ['24h', 'all']) { near(assert, r.stats[iv].pnl, g.stats[iv].pnl, 0.011, iv); near(assert, r.stats[iv].roi, g.stats[iv].roi, 1e-3, iv); near(assert, r.stats[iv].twr, g.stats[iv].twr, r === own[i] ? 1e-3 : 0.02, iv + ': the trading return'); assert.equal(r.stats[iv].closed, null); }
+    near(assert, r.stats['24h'].ddPct, g.stats['24h'].ddPct, 1e-3, 'hour by hour, as the exchange measures it'); assert.ok(r.stats.all.ddPct > 2 && r.stats.all.ddPct <= g.stats.all.ddPct + 1e-6, 'at its days\' ends, never deeper than at every hour\'s'); assert.equal(r.closedCount, g.closedCount, 'counted from its positions'); near(assert, r.winRate, g.winRate, 1e-3); } });
   assert.match(AN.rowNote({ basis: 'app' }), /^From an older build/); assert.match(AN.rowNote({}), /^From an older build/); assert.equal(AN.rowNote(null), null); assert.equal(AN.pnlTitle({ basis: 'net', owed: 0 }), null);
 });
 

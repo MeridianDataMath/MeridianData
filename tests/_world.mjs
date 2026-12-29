@@ -51,10 +51,13 @@ const buckets = (a, q, row) => { const ms = RES[q.get('resolution')], from = Mat
 // out, and the hours' returns compounded for the trading return and its largest fall
 const whole = (a, t) => pools(a).reduce((x, n) => { const l = level(a, n, t); return { eq: x.eq + l.balance + upnl(a, n, t), dep: x.dep + l.deposit, wd: x.wd - l.withdrawal }; }, { eq: 0, dep: 0, wd: 0 });
 const made = (x, y) => ({ depositsUsd: s(y.dep - x.dep), withdrawalsUsd: s(y.wd - x.wd), pnlUsd: s(y.eq - x.eq - (y.dep - x.dep) + (y.wd - x.wd)) });
+/** What each hour since the account opened made of the money that was in it (a deposit counts from its hour's start), as a share */
+const HOURS = new Map(), hourly = (a) => { if (!HOURS.has(a)) { const born = Math.floor(a.sub.createdAt / H) * H, out = []; let was = whole(a, born); for (let t = born; t < NOW; t += H) { const y = whole(a, Math.min(t + H, NOW)), base = was.eq + y.dep - was.dep; out.push(base > 0 ? (y.eq - was.eq - (y.dep - was.dep) + (y.wd - was.wd)) / base : 0); was = y; } HOURS.set(a, (t) => out[(t - born) / H] || 0); } return HOURS.get(a); };
+const grown = (a, from, to) => { const hour = hourly(a); let idx = 1; for (let t = from; t < to; t += H) idx *= 1 + hour(t); return idx - 1; };
 const period = (a, from) => {
   const x = whole(a, from), ended = a.positionRows.filter((p) => p.size === '0' && p.updatedAt >= from), won = ended.filter((p) => +p.realizedPnl - p.feesAccruedUsd - p.fundingAccruedUsd - p.positionFeeAccruedUsd >= 0).length;
-  let idx = 1, top = 1, topAt = from, worst = 0, peak = null, trough = null, was = x;
-  for (let t = from; t < NOW; t += H) { const e = Math.min(t + H, NOW), y = whole(a, e), base = was.eq + y.dep - was.dep; if (base > 0) idx *= 1 + (y.eq - was.eq - (y.dep - was.dep) + (y.wd - was.wd)) / base; if (idx > top) { top = idx; topAt = e; } if (1 - idx / top > worst) { worst = 1 - idx / top; peak = topAt; trough = e; } was = y; }
+  let idx = 1, top = 1, topAt = from, worst = 0, peak = null, trough = null;
+  for (let t = from; t < NOW; t += H) { const e = Math.min(t + H, NOW); idx *= 1 + hourly(a)(t); if (idx > top) { top = idx; topAt = e; } if (1 - idx / top > worst) { worst = 1 - idx / top; peak = topAt; trough = e; } }
   const ever = a.events.length > 0; return { startTime: from, openingEquityUsd: s(x.eq), ...made(x, whole(a, NOW)), timeWeightedReturn: ever ? s(idx - 1) : null, maxDrawdown: ever ? s(worst) : null, peakTime: peak, troughTime: trough, closedPositions: ended.length, winRate: ended.length ? s(won / ended.length) : null };
 };
 const PERF = new Map(), performance = (a) => { if (!PERF.has(a)) { const hour = (t) => Math.floor(t / H) * H, born = hour(a.sub.createdAt); PERF.set(a, { asOf: NOW, equityUsd: s(whole(a, NOW).eq), periods: [['24h', 1], ['7D', 7], ['30D', 30], ['all', 1e4]].map(([name, days]) => ({ period: name, ...period(a, Math.max(hour(NOW) - days * D, born)) })) }); } return PERF.get(a); };
@@ -91,8 +94,8 @@ const ARCHIVE = {
   '/v1/subaccount/balance': (q) => { const a = acc(q); return list(buckets(a, q, (t, e) => pools(a).map((n) => ({ time: t, tokenId: TOKENS[n].id, depositFee: '0', conversionIn: '0', conversionOut: '0', ...Object.fromEntries(Object.entries(level(a, n, e)).map(([k, v]) => [k, s(v)])) })))); },
   '/v1/subaccount/unrealized-pnl': (q) => { const a = acc(q); return list(buckets(a, q, (t, e) => pools(a).map((n) => ({ time: t, tokenId: TOKENS[n].id, unrealizedPnl: s(upnl(a, n, e)) })))); },
   '/v1/subaccount/performance': (q) => performance(acc(q)),
-  // (the P&L runs on from the start of the first bucket of each request, the transfers are each bucket's own)
-  '/v1/subaccount/performance-history': (q) => { const a = acc(q); let first = null; return list(buckets(a, q, (t, e) => { const x = whole(a, t), y = whole(a, e); first = first || x; return [{ time: t, equityUsd: s(y.eq), ...made(x, y), pnlUsd: made(first, y).pnlUsd, timeWeightedReturn: '0' }]; })); },
+  // (the P&L and the return run on from the start of the first bucket of each request, the transfers are each bucket's own)
+  '/v1/subaccount/performance-history': (q) => { const a = acc(q); let first = null; return list(buckets(a, q, (t, e) => { const x = whole(a, t), y = whole(a, e); first = first || { x, t }; return [{ time: t, equityUsd: s(y.eq), ...made(x, y), pnlUsd: made(first.x, y).pnlUsd, timeWeightedReturn: s(grown(a, first.t, e)) }]; })); },
   '/v1/subaccount/funding': (q) => list(charges(acc(q), q, 'funding', H, 'fundingCharge')), '/v1/subaccount/position-fee': (q) => list(charges(acc(q), q, 'posFee', 15 * 60000, 'positionFeeCharge')),
 };
 const candles = (q) => { const m = P[String(q.get('symbol')).replace(/USD-Perp$/, '')]; if (!m) return { s: 'error', errmsg: 'symbol not found' }; const r = q.get('resolution'), step = (/D$/.test(r) ? 86400 : +r * 60) * 1000, t = []; for (let x = Math.ceil(+q.get('from') * 1000 / step) * step; x <= Math.min(NOW, +q.get('to') * 1000); x += step) t.push(x); const o = t.map((x) => px(m, x)), c = t.map((x) => px(m, Math.min(NOW, x + step))); return { s: 'ok', t: t.map((x) => x / 1000), o, c, h: o.map((v, i) => Math.max(v, c[i])), l: o.map((v, i) => Math.min(v, c[i])), v: t.map(() => 0) }; };

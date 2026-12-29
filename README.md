@@ -31,8 +31,9 @@ directly to Meridian's public APIs, which allow cross-origin requests:
   files (an allowlist: never `.git`, logs, scripts or anything in `agent/` beyond the copy agent's four
   files), answers only this machine, and sends the same headers as production, the
   Content-Security-Policy included, so a violation shows up locally first.
-* Or just open `index.html` directly in a browser: from `file://` the pages with live figures work; Leaderboard and
-  Predict read published files, which a browser does not give a page from the disk, so they need the local server.
+* Or just open `index.html` directly in a browser: from `file://` the pages with live figures work; Leaderboard, Copy
+  trading, Predict and Home's lists read published files, which a browser does not give a page from the disk, so they need
+  the local server.
 * Or copy the folder to any static host (GitHub Pages, Cloudflare Pages, S3, nginx…).
   There is nothing to configure: such a copy keeps the addresses of its pages behind a `#` (`#/leaderboard`), so the
   host needs to know only `index.html`. The published site has real ones ([docs/publishing.md](docs/publishing.md),

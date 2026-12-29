@@ -1,7 +1,7 @@
 {
   "name": "meridiandatahub",
   "private": true,
-  "description": "Build-time tooling only: the site itself is plain HTML + JS with no dependencies. @resvg/resvg-js renders the link-preview cards (scripts/build-cards.mjs), esbuild makes the scripts and stylesheets smaller (scripts/minify.mjs) and wrangler deploys the site: all in the deploy workflow, all pinned here with their whole dependency tree (package-lock.json).",
+  "description": "Build-time tooling only: the site itself is plain HTML + JS with no dependencies. @resvg/resvg-js renders the link-preview cards (scripts/build-cards.mjs), esbuild makes the scripts and stylesheets smaller (scripts/minify.mjs), typescript reads the scripts for mistakes (tests/scope.test.mjs) and wrangler deploys the site: all in the deploy workflow, all pinned here with their whole dependency tree (package-lock.json).",
   "engines": {
     "node": ">=22"
   },

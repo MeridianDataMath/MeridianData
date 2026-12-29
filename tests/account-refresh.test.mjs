@@ -55,3 +55,13 @@ test('the Flex card has the exchange\'s figures of the period, and the positions
   await open(all); const given = answer('https://archive.meridian.xyz/v1/subaccount/performance?subaccountId=' + sa.id).periods, held = answer('https://api.meridian.xyz/v1/position?open=true&subaccountId=' + sa.id).data.length;
   for (const [v, name] of [['24h', '24h'], ['7d', '7D'], ['30d', '30D'], ['all', 'all']]) { const p = given.find((x) => x.period === name), card = await flex(v), { fmtDd, fmtPct } = MD.util; assert.ok(Math.abs(card.pnl - p.pnlUsd) < 0.01, v + ': ' + card.pnl); assert.deepEqual(card.stats.filter((x) => x[0] !== 'Volume'), [['Win rate', p.winRate == null ? '—' : fmtPct(p.winRate * 100, { dp: 0 })], ['Max drawdown', fmtDd(p.maxDrawdown * 100)], ['Positions', String(p.closedPositions + held)]], v); }
 });
+
+test('an account with more positions than the site reads has the exchange\'s count of them, and the number read with a "+" where that is not known', async () => {
+  const real = A.positions, shown = () => root.querySelectorAll('.fig').find((x) => x.querySelector('.k').textContent.startsWith('Positions')).querySelector('.v').textContent;
+  const p = answer('https://archive.meridian.xyz/v1/subaccount/performance?subaccountId=' + sa.id).periods.find((x) => x.period === 'all'), open_ = answer('https://api.meridian.xyz/v1/position?open=true&subaccountId=' + sa.id).data.length;
+  A.positions = async (...a) => Object.assign((await real(...a)).slice(0, 4), { truncated: true });
+  try {
+    await open(all + '&tab=performance'); await pass(3); assert.equal(shown(), String(p.closedPositions + open_));
+    change = (u) => (/\/subaccount\/performance$/.test(u.pathname) ? 'down' : undefined); await open(all + '&tab=performance'); await pass(6); assert.equal(shown(), '4+');
+  } finally { A.positions = real; change = null; }
+});

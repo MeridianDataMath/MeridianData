@@ -80,7 +80,7 @@ market maker (0x2f46…56b2) and the eight automated quoters (left out at the us
 10-23; thousands of orders a day, none from Meridian's app, following the price, measured on
 every account's orders 16–23 Oct: 0x5eee 2–5% either side on every market, 0xfb2b, 0x6dc0,
 0xce92, 0x5d47, 0x7d7b and 0xb056 small orders next to the price, 0x4716 a ladder 1–6% out on
-all 13 markets) are no traders to copy, so the list leaves them out (`AN.KNOWN`, kind maker;
+every market) are no traders to copy, so the list leaves them out (`AN.KNOWN`, kind maker;
 the Leaderboard keeps them, labelled "Quoting bot").
 
 ### Does the label work?
@@ -128,9 +128,11 @@ and the caps that applied, the per-position waterfall from the leader's result t
 copier's, hold-time strip, sizes, markets and track record. `js/dev/sim-leaders.mjs`
 runs twenty synthetic traders of very different styles (steady swing trader, profitable
 scalper, market maker, grid bot, whale, one-hit wonder, gambler, funding harvester, …)
-through the same pipeline against today's real books and prints the ranking with the
-expected verdict for each, so the formula is judged against what a copier wants rather than
-against whoever is on the exchange this week. Nothing on the page places orders; copying is
+through the same pipeline against today's real books and prints the ranking with what a careful
+copier would say of each, so the formula can be judged against that rather than
+against whoever is on the exchange this week. The two differ where a score that starts from
+results must: a lucky gambler and an account after a deep fall read Copyable, and what sets
+them apart is the page's "could be luck" and the drawdown beside it. Nothing on the page places orders; copying is
 done by the copy agent below, a program on the user's own machine with a Meridian linked
 signer.
 

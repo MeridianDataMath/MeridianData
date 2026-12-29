@@ -244,7 +244,7 @@
       const L = S.leaderResult(e, mark); const Cp = await S.replayEpisode(e, settings, mark);
       const prod = ref && ref.byId[e.pid];
       rows.push({ e, ticker: prod ? prod.displayTicker : e.pid, long: e.side > 0, open: !!e.qty, liq: e.liq, t0: e.start, t1: e.end || Date.now(), hold: (e.end || Date.now()) - e.start, L, C: Cp,
-        leaderBps: L.entryNotional ? (L.net / L.entryNotional) * 1e4 : null, leaderAppBps: L.appPct != null ? L.appPct * 1e4 : null, copierBps: Cp.entryNotional ? (Cp.net / Cp.entryNotional) * 1e4 : null });
+        leaderAppBps: L.appPct != null ? L.appPct * 1e4 : null, copierBps: Cp.entryNotional ? (Cp.net / Cp.entryNotional) * 1e4 : null });
     }
     rows.sort((a, b) => a.t1 - b.t1);
     // leaderApp: the leader's positions as Meridian's app shows them (L.app); leaderNet: its own dollars on the site's net

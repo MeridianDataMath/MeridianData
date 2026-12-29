@@ -111,7 +111,6 @@
     return { y: w.getUTCFullYear(), m: w.getUTCMonth() + 1, d: w.getUTCDate(), H: w.getUTCHours(), M: w.getUTCMinutes(), S: w.getUTCSeconds(), dow: w.getUTCDay() };
   };
   TZ.dayKey = (t, tz) => new Date(t + TZ.offset(t, tz)).toISOString().slice(0, 10);   // 'YYYY-MM-DD' of the local date
-  TZ.monthKey = (t, tz) => TZ.dayKey(t, tz).slice(0, 7);
   /** A date key as UTC midnight: the index FX tables are kept by. */
   TZ.keyMs = (key) => Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10));
   TZ.addDays = (key, n) => new Date(TZ.keyMs(key) + n * DAY).toISOString().slice(0, 10);

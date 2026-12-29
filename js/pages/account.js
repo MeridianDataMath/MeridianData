@@ -1,4 +1,4 @@
-/* MeridianDataHub — Account page: Overview / Live / Performance / Rewards */
+/* MeridianDataHub — Account page: Overview / Live / Performance / Rewards / Predict */
 (function () {
   const MD = window.MD; const U = MD.util; const A = MD.api; const AN = MD.analytics; const UI = MD.ui; const C = MD.charts; const h = U.h;
 
@@ -149,8 +149,7 @@
   const liqCell = (r) => {
     if (r.liqPrice == null) return '—';
     if (r.long && r.liqPrice <= 0) return h('span.dim', { title: 'The pool stays above its maintenance margin even at a price of zero' }, 'none');
-    const cls = r.distPct < 5 ? 'neg' : r.distPct < 15 ? '' : 'dim';
-    return h('span', U.fmtPrice(r.liqPrice, r.prod.tickSize), h('span.xs', { class: cls, style: r.distPct >= 5 && r.distPct < 15 ? { color: 'var(--amber)' } : null }, ' ' + (r.distPct > 500 ? '>500%' : U.fmtPct(r.distPct, { dp: 1 }))));
+    return h('span', U.fmtPrice(r.liqPrice, r.prod.tickSize), h(r.distPct < 15 ? 'span.xs' : 'span.xs.dim', UI.liqTone(r.distPct), ' ' + (r.distPct > 500 ? '>500%' : U.fmtPct(r.distPct, { dp: 1 }))));
   };
   const flags = (o, tick) => {
     const f = []; const m = AN.orderMeta(o);
@@ -1198,7 +1197,8 @@
       row('Largest win / loss', (ps.largestWin != null ? U.fmtUsd(ps.largestWin) : '—') + ' / ' + (ps.largestLoss != null ? U.fmtUsd(ps.largestLoss) : '—')),
       row('Trading style', ps.style, ps.avgDuration != null ? 'avg hold ' + U.fmtDuration(ps.avgDuration) : 'no closed positions'),
       row('Long / short', `${ps.longs} / ${ps.shorts}`, 'positions'),
-      row('Positions', String(ps.count) + (positions.truncated ? '+' : ''), `${ps.open.length} open · ${ps.liquidated} liquidated`),
+      // (the exchange's count where the list ends before the first position)
+      row('Positions', positions.truncated && x.closed == null ? U.fmtNum(ps.count, 0) + '+' : U.fmtNum(positions.truncated ? x.closed + openPos.length : ps.count, 0), `${ps.open.length} open · ${ps.liquidated} liquidated`),
       row('Volume', volAll == null ? '—' : U.fmtUsd(volAll, { compact: true })),
       row('Fees paid', U.fmtUsd(fees + posFees), (Math.abs(posFees) > 0.005 ? 'incl. ' + U.fmtUsd(posFees) + ' position fees (settled or still owed)' + (fills.length ? ' · ' : '') : '') + (fills.length ? `${U.fmtPct((makerN / fills.length) * 100, { dp: 0 })} maker of last ${fills.length} fills` : '') || null),
       row('Funding (net)', fmtS(fundAll), 'positive = received · incl. unsettled on open positions', U.pnlClass(fundAll)),

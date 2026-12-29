@@ -577,7 +577,7 @@
     '0x5d47e5d242a8f66a6286b0a2353868875f5d6068': { kind: 'maker', label: 'Quoting bot', title: 'An automated quoter: $13 orders next to the price on BTC, replaced continuously (16–22 Oct). Not a trader to copy.' },
     '0x7d7b8c8ea0a0ab66ab74f606035f253c6ab48b50': { kind: 'maker', label: 'Quoting bot', title: 'An automated quoter: $10 orders next to the price on BTC and ETH, replaced continuously (20 Oct). Not a trader to copy.' },
     '0xb056d755f88938086032e1f1695f2ca70a12af9f': { kind: 'maker', label: 'Quoting bot', title: 'An automated quoter: $10 orders next to the price on BTC, replaced continuously (21–23 Oct). Not a trader to copy.' },
-    '0x47163ad3c13a280c1da8f5a90bbea9eeac75e252': { kind: 'maker', label: 'Quoting bot', title: 'An automated quoter: a ladder of $500–6,500 orders 1–6% from the price on all 13 markets, moved with the price. Not a trader to copy.' },
+    '0x47163ad3c13a280c1da8f5a90bbea9eeac75e252': { kind: 'maker', label: 'Quoting bot', title: 'An automated quoter: a ladder of $500–6,500 orders 1–6% from the price on every market, moved with the price. Not a trader to copy.' },
   };
   AN.known = (r) => (r && AN.KNOWN[String(r.account || '').toLowerCase()]) || null;
   /** The liquidator account's subaccount: its margin pools are what it can lose on the positions it takes over
@@ -780,7 +780,7 @@
     // hold times
     const holds = closed.map((c) => c.duration).filter((d) => d >= 0);
     out.holdMed = holds.length ? Math.round(median(holds)) : null;
-    const bucket = (d) => (d < U.HOUR ? 'scalp' : d < U.DAY ? 'intra' : d < 7 * U.DAY ? 'swing' : 'long');
+    const bucket = (d) => ['scalp', 'intra', 'swing', 'long'][AN.STYLES.findIndex(([, to]) => d < to)];
     out.hold = { scalp: 0, intra: 0, swing: 0, long: 0 }; for (const d of holds) out.hold[bucket(d)]++;
     // sizes (entry notional of each position: what a copier would mirror)
     const sizes = closed.concat(ps.open).map((c) => U.num(c.p.totalIncreaseNotional)).filter((x) => x > 0);
@@ -800,11 +800,7 @@
     // result per position in bps of entry notional: gross, and net of trading fees (funding left out on both sides)
     const withCost = closed.filter((c) => U.num(c.p.totalIncreaseNotional) > 0);
     const bps = (c) => (U.num(c.p.realizedPnl) / U.num(c.p.totalIncreaseNotional)) * 1e4;
-    const costSum = U.sum(withCost, (c) => U.num(c.p.totalIncreaseNotional));
-    out.grossBps = withCost.length ? r1(U.sum(withCost, (c) => U.num(c.p.realizedPnl)) / costSum * 1e4) : null;        // notional-weighted
-    out.netFeeBps = withCost.length ? r1(U.sum(withCost, (c) => U.num(c.p.realizedPnl) - U.num(c.p.feesAccruedUsd) - U.num(c.p.positionFeeAccruedUsd)) / costSum * 1e4) : null;
     out.grossMedBps = withCost.length ? r1(median(withCost.map(bps))) : null;
-    out.fundBps = withCost.length ? r1(U.sum(withCost, (c) => -U.num(c.p.fundingAccruedUsd)) / costSum * 1e4) : null;   // received, a copier gets it too
     // A copier at a fixed size gets each position's result in equal measure, so the edge is the plain per-position mean,
     // not the notional-weighted one; from 10 positions on, the most extreme 5% on each side (at least one position) is
     // winsorized so one jackpot or one blow-up cannot carry it; below 10 it is the plain mean. The t-statistic says

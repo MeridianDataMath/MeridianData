@@ -78,13 +78,12 @@ test('Chatham: +12:45 in winter, +13:45 in summer', () => {
   assert.equal(TZ.zoneLabel('UTC', 0), 'UTC');
 });
 
-test('local dates across DST, and month keys', () => {
+test('local dates across DST and the year\'s end', () => {
   assert.equal(TZ.dayKey(Date.UTC(2026, 9, 25, 23, 30), 'Europe/London'), '2026-10-25', 'GMT again: 23:30 the same day');
   assert.equal(TZ.dayKey(Date.UTC(2026, 9, 24, 23, 30), 'Europe/London'), '2026-10-25', 'still BST: 00:30 the next day');
   assert.equal(TZ.dayKey(Date.UTC(2026, 2, 29, 23, 30), 'Europe/London'), '2026-03-30', 'BST: 00:30 the next day');
   assert.equal(TZ.dayKey(Date.UTC(2026, 2, 28, 23, 30), 'Europe/London'), '2026-03-28', 'GMT: the same day');
   assert.equal(TZ.dayKey(Date.UTC(2026, 11, 31, 23, 30), 'Europe/Paris'), '2027-01-01');
-  assert.equal(TZ.monthKey(Date.UTC(2026, 11, 31, 23, 30), 'Europe/Paris'), '2027-01');
   assert.equal(TZ.dayKey(Date.UTC(2027, 0, 1, 3), 'America/New_York'), '2026-12-31');
   // the real claim the audit found: a loss claimed 2026-06-30T19:51:32Z is on 1 July in Sydney and in Karachi
   const claim = Date.parse('2026-06-30T19:51:32Z');

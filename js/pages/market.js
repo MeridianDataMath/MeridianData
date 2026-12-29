@@ -107,7 +107,7 @@
       const liqEl = (e) => {
         const x = e.x; if (!e.known || x.liqPrice == null) return h('span.dim', '—');
         if (x.long && x.liqPrice <= 0) return h('span.dim', { title: 'The pool stays above its maintenance margin even at a price of zero' }, 'none');
-        return h('span', { class: x.distPct < 5 ? 'neg' : '', title: `${U.fmtPct(x.distPct, { dp: 1 })} from the mark, as Meridian's app works it out; the exchange itself liquidates at ${px(x.trigPrice)}` }, px(x.liqPrice));
+        return h('span', { ...UI.liqTone(x.distPct), title: `${U.fmtPct(x.distPct, { dp: 1 })} from the mark, as Meridian's app works it out; the exchange itself liquidates at ${px(x.trigPrice)}` }, px(x.liqPrice));
       };
       const holdersOf = (key, body, note, all) => {
         const l = all && all.filter((e) => e.x.long === (key === 'long')), rows = l && (more[key] ? l : l.slice(0, ROWS));

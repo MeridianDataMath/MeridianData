@@ -1,5 +1,5 @@
 /* MeridianDataHub — Predict resolution tracker.
- * Every Meridian Predict question mirrors a Polymarket market (same conditionId), and Polymarket resolves through
+ * A Meridian Predict question mirrors a Polymarket market (same conditionId; a few mirror one of Kalshi's, below), and Polymarket resolves through
  * UMA's optimistic oracle: someone proposes an outcome with a bond, a challenge window runs, a dispute sends it to a
  * second proposal and finally a UMA token vote. Meridian settles the question after Polymarket has resolved it.
  * This module reads (1) the market from Polymarket's public Gamma API and (2) the live oracle request from the

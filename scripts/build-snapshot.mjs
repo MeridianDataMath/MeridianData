@@ -1318,10 +1318,10 @@ async function buildPredict() {
   const act = dict();
   for (const n of qNorms) {
     for (const k of n.picks) {
-      const a = act[k.id] || (act[k.id] = { n: 0, b: 0, s: 0, l: 0, by: 0, bn: 0, u: 0, sw: 0 });
+      const a = act[k.id] || (act[k.id] = { n: 0, b: 0, s: 0, l: 0, by: 0, u: 0, sw: 0 });
       // u: decided, payout not claimed yet: its winner still holds the winning tokens where the balances were read
       // (n.toClaim, P.aggregate), else the settled flag (settling and claiming are separate steps on Meridian)
-      a.n++; a.sw += n.stake; if (!n.decided) { a.b++; a.s += n.stake; if (k.yes) a.by++; else a.bn++; } else if (n.toClaim != null ? n.toClaim : !n.settled) a.u++; if (n.t > a.l) a.l = n.t;   // by / bn: open bets on YES / NO
+      a.n++; a.sw += n.stake; if (!n.decided) { a.b++; a.s += n.stake; if (k.yes) a.by++; } else if (n.toClaim != null ? n.toClaim : !n.settled) a.u++; if (n.t > a.l) a.l = n.t;   // by / bn: open bets on YES / NO
     }
   }
   const r2 = (x) => Math.round(x * 100) / 100;
@@ -1347,7 +1347,7 @@ async function buildPredict() {
     for (const k of n.picks) { if (!seenQ.has(k.id)) { seenQ.add(k.id); if (keepCond(k.id)) withOi.push(rowOf(k)); } }
   }
   if (withOi.length - questionsLive < SETTLED_QUESTIONS) recentFrom = cutoff30;   // the 30-day window, not the cap, set the limit
-  for (const q of withOi) { const a = act[q.id]; q.n = a ? a.n : 0; q.b = a ? a.b : 0; q.s = a ? r2(a.s) : 0; q.l = a ? a.l : null; q.by = a ? a.by : 0; q.bn = a ? a.bn : 0; q.u = a ? a.u : 0; q.sw = a ? r2(a.sw) : 0; }   // sw: bettor stake ever placed on the question
+  for (const q of withOi) { const a = act[q.id]; q.n = a ? a.n : 0; q.b = a ? a.b : 0; q.s = a ? r2(a.s) : 0; q.l = a ? a.l : null; q.by = a ? a.by : 0; q.u = a ? a.u : 0; q.sw = a ? r2(a.sw) : 0; }   // sw: bettor stake ever placed on the question
   // the rows taken from predictions carry no source link and no volume: Meridian's API has both (by condition id)
   const byQid = new Map(withOi.map((q) => [String(q.id).toLowerCase(), q]));
   const bare = withOi.filter((q) => q.src == null);
@@ -1493,7 +1493,7 @@ async function buildPredict() {
     files++;
   }
   // every prediction by its id, for the slip page (#/predict/p/<id>): one file per first two hex digits of the id
-  // (about 40 predictions, some 25 KB each today, growing with the count), so a shared slip link loads one small file
+  // (some 50 KB each in December 2026, growing with the count), so a shared slip link loads one small file
   // whoever placed it and however many predictions that wallet has (wallet files stop at 600). A bettor who traded its
   // position tokens carries what it still held and its own result (h, lp), as the big wins do.
   const isPid = (id) => /^0x[0-9a-f]{64}$/i.test(id);
@@ -1855,7 +1855,8 @@ async function buildPerps() {
   }
   // positions held the other way round by another account in the same minutes, over the rows built now
   AN.markMirrors(built, new Map(Array.from(built).filter(([, r]) => r.legs && !AN.known(r)).map(([id, r]) => [id, r.legs])), lastRow, { whole: built.size === subs.length });
-  for (const r of built.values()) delete r.legs;
+  // (nor what the pages work out again from a row's parts, AN.copyKeep)
+  for (const r of built.values()) { delete r.legs; if (r.copy) for (const k of ['leaderBps', 'copyBps', 'edgeLeft']) delete r.copy[k]; }
   // the exchange's figures against the site's own count of each account. If it says 0 for most of those that made or lost money, the
   // figures are gone, not the money: then nothing is written, as when a field is missing
   const moved = Array.from(built.values()).filter((r) => r.own && Math.abs(r.own.pnl || 0) > r.own.near), blank = moved.filter((r) => r.stats.all.pnl === 0).length;

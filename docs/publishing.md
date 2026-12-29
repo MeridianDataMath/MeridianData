@@ -58,7 +58,7 @@ Every scheduled run keeps the schedule on (`keepalive`). The perps build stops a
 cancelling it. The timer itself (`cron/`) deploys from `.github/workflows/cron.yml` when it changes.
 
 **Smaller files.** `scripts/minify.mjs` takes comments, spaces and the long names inside functions out of the scripts and
-stylesheets in `dist/` (esbuild; about 1,840 KB of scripts become 1,010 KB, and a visitor downloads a good third less).
+stylesheets in `dist/` (esbuild; the scripts shrink to little more than half, and a visitor downloads a good third less).
 Each file stays a file of its own, what the scripts share (`MD` and all that is on it) keeps its name, and the tests run
 again over the result (`MD_SCRIPTS=dist`). A source map beside each script (`js/app.<hash>.js.map`, asked for by nothing
 but a browser's developer tools) shows the file there as it is in the repository, and errors with its lines.
