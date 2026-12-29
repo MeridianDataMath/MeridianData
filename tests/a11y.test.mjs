@@ -26,6 +26,19 @@ test('a dialog opened without a pointer, as a screen reader presses a button, gi
   });
 });
 
+test('on an Android phone Back closes the topmost window, not the page; closed any other way it asks for Back no longer', () => {
+  const open = [], real = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), on = (ua) => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: ua }, configurable: true, writable: true }), left = () => document.querySelectorAll('.modal').length;
+  window.CloseWatcher = class { constructor() { open.push(this); } destroy() { const i = open.indexOf(this); if (i >= 0) open.splice(i, 1); } };
+  const back = () => { const w = open.pop(); if (w) w.onclose({}); return !!w; }; let shut = ''; const dlg = (name) => { UI.modal({ title: name, body: 'x', onClose: () => { shut += name; } }); return document.querySelectorAll('.modal-bg').pop(); };
+  try {
+    on('Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36'); dlg('A'); dlg('B'); assert.deepEqual([back(), shut, left()], [true, 'B', 1], 'the one on top');
+    fire(document, 'keydown', { key: 'Escape' }); assert.deepEqual([shut, left()], ['B', 1], 'a key of Escape reaches the watcher as well: heard twice it would close two'); assert.deepEqual([back(), shut, left(), back()], [true, 'BA', 0, false], 'then the page goes back');
+    dlg('C').querySelector('[aria-label="Close"]').click(); assert.equal(open.length, 0); dlg('D'); dlg('E'); UI.closeModals(); assert.deepEqual([open.length, shut], [0, 'BAC'], 'a page change');
+    window.CloseWatcher = class { constructor() { throw new Error('no'); } }; dlg('F'); fire(document, 'keydown', { key: 'Escape' }); assert.equal(shut, 'BACF');
+    window.CloseWatcher = class { constructor() { open.push(this); } }; on('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0.0.0'); dlg('G'); assert.equal(open.length, 0, 'a computer has no such button'); fire(document, 'keydown', { key: 'Escape' }); assert.equal(shut, 'BACFG');
+  } finally { UI.closeModals(); Object.defineProperty(globalThis, 'navigator', real); delete window.CloseWatcher; }
+});
+
 test('the text of a dialog is a stop of the Tab key, with a ring: a long one could be scrolled from the keyboard only until the first Tab', () => {
   const m = UI.modal({ title: 'A', body: 'x' }); try { assert.equal(m.scroller.getAttribute('tabindex'), '0'); } finally { m.close(); }
   assert.ok(!/\.modal-body:focus \{[^}]*outline: none/.test(css), 'and it shows where the keyboard is');

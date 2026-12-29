@@ -387,7 +387,7 @@
     return el;
   };
   if (typeof document !== 'undefined') setInterval(() => { for (const el of document.querySelectorAll('.stale-note')) el.hidden = !(U.now() - el.__t > UI.STALE_MS); }, 30000);
-  /** modal({title, body}) → {close}; closes on the backdrop, the × button or Escape. Dialogs stack (a prediction opened
+  /** modal({title, body}) → {close}; closes on the backdrop, the × button, Escape or an Android phone's Back. Dialogs stack (a prediction opened
    *  from a question's list): Escape closes the top one, and a page change closes them all (UI.closeModals from the
    *  router, and after a click on a link to the page already shown). The top dialog takes the focus, everything behind
    *  it is inert (no Tab or Enter reaches the page), and a dialog opened from the keyboard gives the focus back where it
@@ -400,13 +400,14 @@
   if (typeof document !== 'undefined') { document.addEventListener('keydown', () => { lastInput = 'keyboard'; }, true); document.addEventListener('pointerdown', () => { lastInput = 'pointer'; }, true); }
   const syncInert = () => { const app = document.querySelector('.app'); if (app) app.inert = modals.length > 0; modals.forEach((x, i) => { x.el.inert = i < modals.length - 1; }); };
   UI.modal = function ({ title, body, wide, onClose }) {
-    const onKey = (e) => { if (e.key === 'Escape' && modals[modals.length - 1] === m) shut(); };
+    let watch = null;   // (it hears Escape too)
+    const onKey = (e) => { if (e.key === 'Escape' && !watch && modals[modals.length - 1] === m) shut(); };
     const back = document.activeElement, byKeyboard = lastInput === 'keyboard';
     // a live list may have replaced the element meanwhile: its successor carries the same data-focus-key
     const key = back && back.dataset ? back.dataset.focusKey : null;
     const close = () => {
       const i = modals.indexOf(m); if (i < 0) return;
-      bg.remove(); document.removeEventListener('keydown', onKey); modals.splice(i, 1); syncInert();
+      bg.remove(); document.removeEventListener('keydown', onKey); if (watch) watch.destroy(); modals.splice(i, 1); syncInert();
       const to = !byKeyboard ? null : back && back.isConnected ? back : key && window.CSS && CSS.escape ? document.querySelector('[data-focus-key="' + CSS.escape(key) + '"]') : null;
       if (to && typeof to.focus === 'function' && !to.closest('[inert]')) to.focus({ preventScroll: true });
       else if (modals.length) modals[modals.length - 1].scroller.focus({ preventScroll: true });   // the dialog underneath keeps the keyboard
@@ -429,6 +430,9 @@
     }, true);
     const m = { close, el: bg, scroller };
     modals.push(m); document.body.appendChild(bg); document.addEventListener('keydown', onKey); syncInert();
+    // Back is how a phone's reader closes what lies over a page, and it left the page with it. Android's browsers tell the topmost
+    // watcher instead of going back; on a computer it would stand for Escape alone, which is heard above
+    if (window.CloseWatcher && /Android/.test(navigator.userAgent)) try { watch = new window.CloseWatcher(); watch.onclose = shut; } catch (_) { watch = null; }
     scroller.focus({ preventScroll: true });
     return m;
   };
