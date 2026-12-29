@@ -1321,7 +1321,7 @@ async function buildPredict() {
       const a = act[k.id] || (act[k.id] = { n: 0, b: 0, s: 0, l: 0, by: 0, u: 0, sw: 0 });
       // u: decided, payout not claimed yet: its winner still holds the winning tokens where the balances were read
       // (n.toClaim, P.aggregate), else the settled flag (settling and claiming are separate steps on Meridian)
-      a.n++; a.sw += n.stake; if (!n.decided) { a.b++; a.s += n.stake; if (k.yes) a.by++; } else if (n.toClaim != null ? n.toClaim : !n.settled) a.u++; if (n.t > a.l) a.l = n.t;   // by / bn: open bets on YES / NO
+      a.n++; a.sw += n.stake; if (!n.decided) { a.b++; a.s += n.stake; if (k.yes) a.by++; } else if (n.toClaim != null ? n.toClaim : !n.settled) a.u++; if (n.t > a.l) a.l = n.t;   // by: open bets on YES
     }
   }
   const r2 = (x) => Math.round(x * 100) / 100;
@@ -1702,27 +1702,29 @@ export function archiveClock(now = Date.now) {
  *  their pages (scripts/build-pages.mjs). A left-out wallet (U.EXCLUDED) is not in it. Throws when nobody holds a position, or
  *  five accounts in a row or one in ten could not be read: the last file is better than one with holes. Anybody can place
  *  stops by the thousand for nothing, a visitor loads the file whole, and one over 25 MB fails the deploy of the whole site: so
- *  over LEVELS_BYTES the accounts with the most go in without theirs, as not read whole. `asked`: the requests it took */
+ *  over LEVELS_BYTES the accounts with the most go in without theirs, as not read whole. For the same reason one page of each
+ *  kind is read (200; the most anybody had on 29 Dec 2026 were 40): some forty accounts with 2,000 orders each took all of
+ *  LEVELS_MAX, and there was no file for anybody. `asked`: the requests it took */
 const LEVELS_BYTES = 3e6;   // (70 KB on 29 Dec 2026)
 export async function levelsOf(rows, ref, { signal } = {}) {
-  const held = rows.filter((r) => r && r.openCount > 0 && !U.isExcluded(r.account)), got = new Array(held.length); let down = 0, failed = 0, asked = 1;
+  const held = rows.filter((r) => r && r.openCount > 0 && !U.isExcluded(r.account)), got = new Array(held.length); let down = 0, failed = 0, cut = 0, asked = 1;
   if (!held.length) throw new Error('no account holds a position');
   const one = async (r, i) => {
     if (down >= 5) return;
-    const x = await AN.readExits(r.sid, { signal }); down = x.ok ? 0 : down + 1; if (!x.ok) failed++;
+    const x = await AN.readExits(r.sid, { signal, pages: 1 }), more = x.ok && !!(x.pending.truncated || x.working.truncated); down = x.ok ? 0 : down + 1; if (!x.ok) failed++; if (more) cut++;
     asked += 2 + (x.positions.length || x.pending.length ? 1 : 0) + (x.positions.length ? 1 : 0);
-    got[i] = Object.assign({ sid: r.sid, account: r.account }, x.ok ? null : { ok: false }, AN.slimExits(x));
+    got[i] = Object.assign({ sid: r.sid, account: r.account }, x.ok && !more ? null : { ok: false }, AN.slimExits(x));
   };
   await U.pLimit(held.map((r, i) => () => one(r, i)), 4);
   if (signal && signal.aborted) throw new Error('its time was up');
-  if (down >= 5 || failed > held.length / 10) throw new Error(`${failed} of ${held.length} accounts could not be read`);
+  if (down >= 5 || got.includes(undefined) || failed > held.length / 10) throw new Error(`${failed} of ${held.length} accounts could not be read`);
   const bytes = new Map(got.map((r) => [r, JSON.stringify(r).length])); let all = U.sum(got, (r) => bytes.get(r));
-  for (const r of U.sortBy(got, (x) => bytes.get(x), true)) { if (all <= LEVELS_BYTES) break; all -= bytes.get(r); failed++; Object.assign(r, { ok: false, pending: [], working: [] }); }
+  for (const r of U.sortBy(got, (x) => bytes.get(x), true)) { if (all <= LEVELS_BYTES) break; all -= bytes.get(r); if (r.ok !== false) cut++; Object.assign(r, { ok: false, pending: [], working: [] }); }
   const pools = await A.balances(AN.LIQUIDATOR_SID, { signal }).catch(() => null);
-  return { file: { v: 1, builtAt: Date.now(), failed, pools: pools && Object.fromEntries(pools.map((b) => [String(b.tokenAddress).toLowerCase(), U.num(b.amount)])),
+  return { file: { v: 1, builtAt: Date.now(), failed: failed + cut, pools: pools && Object.fromEntries(pools.map((b) => [String(b.tokenAddress).toLowerCase(), U.num(b.amount)])),
     markets: ref.active.map((p) => ({ id: p.id, ticker: p.displayTicker, name: AN.marketName(p) || undefined })), rows: got }, asked };
 }
-const LEVELS_MAX = 60000;   // the longest the levels may take (about 400 requests: 10 to 30 s), and never past the build's own end
+const LEVELS_MAX = 120000;   // the longest the levels may take (four requests an account: 27 s for the 95 of 29 Dec 2026 at 270 ms an answer, 60 s for 220), and never past the build's own end
 async function buildPerps() {
   const started = Date.now();
   // a 429 waits what Retry-After asks, up to a minute (Meridian asks 20 to 60 s; the browsers' 10 s cap made every request of

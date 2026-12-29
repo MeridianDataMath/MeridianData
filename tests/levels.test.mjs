@@ -45,6 +45,17 @@ test('somebody places stops by the thousand: the file stays one a visitor can lo
   } finally { AN.readExits = readExits; }
 });
 
+test('an account with orders by the thousand takes no more requests than another, and counts as not read whole: forty of them took all the time there is, and nobody had a file', async () => {
+  const f = globalThis.fetch; globalThis.fetch = async (url, o) => { const r = await f(url, o); if (!/\/v1\/order\?/.test(String(url)) || !String(url).includes(held[1].sid)) return r; const t = JSON.stringify({ ...JSON.parse(await r.text()), hasNext: true, nextCursor: 'more' }); return { ...r, text: async () => t }; };
+  try { asked = []; const { file } = await levelsOf(held, ref); assert.equal(asked.length, 3 * 4 + 1); assert.equal(file.failed, 1); assert.deepEqual(file.rows.map((r) => r.ok), [undefined, false, undefined]); assert.ok(file.rows[1].positions.length, 'what was read of it is there'); } finally { globalThis.fetch = f; }
+});
+
+test('five accounts in a row unread while one before them is still on its way: the same words, though that one is read in the end', async () => {
+  const { readExits } = AN, none = { pending: [], positions: [], working: [], balances: [] }, many = Array.from({ length: 95 }, (_, i) => ({ sid: 's' + i, account: wallet('e1'), openCount: 1 }));
+  AN.readExits = async (sid) => { const i = +sid.slice(1); if (i === 40) await new Promise((f) => setTimeout(f, 30)); return { ok: !(i > 40 && i < 50), ...none }; };   // (the three others at work pass on after five or six)
+  try { await assert.rejects(levelsOf(many, ref), /^Error: [56] of 95 accounts could not be read$/); } finally { AN.readExits = readExits; }
+});
+
 test('no file with holes: nobody holds a position, five accounts in a row or one in ten unread, or no time left; one of many is said in it', () => withClock(async (pass) => {
   const many = Array.from({ length: 24 }, (_, i) => ({ sid: 's' + i, account: wallet('e' + (i % 10)), openCount: 1 })), of = (u) => +/subaccountId=s(\d+)/.exec(u)?.[1], made = async (rows, bad, o) => { down = bad; asked = []; let out; levelsOf(rows, ref, o).then((x) => { out = x; }, (e) => { out = e; }); for (let i = 0; i < 60 && !out; i++) await pass(1000); down = () => false; return out; };
   assert.match((await made(held.map((r) => ({ ...r, openCount: 0 })), () => false)).message, /no account holds a position/); assert.equal(asked.length, 0);

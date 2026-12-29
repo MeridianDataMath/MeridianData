@@ -54,6 +54,11 @@ fresh('the Dashboard\'s maps are closed at first and read nothing; opened, they 
   asked = []; await pass(125); assert.ok(reads().n > 0 && reads().n <= 4 * HELD.length + 1, 'again every two minutes, the same ones'); assert.ok(!reads().of.has(NONE)); await press(card('Stop map').querySelector('.toggle-head')); asked = []; await pass(130); assert.equal(reads().n, 0, 'closed again: nothing');
 });
 
+fresh('a level lists its accounts when it is opened, not before: strangers with thousands of stops each would be hundreds of thousands of lines nobody sees', async () => {
+  await go('#/dashboard'); await press(card('Stop map').querySelector('.toggle-head')); await pass(2); const lines = () => root.querySelectorAll('.smap-detail').map((d) => d.childNodes.length), one = map('Stop map').querySelector('.lvl');
+  assert.ok(lines().length && lines().every((n) => n === 0), String(lines())); await press(one); const n = lines(); assert.ok(n[0] > 0); assert.match(text(map('Stop map').querySelector('.smap-detail')), /0x/); await press(one); await press(one); assert.deepEqual(lines(), n, 'opened again it lists each once');
+});
+
 fresh('an open map reads again every two minutes while it is on the screen, and nothing while nobody sees it', async () => {
   const trade = (...sids) => A.ws.route({ e: 'TradeFill', t: U.now(), data: { s: 'ETHUSD', t: U.now(), d: [{ id: 'm' + U.now(), sd: 0, sz: '1', px: '3100', sids }] } });
   const LQ = MD.analytics.LIQUIDATOR_SID, who = () => [...reads().of].filter((x) => x !== LQ).sort(), next = async (s = 124) => { asked = []; await pass(s); return who(); }, same = HELD.slice().sort();

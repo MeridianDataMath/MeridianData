@@ -431,7 +431,7 @@
       if (!r.ok) throw new Error(list.length ? `${r.failed} of ${list.length} accounts could not be read` : 'which accounts hold a position is not known just now');
     });
     // the accounts that could not be read whole: before, their missing levels looked like none
-    const unread = () => (S.n.failed ? h('span', { style: { color: 'var(--amber)' }, title: 'A read of their orders, positions or balances failed: their levels are from the reading before, or missing. The next reading tries them again.' }, `${S.n.failed} account${S.n.failed === 1 ? '' : 's'} could not be read · `) : null);
+    const unread = () => (S.n.failed ? h('span', { style: { color: 'var(--amber)' }, title: 'A read of their orders, positions or balances failed, or they have more orders than the site\'s own file takes: their levels are from the reading before, or missing. The next reading tries them again.' }, `${S.n.failed} account${S.n.failed === 1 ? '' : 's'} could not be read · `) : null);
     /** Whose levels are shown and of when */
     const whose = () => {
       const at = only ? Math.max(S.at, S.mine[only.id] || 0) : S.at, a = S.all;
@@ -469,7 +469,8 @@
       lad.small ? h('div.xs.dim.center', { style: { padding: '6px' } }, `${lad.small} level${lad.small === 1 ? '' : 's'} under ${usdC(mapMin)} not listed`) : null,
       lad.bin ? h('div.xs.dim.center', { style: { padding: '6px' } }, 'levels binned to 0.25% of mark') : null];
     const nearCell = (l, r) => (l ? h('span', U.fmtPrice(l.price, r.p.tickSize), h('span.xs.dim', ' ' + U.fmtPct(((l.price - r.mark) / r.mark) * 100, { sign: true, dp: 1 }))) : h('span.dim', '—'));
-    const toggleDetail = (detail) => (e) => { const open = detail.style.display === 'none'; detail.style.display = open ? '' : 'none'; if (e && e.currentTarget && e.currentTarget.setAttribute) e.currentTarget.setAttribute('aria-expanded', String(open)); };   // (its state announced)
+    // (a level's accounts are listed when it is opened: forty strangers with 2,000 stops each were 400,000 elements nobody saw)
+    const toggleDetail = (detail, lines) => (e) => { const open = detail.style.display === 'none'; if (open && !detail.firstChild) U.append(detail, lines()); detail.style.display = open ? '' : 'none'; if (e && e.currentTarget && e.currentTarget.setAttribute) e.currentTarget.setAttribute('aria-expanded', String(open)); };   // (its state announced)
 
     // ---- the map both cards open with: every market on one axis, percent from its mark; a dot for the levels at each
     // distance, its size their dollars (AN.levelDots), the largest on the map 26 px across. A market's name shows its
@@ -605,9 +606,9 @@
         const dist = m > 0 ? ((r.price - m) / m) * 100 : null;
         const accts = new Set(r.items.map((i) => i.sid)).size;
         const dead = !r.items.some((i) => fires.get(i) > 0);
-        const detail = h('div.smap-detail', { style: { display: 'none' } }, r.items.map(item));
+        const detail = h('div.smap-detail', { style: { display: 'none' } });
         const title = dead ? 'Won\'t happen: these positions are closed by then (a nearer exit, or their liquidation)' : r.flow === 'sell' ? 'Sells when the price gets here' : 'Buys when the price gets here';
-        const el = h('div.lvl', { class: r.flow + (dead ? ' dead' : ''), title, role: 'button', tabindex: 0, 'aria-expanded': 'false', onclick: toggleDetail(detail), onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); } } },
+        const el = h('div.lvl', { class: r.flow + (dead ? ' dead' : ''), title, role: 'button', tabindex: 0, 'aria-expanded': 'false', onclick: toggleDetail(detail, () => r.items.map(item)), onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); } } },
           h('i', { style: { width: (r.usd / maxUsd) * 100 + '%' } }),
           h('span', (lad.bin ? '≈' : '') + U.fmtPrice(r.price, tick)),
           h('span', { class: dist == null ? '' : dist > 0 ? 'pos' : 'neg' }, dist == null ? '' : U.fmtPct(dist, { sign: true, dp: 1 })),
@@ -728,9 +729,9 @@
         const dist = m > 0 ? ((r.price - m) / m) * 100 : null;
         const accts = new Set(r.items.map((i) => i.sid)).size;
         const dead = !r.items.some((i) => fires.get(i) > 0);
-        const detail = h('div.smap-detail', { style: { display: 'none' } }, r.items.map(item));
+        const detail = h('div.smap-detail', { style: { display: 'none' } });
         const title = dead ? 'Their stop-losses close these positions first, unless a gap jumps past them' : (r.side === 'long' ? 'Longs liquidated when the price falls here' : 'Shorts liquidated when the price rises here') + ': the liquidator takes them over, nothing is sold into the order book';
-        const el = h('div.lvl', { class: dead ? 'dead' : null, title, role: 'button', tabindex: 0, 'aria-expanded': 'false', onclick: toggleDetail(detail), onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); } } },
+        const el = h('div.lvl', { class: dead ? 'dead' : null, title, role: 'button', tabindex: 0, 'aria-expanded': 'false', onclick: toggleDetail(detail, () => r.items.map(item)), onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); } } },
           h('i', { style: { width: (r.usd / maxUsd) * 100 + '%' } }),
           h('span', (lad.bin ? '≈' : '') + U.fmtPrice(r.price, tick)),
           h('span', { class: dist == null ? '' : dist > 0 ? 'pos' : 'neg' }, dist == null ? '' : U.fmtPct(dist, { sign: true, dp: 1 })),

@@ -270,9 +270,9 @@
   /** A position's own fills (liquidation and deleverage fills included, each with its realizedPnl); o.maxPages (5 by
    *  default) for a position with more than 1,000 fills. */
   A.positionFills = (positionId, o) => A.page(A.BASE, '/v1/position/fill', { positionId }, { maxPages: (o && o.maxPages) || 5, ttl: (o && o.ttl) || 60000, signal: o && o.signal });
-  A.openOrders = (sid, o) => A.page(A.BASE, '/v1/order', { subaccountId: sid, isWorking: true }, { maxPages: 5, signal: o && o.signal });
+  A.openOrders = (sid, o) => A.page(A.BASE, '/v1/order', { subaccountId: sid, isWorking: true }, { maxPages: (o && o.pages) || 5, signal: o && o.signal });
   /** Untriggered stop orders (take profit / stop loss) — a separate filter from working orders. */
-  A.pendingOrders = (sid, o) => A.page(A.BASE, '/v1/order', { subaccountId: sid, isPending: true }, { maxPages: 5, signal: o && o.signal });
+  A.pendingOrders = (sid, o) => A.page(A.BASE, '/v1/order', { subaccountId: sid, isPending: true }, { maxPages: (o && o.pages) || 5, signal: o && o.signal });
   /** Working + pending orders in one list. Rejects when either read fails: a failure is not "no orders" (turned into an
    *  empty list, the account's Live tab showed "No open orders or stops" and cleared every TP / SL). */
   A.activeOrders = async (sid, o) => { const [w, p] = await Promise.all([A.openOrders(sid, o), A.pendingOrders(sid, o)]); const seen = new Set(); return w.concat(p).filter((x) => (seen.has(x.id) ? false : seen.add(x.id))); };
