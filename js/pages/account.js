@@ -550,7 +550,7 @@
       if (tt === 'positions') {
         U.replace(ttBody, UI.table({
           cols: [
-            { key: 'm', label: 'Symbol', render: (r) => UI.marketCell(r.ticker, r.prod.marginMode === 'CROSS' ? 'cross' : 'isolated') },
+            { key: 'm', label: 'Symbol', render: (r) => UI.marketCell(UI.marketLink(r.ticker), r.prod.marginMode === 'CROSS' ? 'cross' : 'isolated') },
             { key: 'side', label: 'Side', render: (r) => U.sideEl(r.long, true) },
             { key: 'size', label: 'Size', num: true, render: (r) => U.fmtQty(r.abs, r.prod.lotSize) },
             { key: 'entry', label: 'Entry price', num: true, render: (r) => U.fmtPrice(r.entry, r.prod.tickSize) },
@@ -593,7 +593,7 @@
         U.replace(ttBody, cursorTable({
           fetchPage: (cursor, n) => A.positionsPage(sid, cursor, n, cx), empty: 'No positions yet', phone: { title: 'm', aside: 'rpnl', hide: ['pfee', 'created'] },
           cols: [
-            { key: 'm', label: 'Symbol', render: (r) => UI.marketCell(tickerOf(ref, r.productId)) },
+            { key: 'm', label: 'Symbol', render: (r) => UI.marketCell(ref.byId[r.productId] ? UI.marketLink(tickerOf(ref, r.productId)) : tickerOf(ref, r.productId)) },
             { key: 'side', label: 'Side', render: (r) => U.sideEl(r.side, true) },
             { key: 'status', label: 'Status', render: (r) => (U.num(r.size) !== 0 ? UI.chip('OPEN', 'accent') : r.isLiquidated ? UI.chip('LIQUIDATED', 'red') : r.wasDeleveraged ? UI.chip('ADL', 'amber') : UI.chip('CLOSED')) },
             { key: 'size', label: 'Qty opened', num: true, title: 'Total quantity opened over the position\'s life; adding again after a partial close counts again, so this can exceed the largest size the position reached', render: (r) => U.fmtQty(r.totalIncreaseQuantity, lotOf(ref, r.productId)) },
@@ -855,7 +855,7 @@
       if (err.orders && !ordersRead) for (const r of acct.positions) r.stopsUnknown = true;
       U.replaceLive(posBody, UI.table({
         cols: [
-          { key: 'm', label: 'Symbol', render: (r) => UI.marketCell(r.ticker) },
+          { key: 'm', label: 'Symbol', render: (r) => UI.marketCell(UI.marketLink(r.ticker)) },
           { key: 'side', label: 'Side', render: (r) => U.sideEl(r.long, true) },
           { key: 'size', label: 'Size', num: true, render: (r) => U.fmtQty(r.abs, r.prod.lotSize) },
           { key: 'entry', label: 'Entry', num: true, render: (r) => U.fmtPrice(r.entry, r.prod.tickSize) },

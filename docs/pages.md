@@ -11,7 +11,9 @@ The addresses of all pages: `/`, `/dashboard`, `/market/<ticker>` (`/market/eth-
 ## On every page
 
 The sidebar opens with labels on desktop and collapses to icons with the button at its bottom
-(remembered per browser). Press `/` anywhere to jump to the search box. A thin progress line
+(remembered per browser). Press `/` anywhere to jump to the search box. It opens a market by its ticker, its asset or the
+asset's name in any case (`eth`, `ETH-USD`, `gold`: `AN.marketOf`), an account by its wallet address or subaccount ID, a slip
+by its id, and what a link to one of them leads to; Home's search does the same. A thin progress line
 under the top bar shows every page load; "How are these calculated?" (leaderboard, copy trading,
 performance tab, tax center) opens the [metric definitions](metrics.md) in a panel, and so does *What the figures mean* on
 every page (the question mark in the top bar, on a phone an entry of More). The panel begins with *On this page*: the
@@ -67,7 +69,7 @@ to a place on the page included (`U.scrollTo`).
 
 ## Home
 
-Search by wallet address (`0x…`) or subaccount UUID; a card of the top wallets (traders, by all-time PnL)
+The search, large; a card of the top wallets (traders, by all-time PnL)
 from the latest leaderboard snapshot; exchange stats, read again every minute (after a read that failed
 they say "as of" when, and the biggest positions how many books could not be read). Under the search: your first eight
 favorites in your own order (a mouse drags one along the line; a finger holds it, then drags;

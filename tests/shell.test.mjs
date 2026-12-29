@@ -88,7 +88,7 @@ test('the focus has a place when what it was on goes: after the definitions open
 test('a phone\'s search waits behind the magnifier: it opens over the bar with the focus in it, and the cross, Escape, a tap elsewhere, the focus going on and a page change put it away', async () => {
   wide(390); try {
     await visit('#/dashboard'); const bar = $('.topbar'), open = $('#find-open'), on = () => bar.classList.contains('finding') && open.getAttribute('aria-expanded') === 'true';
-    assert.equal(on(), false); assert.match(open.getAttribute('aria-label'), /Search by wallet address/);
+    assert.equal(on(), false); assert.match(open.getAttribute('aria-label'), /^Search by market, wallet address or subaccount ID$/);
     open.click(); assert.ok(on()); assert.equal(doc.activeElement, field); $('#find-close').click(); assert.equal(on(), false); assert.equal(doc.activeElement, open, 'the focus is back on the magnifier');
     open.click(); fire(field, 'keydown', { key: 'Escape' }); assert.equal(on(), false); assert.equal(doc.activeElement, open);
     open.click(); fire(main, 'pointerdown', { pointerType: 'touch' }); assert.equal(on(), false, 'a tap elsewhere'); open.click(); field.value = '0x12'; fire(main, 'pointerdown', { pointerType: 'touch' }); assert.ok(on(), 'not with something typed in');

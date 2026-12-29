@@ -1,6 +1,6 @@
 /* MeridianDataHub — bootstrap: sidebar, topbar, global search, router */
 (function () {
-  const MD = window.MD; const U = MD.util; const A = MD.api; const h = U.h;
+  const MD = window.MD; const U = MD.util; const A = MD.api; const AN = MD.analytics; const h = U.h;
 
   const SECTIONS = [
     { title: 'Perps', items: [
@@ -34,7 +34,6 @@
   const titleEl = (text) => { const [a, b] = text.split(' · '); return h('h1.title', !b ? a : b === 'Overview' ? [a, h('span.wide-only', ' · ' + b)] : [h('span.wide-only', a + ' · '), b]); };
   MD.setTopbar = (what, name) => { const t = U.$('#topbar-title'); if (t) U.replace(t, name ? h('h1.sr-only', name) : null, typeof what === 'string' ? titleEl(what) : what); };
 
-  /** Resolve a search string to an account page. Returns {ok} or {error}. */
   /** The last few searches that found something, newest first, kept in this browser only: the home page offers them as
    *  shortcuts under its search box. */
   const RECENT_KEY = 'md.recentSearches', RECENT_MAX = 5;
@@ -47,7 +46,7 @@
     forget(v) { v = String(v || '').trim().toLowerCase(); U.storage.set(RECENT_KEY, this.list().filter((x) => x.toLowerCase() !== v)); },
   };
   /** What a search box was given, as the site can open it: a pasted link (this site's share or page links, Meridian's
-   *  app) gives the slip id or the address in it; an id or address without its 0x gets one. */
+   *  app) gives the slip id, the address or the market in it; an id or address without its 0x gets one. */
   MD.searchTerm = (raw) => {
     const v = String(raw || '').trim();
     const slip = /0x[0-9a-fA-F]{64}(?![0-9a-fA-F])/.exec(v), addr = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/.exec(v);
@@ -56,18 +55,21 @@
     // (a link's sub= too: the account opens on that subaccount, not the first)
     if (addr) { const sub = /[?&]sub=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(v); return sub ? { v: addr[0], sub: sub[1].toLowerCase() } : { v: addr[0] }; }
     if (/^[0-9a-fA-F]{40}$/.test(v)) return { v: '0x' + v };
+    const market = /\/market\/([\w.-]+)/.exec(v); if (market) return { v: market[1] };
     const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(v);
     return { v: uuid && !U.isUuid(v) && /^https?:|[#?&=]/.test(v) ? uuid[0] : v };
   };
+  /** Opens what a search text means: a market's page, an account, a bettor, a slip. Returns {ok} or {error}. */
   // the page it opens is opened only if the reader is still where the search started (a lookup can take seconds)
-  // (the recent search keeps what was found, the address or the id, not the link it was pasted as: its chip read "https:…79e0")
-  MD.search = async (raw) => { const at = U.here(); const r = await find(raw, () => U.here() === at); if (r && r.ok && r.recent !== false) { const t = MD.searchTerm(raw); MD.recent.add(t.slip || t.v || raw); } return r; };
+  // (the recent search keeps what was found, the market's ticker, the address or the id, not the link it was pasted as: its
+  // chip read "https:…79e0")
+  MD.search = async (raw) => { const at = U.here(); const r = await find(raw, () => U.here() === at); if (r && r.ok && r.recent !== false) { const t = MD.searchTerm(raw); MD.recent.add(r.found || t.slip || t.v || raw); } return r; };
   async function find(raw, still = () => true) {
     const t = MD.searchTerm(raw);
     if (t.slip) { if (still()) MD.router.navigate('/predict/p/' + t.slip); return { ok: true }; }
     const v = t.v;
     const go = (path, params) => { if (still()) MD.router.navigate(path, params); return { ok: true }; };
-    if (!v) return { error: 'Enter a wallet address or subaccount ID' };
+    if (!v) return { error: 'Enter a market, a wallet address or a subaccount ID' };
     if (U.isAddress(v)) {
       if (U.isExcluded(v)) return go('/account', { address: v.toLowerCase() });   // U.EXCLUDED
       let subs;
@@ -99,7 +101,11 @@
       }
       catch (e) { return { error: e.status === 404 ? 'Subaccount not found' : 'Lookup failed: ' + e.message }; }
     }
-    return { error: 'Enter a 0x wallet address (40 hex chars), a subaccount UUID, a slip id or a link to one of them' };
+    if (!/^0x/i.test(v)) {
+      let markets; try { markets = await A.products(); } catch (e) { return { error: 'The markets could not be read: ' + e.message }; }
+      const p = AN.marketOf(v, markets); if (p) return Object.assign(go(U.marketPath(p.displayTicker)), { found: p.displayTicker });
+    }
+    return { error: 'Nothing found. Enter a market (ETH or gold), a wallet address (0x and 40 characters), a subaccount ID, a slip id or a link to one of them' };
   }
 
   /** "How is this number calculated?" — one modal, linked from the leaderboard, copy trading, the Performance tab and the tax center. */
@@ -282,7 +288,7 @@
     readClock(); U.every(60000, MD.checkClock);
     const input = U.$('#mini-search input');
     const mini = U.$('#mini-search');
-    const FIND = 'Search by wallet address or subaccount ID';
+    const FIND = 'Search by market, wallet address or subaccount ID';
     input.setAttribute('aria-label', FIND); input.setAttribute('enterkeyhint', 'search');
     const open = h('button.btn.icon.ghost#find-open', { type: 'button', 'aria-label': FIND, 'aria-expanded': 'false', 'aria-controls': 'mini-search', onclick: () => showFind(true) }, U.icon('search'));
     mini.parentNode.insertBefore(open, mini); mini.appendChild(h('button.btn.icon.ghost#find-close', { type: 'button', 'aria-label': 'Close the search', onclick: () => showFind(false, true) }, U.icon('x')));
@@ -293,7 +299,7 @@
     mini.parentNode.insertBefore(h('button.btn.sm.icon.ghost#page-defs', { type: 'button', title: DEFS_LABEL, 'aria-label': DEFS_LABEL, onclick: () => MD.openDefinitions() }, U.icon('help')), mini);
     const skip = U.$('#skip-link'); if (skip) skip.addEventListener('click', () => MD.router.focusPage());
     const touch = window.matchMedia ? window.matchMedia('(max-width: 720px), (hover: none)') : null;
-    const setPlaceholder = () => { input.placeholder = touch && touch.matches ? 'Address or ID' : 'Search by address…  ( / )'; };
+    const setPlaceholder = () => { input.placeholder = touch && touch.matches ? 'Market or address' : 'Market or address…  ( / )'; };
     setPlaceholder(); if (touch) touch.addEventListener('change', setPlaceholder);
     mini.addEventListener('submit', async (e) => {
       e.preventDefault(); if (mini.classList.contains('busy')) return;

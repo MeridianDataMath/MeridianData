@@ -61,6 +61,20 @@ test('the search says "no activity" only when it knows: a Predict record that co
   } finally { [MD.api.subaccountsOf, MD.api.signerByAddress, MD.predict, MD.router.navigate, globalThis.location] = keep; }
 });
 
+test('the search opens a market by its ticker, its asset or its name, in any case; an address or an id goes where it went, without asking for the markets; nonsense is said', async () => {
+  const m = (base, status = 'ACTIVE') => ({ baseTokenName: base, ticker: base + 'USD', displayTicker: base + '-USD', status }), went = [], store = {}, sub = '01a0b66f-1111-4222-8333-444455556666'; let read = 0, refused = false;
+  const keep = [MD.api.products, MD.api.subaccountsOf, MD.api.subaccount, MD.router.navigate, globalThis.location, U.storage.get, U.storage.set]; globalThis.location = { hash: '#/' }; U.storage.get = (k, d) => (k in store ? store[k] : d); U.storage.set = (k, v) => { store[k] = v; };
+  MD.api.products = async () => { read++; if (refused) throw new Error('HTTP 503'); return ['BTC', 'ETH', 'XAU', 'NVDA'].map((b) => m(b)); }; MD.api.subaccountsOf = async () => [{ id: sub }]; MD.api.subaccount = async () => ({ id: sub, account: '0x' + 'ab'.repeat(20) }); MD.router.navigate = (path, params) => went.push(path + (params && params.sub ? ' ' + params.sub : ''));
+  try {
+    for (const [text, path, name] of [['ETH', '/market/eth-usd', 'ETH-USD'], ['eth-usd', '/market/eth-usd', 'ETH-USD'], [' nvda ', '/market/nvda-usd', 'NVDA-USD'], ['Gold', '/market/xau-usd', 'XAU-USD'], ['https://meridian.thedatahub.xyz/market/btc-usd?x=1', '/market/btc-usd', 'BTC-USD'], ['http://localhost:8080/#/market/xau-usd', '/market/xau-usd', 'XAU-USD']]) {
+      went.length = 0; assert.deepEqual(await MD.search(text), { ok: true, found: name }, text); assert.deepEqual(went, [path], text); assert.equal(MD.recent.list()[0], name, 'the recent search is the market');
+    }
+    assert.deepEqual(MD.recent.list(), ['XAU-USD', 'BTC-USD', 'NVDA-USD', 'ETH-USD'], 'each once'); read = went.length = 0;
+    await MD.search('0x' + 'ab'.repeat(20)); await MD.search(sub); await MD.search('0x' + 'c1'.repeat(32)); assert.deepEqual(went, ['/account ' + sub, '/account ' + sub, '/predict/p/0x' + 'c1'.repeat(32)]); assert.equal(read, 0);
+    went.length = 0; const l = MD.recent.list(); for (const text of ['Cuba', '0x1234']) assert.match((await MD.search(text)).error, /^Nothing found\. Enter a market \(ETH or gold\), a wallet address/); assert.match((await MD.search(' ')).error, /^Enter a market, a wallet address/); refused = true; assert.equal((await MD.search('eth')).error, 'The markets could not be read: HTTP 503'); assert.deepEqual(went, []); assert.deepEqual(MD.recent.list(), l);
+  } finally { [MD.api.products, MD.api.subaccountsOf, MD.api.subaccount, MD.router.navigate, globalThis.location, U.storage.get, U.storage.set] = keep; }
+});
+
 test('the search box opens an address, a subaccount or a slip, also from a pasted link or without the 0x', () => {
   const a = 'Ab'.repeat(20), id = '01A0b66f-1111-4222-8333-444455556666', slip = 'C1'.repeat(32), t = MD.searchTerm;
   assert.deepEqual(t('  0x' + a + ' '), { v: '0x' + a }); assert.deepEqual(t(a), { v: '0x' + a });

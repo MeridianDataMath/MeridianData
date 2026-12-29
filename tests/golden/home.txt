@@ -1,6 +1,6 @@
 Explore Meridian account performance
 Public perps and Predict analytics, copy trading and tax records for every account on Meridian · Robinhood Chain
-[Search by wallet address or subaccount ID] {Search}
+[Search by market, wallet address or subaccount ID] {Search}
 fast <#/account?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2&sub=01a00030-0000-7000-8000-000000000002> {fast · 0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 Drag to move it · right-click or hold to name it}
 Markets dashboard · 5 markets <#/dashboard> Favorites · 1 saved <#/favorites> Leaderboard · 5 accounts <#/leaderboard> Predict · $475.00 wagered in 7 days <#/predict> Copy trading · 0 copyable <#/copytrade> Tax center · 30 currencies <#/tax>
 24h volume {24 h traded quantity × current oracle price, summed over markets}
