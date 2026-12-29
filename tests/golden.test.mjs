@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { page } from './_dom.mjs';
+import { liteOf } from '../scripts/build-pages.mjs';
 import { load, root as repo } from './_load.mjs';
 import { NOW, D, answer, accounts, predictions, atBet, questions, matches, wallet, MAKER } from './_world.mjs';
 
@@ -15,9 +16,9 @@ const tab = page(); mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Da
 Object.assign(location, { hostname: 'localhost', href: 'http://localhost/' });
 Object.assign(globalThis, { scrollTo() {}, requestAnimationFrame: (f) => setTimeout(f, 16), WebSocket: class { constructor() { this.readyState = 0; } send() {} close() {} } });
 const MD = load([...fs.readFileSync(path.join(repo, 'index.html'), 'utf8').matchAll(/<script(?: defer)? src="(js\/[^"?]+)"/g)].map((m) => m[1])), { api: A, analytics: AN, predict: P, util: U } = MD;
-const files = {}, json = (x) => JSON.parse(JSON.stringify(x));
+const files = {}, loads = new Set(), boards = {}, json = (x) => JSON.parse(JSON.stringify(x));
 globalThis.fetch = async (url, init) => {
-  const f = /^(?:https?:\/\/localhost\/|\.\/)?(data\/[^?]+)/.exec(String(url)), b = f ? files[f[1]] : answer(String(url), init); if (!f && b == null) throw new TypeError('Failed to fetch');
+  const f = /^(?:https?:\/\/localhost\/|\.\/)?(data\/[^?]+)/.exec(String(url)), b = !f ? answer(String(url), init) : f[1] === 'data/leaderboard-lite.json' ? JSON.parse(liteOf(JSON.stringify(files['data/leaderboard.json']))) : files[f[1]]; if (f) loads.add(f[1]); if (!f && b == null) throw new TypeError('Failed to fetch');
   const t = JSON.stringify(b === undefined ? null : b); return { ok: b !== undefined, status: b === undefined ? 404 : 200, statusText: '', headers: { get: (k) => (/content-type/i.test(k) ? 'application/json' : null) }, text: async () => t, json: async () => JSON.parse(t), arrayBuffer: async () => new TextEncoder().encode(t).buffer };
 };
 const turn = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); }, pass = async (s) => { for (let i = 0; i < s * 4; i++) { mock.timers.tick(250); await turn(2); } };
@@ -56,6 +57,7 @@ const root = tab.document.createElement('div'); tab.document.body.appendChild(ro
 async function visit(hash) {
   tab.store.clear(); tab.store.set('md.favorites.v1', JSON.stringify([{ subaccountId: accounts[1].id, address: accounts[1].account, label: 'fast', addedAt: NOW - D }])); A.clearCache(''); P._snap = null; P._snapAt = 0;
   mock.timers.setTime(NOW); const threw = [], e0 = console.error; console.error = (e) => { if (!(e instanceof A.ApiError)) threw.push('threw ' + String((e && e.stack) || e).split('\n')[0]); };
+  Object.assign(MD.router.pages.leaderboard, { _remote: undefined, _remoteAt: 0 }); loads.clear();   // (each visit is a first one)
   try {
     location.hash = hash; MD.router.current = null; MD.router.dispatch(); await turn(10); await pass(8); const out = words(root); let seen = new Set(out);
     const look = () => { const w = words(root), more = w.filter((x) => !seen.has(x)); seen = new Set(w); return more; }, pressed = new Set(), sorted = new Set();
@@ -81,6 +83,12 @@ const PAGES = { home: '#/', dashboard: '#/dashboard', leaderboard: '#/leaderboar
 const dir = path.join(repo, 'tests/golden'), WRITE = process.env.GOLDEN === 'write'; if (WRITE) fs.mkdirSync(dir, { recursive: true });
 test('the published files are made of the exchange', async () => { await publish(); assert.equal(files['data/leaderboard.json'].rows.length, accounts.length); });
 for (const [name, hash] of Object.entries(PAGES)) test(name + ': every word and figure as in tests/golden/' + name + '.txt', async () => {
-  const got = await visit(hash), file = path.join(dir, name + '.txt'); if (WRITE) { fs.writeFileSync(file, got.join('\n') + '\n'); return; }
+  const got = await visit(hash), file = path.join(dir, name + '.txt'); boards[name] = [...loads]; if (WRITE) { fs.writeFileSync(file, got.join('\n') + '\n'); return; }
   assert.deepEqual(got, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').trimEnd().split('\n'));
+});
+
+test('the Leaderboard and Favorites load the light leaderboard and only that; the pages that score the copies or count them, the whole one', () => {
+  const by = (f) => Object.keys(boards).filter((name) => boards[name].includes(f));
+  assert.deepEqual(by('data/leaderboard-lite.json'), ['leaderboard', 'leaderboard-7d', 'favorites']); for (const name of ['copytrade', 'simulator', 'status']) assert.ok(by('data/leaderboard.json').includes(name), name);
+  assert.deepEqual(by('data/leaderboard.json').filter((name) => /^leaderboard|^favorites/.test(name)), [], 'one of the two, not both');
 });

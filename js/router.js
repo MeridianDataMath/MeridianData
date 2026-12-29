@@ -34,7 +34,7 @@
   const here = new Set(), ran = new Map();   // by address: the files that are here, and what runs or has run
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const lost = (src) => new Error('Part of the site did not load (' + src + '): check the connection and try again');
-  MD.asked = MD.asked || {};   // what index.html has asked for already: the group of the page in the address
+  MD.asked = MD.asked || {};   // what index.html has asked for already: the group of the page in the address (and the Leaderboard's figures)
   const asking = new Map();   // the requests on their way: a page opened while one of its files is fetched ahead waits for that request
   const ask = (src, opts) => {
     if (!asking.has(src)) asking.set(src, (async () => {

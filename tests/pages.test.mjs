@@ -24,7 +24,8 @@ const answers = {
   '/v1/position': (u) => (flat.has(sidOf(u)) ? [] : [{ id: 'pos-' + sidOf(u), subaccountId: sidOf(u), productId: 'p1', side: 0, size: '1', cost: '90', realizedPnl: '0', fundingUsd: '0', positionFeeUsd: '0', totalIncreaseNotional: '90', totalIncreaseQuantity: '1', createdAt: 1, updatedAt: 1 }]),
 };
 const books = [1, 2, 3].map((i) => ({ account: '0x' + String(i).repeat(40), sid: 'b' + i }));
-const files = { 'data/home.json': () => ({ builtAt: Date.now(), lb: { builtAt: Date.now(), cov: null, accounts: 3, copyable: 0, top: [], books }, predict: null, status: null }), 'data/leaderboard.json': () => ({ builtAt: Date.now(), rows: [] }) };
+const files = { 'data/home.json': () => ({ builtAt: Date.now(), lb: { builtAt: Date.now(), cov: null, accounts: 3, copyable: 0, top: [], books }, predict: null, status: null }), 'data/leaderboard.json': () => ({ builtAt: Date.now(), rows: [] }),
+  'data/leaderboard-lite.json': () => { const lb = files['data/leaderboard.json'](); return { ...lb, rows: lb.rows.map(({ curve, copy, ...row }) => row) }; } };
 globalThis.fetch = async (url) => {
   const file = files[String(url)], u = file ? null : new URL(url), path = u ? u.pathname.replace(/\/$/, '') : String(url); asked.push(path + (u && sidOf(u) ? ' ' + sidOf(u) : ''));
   const no = fail(path, u), body = no ? null : file ? file() : path === '/v1/subaccount/total-volume' ? { volumeUsd: String(volume[sidOf(u)] || 5000) } : { data: answers[path](u), hasNext: false };
@@ -150,6 +151,8 @@ run('Home: a ranking that did not load offers a Retry; only one that does not ex
     [LB._remote, LB._remoteAt] = [undefined, 0]; fail = (path) => path.startsWith('data/'); const p = await visit('home');
     assert.doesNotMatch(p.text(), /Build the leaderboard/); assert.match(p.text(), /published leaderboard did not load/);
     fail = () => false; await p.press('Retry'); assert.match(p.text(), /No traders in the snapshot yet/, 'loaded, and empty in this test'); p.close();
+    // built here, the summary counts the copyable accounts: from the whole file, as the light one would make it none
+    fail = (path) => path === 'data/home.json'; [LB._remote, LB._remoteAt] = [undefined, 0]; (await visit('home')).close(); assert.deepEqual(asked.filter((x) => /leaderboard/.test(x)), ['data/leaderboard.json']);
     [LB._remote, LB._remoteAt] = [undefined, 0]; absent = true; fail = (path) => path.startsWith('data/'); const q = await visit('home'); assert.match(q.text(), /Build the leaderboard to see the top accounts here/);
   } finally { absent = false; MD.need = need; MD.predict = predict; [LB._remote, LB._remoteAt] = was; }
 });

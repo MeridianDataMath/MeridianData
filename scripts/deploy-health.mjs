@@ -15,8 +15,8 @@
  *   - the Cloudflare timer (cron/) has not dispatched the deploy for over 75 minutes (its Worker stopped, or its GitHub
  *     token expired)
  * After a deploy that succeeded also, with a minute for Cloudflare's edge: index.html carries this run's build, the js/app
- * it names answers as JavaScript, /leaderboard is a page of its own and an address that is none a 404, leaderboard.json and
- * predict.json answer as JSON; and whether the deploy refused the newest Predict snapshot (scripts/check-snapshot.mjs) and
+ * it names answers as JavaScript, /leaderboard is a page of its own and an address that is none a 404, leaderboard.json, the
+ * light one and predict.json answer as JSON; and whether the deploy refused the newest Predict snapshot (scripts/check-snapshot.mjs) and
  * published the last accepted one instead.
  * A problem is told when it is first seen, again after 6 hours, then once a day while it lasts; the runs between only log
  * it and stay green (GitHub mails every red run, and 48 mails a day are read by nobody). What was told when is kept between
@@ -156,6 +156,7 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
         const script = await ask(app, 'javascript', 1); if (script.error) return `${app}: ${script.error}`;
         // the pages at addresses of their own (scripts/build-pages.mjs). A version from before them (DEPLOY_REF) has no <base>
         if (!body.includes('<base href="/">')) return null;
+        const lite = 'data/leaderboard-lite.json', light = body.includes(lite) ? await ask(lite, 'json', 1) : {}; if (light.error) return `${lite}: ${light.error}`;   // (nor does one from before that file name it)
         const title = (html) => (/<title>([^<]*)</.exec(html) || [])[1], page = await ask('leaderboard', 'html', 1), none = await ask('no-such-page', 'html', 1);
         return page.error ? `/leaderboard: ${page.error}` : title(page.body) === title(body) || !page.body.includes(`<meta name="md-build" content="${id}">`) ? '/leaderboard is not the page this version has there'
           : none.error !== 'HTTP 404' && `an address without a page is answered with ${none.error || 'a page'}, not with status 404`;

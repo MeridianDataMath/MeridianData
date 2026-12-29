@@ -37,8 +37,10 @@
   })();</script>
   <!-- the scripts of the page in the address, when it has a group of its own (the templates at the end), are asked for as
        soon as the groups are read, right behind the page's other files: the first page of a visit waits no round trip
-       longer. js/router.js (MD.need) takes them from here and runs them -->
-  <script>document.addEventListener('readystatechange', function () {
+       longer. js/router.js (MD.need) takes them from here and runs them. And the Leaderboard's figures at once, before any
+       script: js/pages/leaderboard.js (loadRemote) takes them over -->
+  <script>if (location.pathname === '/leaderboard') window.MD = { asked: { 'data/leaderboard-lite.json': fetch('data/leaderboard-lite.json', { cache: 'no-cache', priority: 'low' }) } };
+  document.addEventListener('readystatechange', function () {
     var m = /^#?\/([a-z]+)([\/?]|$)/.exec(location.hash || location.pathname), t = m && document.getElementById('lazy-' + m[1]);
     if (document.readyState !== 'interactive' || !t || !t.content || location.protocol === 'file:') return;
     window.MD = { asked: {} };

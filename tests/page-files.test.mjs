@@ -72,3 +72,13 @@ test('every page gets the names by content and the same build id: whichever is o
   for (const f of [...PAGES.map((p) => fileOf(p.path)), '404.html']) { assert.equal(one(of(f), '<meta name="md-build" content="([^"]*)">'), id, f); assert.deepEqual(refs(of(f)), refs(of('index.html')), f); }
   assert.ok(refs(of('index.html')).every((r) => /\.[0-9a-f]{10}\.(js|css)$/.test(r))); assert.match(of('a/0x1.html'), /^<script src="\/js\/share\.[0-9a-f]{10}\.js" defer><\/script>$/);
 });
+
+test('the leaderboard goes out a second time without what only the cards and Copy trading read, cut from the very file beside it', () => {
+  const whole = { builtAt: 5, accounts: 3, carried: 1, control: { pnl: { of: 2, off: 0 } }, rows: [{ sid: 'a', account: '0x1', equity: 1.25, curve: [[1, 0], [2, 5]], copy: { n: 5, copy: 1 }, stats: { all: { pnl: 3 } } }, { sid: 'b', account: '0x2', carried: true, stats: {} }] };
+  const { dir, of } = make({ 'data/leaderboard.json': JSON.stringify(whole) }), lite = () => JSON.parse(of('data/leaderboard-lite.json'));
+  assert.deepEqual(lite(), { ...whole, rows: [{ sid: 'a', account: '0x1', equity: 1.25, stats: { all: { pnl: 3 } } }, whole.rows[1]] }); assert.equal(of('data/leaderboard.json'), JSON.stringify(whole), 'the whole one stays');
+  // made again of a newer one: never of two builds
+  put(dir, { 'data/leaderboard.json': JSON.stringify({ builtAt: 6, rows: [] }) }); main(['--dist', dir], { log() {} }); assert.deepEqual(lite(), { builtAt: 6, rows: [] });
+  // none to cut, or one that is none: the deploy goes on without it, and the pages load the whole one
+  assert.ok(!list(make().dir).some((f) => /lite/.test(f))); const half = make({ 'data/leaderboard.json': '{"builtAt":1,"rows":[{"si' }); assert.ok(!list(half.dir).some((f) => /lite/.test(f))); assert.match(half.said.join('\n'), /::warning::.*leaderboard-lite\.json/); assert.ok(half.of('leaderboard.html').length > 1000);
+});

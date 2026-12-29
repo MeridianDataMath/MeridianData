@@ -10,6 +10,7 @@
  * Written besides: 404.html, the site's "There is no page at this address", which the host sends with status 404, and
  * sitemap.xml, named in robots.txt. A tag this looks for in index.html and does not find stops the deploy: the page would
  * go out under the home page's name.
+ * And data/leaderboard-lite.json, cut from data/leaderboard.json: what /leaderboard loads (liteOf).
  *   node scripts/build-pages.mjs --dist dist
  */
 import fs from 'node:fs';
@@ -49,6 +50,10 @@ const put = (html, re, to) => { const n = (html.match(new RegExp(re.source, 'g')
 const CANONICAL = /<link rel="canonical" href="([^"]*)">/, OG_URL = /<meta property="og:url" content="[^"]*">/;
 /** The address of the site, as index.html names it: https://… without a slash at its end */
 export const siteOf = (html) => (CANONICAL.exec(html) || ['', ''])[1].replace(/\/$/, '');
+/** data/leaderboard.json (its text) without what a row carries for its card (curve) and its copy score (copy): what the pages
+ *  load that only rank the accounts or look one up (loadRemote in js/pages/leaderboard.js), 122 KB instead of 184. Cut here,
+ *  after everything else, from the very file that goes out beside it, built by this run or put back: the two are always of one build */
+export const liteOf = (text) => { const lb = JSON.parse(text); return JSON.stringify({ ...lb, rows: lb.rows.map(({ curve, copy, ...row }) => row) }); };
 
 /** index.html as the file of `page`; null: as the page for an address that is none. A file made before is a start as good. */
 export function pageFile(html, page) {
@@ -72,6 +77,8 @@ export function main(argv, { log = console.log } = {}) {
   const files = new Map(PAGES.map((p) => [fileOf(p.path), pageFile(html, p)])); files.set('404.html', pageFile(html, null)); files.set('sitemap.xml', sitemap(site));
   const robots = fs.existsSync(at('robots.txt')) ? fs.readFileSync(at('robots.txt'), 'utf8') : 'User-agent: *\nAllow: /\n';
   if (!/^Sitemap:/im.test(robots)) files.set('robots.txt', `${robots.trimEnd()}\nSitemap: ${site}/sitemap.xml\n`);
+  const lb = at('data/leaderboard.json');   // (without the light one the pages load the whole one: no reason to stop the deploy)
+  if (fs.existsSync(lb)) try { files.set('data/leaderboard-lite.json', liteOf(fs.readFileSync(lb, 'utf8'))); } catch (e) { log(`::warning::no data/leaderboard-lite.json, the Leaderboard loads the whole file: ${e.message}`); }
   for (const [f, body] of files) { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), body); }
   log(`${PAGES.length} pages with an address of their own, ${PAGES.filter((p) => !p.of).length} of them in sitemap.xml, and 404.html`);
   return 0;

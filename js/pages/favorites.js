@@ -37,7 +37,7 @@
         reading++;
         try {
           if (LB && (which !== 'minute' || U.since(LB._remoteAt) > 5 * 60000)) {   // (a new snapshot every half an hour)
-            await LB.loadRemote(); const lb = LB.cache();
+            await LB.loadRemote(false, true); const lb = LB.cache(true);
             lbBy = {}; if (lb && lb.rows) for (const r of lb.rows) lbBy[r.sid] = r;
           }
           const ref = await A.ref({ signal: ctx.signal });

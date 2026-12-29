@@ -145,6 +145,13 @@ test('after a deploy that succeeded the live site is the one deployed, with a mi
   const noId = await run(goodSite({ '/': answer(200, 'text/html', PAGE.replace('abc123def456', '000000000000').replace('<base href="/">', '')) }), { args: ['--deploy', 'success', '--build', ''] }); assert.equal(noId.code, 0, noId.log); assert.equal(noId.asked['/js/app.0123456789.js'], 1);
 });
 
+test('after a deploy the light leaderboard answers as JSON, where the page asks for one: without it the Leaderboard is only slower, and nobody would say so', async () => {
+  const LITE = '/data/leaderboard-lite.json', on = (a) => goodSite({ '/': answer(200, 'text/html', PAGE + "<script>fetch('data/leaderboard-lite.json')</script>"), [LITE]: a });
+  const good = await run(on(json({ rows: [] }))); assert.equal(good.code, 0, good.log); assert.equal(good.asked[LITE], 1);
+  for (const [a, why] of [[answer(404, 'text/html', PAGE), 'HTTP 404'], [answer(200, 'text/html', PAGE), 'text/html came back instead of json'], [answer(200, 'application/json', '{"x'), '']]) { const r = await run(on(a)); assert.equal(r.code, 1); assert.ok(r.log.includes('not as this run deployed it: data/leaderboard-lite.json: ' + why), r.log); }
+  const before = await run(goodSite()); assert.equal(before.code, 0, before.log); assert.equal(before.asked[LITE], undefined, 'a version from before it (DEPLOY_REF) names none');
+});
+
 test('after a deploy a page answers at its own address and a wrong address is a 404; a version from before such pages is not asked', async () => {
   const wrong = async (over, want) => { const r = await run(goodSite(over)); assert.equal(r.code, 1, r.log); assert.match(r.log, want); }, html = (s, t) => answer(s, 'text/html', t);
   await wrong({ '/leaderboard': html(200, PAGE) }, /not as this run deployed it: \/leaderboard is not the page this version has there/);   // the home page there, as before

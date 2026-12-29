@@ -85,11 +85,11 @@
         conf,
         h('div.footer-note', 'Times in your local time zone. "Late" means the data of the perps snapshot, or the last Predict build, is older than 45 minutes, "stale" older than two hours. A stale snapshot is also flagged on the Leaderboard, Copy trading, the Predict Overview, Bettors, Questions, Market makers and Vig & edge pages, and on slip pages.'))));
 
-      // ---- perps snapshot (data/leaderboard.json, already cached by the leaderboard page); its card is drawn again every
-      // minute and the file read again every five, so a page left open turns "fresh" into "late" and "stale" on time
+      // ---- perps snapshot (data/leaderboard.json; the light one the Leaderboard loads has no copy profiles to count); its
+      // card is drawn again every minute and the file read again every five, so a page left open turns "fresh" into "late" and "stale" on time
       const drawPerps = async (force) => {
         try {
-          const LB = MD.router.pages.leaderboard; const s = !LB ? null : force || LB._remote === undefined ? await LB.loadRemote(true) : LB._remote;   // between reads: the one in memory
+          const LB = MD.router.pages.leaderboard; const s = !LB ? null : force || LB._remote === undefined || (LB._remote && LB._remote.lite) ? await LB.loadRemote(true) : LB._remote;   // between reads: the one in memory
           if (ctx.signal.aborted) return;
           const [state, cls] = ageState(UI.asOf(s));
           U.replace(perps, h('div.row', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Perps snapshot'), UI.chip(state, cls)),

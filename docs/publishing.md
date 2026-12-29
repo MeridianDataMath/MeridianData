@@ -76,6 +76,13 @@ for a mistyped id the account's or the slip's page says what is wrong with it) a
   addresses answers them with its only page, which goes on to the same page behind the `#`; an older version put back with
   `DEPLOY_REF` does the same. A page left open keeps the addresses it came with until it is loaded again.
 
+**A light leaderboard.** The same step writes `data/leaderboard-lite.json`: `leaderboard.json` without what a row carries for its
+copy score (`copy`) and its card (`curve`), 122 KB to load instead of 184. The Leaderboard and Favorites read that one
+(`loadRemote(force, lite)` in `js/pages/leaderboard.js`); every other page, and these two where there is no light one, read the
+whole file. It is cut from the file that goes out, after all else, so the two are always of one build. On `/leaderboard` the third
+inline script in `index.html` asks for it before any other script has come: on a phone with 3G the first rows stand after
+8.4 seconds, where it was 13.5 with one file that also had the curves.
+
 **Names made of the content.** The deploy names every script and stylesheet by what is in it
 (`js/app.js` → `js/app.<hash>.js`, `scripts/version-assets.mjs`, after the pages' files) and points every page to
 those names; a page that asks for one otherwise fails the run. One name is one content for good, so `_headers`

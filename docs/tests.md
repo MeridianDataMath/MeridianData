@@ -9,6 +9,7 @@ A change nobody meant shows there first. When a page needs a new address of the 
 to `tests/_world.mjs`. The same exchange stands behind the browser check before each deploy (`scripts/check-pages.mjs`), which
 opens an account, its tax page and its simulator with data on them. `tests/scope.test.mjs` lets the TypeScript compiler look
 for names that do not exist (only that, no types); it needs `npm ci` and is skipped without.
+The last test of `golden` names the pages that load the light leaderboard, and some that need the whole one.
 
 `node --test --test-timeout=30000 --test-force-exit "tests/*.test.mjs"` (Node 22+, no dependencies, no network, about
 half a minute) runs before anything else in the workflow; a failure stops the job, so nothing is

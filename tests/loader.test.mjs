@@ -82,7 +82,9 @@ test('the group of the page in the address is asked for with the page\'s own fil
   for (const hash of ['', '#/', '#/leaderboard', '#/constructor', '#/accounts']) assert.deepEqual(load1(hash).got, [], hash); assert.deepEqual(load1('#/tax', 'file:').got, [], 'fetch() reads no files');
   // by its real address on the published site (index.html's first script has made it of an old #/ link by then)
   for (const name of Object.keys(MD.router.LAZY)) for (const p of ['/' + name, `/${name}/x`]) assert.deepEqual(load1('', 'https:', undefined, p).got, templates['lazy-' + name], p);
-  for (const p of ['/', '/index.html', '/leaderboard', '/constructor', '/accounts', '/a/0x1', '/F:/tax/index.html']) assert.deepEqual(load1('', 'https:', undefined, p).got, [], p); assert.deepEqual(load1('', 'file:', undefined, '/tax/index.html').got, []);
+  for (const p of ['/', '/index.html', '/constructor', '/accounts', '/a/0x1', '/F:/tax/index.html', '/leaderboards', '/leaderboard/x', '/F:/leaderboard/index.html']) assert.deepEqual(load1('', 'https:', undefined, p).got, [], p); assert.deepEqual(load1('', 'file:', undefined, '/tax/index.html').got, []);
+  // the Leaderboard has no group of its own, but its figures: they are asked for at once, not when the page has been read (js/pages/leaderboard.js takes them over)
+  for (const states of [[], ['interactive', 'complete']]) assert.deepEqual(load1('', 'https:', states, '/leaderboard').got, ['data/leaderboard-lite.json']); assert.deepEqual(Object.keys(load1('', 'https:', undefined, '/leaderboard').MD.asked), ['data/leaderboard-lite.json']);
   // handed over: that request's answer is used, once
   group.first = ['js/f.bbbbbbbbbb.js', 'js/g.bbbbbbbbbb.js']; MD.asked['js/f.bbbbbbbbbb.js'] = Promise.resolve(new Response('x', { headers: { 'content-type': 'text/javascript' } })); MD.asked['js/g.bbbbbbbbbb.js'] = Promise.resolve(new Response('no', { status: 404 }));
   await MD.need('first'); assert.deepEqual(asked, ['js/g.bbbbbbbbbb.js'], 'only the one that did not come is asked for again'); assert.deepEqual(added, group.first); clear();

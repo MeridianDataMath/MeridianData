@@ -10,34 +10,47 @@
   const PAGE = 25;
   let building = null;
 
+  // the published snapshot, and the same rows without what only the copy scores and the cards are made of (copy, curve):
+  // 122 KB to load instead of 184 (scripts/build-pages.mjs)
+  const WHOLE = 'data/leaderboard.json', LITE = 'data/leaderboard-lite.json';
+  /** One of the two as it is published, without the left-out wallets (U.EXCLUDED); null where there is none. When /leaderboard
+   *  is the page a visit opens on, index.html has asked for the light one already: that answer is taken, once */
+  const read = async (file) => {
+    const ask = () => fetch(file, { cache: 'no-cache' }), early = MD.asked && MD.asked[file]; if (early) delete MD.asked[file];
+    const r = await (early ? early.catch(ask) : ask()).catch(() => { throw new Error('The published leaderboard did not load: check the connection and try again'); });
+    if (r.status === 404 || (r.ok && /text\/html/i.test(r.headers.get('content-type') || ''))) return null;
+    if (!r.ok) throw new Error(`The published leaderboard did not load (the site answered ${r.status}): try again in a moment`);
+    let j; try { j = await r.json(); } catch (_) { throw new Error('The published leaderboard arrived incomplete: try again'); }
+    if (!j || !Array.isArray(j.rows)) throw new Error('The published leaderboard could not be read: try again');
+    return Object.assign(j, { remote: true, lite: file === LITE, rows: j.rows.filter((r) => !(r && U.isExcluded(r.account))) });
+  };
+
   const P = (MD.router.pages.leaderboard = {
     _remote: undefined, _remoteAt: 0, _remoteErr: null,
-    /** newest of: local build (localStorage / memory) and the published snapshot (data/leaderboard.json) */
-    cache() {
-      const all = [U.storage.get(KEY, null), P._mem, P._remote].filter((c) => c && Array.isArray(c.rows));
+    /** newest of: local build (localStorage / memory) and the published snapshot (the light one only for a caller who says that
+     *  it is enough: lite, as in loadRemote) */
+    cache(lite) {
+      const all = [U.storage.get(KEY, null), P._mem, P._remote].filter((c) => c && Array.isArray(c.rows) && (lite || !c.lite));
       const best = all.sort((a, b) => b.builtAt - a.builtAt)[0] || null;
       if (best) best.rows = best.rows.filter((r) => !(r && U.isExcluded(r.account)));   // left-out wallets (U.EXCLUDED), a local build too
       return best;
     },
     /** Fetch the snapshot published next to the site (built by GitHub Actions); resolves null if absent. Re-checks at most
-     *  once a minute unless forced. Absent is a 404, or a page served in its place (some hosts answer a missing file so). A read that fails (no answer, a 5xx, a cut-off body) is not "absent": P._remoteErr holds it, the
+     *  once a minute unless forced. A page that only ranks the accounts or looks one up says so (lite) and gets the light one,
+     *  or the whole one where that is here already or the only one there is; whoever says nothing gets the whole one.
+     *  Absent is a 404, or a page served in its place (some hosts answer a missing file so). A read that fails (no answer, a 5xx, a cut-off body) is not "absent": P._remoteErr holds it, the
      *  snapshot read before stays in use, and the page offers a Retry rather than a browser build, the thousands of
      *  requests only a missing file justifies */
-    async loadRemote(force) {
-      if (!force && P._remote !== undefined && U.since(P._remoteAt) < 60000) return P._remote;
+    async loadRemote(force, lite) {
+      const whole = () => !!P._remote && !P._remote.lite;
+      if (!force && P._remote !== undefined && (lite || !P._remote || whole()) && U.since(P._remoteAt) < 60000) return P._remote;
       try {
-        const r = await fetch('data/leaderboard.json', { cache: 'no-cache' }).catch(() => { throw new Error('The published leaderboard did not load: check the connection and try again'); });
-        if (r.status === 404 || (r.ok && /text\/html/i.test(r.headers.get('content-type') || ''))) { if (P._remote === undefined) P._remote = null; P._remoteErr = null; }
-        else {
-          if (!r.ok) throw new Error(`The published leaderboard did not load (the site answered ${r.status}): try again in a moment`);
-          let j; try { j = await r.json(); } catch (_) { throw new Error('The published leaderboard arrived incomplete: try again'); }
-          if (!j || !Array.isArray(j.rows)) throw new Error('The published leaderboard could not be read: try again');
-          P._remote = Object.assign(j, { remote: true, rows: j.rows.filter((r) => !(r && U.isExcluded(r.account))) });   // left-out wallets (U.EXCLUDED)
-          P._remoteErr = null;
-        }
+        const j = (lite && !whole() && await read(LITE)) || await read(WHOLE);
+        if (j && !(j.lite && whole())) P._remote = j; else if (P._remote === undefined) P._remote = null;   // (a light one the whole one has overtaken is dropped)
+        P._remoteErr = null;
       } catch (e) { P._remoteErr = e; if (P._remote === undefined) P._remote = null; }
       P._remoteAt = Date.now();
-      return P._remote;
+      return lite || whole() ? P._remote : null;
     },
     /** What a snapshot covers (AN.snapshotCoverage), or the coverage a summary carries without the rows (the home page's
      *  data/home.json: cov) */
@@ -60,9 +73,9 @@
     },
     async mount(root, route, ctx) {
       MD.setTopbar(h('h1.title.with-ic', h('span.ic-gold', U.icon('trophyFill')), h('span.t', 'Leaderboard')));
-      // the published snapshot is close to a megabyte: say so while it comes, rather than a blank page
+      // the published snapshot takes seconds on a weak line: say so while it comes, rather than a blank page
       if (P._remote === undefined) U.replace(root, h('div.page', h('div.card', UI.loading('Loading the leaderboard…'))));
-      await P.loadRemote();
+      await P.loadRemote(false, true);
       if (ctx.signal.aborted) return;
       // the view is kept in the link (silently), so Back from an account returns to the same page, order and search, and
       // the scroll position the router restores lands on the same rows; a hand-edited value that is not one falls back
@@ -152,7 +165,7 @@
       }
 
       function renderTable() {
-        const data = P.cache();
+        const data = P.cache(true);
         // a published file that did not load is not a missing one: a Retry, never a browser build behind the visitor's back
         if ((!data || !data.rows) && P._remoteErr) { U.replace(tableWrap, UI.error(P._remoteErr, retryRemote)); U.replace(summary, ''); return; }
         if (!data || !data.rows) { U.replace(tableWrap, h('div.empty', h('div', { style: { marginBottom: '10px' } }, 'The leaderboard has not been built yet.'), h('button.btn.primary', { onclick: () => build(true) }, 'Build leaderboard'))); U.replace(summary, ''); return; }
@@ -182,8 +195,8 @@
       let shownBuiltAt = 0;
       const tickStop = U.every(30000, async () => {   // (not while the tab is hidden)
         if (ctx.signal.aborted) return;
-        await P.loadRemote();
-        const c = P.cache();
+        await P.loadRemote(false, true);
+        const c = P.cache(true);
         if (c && c.builtAt !== shownBuiltAt && !building) renderTable(); else renderSummary(c);
       });
       ctx.onCleanup(tickStop);
@@ -234,10 +247,10 @@
       // a browser build by itself only without any snapshot: one is some 25,000 requests, five minutes or more of the
       // visitor's own rate limit, and an old snapshot is most likely Meridian's API in trouble already (its age shows, and
       // Update builds one on request). Never when the published file only failed to load (P._remoteErr): that is a Retry
-      function autoBuild() { if (!P._remoteErr && !P.cache()) build(false); }
+      function autoBuild() { if (!P._remoteErr && !P.cache(true)) build(false); }
       async function retryRemote() {
         U.replace(tableWrap, UI.loading('Loading the leaderboard…'));
-        await P.loadRemote(true);
+        await P.loadRemote(true, true);
         if (ctx.signal.aborted) return;
         renderTable(); autoBuild();
       }
