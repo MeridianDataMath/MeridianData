@@ -108,7 +108,9 @@
   /** A bettor's or a maker's own average: vigN of its n predictions, the last of them placed at vigTo (an older snapshot
    *  has no vigTo, one from before October no vigN) */
   const rowVigEl = (r, cov) => { const ok = enough(r.vigN, r.n); return avgVigEl(r.avgVig, ok, r.vigN == null ? null : `Average of ${U.fmtNum(r.vigN, 0)} of ${U.fmtNum(r.n, 0)} predictions` + (r.vigTo ? `, the last of them placed on ${dayUTC(r.vigTo)}` : '') + `: those with ${srcPrice(cov)} at bet time for every leg, combos with legs on the same match or asset left out` + (ok === false ? '. Fewer than half of them, so it is shown in grey' : '')); };
-  const probBar = (p, label, dp = 1) => { const v = p == null ? null : U.clamp(Number(p), 0, 1); return h('div.prob', { title: v == null ? '' : (label || 'YES: ') + pct(v) }, h('i', { style: { width: (v == null ? 0 : v * 100) + '%' } }), h('span', v == null ? '—' : pct(v, dp))); };
+  // (a question still open is never as good as decided: a chance of 0.3 % read "0%", as one without any does)
+  const chanceTxt = (v) => (v > 0 && v < 0.005 ? '<1%' : v < 1 && v >= 0.995 ? '>99%' : pct(v, 0));
+  const probBar = (p, label) => { const v = p == null ? null : U.clamp(Number(p), 0, 1); return h('div.prob', { title: v == null ? '' : (label || 'YES: ') + pct(v, v > 0 && v < 1 && Math.abs(v - 0.5) > 0.4995 ? 2 : 1) }, h('i', { style: { width: (v == null ? 0 : v * 100) + '%' } }), h('span', v == null ? '—' : chanceTxt(v))); };
   // a question's source market is a link the API hands over: only a web address becomes a button
   const webUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
   const onHost = (u, host) => { try { const at = new URL(u).hostname; return at === host || at.endsWith('.' + host); } catch (_) { return false; } };   // by the host, not by a word anywhere in the address
@@ -661,7 +663,7 @@
     const ep = c.ep != null ? c.ep : c.estimatedPrice; return ep == null ? null : { p: Number(ep), live: false, from: 'Meridian\'s estimate in the snapshot, which can lag', at: P._snap && P._snap.builtAt };
   };
   // a settled question shows its result, not a price; a price in whole percent, as Meridian's app rounds it
-  const probCell = (c) => { const v = qView(c); if (v.settled) return h('span.dim', v.nd ? 'resolved 50/50' : v.yes === true ? 'resolved YES' : v.yes === false ? 'resolved NO' : 'settled'); const x = probNow(c); return probBar(x && x.p, x && (x.kalshi ? 'Kalshi, as of the snapshot: ' : x.live ? 'Polymarket now: ' : 'Meridian estimate (may lag): '), 0); };
+  const probCell = (c) => { const v = qView(c); if (v.settled) return h('span.dim', v.nd ? 'resolved 50/50' : v.yes === true ? 'resolved YES' : v.yes === false ? 'resolved NO' : 'settled'); const x = probNow(c); return probBar(x && x.p, x && (x.kalshi ? 'Kalshi, as of the snapshot: ' : x.live ? 'Polymarket now: ' : 'Meridian estimate (may lag): ')); };
   /** A question's volume over a window ('24h' / '7d') as Meridian's app shows it on its list cards sorted Hot / Top (the
    *  Filtered window: low-odds trading left out, its lists' default; P.questionVolume), in its format (P.fmtVol); every
    *  trade (the site's figure) and the all-time volume in the title. A row from an older snapshot has only every trade. */
@@ -700,7 +702,7 @@
     const open = () => !ctx.signal.aborted && document.body.contains(body);
     // the chance with its age, asked again as long as the dialog is open; a settled question's result is in the line under it
     if (!view.settled) {
-      const draw = () => { const x = probNow(c); U.replace(chance, x ? [probBar(x.p, null, 0), h('span.small', 'Chance of YES'), h('span.dim.small', x.from + ', read ', U.agoEl(x.at))] : h('span.dim.small', 'No price for this question yet')); };
+      const draw = () => { const x = probNow(c); U.replace(chance, x ? [probBar(x.p), h('span.small', 'Chance of YES'), h('span.dim.small', x.from + ', read ', U.agoEl(x.at))] : h('span.dim.small', 'No price for this question yet')); };
       const ask = () => R.load([id], { signal: ctx.signal, deep: false }).then(() => loadMids([id], ctx.signal)).then(() => { if (open()) draw(); }).catch(() => {});
       draw(); ask(); const stop = U.every(30000, () => (open() ? ask() : stop())); ctx.onCleanup(stop);
     }

@@ -126,6 +126,13 @@ test('a question opens over the page, from its row and by its address: its chanc
   } finally { globalThis.fetch = get; UI.closeModals(); }
 });
 
+test('a chance that is nearly nothing or nearly certain is not said to be either', async () => {
+  const of = [[0, '0%'], [0.0004, '<1%'], [0.003, '<1%'], [0.005, '1%'], [0.42, '42%'], [0.994, '99%'], [0.9951, '>99%'], [0.9999, '>99%'], [1, '100%']], list = of.map(([ep], i) => question(300 + i, { ep, sw: 100 - i, src: null }));
+  await visit(list, {}, async (p) => {
+    const bars = p.table('Question').rows.map((r) => r.querySelector('.prob')); assert.deepEqual(bars.map((b) => b.textContent), of.map(([, t]) => t)); assert.deepEqual([1, 2, 7].map((i) => bars[i].getAttribute('title').replace(/^.*: /, '')), ['0.04%', '0.3%', '99.99%']);
+  });
+});
+
 test('an ended question of Polymarket\'s Protocol V2 with a proposal: named in its row, and the details say by whom and until when', async () => {
   const get = globalThis.fetch, now = Date.now(), iso = (t) => new Date(t).toISOString(), list = [question(201, { q: 'Rain in Porto?', end: now - 2 * H })]; market(201, { version: 'v2', outcomePrices: '["0.01","0.99"]', endDate: iso(now - 2 * H), resolvedBy: '0x' + '0a'.repeat(20) });
   globalThis.fetch = async (url, o) => (String(url).startsWith(R.RESOLUTIONS) ? { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ data: [{ condition_id: id(201), status: 'active', extended_review: false, uma: { state: 'proposed', cycle: 1, requested_at: iso(now - 30 * H), proposal: { proposer: '0x' + 'd9'.repeat(20), price: '0', proposed_at: iso(now - 6 * 60000), expires_at: iso(now + 24 * 60000) } } }] }) } : get(url, o));
