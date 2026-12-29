@@ -277,6 +277,25 @@ test('Sharpe needs days, not only buckets: none for 24h, and one within chance i
   assert.equal(AN.sharpeStands(14, '7d', T0, now), false); assert.equal(AN.sharpeStands(-15, '7d', T0, now), true); assert.equal(AN.sharpeStands(null, '7d', T0, now), false);
 });
 
+test('what a rate needs to be ranked with the others: capital behind a return, positions behind a win rate, a Sharpe clear of chance on the side looked at', () => {
+  const now = MD.util.now(), row = (equity, all, o) => ({ equity, createdAt: now - 100 * D, stats: { all, '24h': null }, ...o }), by = (r, key, desc = true) => AN.ranksBy(r, key, 'all', desc);
+  // the capital: PnL ÷ ROI, or what is there now less the PnL (a flat account, and one that made cents)
+  assert.equal(AN.capitalOf(row(12, { pnl: 10, roi: 500 }), 'all'), 2); assert.equal(AN.capitalOf(row(0, { pnl: 2500, roi: 50 }), 'all'), 5000, 'what it withdrew counts');
+  assert.equal(AN.capitalOf(row(250, { pnl: 0, roi: 0 }), 'all'), 250); assert.equal(AN.capitalOf(row(100.05, { pnl: 0.05, roi: 0.0549 }), 'all'), 100);
+  for (const key of ['roi', 'ddPct']) {
+    assert.equal(by(row(12, { pnl: 10, roi: 500 }), key), false, key + ': $2'); assert.equal(by(row(7500, { pnl: 2500, roi: 50 }), key), true, key + ': $5,000');
+    assert.equal(by(row(96.73, { pnl: -3.27, roi: -3.27 }), key), true, key + ': the $100 it deposited'); assert.equal(by(row(95, { pnl: -4, roi: -4.0404 }), key), false, key + ': $99');
+    assert.equal(by(row(250, { pnl: 0, roi: 0 }), key), true, key + ': flat'); assert.equal(by(row(20, { pnl: 0, roi: 0 }), key), false, key + ': flat, on $20');
+  }
+  // positions closed in the interval; a row of an older build has the count of all time only
+  assert.equal(by(row(9, { pnl: 1, roi: 1, closed: 1, winRate: 100 }), 'winRate'), false); assert.equal(by(row(9, { pnl: 1, roi: 1, closed: 10, winRate: 60 }), 'winRate'), true);
+  assert.equal(by(row(9, { pnl: 1, roi: 1 }, { closedCount: 20 }), 'winRate'), true); assert.equal(AN.ranksBy(row(9, { pnl: 1, roi: 1 }, { closedCount: 20 }), 'winRate', '24h', true), false, 'no figures of that interval');
+  // 100 days old: two standard errors are 3.8
+  const sharpe = (v, equity = 5000) => row(equity, { pnl: 0, roi: 0, sharpe: v });
+  assert.equal(by(sharpe(6), 'sharpe'), true); assert.equal(by(sharpe(3), 'sharpe'), false, 'within chance'); assert.equal(by(sharpe(6, 50), 'sharpe'), false, 'on $50');
+  assert.equal(by(sharpe(-9), 'sharpe'), false, 'clearly bad is no place among the best'); assert.equal(by(sharpe(-9), 'sharpe', false), true, 'but among the worst'); assert.equal(by(sharpe(6), 'sharpe', false), false); assert.equal(by(sharpe(null), 'sharpe'), false);
+});
+
 test('losing a little and then withdrawing the rest is a small drawdown, not 100 %', () => {
   // 0xf92a…: deposited 184, lost 30.59, withdrew everything
   const st = AN.periodStats(null, [row(T0, 184, 0, { deposit: 184 }), row(T0 + D, 153.41, -30.59), row(T0 + 2 * D, 0, 0, { withdrawal: 153.41 })], { iv: 'all', createdAt: T0, now: T0 + 3 * D - 1 });

@@ -120,6 +120,30 @@ run('Home: positions that could not be read are not "None of them has a position
   fail = () => false; flat.add('b2'); await minutes(1); assert.match(p.text(), NONE, 'read, and true');
 });
 
+run('Leaderboard: sorted by a rate, luck and pocket money come after the others, without a medal; nobody leaves and no figure changes', async (visit) => {
+  const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt, LB._mem], media = globalThis.matchMedia, file = files['data/leaderboard.json'], old = Date.now() - 100 * U.DAY;
+  const row = (i, equity, all) => ({ sid: 's' + i, account: '0x' + String(i).repeat(40), createdAt: old, equity, positionsCount: 5, closedCount: all.closed, winRate: all.winRate, style: 'Swing', stats: { all: { volume: 5, twr: 1, ddPct: 5, ...all } } });
+  // 1: $2 at 500 %, one lucky position; 2: $5,000 at 50 %, 20 closed; 3: $1,000 that lost, clearly; 4: $300, neither here nor there; 5: nothing measured
+  const rows = [row(1, 12, { pnl: 10, roi: 500, closed: 1, winRate: 100, sharpe: 9 }), row(2, 7500, { pnl: 2500, roi: 50, closed: 20, winRate: 60, sharpe: 6 }), row(3, 600, { pnl: -400, roi: -40, closed: 30, winRate: 20, sharpe: -8 }), row(4, 330, { pnl: 30, roi: 10, closed: 3, winRate: 66.7, sharpe: 2 }), row(5, 0, { pnl: 0, roi: null, closed: 0, winRate: null, sharpe: null, ddPct: null })];
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); files['data/leaderboard.json'] = () => ({ builtAt: Date.now(), rows });
+  try {
+    [LB._remote, LB._remoteAt, LB._mem] = [undefined, 0, undefined]; const p = await visit('leaderboard'), head = (label) => p.root.querySelectorAll('th').find((x) => x.textContent === label);
+    /** The board as it stands: rank (* with a medal) and account, the line between them in brackets */
+    const board = () => p.root.querySelectorAll('tbody tr').map((r) => (r.children.length === 1 ? '[' + r.textContent + ']' : r.children[0].textContent + (r.querySelector('.medal') ? '*' : '') + ' ' + r.children[1].textContent.match(/0x(\d)/)[1])), sort = async (label) => { head(label).click(); await settle(); return board(); };
+    const cells = (label) => { const i = p.root.querySelectorAll('th').indexOf(head(label)); return p.root.querySelectorAll('tbody tr').filter((r) => r.children.length > 1).map((r) => r.children[i].textContent).sort(); };
+    assert.deepEqual(board(), ['1* 2', '2* 4', '3* 1', '4 5', '5 3'], 'by PnL as before, whoever made it'); const was = ['ROI', 'Win rate', 'Sharpe', 'Max DD'].map(cells);
+    assert.deepEqual(await sort('ROI'), ['1* 2', '2* 4', '3* 3', '[Under $100 of capital in this interval]', '4 1', '5 5']);
+    assert.deepEqual(await sort('ROI'), ['1 3', '2 4', '3 2', '[Under $100 of capital in this interval]', '4 1', '5 5'], 'the worst first: the same two parts');
+    assert.deepEqual(await sort('Win rate'), ['1* 2', '2* 3', '[Fewer than 10 positions closed in this interval]', '3 1', '4 4', '5 5'], '60 % of 20 before 100 % of 1; no medal for a third place that rests on nothing');
+    assert.deepEqual(await sort('Sharpe'), ['1* 2', '[Not clearly above zero, or under $100 of capital]', '2 1', '3 4', '4 3', '5 5'], 'the clear loser is not second best');
+    assert.deepEqual(await sort('Sharpe'), ['1 3', '[Not clearly below zero, or under $100 of capital]', '2 4', '3 2', '4 1', '5 5']);
+    assert.deepEqual((await sort('Max DD')).slice(-3), ['[Under $100 of capital in this interval]', '4 1', '5 5']);
+    assert.deepEqual(['ROI', 'Win rate', 'Sharpe', 'Max DD'].map(cells), was); assert.match(p.text(), /5 accounts · snapshot/); assert.match(p.text(), /1-5 of 5/);
+    // an account searched for keeps its rank on the whole board, under the line that says why it is there
+    await sort('ROI'); const box = p.root.querySelectorAll('input').find((x) => x.placeholder === 'Search by address'); box.value = '0x1111'; fire(box, 'input'); await settle(); assert.deepEqual(board(), ['[Under $100 of capital in this interval]', '4 1']);
+  } finally { files['data/leaderboard.json'] = file; globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }
+});
+
 run('Home: a ranking that did not load offers a Retry; only one that does not exist is to be built here', async (visit) => {
   const need = MD.need, predict = MD.predict, LB = pages.leaderboard, was = [LB._remote, LB._remoteAt]; MD.need = async () => {}; MD.predict = { loadSnapshot: async () => null, snapshotFile: async () => null };
   try {

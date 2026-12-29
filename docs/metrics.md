@@ -68,6 +68,14 @@ wording).
   least 3 of them non-zero, that cover 5 days or more (`AN.SHARPE`), so never for 24h. Its standard
   error is about √(365 ÷ days covered) (`AN.sharpeError`: 7 for a week, 3.5 for a month), and the
   leaderboard colours it only when it lies two of them from zero.
+* **Ranked by a rate** (`AN.ranksBy`, `UI.sortRows`): sorted by ROI, max drawdown, win rate or Sharpe, the leaderboard lists
+  the accounts with enough behind the figure first and the others after them, both in the order chosen, best or
+  worst first; a line says where the others begin, they take no medal, nobody leaves and no figure changes. A return
+  needs $100 of capital in the interval (`AN.capitalOf`), a win rate 10 closed positions, a Sharpe the $100 and
+  two standard errors on the side looked at. Why these (554 accounts, 28 December 2026): four or five of the first ten by ROI had
+  under $100, in every interval, while deposits that try the exchange out are $10 to $30; 69 % of the accounts with
+  fewer than five closed positions had a win rate of 100 % or 0 %, 4 % of those with ten or more; and were a Sharpe
+  clear of zero on either side enough, the 42 clear losers of all time would stand right behind its 14 clear winners.
 * **On Predict** the won / lost records and win rates are the app's (the exchange's own counts, `P.appRecord` /
   `P.rowRecord`), the site's count at the verdict in the tooltip. **Trading style** is the average
   holding time of closed positions: Scalper < 1h, Intraday < 1d, Swing < 7d, otherwise Long-term.

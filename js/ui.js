@@ -28,8 +28,16 @@
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === el) { e.preventDefault(); open(); } });
     return el;
   };
-  /** The rows in the order of the column `sort` names: by its sortVal(row), the value the cell shows (null: after the others) */
-  UI.sortRows = (rows, cols, sort) => { const c = cols.find((x) => x.key === sort.key); return c && c.sortVal ? U.sortBy(rows, c.sortVal, sort.desc) : rows.slice(); };
+  /** Which rows are ranked by the column `sort` names (a function of a row). A column may ask that something stands behind its
+   *  figure, enough(row, desc): 500 % made on $2, or a 100 % win rate over one position, took the first places */
+  UI.ranks = (cols, sort) => { const c = cols.find((x) => x.key === sort.key); return (r) => !c || !c.enough || (c.sortVal(r) != null && !!c.enough(r, sort.desc)); };
+  /** The rows in the order of that column: by its sortVal(row), the value the cell shows (null: after the others). Rows without
+   *  enough behind it come after those with, in the same order, whichever way it is sorted; UI.table puts the column's line
+   *  (few: a text, or a function of desc) above the first of them */
+  UI.sortRows = (rows, cols, sort) => {
+    const c = cols.find((x) => x.key === sort.key); if (!c || !c.sortVal) return rows.slice();
+    const all = U.sortBy(rows, c.sortVal, sort.desc), ok = UI.ranks(cols, sort); return c.enough ? all.filter(ok).concat(all.filter((r) => !ok(r))) : all;
+  };
   UI.table = function (o) {
     const cols = o.cols; const sig = cols.map((c) => c.key).join(',');
     const thead = h('thead', h('tr', cols.map((c) => {
@@ -60,9 +68,10 @@
     if (ph) { const i = cols.findIndex((c) => c.key === ph.title); if (i >= 0) thead.firstChild.children[i].classList.add('ph-name'); }
     const phLabel = (c) => c.phLabel || (typeof c.label === 'string' ? c.label : (c.label && c.label.textContent) || '');
     // o.groups ([{ head, rows, empty }]): each group's rows under a full-width header row (head), a group without rows
-    // saying so (empty); without groups, o.rows
-    const groups = o.groups || [{ rows: o.rows || [] }];
-    if (!o.groups && !groups[0].rows.length) tbody.appendChild(h('tr.empty', h('td', { colspan: cols.length }, o.empty || 'No data')));
+    // saying so (empty); without groups, o.rows, those without enough behind the figure they are sorted by (UI.sortRows) under a line
+    const rows = o.rows || [], by = o.sort && cols.find((c) => c.key === o.sort.key), ranked = by && by.few ? UI.ranks(cols, o.sort) : null, at = ranked ? rows.findIndex((r) => by.sortVal(r) != null && !ranked(r)) : -1;
+    const groups = o.groups || (at < 0 ? [{ rows }] : [{ rows: rows.slice(0, at) }, { head: h('span.dim.small', typeof by.few === 'function' ? by.few(o.sort.desc) : by.few), rows: rows.slice(at) }]);
+    if (!o.groups && !rows.length) tbody.appendChild(h('tr.empty', h('td', { colspan: cols.length }, o.empty || 'No data')));
     for (const g of groups) {
       if (g.head != null) tbody.appendChild(h('tr.group', h('td', { colspan: cols.length }, g.head)));
       if (o.groups && !g.rows.length && g.empty) tbody.appendChild(h('tr.empty', h('td', { colspan: cols.length }, g.empty)));

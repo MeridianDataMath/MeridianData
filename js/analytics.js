@@ -230,6 +230,21 @@
   };
   /** Whether a Sharpe says more than chance: at least two standard errors from zero. Pages colour it only then. */
   AN.sharpeStands = (v, iv, createdAt, now) => { const e = AN.sharpeError(iv, createdAt, now); return v != null && (e == null || Math.abs(v) >= 2 * e); };
+  /** What stands behind a rate that is ranked with the others (AN.ranksBy). capital: dollars behind a return; the deposits
+   *  that only try things out, $10 to $30, lie under it, a round $100 on it. closed: positions behind a win rate; two of
+   *  three accounts with fewer than five show 100 % or 0 %, one in twenty of those with ten or more. */
+  AN.RANKED = { capital: 100, closed: 10 };
+  /** The capital a leaderboard row's return over iv was made on: PnL ÷ ROI, or what is there now less the PnL where that is
+   *  more (a flat interval has no ROI to divide by, and cents divide badly). */
+  AN.capitalOf = (r, iv) => { const s = r.stats[iv]; return Math.max(U.num(r.equity) - s.pnl, s.roi ? (s.pnl / s.roi) * 100 : 0); };
+  /** Whether a leaderboard row has enough behind its rate `key` of iv (roi, ddPct, winRate, sharpe) to be ranked by it, best or
+   *  worst first; one that has not comes after those that have. A Sharpe must be clear of chance on the side looked at:
+   *  with either side, the clear losers stood right after the few clear winners. */
+  AN.ranksBy = (r, key, iv, desc) => {
+    const s = r.stats && r.stats[iv]; if (!s) return false;
+    if (key === 'winRate') return U.num(s.closed != null ? s.closed : iv === 'all' ? r.closedCount : 0) >= AN.RANKED.closed;   // (a row of an older build: all-time only)
+    return Math.round(AN.capitalOf(r, iv)) >= AN.RANKED.capital && (key !== 'sharpe' || (AN.sharpeStands(s.sharpe, iv, r.createdAt) && (s.sharpe > 0) === desc));
+  };
 
   /** A curve of what was made (AN.periodStats) as at most `max` [unix seconds, USD] pairs from 0,
    *  evenly thinned with the last point kept: small enough to ship in the leaderboard snapshot. */

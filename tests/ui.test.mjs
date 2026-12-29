@@ -31,3 +31,17 @@ test('a table: rows open by click and Enter, a link inside one does not; an unkn
   tr[0].click(); fire(tr[1], 'keydown', { key: 'Enter' }); tr[0].querySelector('a').click(); assert.deepEqual(opened, ['a', 'b']);
   const th = t.querySelector('th.sortable'); assert.equal(th.getAttribute('aria-sort'), 'descending'); fire(th, 'keydown', { key: ' ' }); assert.equal(opened.pop(), 'sort v');
 });
+
+test('sorted by a rate, the rows with enough behind it come first and the others after them under a line of their own, in both directions', () => {
+  const row = (id, roi, cap) => ({ id, roi, cap }), rows = [row('small', 500, 2), row('none', null, 900), row('big', 50, 5000), row('small down', -90, 10), row('big down', -30, 900)];
+  const cols = [{ key: 'id', label: 'Id', sortVal: (r) => r.id }, { key: 'roi', label: 'ROI', num: true, sortVal: (r) => r.roi, enough: (r) => r.cap >= 100, few: 'Under $100' }, { key: 'side', label: 'Side', sortVal: (r) => r.roi, enough: (r, desc) => (r.roi > 0) === desc, few: (desc) => (desc ? 'Not above' : 'Not below') }];
+  const ids = (key, desc) => UI.sortRows(rows, cols, { key, desc }).map((r) => r.id);
+  assert.deepEqual(ids('roi', true), ['big', 'big down', 'small', 'small down', 'none'], 'a row without the figure is last, whatever is behind it');
+  assert.deepEqual(ids('roi', false), ['big down', 'big', 'small down', 'small', 'none']);
+  assert.deepEqual(ids('id', false), ['big', 'big down', 'none', 'small', 'small down'], 'any other column as it was');
+  const shown = (key, desc, from = 0, to = 9) => UI.table({ cols, sort: { key, desc }, rows: UI.sortRows(rows, cols, { key, desc }).slice(from, to), empty: 'Nothing' }).querySelectorAll('tbody tr').map((r) => (r.children.length === 1 ? '[' + r.textContent + ']' : r.children[0].textContent));
+  assert.deepEqual(shown('roi', true), ['big', 'big down', '[Under $100]', 'small', 'small down', 'none']);
+  assert.deepEqual(shown('roi', true, 0, 2), ['big', 'big down'], 'a page before the line has none'); assert.deepEqual(shown('roi', true, 3), ['[Under $100]', 'small down', 'none'], 'a page after it says again what stands there'); assert.deepEqual(shown('roi', true, 4), ['none']);
+  assert.deepEqual(shown('id', true).length, 5); assert.deepEqual(shown('roi', true, 9), ['[Nothing]']);
+  assert.deepEqual(shown('side', true), ['small', 'big', '[Not above]', 'big down', 'small down', 'none']); assert.deepEqual(shown('side', false), ['small down', 'big down', '[Not below]', 'big', 'small', 'none']);
+});

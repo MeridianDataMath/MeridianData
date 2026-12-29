@@ -168,6 +168,9 @@ Subaccounts that never traded (the exchange's fee collector) are tagged *no trad
 exchange's own subaccount 0x1598… (it took over a liquidated trader's position and is credited
 the mPerps position fees; `AN.EXCHANGE`) is tagged *exchange account*.
 
+Sorted by a rate, the accounts with too little behind it (small capital, few closed positions, a Sharpe within chance)
+come after the others, under a line that says so ([metrics.md](metrics.md), *Ranked by a rate*).
+
 ## Dashboard
 
 All markets with live mark price, 24h change, bid/ask, funding, open interest
