@@ -56,6 +56,13 @@ test('the share a copier keeps is green only over a result clear of chance, and 
   p.close();
 });
 
+test('a drawdown of 0 is said, an unknown one is a dash, and a cut list of positions shows the exchange\'s count, or that there are more', async () => {
+  const none = leader(), unknown = leader(), long = leader({ closed: 4998 }, { basis: 'net', posTrunc: true, positionsCount: 9034, closedCount: 9032 }), own = leader({ closed: 4998 }, { basis: 'own', posTrunc: true, positionsCount: 5000, closedCount: 4998 });
+  none.stats.all.ddPct = 0; unknown.stats.all.ddPct = null; const p = await visit([none, unknown, long, own]), at = (label) => p.root.querySelectorAll('th').findIndex((x) => x.textContent.startsWith(label)), cellOf = (r, label) => p.score(r).parentNode.children[at(label)], cell = (r, label) => cellOf(r, label).textContent, ago = (r) => cellOf(r, 'Closed').querySelector('.xs').textContent;
+  assert.deepEqual([none, unknown, long].map((r) => cell(r, 'Max DD')), ['0.00%', '—', '5.00%']); assert.deepEqual([none, long, own].map((r) => cell(r, 'Closed').slice(0, -ago(r).length)), ['30', '9,032', '4,998+']);
+  assert.match((await p.open(none)).text, /Drawdown0\.00% · of the trading return, at hourly closes/); assert.match((await p.open(unknown)).text, /Drawdown—Activity/); assert.match((await p.open(long)).text, /Positions9,032 closed \(the newest 4,998 read\) · 1 open/); assert.match((await p.open(none)).text, /Positions30 closed · 1 open/); p.close();
+});
+
 test('Simulate opens the simulator with the minute\'s delay the share beside it was worked out at, and both say what their share counts', async () => {
   const l = leader(), p = await visit([l]), box = await p.open(l), to = `#/copytrade/sim?address=${l.account}&sub=${l.sid}&delay=60`;
   assert.deepEqual(simLinks(p.root), [to], 'the row\'s'); assert.deepEqual(box.links, [to], 'the breakdown\'s'); assert.match(box.text, /the same moves one minute later, at taker fees, with a \$2,000 position; every closed position counts once/);

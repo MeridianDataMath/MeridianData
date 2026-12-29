@@ -1832,7 +1832,7 @@ async function buildPerps() {
     again.forEach((r, j) => { const id = subs[softIx[j]].id; if (r.ok && r.value && (r.value.soft || []).length < (built.get(id).soft || []).length) built.set(id, r.value); });
   }
   // positions held the other way round by another account in the same minutes, over the rows built now
-  AN.markMirrors(built, new Map(Array.from(built).filter(([, r]) => r.legs && !AN.known(r)).map(([id, r]) => [id, r.legs])), lastRow);
+  AN.markMirrors(built, new Map(Array.from(built).filter(([, r]) => r.legs && !AN.known(r)).map(([id, r]) => [id, r.legs])), lastRow, { whole: built.size === subs.length });
   for (const r of built.values()) delete r.legs;
   // the exchange's figures against the site's own count of each account. If it says 0 for most of those that made or lost money, the
   // figures are gone, not the money: then nothing is written, as when a field is missing

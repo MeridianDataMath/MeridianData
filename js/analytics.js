@@ -949,12 +949,13 @@
   /** What the other accounts show of each, once a build has its rows: copy.mirror, the share of its gains that was one half of a
    *  hedge (AN.mirrorShare), and by the positions closed by then the same for its labels of the past, which it takes from
    *  Copyable. rows, legs: Map(sid → row, its legs); last: Map(sid → its row of the build before). An account gone quiet is not
-   *  read in full at every build, and its legs are missing then: what an earlier build of the same UTC day found stays. */
-  AN.markMirrors = function (rows, legs, last, now = U.now()) {
+   *  read in full at every build, and its legs are missing then: what an earlier build of the same UTC day found stays. In a build
+   *  that could not read every account (whole: false) the missing one can be the other half: what was found on any day stays. */
+  AN.markMirrors = function (rows, legs, last, { now = U.now(), whole = true } = {}) {
     const upTo = (t0) => new Map(Array.from(legs, ([sid, l]) => [sid, l.filter((x) => x[4] <= t0)])), share = AN.mirrorShare(legs), then = new Map(AN.PAST_DAYS.map((d) => [d, AN.mirrorShare(upTo(AN.pastDay(d, now)))]));
     for (const [sid, r] of rows) {
       if (!r.copy) continue;
-      const w = last && last.get(sid), was = w && w.copy && U.num(w.fullAt) >= AN.pastDay(0, now) ? w.copy : {}, m = Math.max(share.get(sid) || 0, was.mirror || 0);
+      const w = last && last.get(sid), was = w && w.copy && (!whole || U.num(w.fullAt) >= AN.pastDay(0, now)) ? w.copy : {}, m = Math.max(share.get(sid) || 0, was.mirror || 0);
       if (m > 0) r.copy.mirror = Math.round(m * 100) / 100;
       for (const x of r.copy.past || []) {
         if (!(then.get(x.d).get(sid) >= AN.MIRROR.share) && !(was.past || []).some((y) => y.d === x.d && y.mirrored)) continue;

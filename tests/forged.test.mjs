@@ -38,11 +38,13 @@ test('the winning half of a hedge between two accounts is not Copyable; a strang
 test('a hedge takes the label from the days after it closed, and is not forgotten when the losing half has gone quiet', () => {
   const day = (d) => AN.pastDay(d, now), leg = (long, net, closed) => ['p', long, 70, closed - D, closed, net], row = (more) => Object.assign({ fullAt: now, copy: { past: [14, 30, 45].map((d) => ({ d, score: 80, v: 'Copyable', n: 1, open: 0, usd: 1 })) } }, more), is = (r) => r.copy.past.map((x) => x.v === 'Copyable');
   const legs = (closed) => new Map([['won', [leg(1, 900, closed)]], ['lost', [leg(0, -905, closed + 9000)]]]), rows = new Map([['won', row()], ['lost', row()]]);
-  AN.markMirrors(rows, legs(day(30) - D), null, now); assert.deepEqual(is(rows.get('won')), [false, false, true], 'closed 31 days ago'); assert.equal(rows.get('won').copy.mirror, 1); assert.equal(rows.get('won').copy.past[0].score, AN.COPY.copyableAt - 1); assert.deepEqual(is(rows.get('lost')), [true, true, true]); assert.ok(!('mirror' in rows.get('lost').copy));
+  AN.markMirrors(rows, legs(day(30) - D), null, { now }); assert.deepEqual(is(rows.get('won')), [false, false, true], 'closed 31 days ago'); assert.equal(rows.get('won').copy.mirror, 1); assert.equal(rows.get('won').copy.past[0].score, AN.COPY.copyableAt - 1); assert.deepEqual(is(rows.get('lost')), [true, true, true]); assert.ok(!('mirror' in rows.get('lost').copy));
   // half an hour later the losing account is not read in full (no trade for 30 days): its legs are missing
-  const next = new Map([['won', row()]]), alone = new Map([['won', legs(day(30) - D).get('won')]]); AN.markMirrors(next, alone, rows, now); assert.deepEqual(is(next.get('won')), [false, false, true]); assert.equal(next.get('won').copy.mirror, 1);
+  const next = new Map([['won', row()]]), alone = new Map([['won', legs(day(30) - D).get('won')]]); AN.markMirrors(next, alone, rows, { now }); assert.deepEqual(is(next.get('won')), [false, false, true]); assert.equal(next.get('won').copy.mirror, 1);
   // the day after every account is read again: what was found the day before counts no more
-  const old = new Map([['won', Object.assign({}, rows.get('won'), { fullAt: day(0) - 1 })]]), fresh = new Map([['won', row()]]); AN.markMirrors(fresh, alone, old, now); assert.deepEqual(is(fresh.get('won')), [true, true, true]); assert.ok(!('mirror' in fresh.get('won').copy));
+  const old = new Map([['won', Object.assign({}, rows.get('won'), { fullAt: day(0) - 1 })]]), fresh = new Map([['won', row()]]); AN.markMirrors(fresh, alone, old, { now }); assert.deepEqual(is(fresh.get('won')), [true, true, true]); assert.ok(!('mirror' in fresh.get('won').copy));
+  // … unless that build could not read every account: the one missing may be the other half
+  const part = new Map([['won', row()]]); AN.markMirrors(part, alone, old, { now, whole: false }); assert.deepEqual(is(part.get('won')), [false, false, true]); assert.equal(part.get('won').copy.mirror, 1);
 });
 
 test('three lucky positions are not enough for the label', () => {

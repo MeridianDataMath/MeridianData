@@ -93,6 +93,8 @@
     return card;
   }
 
+  /** An account's closed positions, "+" where its list was cut and the exchange gave no count */
+  const closedOf = (r) => U.fmtNum(r.closedCount || 0, 0) + (r.posTrunc && r.basis !== 'net' ? '+' : '');
   /** What the label Copyable takes, for every place that says it */
   const TAKES = () => `a score of ${AN.COPY.copyableAt} or more, at least ${U.fmtUsd(AN.COPY.minPnl, { dp: 0 })} made all-time, ${AN.COPY.fullClosed} closed positions, something open or a trade in the last ${AN.COPY.quietDays} days, and, where it can be measured, something left for a copier after its own costs`;
   /** The figures in % of a position, from bps */
@@ -208,7 +210,7 @@
         ['Hold times', h('div', holdBar, h('div.dim.xs', { style: { marginTop: '4px' } }, 'scalps · intraday · swing · long · median ' + (c.holdMed == null ? '—' : U.fmtDuration(c.holdMed))))],
         ['Typical size', h('span', usd0(c.notMed), h('span.dim.small', ` median · ${usd0(c.notP90)} at the 90th percentile` + (c.lev ? ` · ${U.fmtNum(c.lev, 1)}× equity` : '')))],
         ['Markets', h('div', h('div.row.wrap', { style: { gap: '4px' } }, c.markets.map((m) => UI.chip(`${m.t} ${U.fmtPct(m.share, { dp: 0 })}`, ''))), h('div.dim.xs', { style: { marginTop: '4px' } }, 'share of positions, closed and open' + (c.nMarkets > c.markets.length ? ` · top ${c.markets.length} of ${c.nMarkets} markets` : '')))],
-        ['Positions', h('span', `${c.closed} closed · ${c.open} open · ${c.closed30} closed in 30d` + (c.liq ? ` · ${c.liq} liquidated` : '') + (c.adl ? ` · ${c.adl} deleveraged` : ''))],
+        ['Positions', h('span', `${closedOf(r)} closed${r.posTrunc ? ` (the newest ${U.fmtNum(c.closed, 0)} read)` : ''} · ${c.open} open · ${c.closed30} closed in 30d` + (c.liq ? ` · ${c.liq} liquidated` : '') + (c.adl ? ` · ${c.adl} deleveraged` : ''))],
         ['Per position', h('span', bps(K ? K.lead : c.netTrimBps, { sign: true }), h('span.dim.small', ' after fees and funding · '), bps(c.grossMedBps, { sign: true }), h('span.dim.small', ' median gross'))],
         c.seBps == null ? null : ['Likely range', h('span', bps(c.netMeanBps - 2 * c.seBps, { sign: true }), h('span.dim.small', ' to '), bps(c.netMeanBps + 2 * c.seBps, { sign: true }), h('span', { class: AN.couldBeLuck(c) ? 'small caution' : 'dim small' }, ` · t = ${U.fmtNum(c.tStat, 1)}` + (!AN.couldBeLuck(c) ? '' : c.tStat > -AN.COPY.sureT ? `, under ${AN.COPY.sureT}: could be luck` : ', clearly below zero')))],
         c.worst ? ['Worst position', h('span', bps(c.worst.bps, { sign: true }), h('span.dim.small', ` · ${c.worst.t}, ${U.fmtDate(c.worst.at)}`))] : null])),
@@ -216,7 +218,7 @@
         ['All-time PnL', h('span', { title: AN.pnlTitle(r) }, U.pnlEl(s.pnl, { dp: 0 }), h('span.dim.small', s.roi == null ? '' : ` · ROI ${U.fmtPct(s.roi, { dp: 1, sign: true })}`))],
         ['Win rate', h('span', r.winRate == null ? '—' : U.fmtPct(r.winRate, { dp: 0 }), h('span.dim.small', c.top == null ? '' : ` · largest win ${U.fmtPct(c.top, { dp: 0 })} of all wins`))],
         ['Consistency', h('span', c.weeksActive ? `${c.weeksPos} of ${c.weeksActive} active weeks profitable (weeks start Monday 00:00 UTC)` : '—')],
-        ['Drawdown', h('span', s.ddPct == null || !(s.ddPct > 0) ? '—' : U.fmtDd(s.ddPct), h('span.dim.small', s.ddPct > 0 ? ' · of the trading return, at hourly closes' : ''))],
+        ['Drawdown', h('span', { title: AN.rowNote(r) }, U.fmtDd(s.ddPct), h('span.dim.small', s.ddPct == null ? '' : ' · of the trading return, at hourly closes'))],
         // under a week old, perWeek is the plain count, not a weekly rate
         ['Activity', h('span', (c.lastAt ? 'last trade ' + U.fmtAgo(c.lastAt) : '—') + (c.tenureD != null ? (c.tenureD < 1 ? ' · less than a day on the exchange' : ` · ${U.fmtNum(c.tenureD, 0)} day${Math.round(c.tenureD) === 1 ? '' : 's'} on the exchange`) : '') + (c.perWeek != null ? (c.tenureD < 7 ? ` · ${c.closed} closed in its first ${U.fmtDuration(U.now() - c.firstAt)}` : ` · ${U.fmtNum(c.perWeek, c.perWeek >= 10 ? 0 : 1)} closed / week`) : ''))]])));
     // what this page would have said of it on earlier days, and what a copier has made since (AN.pastLabels)
@@ -307,7 +309,7 @@
         // the PnL and ROI columns' window (a row without that window's figures counts as none)
         const win = (x) => x.r.stats[state.win] || null;
         // a leader with nothing to keep (no result per position) sorts under one whose result a copier's costs take in full
-        const val = (x, k) => { const s = x.r.stats.all, c = x.c || {}; switch (k) { case 'score': return x.sc ? x.sc.total : null; case 'edge': { const K = AN.copyKeep(x.c); return !K ? null : K.kept == null ? -1 : K.kept; } case 'pnl': return win(x) ? win(x).pnl : null; case 'roi': return win(x) ? win(x).roi : null; case 'winRate': return x.r.winRate; case 'closed': return c.closed != null ? c.closed : x.r.closedCount; case 'hold': return c.holdMed; case 'size': return c.notMed; case 'dd': return s.ddPct; default: return null; } };
+        const val = (x, k) => { const s = x.r.stats.all, c = x.c || {}; switch (k) { case 'score': return x.sc ? x.sc.total : null; case 'edge': { const K = AN.copyKeep(x.c); return !K ? null : K.kept == null ? -1 : K.kept; } case 'pnl': return win(x) ? win(x).pnl : null; case 'roi': return win(x) ? win(x).roi : null; case 'winRate': return x.r.winRate; case 'closed': return x.r.closedCount; case 'hold': return c.holdMed; case 'size': return c.notMed; case 'dd': return s.ddPct; default: return null; } };
         rows = U.sortBy(rows, (x) => val(x, state.sort.key), state.sort.desc);
         if (state.sort.key === 'score') rows = rows.slice().sort((a, b) => { const d = (b.sc ? b.sc.total : -1) - (a.sc ? a.sc.total : -1); return (state.sort.desc ? d : -d) || (b.r.stats.all.pnl - a.r.stats.all.pnl); });
         const onSort = (k) => { if (state.sort.key === k) state.sort.desc = !state.sort.desc; else state.sort = { key: k, desc: true }; state.page = 1; render(); };
@@ -328,12 +330,12 @@
               { key: 'pnl', label: state.win === 'all' ? 'All-time PnL' : `PnL ${WINDOWS.find((w) => w.v === state.win).label}`, num: true, sortVal: 1, title: `PnL over ${state.win === 'all' ? 'all time' : 'the ' + WIN_TXT[state.win]}, as Meridian's Trade Stats: unrealized PnL, funding and all fees included, deposits and withdrawals left out`, render: (x) => (win(x) ? h('span', { title: AN.pnlTitle(x.r) }, U.pnlEl(win(x).pnl, { dp: 0 })) : h('span.dim', '—')) },
               { key: 'roi', label: state.win === 'all' ? 'ROI' : `ROI ${WINDOWS.find((w) => w.v === state.win).label}`, num: true, sortVal: 1, title: `PnL over ${state.win === 'all' ? 'all time' : 'the ' + WIN_TXT[state.win]} ÷ (the equity at its start + the deposits since)`, render: (x) => (win(x) ? h('span', { title: AN.rowNote(x.r) }, UI.pct(win(x).roi, { dp: 1 })) : h('span.dim', '—')) },
               { key: 'winRate', label: 'Win rate', num: true, sortVal: 1, render: (x) => (x.r.winRate == null ? h('span.dim', '—') : U.fmtPct(x.r.winRate, { dp: 0 })) },
-              { key: 'closed', label: 'Closed', num: true, sortVal: 1, title: 'Closed positions · last trade', render: (x) => h('div', { style: { lineHeight: '1.25' } }, String(val(x, 'closed') || 0), x.c && x.c.lastAt ? h('div.xs.dim', { style: { whiteSpace: 'nowrap' } }, U.fmtAgo(x.c.lastAt)) : null) },
+              { key: 'closed', label: 'Closed', num: true, sortVal: 1, title: 'Closed positions · last trade', render: (x) => h('div', { style: { lineHeight: '1.25' } }, closedOf(x.r), x.c && x.c.lastAt ? h('div.xs.dim', { style: { whiteSpace: 'nowrap' } }, U.fmtAgo(x.c.lastAt)) : null) },
               { key: 'hold', label: 'Median hold', num: true, sortVal: 1, render: (x) => (x.c && x.c.holdMed != null ? U.fmtDuration(x.c.holdMed) : h('span.dim', '—')) },
               { key: 'size', label: 'Typical size', num: true, sortVal: 1, title: 'Median entry notional per position', render: (x) => (x.c && x.c.notMed ? usd0(x.c.notMed) : h('span.dim', '—')) },
               // one line: the two main markets by share, the rest counted (chips stacked made every row three lines tall)
               { key: 'mk', label: 'Markets', cls: 'wide-col', title: 'Most-traded markets by number of positions (closed and open); hover or hold a cell for each market\'s share', render: (x) => (x.c && x.c.markets.length ? h('span', { title: 'Share of positions (closed and open): ' + x.c.markets.map((m) => `${m.t} ${U.fmtPct(m.share, { dp: 0 })}`).join(' · ') }, x.c.markets.slice(0, 2).map((m) => m.t.replace(/-USD$/, '')).join(' · '), x.c.nMarkets > 2 ? h('span.dim', ' +' + (x.c.nMarkets - 2)) : null) : h('span.dim', '—')) },
-              { key: 'dd', label: 'Max DD', num: true, sortVal: 1, title: 'As Meridian\'s Trade Stats: the largest fall of the trading return from an earlier peak since the account opened, measured at the end of each hour', render: (x) => { const v = x.r.stats.all.ddPct; return v == null || !(v > 0) ? h('span.dim', '—') : U.fmtDd(v); } },
+              { key: 'dd', label: 'Max DD', num: true, sortVal: 1, title: 'As Meridian\'s Trade Stats: the largest fall of the trading return from an earlier peak since the account opened, measured at the end of each hour', render: (x) => { const v = x.r.stats.all.ddPct; return v == null ? h('span.dim', '—') : h('span', { title: AN.rowNote(x.r) }, U.fmtDd(v)); } },
               { key: 'go', label: '', render: (x) => h('div.row', { style: { gap: '6px' } }, h('a.btn.sm', { href: simUrl(x.r.account, x.r.sid), onclick: (e) => e.stopPropagation(), title: 'Replay this account as a copier' }, 'Simulate'), h('a.btn.sm.ghost', { href: U.accountUrl(x.r.account, x.r.sid), onclick: (e) => e.stopPropagation(), title: 'Open the account page' }, 'Account')) },
             ],
             phone: { lead: 'rank', title: 'w', wide: ['score', 'go'] },   // a phone: the score badge and the buttons two thirds of their line
