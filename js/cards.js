@@ -294,7 +294,7 @@ ${t(W - 64, 610, 'Unofficial · not affiliated with Meridian', 17, { anchor: 'en
     /** Does the site still offer to copy the slip: undecided and no leg past the end time Meridian lists (no betting
      *  cutoff: Meridian has taken bets after it). (The one thing on a card that changes with time alone: the image
      *  changes once, when the first leg passes it.) */
-    const slipCopyable = (n, now = U.now()) => !n.decided && !P.appPending(n) && !n.picks.some((k) => k.endTime && k.endTime <= now);
+    const slipCopyable = (n, now = U.now()) => !n.decided && !P.appPending(n) && !n.picks.some((k) => k.settled || (k.endTime && k.endTime <= now));
     /** Whether the deploy makes a slip's card and share page (scripts/build-cards.mjs): what people share, which is a slip
      *  still open, one decided in the last week, a win of the last 30 days or a big win (P.BIG_WIN is net PnL, a bettor's
      *  token sale included, as on the Overview). */
@@ -330,7 +330,7 @@ ${t(W - 64, 610, 'Unofficial · not affiliated with Meridian', 17, { anchor: 'en
       // a sold-out winner's payout went to whoever bought its tokens; a loser's tokens paid nothing to anyone
       const sub = (st === 'won' ? `${cash(n.pool)} paid on a ${stakeText(n)}` + (all ? ' to the token buyer' : part ? ' · ' + note('sold') : '')
         : st === 'lost' ? `${stakeText(n)} · would have paid ${cash(n.pool)}` + (own != null ? ' · ' + note('sold') : '')
-          : st === 'void' ? 'Stake returned' : pv === 'lost' ? `${stakeText(n)} · a leg went against the bettor · would have paid ${cash(n.pool)}` + (held < 0.999 ? ' · ' + note('has sold') : '')
+          : st === 'void' ? 'Stake returned' : pv === 'lost' ? `${stakeText(n)} · a leg went against the bettor` + (held < 0.999 ? ' · ' + note('has sold').replace('the bettor', 'it') : ` · would have paid ${cash(n.pool)}`)
             : pv === 'won' ? `on a ${stakeText(n)} · every leg went the bettor's way` + (held < 0.999 ? ' · ' + note('has sold') : '') : `on a ${stakeText(n)}, if ${n.legs > 1 ? 'every leg wins' : 'it wins'}` + (held < 0.999 ? ' · ' + note('has sold') : '')) + (self ? ' · self-matched: one wallet on both sides' : n.privateTaker ? ' · taken only by a private wallet' : '');
       const subLines = wrapText(sub, 520, 22, false, 2);   // up to two lines under the hero, clear of the legs panel
       const heroSize = fit(hero, 460, 104, 44);

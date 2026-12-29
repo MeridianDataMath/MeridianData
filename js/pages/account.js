@@ -17,7 +17,7 @@
     MD.flex.open({
       address: addr, what: 'account', periods: FLEX_PERIODS, period: 'all', shareUrl: A.shareUrl('a', addr),
       build: async (p) => {
-        posP = posP || A.positions(sid, Object.assign({ maxPages: AN.POS_PAGES }, o));
+        if (!posP) { posP = A.positions(sid, Object.assign({ maxPages: AN.POS_PAGES }, o)); posP.catch(() => { posP = null; }); }   // (one read for every period; one that failed is asked again, not kept for all of them)
         const [perf, rows, positions, { open, acct }, ledger, volumes] = await Promise.all([A.performance(sid).catch(() => null), AN.loadRows(sid, p, born, o), posP, stateNow(sid, ref, { ttl: 5000 }),
           AN.loadSeries(sid, { start: U.now() - U.DAY, resolution: 'hour1', withVolume: false, withUpnl: false, ttl: 5000 }).catch(() => []), p === 'all' ? A.totalVolume(sid, o) : AN.volumeRows(sid, p, born, o)]);
         const live = AN.upToNow({ perf: perfNow(perf), rows, ledger, acct, ms: U.HOUR }), x = AN.periodStats(live.perf && live.perf[p], live.rows, { iv: p, createdAt: born, now: live.at });

@@ -119,3 +119,9 @@ test('Bettors: the filters shorten the board and its places, a full address is f
     type(who(0)); assert.deepEqual(p.list(), [who(0)], 'two predictions, Crypto: outside both filters'); assert.equal(p.places()[0], '—'); type('0xnobody'); assert.match(p.text(), /No bettors match/);
   });
 });
+
+test('Overview: the list of the latest predictions says "lost" as soon as the slip\'s own page does', async () => {
+  const a = agg(), n = pred('z', { verdict: null }); Object.assign(n.picks[0], { settled: true, resolvedToYes: !n.picks[0].yes }); assert.equal(P.appPending(n), 'lost');
+  a.tape = [Object.assign({}, a.tape[0], P.compact(n))]; P.loadSnapshot = async () => ({ remote: true, builtAt: NOW, agg: a, trades: [], predictions: 3 }); const p = await open('/predict');
+  try { const row = p.root.querySelectorAll('.feed .it, .it.tape').find((x) => x.textContent.includes(U.shortAddr(n.predictor))); assert.ok(row, 'the row'); assert.equal(row.querySelectorAll('.chip').pop().textContent, 'lost · awaiting settlement'); } finally { p.close(); }
+});

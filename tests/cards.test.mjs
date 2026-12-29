@@ -259,6 +259,9 @@ test('a slip card leads with the result: net PnL once won, the stake once lost, 
   assert.equal(K.slipText(gone).title, '$130 2-leg combo at 5.15×: lost, awaiting settlement · Meridian Predict'); assert.doesNotMatch(K.slipText(gone).description, /Copy it/);
   svg = K.slipSvg(done); clean(svg); assert.match(svg, />PAYS</); assert.match(svg, />Won · awaiting settlement</); assert.doesNotMatch(svg, /Copy this slip|if every leg wins/);
   assert.equal(K.slipText(done).title, '$130 2-leg combo at 5.15×: every leg won, pays $670 once it is settled · Meridian Predict');
+  // one leg of two has settled the bettor's way: nothing is decided, and its page offers no copy any more
+  const half = slip(130, 540, null, Date.now(), legs); Object.assign(half.picks[0], { settled: true, resolvedToYes: true });
+  svg = K.slipSvg(half); clean(svg); assert.match(svg, />PAYS</); assert.match(svg, />Awaiting result · 2-leg combo</); assert.doesNotMatch(svg, /Copy this slip/); assert.doesNotMatch(K.slipText(half).description, /Copy it/);
 
   const many = slip(4, 4.72, 'PREDICTOR_WINS', T,Array.from({ length: 9 }, (_, i) => ['Question number ' + i + '?', i % 2 === 0]));
   svg = K.slipSvg(many); clean(svg);

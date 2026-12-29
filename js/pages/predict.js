@@ -499,7 +499,7 @@
       if (!live) { tapeNote.textContent = 'as of the snapshot · checked every minute'; tapeNote.title = offlineNote; }
       const tapeRow = (n, flash) => predRow(n, 'tape', flash ? 'flash' : '',
         h('span.t', U.fmtFeedTime(n.t)), bettorLink(n.predictor), sideChip(n.picks[0] ? n.picks[0].yes : null), picksCell(n),
-        h('span.num', usd(n.stake)), h('span.num.dim.opt', '@ ' + oddsPct(n.odds)), h('span.num', mult(n.multiple)), h('span.dim.xs.opt2', 'vs ', h('a.addr', { href: bettorUrl(n.counterparty), title: (MK.oneOff.some((x) => x.address === n.counterparty) ? 'One-off counterparty ' : 'Market maker ') + n.counterparty + (MAKER_NAMES[n.counterparty] ? ' (' + MAKER_NAMES[n.counterparty] + ')' : ''), onclick: (e) => e.stopPropagation() }, U.shortAddr(n.counterparty, 3))), resultChip(n, false, n.held == null ? 1 : n.held, false));
+        h('span.num', usd(n.stake)), h('span.num.dim.opt', '@ ' + oddsPct(n.odds)), h('span.num', mult(n.multiple)), h('span.dim.xs.opt2', 'vs ', h('a.addr', { href: bettorUrl(n.counterparty), title: (MK.oneOff.some((x) => x.address === n.counterparty) ? 'One-off counterparty ' : 'Market maker ') + n.counterparty + (MAKER_NAMES[n.counterparty] ? ' (' + MAKER_NAMES[n.counterparty] + ')' : ''), onclick: (e) => e.stopPropagation() }, U.shortAddr(n.counterparty, 3))), (!n.decided && undecidedChip(n, false, n.held == null ? 1 : n.held)) || resultChip(n, false, n.held == null ? 1 : n.held, false));
       const renderTape = (fresh) => U.replaceLive(tapeBody, tapeRows.length ? tapeRows.map((n) => tapeRow(n, fresh && fresh.has(n.id))) : UI.empty('No predictions yet'));
       renderTape();
       let tT = null, tapeDay = new Date().toDateString();

@@ -57,8 +57,8 @@ for (const [how, a] of Object.entries({ 'every read is a 503': [503, '{"message"
 }
 
 test('Data status: a Predict snapshot that could not be read is not one that was never published', async () => {
-  for (const [a, said, not] of [[[503, '{"message":"down"}'], /The Predict snapshot could not be read \(HTTP 503\)/, /published yet/], [null, /The Predict snapshot could not be read \(no connection\)/, /published yet/], [[404, 'no such file'], /No Predict snapshot published yet/, /snapshot could not be read/]]) {
-    answer = () => a; const t = await visit('#/status'); assert.match(t, said); assert.doesNotMatch(t, not);
+  for (const [a, said, chip, not] of [[[503, '{"message":"down"}'], /The Predict snapshot could not be read \(HTTP 503\)/, /Predict snapshot\s*not read/, /not published|published yet/], [null, /The Predict snapshot could not be read \(no connection\)/, /Predict snapshot\s*not read/, /Predict snapshot\s*not published|published yet/], [[404, 'no such file'], /No Predict snapshot published yet/, /Predict snapshot\s*not published/, /snapshot could not be read|not read/]]) {
+    answer = () => a; const t = await visit('#/status'); assert.match(t, said); assert.match(t, chip); assert.doesNotMatch(t, not);
   }
 });
 

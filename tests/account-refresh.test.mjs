@@ -56,6 +56,12 @@ test('the Flex card has the exchange\'s figures of the period, and the positions
   for (const [v, name] of [['24h', '24h'], ['7d', '7D'], ['30d', '30D'], ['all', 'all']]) { const p = given.find((x) => x.period === name), card = await flex(v), { fmtDd, fmtPct } = MD.util; assert.ok(Math.abs(card.pnl - p.pnlUsd) < 0.01, v + ': ' + card.pnl); assert.deepEqual(card.stats.filter((x) => x[0] !== 'Volume'), [['Win rate', p.winRate == null ? '—' : fmtPct(p.winRate * 100, { dp: 0 })], ['Max drawdown', fmtDd(p.maxDrawdown * 100)], ['Positions', String(p.closedPositions + held)]], v); }
 });
 
+test('one failed read of the positions fails one card of the Flex dialog, not every one until it is closed', async () => {
+  await open(all); const real = MD.flex.open; let o, said, card; MD.flex.open = (x) => { o = x; }; try { tab.document.querySelector('[aria-label="Flex"]').click(); } finally { MD.flex.open = real; }
+  change = (u) => (u.pathname === '/v1/position' && !u.searchParams.get('open') ? 'down' : undefined); try { o.build('7d').catch((e) => { said = e; }); await pass(12); } finally { change = null; } assert.ok(said, 'the first one fails');
+  o.build('7d').then((x) => { card = x; }, () => {}); await pass(3); assert.equal(card && card.period, '7 days', 'the next try');
+});
+
 test('an account with more positions than the site reads has the exchange\'s count of them, and the number read with a "+" where that is not known', async () => {
   const real = A.positions, shown = () => root.querySelectorAll('.fig').find((x) => x.querySelector('.k').textContent.startsWith('Positions')).querySelector('.v').textContent;
   const p = answer('https://archive.meridian.xyz/v1/subaccount/performance?subaccountId=' + sa.id).periods.find((x) => x.period === 'all'), open_ = answer('https://api.meridian.xyz/v1/position?open=true&subaccountId=' + sa.id).data.length;

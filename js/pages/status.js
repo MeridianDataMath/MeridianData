@@ -14,6 +14,7 @@
     const age = U.now() - at;   // (the exchange's clock where the device's is off)
     return age > UI.STALE_MS ? ['stale', 'red'] : age > LATE_MS ? ['late', 'amber'] : ['fresh', 'green'];
   };
+  const NOT_READ = ['not read', 'amber'];   // (this visit's connection, not the file's age)
   const kv = (pairs) => h('div.kv.wrap-v', pairs.filter(Boolean).map(([k, v, cls]) => [h('span.k', k), h('span.v', { class: cls || '' }, v)]));
   const when = (t) => (t ? `${U.fmtAgo(t)} · ${U.fmtDateTime(t)}` : '—');
   /** kv with its values beside their labels, for a card as wide as the page (in a narrow card they sit on the right) */
@@ -96,7 +97,7 @@
           if (force) await readLevels();
           const LB = MD.router.pages.leaderboard; const s = !LB ? null : force || LB._remote === undefined || (LB._remote && LB._remote.lite) ? await LB.loadRemote(true) : LB._remote;   // between reads: the one in memory
           if (ctx.signal.aborted) return;
-          const [state, cls] = ageState(UI.asOf(s));
+          const [state, cls] = !s && LB && LB._remoteErr ? NOT_READ : ageState(UI.asOf(s));
           U.replace(perps, h('div.row', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Perps snapshot'), UI.chip(state, cls)),
             s ? kv([
               ['Built', when(s.builtAt)],
@@ -130,7 +131,7 @@
             try { const p = await MD.predict.loadSnapshot({ signal: ctx.signal }); const cov = p && p.agg && p.agg.vig ? p.agg.vig.coverage : null; if (p && p.remote) s = { builtAt: p.builtAt, source: p.source, predictions: p.predictions, apiTotal: p.apiTotal, preLaunch: p.preLaunch, bettors: p.agg && p.agg.bettors.length, makers: p.agg && MD.predict.splitMakers(p.agg.makers).makers.length, questions: p.questionsWithOi && p.questionsWithOi.length, recentFrom: p.recentFrom, selfMatched: p.agg && p.agg.totals.selfMatched, privateBets: p.agg && p.agg.totals.privateBets, vigCoverage: cov ? cov.withAtBet : null, vigTotal: cov ? cov.total : null, vigClean: cov ? cov.clean : null, vigSameEvent: cov ? cov.sameEvent : null, requests: p.requests, retries: p.retries, durationMs: p.durationMs }; } catch (e) { if (isAbort(e)) return; }
           }
           if (ctx.signal.aborted) return;
-          const [state, cls] = s && s.error ? ['failed', 'red'] : ageState(s && s.builtAt);
+          const [state, cls] = s && s.error ? ['failed', 'red'] : unread ? NOT_READ : ageState(s && s.builtAt);
           const failed = failedParts(s && s.health), check = checkText(s && s.health && s.health.check), differs = !!check && (s.health.check.off || []).length > 0;
           // (its own count of what it read, or, in a file that lacks it, more than 50 short of what the API counts; a count of
           // the missing ones, where the build made one, names them itself: over 10 are a part that failed)
