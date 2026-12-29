@@ -69,6 +69,18 @@ test('the pointer on the Live tab: the positions go on under it; the tape holds 
   await seconds(30); sold('w3', 50600); await seconds(1); assert.equal(title.dataset.paused, at, 'as of the moment its rows are from'); tab.pointer(title); await seconds(1); assert.match(first(), /50,600/); assert.equal(title.dataset.paused, undefined); await p.go();
 }));
 
+test('the Dashboard\'s two tables keep their order in the address, each its own: for Back, a reload and a shared link; a wrong one is no order', async () => {
+  const R = MD.router, was = location.hash, here = () => decodeURIComponent(location.hash), at = (hash) => { location.hash = hash; return open('dashboard', R.parse().params); }, table = (p, name) => p.all('.card').find((c) => c.querySelector('h2') && c.querySelector('h2').textContent === name).querySelector('table');
+  const order = (p, name) => { const t = table(p, name), on = t.querySelectorAll('th').find((e) => e.getAttribute('aria-sort') !== 'none' && e.getAttribute('aria-sort')); return [on.textContent, on.getAttribute('aria-sort'), ...t.querySelectorAll('tbody tr').map((r) => r.textContent.slice(0, 3)).filter((s) => /BTC|ETH/.test(s))].join(' '); };
+  const sort = (p, name, col) => table(p, name).querySelectorAll('th').find((e) => e.textContent === col).click(), plain = ['Market cap descending BTC ETH', 'Market cap descending BTC ETH'], both = (p) => [order(p, 'Markets'), order(p, 'Funding')];
+  let p = await at('#/dashboard'); assert.deepEqual(both(p), plain); sort(p, 'Markets', '24h volume'); assert.equal(here(), '#/dashboard?sort=vol'); sort(p, 'Markets', '24h volume'); assert.equal(here(), '#/dashboard?sort=vol:asc');
+  sort(p, 'Funding', 'Market'); assert.equal(here(), '#/dashboard?sort=vol:asc&fsort=m:asc'); const chosen = both(p); assert.deepEqual(chosen, ['24h volume ascending ETH BTC', 'Market ascending BTC ETH']);
+  // whoever comes back to that address, or gets it from someone, sees the same; the order a page opens with leaves the address as it is
+  const link = location.hash; await p.go(); p = await at('#/status'); await p.go(); p = await at(link); assert.deepEqual(both(p), chosen); sort(p, 'Funding', 'Market cap'); sort(p, 'Markets', 'Market cap'); assert.equal(here(), '#/dashboard'); assert.deepEqual(both(p), plain); await p.go();
+  for (const bad of ['?sort=nonsense&fsort=px', '?sort=constructor', '?sort=vol:up', '?sort=:asc&fsort=']) { p = await at('#/dashboard' + bad); assert.deepEqual(both(p), plain, bad); await p.go(); }
+  location.hash = was;
+});
+
 test('a new row flashes once: when the next one comes 5 s later, only that one does', async () => {
   const lit = (feed) => feed.children.map((e, i) => (e.classList.contains('flash') ? i : -1)).filter((i) => i >= 0), sold = (id, n) => ws.say('TradeFill', 'BTCUSD', { t: Date.now(), data: { t: Date.now(), d: [{ id, sd: 1, sz: '2', px: String(n), sids: ['a1', 'a2'] }] } });
   const twice = async (feed, come) => { assert.deepEqual(lit(feed()), [], 'what was there is not new'); for (const n of [1, 2, 3]) { come(n); await seconds(1); assert.deepEqual(lit(feed()), [0], 'row ' + n); await seconds(4); } };

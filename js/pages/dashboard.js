@@ -151,13 +151,20 @@
       // market cap, loaded below)
       const CAT_KEY = 'md.dash.mktCat';
       let mktCat = U.storage.get(CAT_KEY, 'all'); if (!AN.MARKET_CATS.some(([k]) => k === mktCat)) mktCat = 'all';
-      let mktSort = { key: 'cap', desc: true }, catSeen = '';
+      let catSeen = '';
+      // a table's order, once chosen, is in the address, so that Back, a reload and a shared link show it (as the Leaderboard's)
+      const sortIn = (param, sorts) => { const m = /^([a-z]+)(:asc)?$/.exec(route.params[param] || ''); return m && Object.keys(sorts).includes(m[1]) ? { key: m[1], desc: !m[2] } : { key: 'cap', desc: true }; };
+      const sorted = (param, was, k) => {   // a new column sorts the largest first (the market name A to Z); the same column again reverses it
+        const s = { key: k, desc: was.key === k ? !was.desc : k !== 'm' };
+        MD.router.setParams({ [param]: s.key === 'cap' && s.desc ? null : s.key + (s.desc ? '' : ':asc') }, { silent: true });
+        return s;
+      };
       const sizeOf = (r) => (r.size ? r.size.order || r.size.usd : null);
       const SORTS = { cap: sizeOf, m: (r) => r.p.displayTicker, px: (r) => r.m, chg: (r) => r.chg, fr: (r) => (r.f.paused ? null : r.f.projPct), oi: (r) => r.oiUsd, vol: (r) => r.volUsd };
       // the Funding table: the same categories (those with markets) in the same order, the largest asset first, until a
       // column is clicked; a paused market (an mPerp inside a closure) sorts last on the projected figures
-      let fundSort = { key: 'cap', desc: true };
       const FUND_SORTS = { cap: sizeOf, m: (r) => r.p.displayTicker, proj: (r) => (r.f.paused ? null : r.f.projPct), fr: (r) => r.f.lastPct, apr: (r) => (r.f.paused ? r.f.lastAprPct : r.f.aprPct) };
+      let mktSort = sortIn('sort', SORTS), fundSort = sortIn('fsort', FUND_SORTS);
       // both tables' size column: the figure for a coin (CoinGecko), a metal or an index fund (estimates, ≈); an order only
       // for the rest
       const SIZE_TIP = { coingecko: 'CoinGecko market cap', metal: 'Estimated: the metal above ground (World Gold Council and others) × the mark price', fund: 'Estimated: the fund\'s shares outstanding (October 2026) × the mark price, the value of all its shares' };
@@ -204,15 +211,14 @@
           ], groups, sort: mktSort, rowKey: (r) => r.p.id,
           // a phone: the market and its price on the first line, the figures under them, no bid/ask or sparkline
           phone: { title: 'm', aside: 'px', hide: ['ba', 'spark'] },
-          // a new column sorts the largest first (the market name A to Z); the same column again reverses it
-          onSort: (k) => { mktSort = { key: k, desc: mktSort.key === k ? !mktSort.desc : k !== 'm' }; renderMarkets(true); },
+          onSort: (k) => { mktSort = sorted('sort', mktSort, k); renderMarkets(true); },
         }));
         const fundGroups = AN.MARKET_CATS.map(([k, name]) => ({ name, list: U.sortBy(rows.filter((r) => r.cat === k), FUND_SORTS[fundSort.key] || FUND_SORTS.cap, fundSort.desc) }))
           .filter((g) => g.list.length).map((g) => ({ head: catHead(g.name, g.list), rows: g.list }));
         put(fundBody, UI.table({
           groups: fundGroups, sort: fundSort, rowKey: (r) => r.p.id,
           phone: { title: 'm', aside: 'apr', hide: ['base', 'cum', 'upd'] },   // a phone: the rates only
-          onSort: (k) => { fundSort = { key: k, desc: fundSort.key === k ? !fundSort.desc : k !== 'm' }; renderMarkets(true); },
+          onSort: (k) => { fundSort = sorted('fsort', fundSort, k); renderMarkets(true); },
           cols: [
             { key: 'm', label: 'Market', sortVal: 1, render: (r) => UI.marketLink(r.p.displayTicker) },
             capCol,

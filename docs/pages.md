@@ -204,7 +204,8 @@ the snapshot read before at once, and a newer one as soon as it is here.
 
 All markets with live mark price, 24h change, bid/ask, funding, open interest
 (long + short, as Meridian reports it), 24h volume (traded quantity × current mark price),
-sparkline and mPerp closure windows; the volume and open-interest tiles are the column
+sparkline and mPerp closure windows, sorted within each category by the column clicked (as the
+Funding table; both orders are in the address, `sort` and `fsort`); the volume and open-interest tiles are the column
 totals, and products and
 projected funding are re-read every minute (checked 2026-10-21 against Meridian's app at the
 same second, its market list and trade-page header: price, 24h change, 24h volume and open
