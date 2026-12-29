@@ -219,7 +219,9 @@ a market whose book cannot be read is named (`booksMissing`); a candle window th
 again next time instead of kept empty. Up to 5,000 positions are read per account (`posTrunc`
 and a "+" on the count beyond that). The copy profile's leverage is the typical size ÷ the equity
 the account traded with (its active days), none past the exchange's highest leverage, and its t
-is left out when the results show no spread. The Leaderboard, Copy
+is left out when the results show no spread. It also holds what the label would have been 14, 30 and
+45 days ago and what a copier made since (`past`; the totals are the snapshot's `track`), worked out
+from the same answers: no request more, one or two seconds of processor time for all accounts. The Leaderboard, Copy
 trading and Home say how many rows are carried or missing, and a carried row reads "older". `/status` (**Data status**, linked from the home page's footer and from every
 "stale" note) shows both snapshots' age (the perps one's is that of its data; the Predict one's that of its build, with the
 time of the newest prediction, its `dataAt`, beside it: hours can pass without a bet), builder, counts and build time, plus the exchange's

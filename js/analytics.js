@@ -506,7 +506,7 @@
             const oldest = Math.min(...fills.map((f) => U.num(f.createdAt))), store = (ctx && ctx.offMarket) || new Map();
             for (const c of ps.closed.filter((x) => x.gross > 0 && U.num(x.p.createdAt) < oldest).sort((a, b) => b.gross - a.gross).slice(0, 5)) {
               if (!store.has(c.p.id)) store.set(c.p.id, (await AN.fillDrift(await A.page(A.BASE, '/v1/position/fill', { positionId: c.p.id }, { maxPages: 1, signal: o.signal }), ref, copyCtx.candles)).offUsd);
-              decays.offUsd += store.get(c.p.id);
+              decays.offUsd += store.get(c.p.id); decays.off.push([U.num(c.p.updatedAt), store.get(c.p.id)]);
             }
           }
           if (decays && !decays.n && fills.length && copyCtx.candles.failed && copyCtx.candles.failed()) soft.push('candles');   // nothing measured because the candles could not be read
@@ -516,8 +516,8 @@
         if ((soft.includes('fills') || soft.includes('candles')) && ctx && ctx.prevDrift && ctx.prevDrift.get(sid)) { const pd = ctx.prevDrift.get(sid); decays = { drift1: pd.drift1, drift5: pd.drift5, n: pd.n, offUsd: pd.offUsd }; row.driftAt = pd.at; }
       }
       row.legs = ps.closed.filter((c) => c.vol / 2 >= AN.MIRROR.minUsd).map((c) => [c.p.productId, c.long ? 1 : 0, U.num(c.p.totalDecreaseQuantity), U.num(c.p.createdAt), U.num(c.p.updatedAt), c.net]);
-      const volOn = new Map(volDay.map((b) => [b.t, b.volume])), daily = rAll.map((r) => ({ t: r.t, pnl: r.pnl, equity: r.equity, volume: volOn.get(r.t) || 0 }));
-      row.copy = AN.buildCopyProfile({ positions, daily, equity: acct.equity, createdAt: sa.createdAt, ref, depth: copyCtx.depth, decays });
+      const volOn = new Map(volDay.map((b) => [b.t, b.volume])), daily = rAll.map((r) => Object.assign({ volume: volOn.get(r.t) || 0 }, r));
+      row.copy = AN.buildCopyProfile({ positions, daily, equity: acct.equity, createdAt: sa.createdAt, ref, depth: copyCtx.depth, decays, perf: perf && perf.all });
     }
     if (soft.length) row.soft = soft;
     return row;
@@ -733,13 +733,15 @@
   /**
    * Everything a would-be copier needs to know about an account, from its positions, fills and daily series:
    * sizes, hold times, markets, consistency, and the frictions of following (slippage at the account's size against
-   * today's books, price drift in the minutes after each fill, taker fees). Returns a compact JSON block for the snapshot.
+   * the books of the last day, price drift in the minutes after each fill, taker fees). Returns a compact JSON block for the snapshot.
    *
-   * `depth`: productId → book snapshot (AN.copyContext); `candles`: AN.candleCache. Both optional: without them the
-   * friction fields stay null and the score falls back to hold-time proxies.
+   * `depth`: productId → book snapshot (AN.copyContext); `decays`: the drift after the fills (AN.fillDrift). Both optional:
+   * without them the friction fields stay null and the score falls back to hold-time proxies.
+   * `perf`: the exchange's all-time figures (A.performance), for the labels of the past.
    */
   AN.COPY_SIZE = 2000;   // the copier this score is written for: a $2,000 position, or the leader's median size when that is smaller
-  AN.buildCopyProfile = function ({ positions = [], daily = [], equity = 0, createdAt = null, ref, depth, decays, now = U.now() }) {
+  AN.buildCopyProfile = function ({ positions = [], daily = [], equity = 0, createdAt = null, ref, depth, decays, perf = null, asOf = null }) {
+    const now = asOf || U.now();   // (asOf: the profile of an earlier day, for AN.pastLabels)
     const ps = AN.positionStats(positions, ref);
     const closed = ps.closed;
     const r1 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 10) / 10);
@@ -818,17 +820,18 @@
     // frictions: slippage at the account's typical size, weighted by its market mix, against the median book of the last 24
     // hours where the build keeps them (book.day, AN.keepBooks; beside it what this build's books say), else against the books
     // given; and how much of its 90th-percentile size these absorb within 1% of the mid
-    out.copySize = out.notMed ? Math.min(out.notMed, AN.COPY_SIZE) : null;
+    out.copySize = out.notMed ? Math.min(out.notMed, AN.COPY_SIZE) : null; let fullSlip = null;   // (at the full AN.COPY_SIZE, for AN.pastLabels)
     if (depth && out.notMed && ref) {
-      let w = 0, slipSum = 0, slipOwn = 0, slipNow = 0, books = Infinity, fillSum = 0, feeSum = 0;
+      let w = 0, slipSum = 0, slipOwn = 0, slipNow = 0, slipFull = 0, books = Infinity, fillSum = 0, feeSum = 0;
       for (const m of out.markets) {
         const prod = ref.byTicker[m.t] || Object.values(ref.byId).find((p) => p.displayTicker === m.t), book = prod && depth[prod.id]; if (!book) continue;
         const day = book.day, cost = (usd, of) => { const v = day ? AN.costAt(day[of], usd) : null; return v == null ? AN.oneWay(book, usd) : v; };
-        w += m.n; slipSum += cost(out.copySize, 'bps') * m.n; slipOwn += cost(out.notMed, 'bps') * m.n; slipNow += cost(out.copySize, 'now') * m.n; books = Math.min(books, day ? day.n : 0);
+        w += m.n; slipSum += cost(out.copySize, 'bps') * m.n; slipOwn += cost(out.notMed, 'bps') * m.n; slipNow += cost(out.copySize, 'now') * m.n; slipFull += cost(AN.COPY_SIZE, 'bps') * m.n; books = Math.min(books, day ? day.n : 0);
         const big = AN.bookSlippage(book, true, out.notP90 || out.notMed, 0.01); const ok = big.filled;   // the share of a 90th-percentile order the asks within 1% of the mid absorb
         fillSum += Math.max(0, Math.min(1, ok)) * m.n; feeSum += U.num(prod.takerFee) * 1e4 * m.n;
       }
       if (w && books) { out.slipNowBps = r1(slipNow / w); out.books = books; }   // (how many the median is over, in the market with the fewest)
+      if (w) fullSlip = r1(slipFull / w);
       out.slipBps = w ? r1(slipSum / w) : null; out.slipOwnBps = w ? r1(slipOwn / w) : null; out.depthOk = w ? r1((fillSum / w) * 100) : null; out.feeBps = w ? r1(feeSum / w) : null;
     } else { out.slipBps = null; out.slipOwnBps = null; out.depthOk = null; out.feeBps = null; }
     // drift after the account's own fills (measured by the caller, which has the candles): notional-weighted bps a
@@ -839,7 +842,39 @@
     // what is left for a copier per position (AN.copyKeep, from the rounded rows so the page's waterfall adds up)
     const K = out.grossTrimBps != null ? AN.copyKeep(out) : null;
     out.leaderBps = K ? K.lead : null; out.copyBps = K ? K.copier : null; out.edgeLeft = K ? K.kept : null;
+    if (!asOf && K && !positions.truncated) { const past = AN.pastLabels({ positions, daily, createdAt, ref, depth, decays, perf }, K.fees + 2 * fullSlip + K.drift, now); if (past.length) out.past = past; }
     return out;
+  };
+
+  /** The days, counted back from today, on which the page asks what it would have said (AN.pastLabels) */
+  AN.PAST_DAYS = [14, 30, 45];
+  /** The start of the UTC day d days before now's: every build of a day asks about the same moment */
+  AN.pastDay = (d, now = U.now()) => (Math.floor(now / U.DAY) - d) * U.DAY;
+  /**
+   * What the label would have been on earlier days, and what a copier has made since: the answer to "does it work?" that needs
+   * no log of scores kept from then on. The label of a day by today's formula from what was known by then: the positions closed
+   * by then (one still open counts as open, whatever became of it), the balance and the PnL of the days before, and the exchange's
+   * drawdown (o.perf) where its lowest point was behind that day; where it came later, only the days' ends tell, and they miss a
+   * fall within a day (28 Dec 2026: 57.6% by the days, 62.0% by the hours, over the limit of 60). Today's is only what copying
+   * costs, the books and the drift of that day being gone. Since: every position opened from that day on, at
+   * AN.COPY_SIZE each and `cost` bps (in and out); one still open as if closed at the market price of now, since leaders let
+   * their losers run and closed positions alone look better than the copier's account.
+   * → [{d, score, v (the verdict), n (positions since), open (of them still open), usd (the copier's result)}], for the days on
+   * which there was a score.
+   */
+  AN.pastLabels = function (o, cost, now) {
+    return AN.PAST_DAYS.map((d) => {
+      const t0 = AN.pastDay(d, now), closedBy = (p) => U.num(p.size) === 0 && U.num(p.updatedAt) <= t0;
+      const daily = o.daily.filter((b) => b.t + U.DAY <= t0), traded = daily.filter((b) => b.volume > 0).pop(), off = o.decays && o.decays.offUsd;
+      const copy = AN.buildCopyProfile(Object.assign({}, o, { asOf: t0, daily, positions: o.positions.filter((p) => U.num(p.createdAt) <= t0).map((p) => (closedBy(p) ? p : { productId: p.productId, side: p.side, size: 1, createdAt: p.createdAt, updatedAt: p.createdAt })),
+        decays: Object.assign({}, o.decays, { offUsd: off == null ? null : off - U.sum((o.decays.off || []).filter((x) => x[0] > t0), (x) => x[1]) }) }));
+      if (traded) copy.lastAt = Math.max(copy.lastAt || 0, traded.t + U.DAY);   // (a fill in a position still open then shows in the day's volume only)
+      const all = AN.periodStats(null, daily, { iv: 'all', createdAt: o.createdAt, now: t0 }); if (o.perf && o.perf.trough && o.perf.trough <= t0) all.ddPct = o.perf.dd;
+      const sc = AN.copyScore({ stats: { all }, copy }, t0); if (!sc) return null;
+      const since = o.positions.filter((p) => U.num(p.createdAt) > t0 && U.num(p.totalIncreaseNotional) > 0), isOpen = (p) => U.num(p.size) !== 0;
+      const net = (p) => AN.netOf(p) + (isOpen(p) ? U.num(p.unrealizedPnl) - U.num(p.fundingUsd) - U.num(p.positionFeeUsd) : 0);
+      return { d, score: sc.total, v: sc.verdict, n: since.length, open: since.filter(isOpen).length, usd: Math.round(U.sum(since, (p) => net(p) / U.num(p.totalIncreaseNotional) - cost / 1e4) * AN.COPY_SIZE) };
+    }).filter(Boolean);
   };
 
   /**
@@ -867,11 +902,12 @@
   /**
    * Price drift after each of an account's fills: for a buy, the move up exactly one minute (and five minutes) after it;
    * for a sell, the move down. A copier arriving later pays it. Notional-weighted bps over up to `max` fills (the newest
-   * first, as the API returns them). Fills more than 5% from the oracle at the time are left out.
+   * first, as the API returns them). Fills more than 5% from the oracle at the time are left out. off: [[time, USD]], what
+   * offUsd adds up.
    */
   AN.fillDrift = async function (fills, ref, candles, max = 400) {
     const rows = fills.filter((f) => U.num(f.filled) > 0 && U.num(f.price) > 0).slice(0, max);
-    let w = 0, d1 = 0, d5 = 0, n = 0, offUsd = 0, offN = 0;
+    let w = 0, d1 = 0, d5 = 0, n = 0, offUsd = 0, offN = 0; const off = [];
     await U.pLimit(rows.map((f) => async () => {
       const prod = ref.byId[f.productId]; if (!prod) return;
       const t = U.num(f.createdAt), px = U.num(f.price), sign = U.sideName(f.side) === 'BUY' ? 1 : -1, notional = U.num(f.filled) * px;
@@ -882,12 +918,12 @@
       const ref0 = p0 != null ? p0 : p1;   // the oracle at the fill (a minute later when that bar is missing)
       // what a fill more than AN.OFF_MARKET off the oracle gained by its price alone (a loss counts against it): two
       // accounts of one person can print any price where the book is thin, and one of them then shows the gain
-      if (Math.abs(px / ref0 - 1) > AN.OFF_MARKET) { offUsd += sign * (ref0 - px) * U.num(f.filled); offN++; }
+      if (Math.abs(px / ref0 - 1) > AN.OFF_MARKET) { const usd = sign * (ref0 - px) * U.num(f.filled); offUsd += usd; offN++; off.push([t, usd]); }
       if (Math.abs(px / ref0 - 1) > 0.05) return;   // a fill that swept a parked far quote ($1 bid, an ask 56% over the oracle) is not a move a copier pays, and notional-weighted it would outweigh every other fill
       w += notional; d1 += sign * ((p1 - px) / px) * 1e4 * notional; d5 += sign * ((p5 - px) / px) * 1e4 * notional; n++;
     }), 6);
-    if (!n || !w) return { drift1: null, drift5: null, n: 0, offUsd, offN };
-    return { drift1: Math.round((d1 / w) * 10) / 10, drift5: Math.round((d5 / w) * 10) / 10, n, offUsd, offN };
+    if (!n || !w) return { drift1: null, drift5: null, n: 0, offUsd, offN, off };
+    return { drift1: Math.round((d1 / w) * 10) / 10, drift5: Math.round((d5 / w) * 10) / 10, n, offUsd, offN, off };
   };
   AN.OFF_MARKET = 0.01;
 
@@ -908,6 +944,23 @@
       out.set(sid, won > 0 ? mirrored / won : 0);
     }
     return out;
+  };
+
+  /** What the other accounts show of each, once a build has its rows: copy.mirror, the share of its gains that was one half of a
+   *  hedge (AN.mirrorShare), and by the positions closed by then the same for its labels of the past, which it takes from
+   *  Copyable. rows, legs: Map(sid → row, its legs); last: Map(sid → its row of the build before). An account gone quiet is not
+   *  read in full at every build, and its legs are missing then: what an earlier build of the same UTC day found stays. */
+  AN.markMirrors = function (rows, legs, last, now = U.now()) {
+    const upTo = (t0) => new Map(Array.from(legs, ([sid, l]) => [sid, l.filter((x) => x[4] <= t0)])), share = AN.mirrorShare(legs), then = new Map(AN.PAST_DAYS.map((d) => [d, AN.mirrorShare(upTo(AN.pastDay(d, now)))]));
+    for (const [sid, r] of rows) {
+      if (!r.copy) continue;
+      const w = last && last.get(sid), was = w && w.copy && U.num(w.fullAt) >= AN.pastDay(0, now) ? w.copy : {}, m = Math.max(share.get(sid) || 0, was.mirror || 0);
+      if (m > 0) r.copy.mirror = Math.round(m * 100) / 100;
+      for (const x of r.copy.past || []) {
+        if (!(then.get(x.d).get(sid) >= AN.MIRROR.share) && !(was.past || []).some((y) => y.d === x.d && y.mirrored)) continue;
+        x.mirrored = 1; if (x.score >= AN.COPY.copyableAt) { x.score = AN.COPY.copyableAt - 1; x.v = 'Copy with care'; }
+      }
+    }
   };
 
   /** Shared inputs for the copy profiles of one build: today's books for every active market, and a candle cache. */
@@ -1000,10 +1053,23 @@
     }
     return rows;
   };
-  /** How the label has done: over every account ever called Copyable that has closed at least one position since,
-   *  {called, traded, up, median (PnL made since, USD), from (the first label)}; null before the first label */
-  AN.labelRecord = function (rows) {
-    const all = (rows || []).filter((r) => r && r.since && r.since.at > 0 && r.stats && r.stats.all); if (!all.length) return null;
+  /** The traders among a snapshot's rows: Meridian's own accounts (the liquidator, the fee collector: AN.KNOWN, and any row with
+   *  no trades), the market makers and the wallets the site leaves out (U.EXCLUDED) are no one to copy */
+  AN.traders = (rows) => (rows || []).filter((r) => r && !r.inactive && r.stats && r.stats.all && !U.isExcluded(r.account) && !AN.noTrades(r) && !AN.exchangeAccount(r) && !AN.marketMaker(r));
+  /** How this page would have done (AN.pastLabels): of the traders it would have called Copyable d days ago, how many opened a
+   *  position since, how many of these made a copier money, and over how many positions how much:
+   *  {size, days: [{d, called, traded, up, n, open, usd}]} */
+  AN.track = function (rows) {
+    const past = AN.traders(rows).map((r) => (r.copy && r.copy.past) || []);
+    return { size: AN.COPY_SIZE, days: AN.PAST_DAYS.map((d) => {
+      const all = past.map((l) => l.find((x) => x.d === d && x.v === 'Copyable')).filter(Boolean), on = all.filter((x) => x.n > 0), sum = (k) => U.sum(on, (x) => x[k]);
+      return { d, called: all.length, traded: on.length, up: on.filter((x) => x.usd > 0).length, n: sum('n'), open: sum('open'), usd: sum('usd') };
+    }) };
+  };
+  /** How the label has done: over every account ever called Copyable (by the time `by`, when given) that has closed at least
+   *  one position since, {called, traded, up, median (PnL made since, USD), from (the first label)}; null before the first label */
+  AN.labelRecord = function (rows, by = Infinity) {
+    const all = (rows || []).filter((r) => r && r.since && r.since.at > 0 && r.since.at <= by && r.stats && r.stats.all); if (!all.length) return null;
     const made = all.filter((r) => r.copy && r.copy.closed > r.since.closed).map((r) => r.stats.all.pnl - r.since.pnl).sort((a, b) => a - b), m = made.length >> 1;
     return { called: all.length, traded: made.length, up: made.filter((x) => x > 0).length, median: made.length ? (made.length % 2 ? made[m] : (made[m - 1] + made[m]) / 2) : null, from: Math.min(...all.map((r) => r.since.at)) };
   };

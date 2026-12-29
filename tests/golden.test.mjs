@@ -31,7 +31,7 @@ async function publish() {
   Object.assign(rows[1], { carried: true, builtAt: NOW - 5 * 3600000 });   // (a favorite whose row is from an earlier build: a state that once broke the Favorites page)
   const norms = predictions.map((p) => P.norm(p)); norms.forEach((n, i) => { const at = atBet(n, i); if (at) P.applyAtBet(n, at); });
   const agg = P.aggregate(norms, { trades: [] }), health = { complete: true, missing: 0, failed: [] }, builtAt = NOW - 10 * 60000, n = norms.length;
-  files['data/leaderboard.json'] = { builtAt, dataAt: builtAt - 3 * 60000, rows, partial: false, soft: 0, control, source: 'github-actions', accounts: rows.length, failed: 0, skipped: 0, retried: 0, carried: 1, missing: 0, fullAt: builtAt };
+  files['data/leaderboard.json'] = { builtAt, dataAt: builtAt - 3 * 60000, rows, partial: false, soft: 0, control, source: 'github-actions', accounts: rows.length, failed: 0, skipped: 0, retried: 0, carried: 1, missing: 0, fullAt: builtAt, track: AN.track(rows) };
   files['data/predict.json'] = { builtAt, source: 'pc', fromSec: Math.floor(NOW / 1000) - 90 * 86400, predictions: n, apiTotal: n, preLaunch: 0, oiFrom: 'chain', competitions: [], questionsFile: 'predict-questions.json', questions: { all: 50, open: 5, settled: 45 }, agg, recentFrom: NOW - 10 * D, trades: [], tradesTotal: 0, health };
   files['data/predict-status.json'] = { builtAt, dataAt: Math.max(...norms.map((x) => x.t)), source: 'pc', predictions: n, apiTotal: n, preLaunch: 0, bettors: 3, makers: 1, questions: 50, questionsLive: 5, vigCoverage: 34, vigTotal: n, health };
   files['data/predict-ideas.json'] = { builtAt, criteria: P.IDEAS, ...P.ideas(norms, agg, NOW) };

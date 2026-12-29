@@ -79,6 +79,47 @@ every account's orders 16–23 Oct: 0x5eee 2–5% either side on every market, 0
 0xce92, 0x5d47, 0x7d7b and 0xb056 small orders next to the price, 0x4716 a ladder 1–6% out on
 all 13 markets) are no traders to copy, so the list leaves them out (`AN.KNOWN`, kind maker;
 the Leaderboard keeps them, labelled "Quoting bot").
+
+### Does the label work?
+
+The order of the list has not been shown to predict results. Tested on the site's own
+snapshots with the formula of December 2026 (rank correlation of the score with what each
+account made afterwards on its money, 95% range in brackets):
+
+| Score of | Results by | Accounts that traded on | Rank correlation |
+|---|---|---|---|
+| 24 Oct 2026 | 11 Nov | 93 | 0.05 (−0.16 to 0.25) |
+| 11 Nov 2026 | 28 Dec | 110 | 0.15 (−0.04 to 0.33) |
+| 24 Oct 2026 | 28 Dec | 121 | 0.02 (−0.16 to 0.20) |
+
+Among the leaders in profit, a score of 45 or more did no better afterwards than one below
+(7 of 20 against 4 of 11 made money, 13 of 26 against 5 of 15, 9 of 22 against 3 of 13).
+Two things did tell something: "losing so far" (later in profit 21% against 44%, and 16%
+against 34%) and a leader gone quiet. The weights stay as they are: a better fit to two
+windows of the past would fit their noise.
+
+So the page shows how its label would have done (`AN.pastLabels`, in every account's copy
+profile as `past`). For 14, 30 and 45 days ago, 00:00 UTC, the build works out the label by
+today's formula from what was known by then: the positions closed by that day (one open then
+counts as open, whatever became of it), the balances and the PnL up to it, gains off the
+market or from a hedge made by it, and the exchange's drawdown where its lowest point was
+behind that day. Where it came later, the drawdown is measured at the days' ends only and
+misses a fall within a day. Only what copying costs is today's, since the books and the price
+drift of that day are not kept. Since then: every position the leader opened, at
+$2,000 each, after a copier's costs in and out, one still open as if closed at the market
+price. No history of scores is needed for it. It changes with the formula, and the formula of
+December 2026 was made with some of these weeks in view: the test that counts is the record of
+the labels really given (below). The totals over the listed traders are the snapshot's `track`
+(`AN.track`); the sentence over the list is always the one of 30 days ago, however it turned
+out. Accounts with more than 5,000 positions (the list is cut off there) and those whose
+copying costs cannot be measured are left out.
+
+Beside it stands the record of the labels really given, once they are two weeks old: a build
+notes when it first calls an account Copyable, with its PnL and closed positions
+(`row.since`, `AN.keepSince`), and never drops it (`AN.labelRecord`).
+
+### The breakdown
+
 Every row opens a breakdown with each part's value and reason, the score before caps (`raw`)
 and the caps that applied, the per-position waterfall from the leader's result to the
 copier's, hold-time strip, sizes, markets and track record. `js/dev/sim-leaders.mjs`

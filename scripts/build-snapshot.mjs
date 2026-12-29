@@ -1831,9 +1831,9 @@ async function buildPerps() {
     const again = await U.pLimit(softIx.map((i) => async () => (over() ? null : buildRow(subs[i]))), 2);
     again.forEach((r, j) => { const id = subs[softIx[j]].id; if (r.ok && r.value && (r.value.soft || []).length < (built.get(id).soft || []).length) built.set(id, r.value); });
   }
-  // positions held the other way round by another account in the same minutes (AN.mirrorShare), over the rows built now
-  { const share = AN.mirrorShare(new Map(Array.from(built).filter(([, r]) => r.legs && !AN.known(r)).map(([id, r]) => [id, r.legs])));
-    for (const [id, r] of built) { if (r.copy && share.get(id) > 0) r.copy.mirror = Math.round(share.get(id) * 100) / 100; delete r.legs; } }
+  // positions held the other way round by another account in the same minutes, over the rows built now
+  AN.markMirrors(built, new Map(Array.from(built).filter(([, r]) => r.legs && !AN.known(r)).map(([id, r]) => [id, r.legs])), lastRow);
+  for (const r of built.values()) delete r.legs;
   // the exchange's figures against the site's own count of each account. If it says 0 for most of those that made or lost money, the
   // figures are gone, not the money: then nothing is written, as when a field is missing
   const moved = Array.from(built.values()).filter((r) => r.own && Math.abs(r.own.pnl || 0) > r.own.near), blank = moved.filter((r) => r.stats.all.pnl === 0).length;
@@ -1854,6 +1854,7 @@ async function buildPerps() {
   const softN = rows.filter((r) => r && !r.carried && r.soft).length;   // built with a part read in vain (row.soft)
   const out = { builtAt: Date.now(), dataAt: clock.at() || undefined, rows, partial: failed > 0 || skipped > 0, soft: softN, control: control || undefined, source: process.env.GITHUB_ACTIONS ? 'github-actions' : 'local', accounts: subs.length, failed, failReasons, skipped, retried: failedAt.length, carried, missing, budgetS: budgetMs / 1000, durationMs: Date.now() - started };
   if (ctx.copy.missing.length) out.booksMissing = ctx.copy.missing;
+  out.track = AN.track(rows);   // how the label would have done over the last weeks: a line above Copy trading's list
   const fullAt = fullAtOf(out, prevs); if (fullAt) out.fullAt = fullAt;
   // a build that would replace the published snapshot with an empty or cut-short list writes nothing: the step fails,
   // and the deploy sends the published one out again (scripts/keep-live.mjs)

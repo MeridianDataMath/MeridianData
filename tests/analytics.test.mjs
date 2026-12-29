@@ -438,6 +438,57 @@ test('a blow-up counts in full and a jackpot does not: a copier counts on the lo
   assert.equal(AN.copyKeep({ netTrimBps: 60, feesBps: 1, feeBps: 0.5, slipBps: 1, drift1: 0 }).lead, 60, 'a snapshot from before the plain average was kept');
 });
 
+// ---- what the label would have been, and what a copier made since (AN.pastLabels)
+const NOW = Date.UTC(2026, 11, 24, 15, 40), today = Date.UTC(2026, 11, 24);
+const at = (days, h = 12) => today - days * D + h * 3600000;
+/** 12 positions of 60 to 80 days ago that made 1 % each, $20 a day on $1,000 put in, and what a test adds */
+const past = (more = [], o = {}) => {
+  const was = MD.util.now; MD.util.now = () => NOW; try {
+    const positions = Array.from({ length: 12 }, (_, i) => closedPos(i, { createdAt: at(80 - i), updatedAt: at(79 - i), realizedPnl: atBps(100 + i % 3) })).concat(more);
+    const daily = Array.from({ length: 90 }, (_, i) => ({ t: today - (90 - i) * D, pnl: 20, equity: 1000 + 20 * (i + 1), deposit: i ? 0 : 1000, withdrawal: 0, volume: 1000 })).map(o.day || ((b) => b));
+    const list = Object.assign(o.positions || positions, o.cut ? { truncated: true } : {});
+    return AN.buildCopyProfile(Object.assign({ positions: list, daily, equity: 2800, createdAt: at(90), ref: cref, depth: { [P_ID]: tight }, decays: { drift1: 1, drift5: 1, n: 24, offUsd: 0, off: [] } }, o.with)).past;
+  } finally { MD.util.now = was; }
+};
+const opened = (i, days, bps, o) => closedPos(100 + i, Object.assign({ createdAt: at(days), updatedAt: at(days - 1), realizedPnl: atBps(bps) }, o));
+
+test('what a copier made since an earlier day, by hand: every position opened since at $2,000 each, after today\'s costs, one still open at the market price', () => {
+  // in and out: 1 bps of fees beyond the leader's none, 2 of slippage, 2 of delay. 200 and −50 bps closed; 40 open, less 10 of funding and 5 of position fees not settled yet
+  const got = past([opened(1, 20, 200), opened(2, 18, -50), opened(3, 10, 0, { size: '10', totalDecreaseQuantity: '0', totalDecreaseNotional: '0', unrealizedPnl: atBps(40), fundingUsd: atBps(10), positionFeeUsd: atBps(5), updatedAt: at(2) })]);
+  assert.deepEqual(got.map((x) => [x.d, x.v, x.n, x.open, x.usd]), [[14, 'Copyable', 1, 1, 4], [30, 'Copyable', 3, 1, 32], [45, 'Copyable', 3, 1, 32]]);   // (25 − 5) and (195 − 55 + 20) bps of $2,000
+  assert.equal(past([opened(1, 14, 100, { createdAt: at(14, 0) })])[0].n, 0, 'the day begins at 00:00 UTC, and what was opened by then was there'); assert.equal(past([opened(1, 14, 100, { createdAt: at(14, 0) + 1 })])[0].n, 1);
+});
+
+test('the label of an earlier day knows nothing of what came after it: not a result, not a loss, not how an open position ended', () => {
+  const label = (more, o) => past(more, o).map((x) => [x.d, x.score, x.v]), plain = label([opened(1, 50, 0, { updatedAt: at(12) })]), of = (l, d) => l.find((x) => x[0] === d);
+  assert.deepEqual(plain.map((x) => x[2]), ['Copyable', 'Copyable', 'Copyable']);
+  // the position open on each of the three days ends in a loss of all it had, a liquidation; the account loses everything from the first of these days on; 40 more positions lose
+  const ruin = [opened(1, 50, -10000, { updatedAt: at(12), isLiquidated: true })].concat(Array.from({ length: 40 }, (_, i) => opened(2 + i, 13 - i / 4, -900)));
+  assert.deepEqual(label(ruin, { day: (b) => (b.t >= at(14, 0) ? Object.assign(b, { pnl: -400, equity: 5 }) : b) }), plain);
+  // and what was known is used: a loss before the day takes the label from that day on
+  const bad = label([opened(1, 50, 0, { updatedAt: at(12) }), ...Array.from({ length: 12 }, (_, i) => opened(2 + i, 40 - i / 2, -900))]); assert.equal(of(bad, 45)[2], 'Copyable'); assert.notEqual(of(bad, 30)[2], 'Copyable'); assert.equal(of(bad, 45)[1], of(plain, 45)[1]);
+  // quiet then: no trade for 20 days and nothing open; the same with a position open is not
+  const still = (b) => (b.t >= at(65, 0) ? Object.assign(b, { volume: 0 }) : b), quiet = (more) => of(label(more, { day: still }), 45)[2];
+  assert.notEqual(quiet([]), 'Copyable'); assert.equal(quiet([opened(1, 66, 0, { updatedAt: at(12) })]), 'Copyable'); assert.notEqual(quiet([opened(1, 44, 0, { updatedAt: at(12) })]), 'Copyable', 'that it would trade again was not known'); assert.equal(of(label([]), 45)[2], 'Copyable', 'the days\' volume shows it was trading');
+  // gains off the market count from the day they were made; a sum without its days always
+  const off = (list, sum) => label([], { with: { decays: { drift1: 1, drift5: 1, n: 24, offUsd: sum, off: list } } }).map((x) => x[2] === 'Copyable');
+  assert.deepEqual(off([[at(20), 900]], 900), [false, true, true]); assert.deepEqual(off([], 900), [false, false, false]); assert.deepEqual(off([[at(5), 900]], 900), [true, true, true]);
+  // the exchange measures a drawdown at each hour's end, the days here only at theirs: its figure counts from the day its lowest point was behind
+  const fell = (days) => label([], { with: { perf: { dd: 70, trough: days == null ? null : at(days, 0) } } }).map((x) => x[2] === 'Copyable'); assert.deepEqual(fell(30), [false, false, true]); assert.deepEqual(fell(29), [false, true, true]); assert.deepEqual(fell(null), [true, true, true]);
+});
+
+test('no label of the past where there was no score, where copying costs are not measured, and where the position list is cut off', () => {
+  const young = Array.from({ length: 12 }, (_, i) => opened(i, 25 - i / 2, 100)); assert.deepEqual(past([], { positions: young }).map((x) => x.d), [14], 'on the exchange for 25 days');
+  assert.equal(past([], { with: { decays: null } }), undefined); assert.equal(past([], { with: { depth: null } }), undefined); assert.equal(past([], { cut: true }), undefined);
+  assert.equal(past([], { with: { asOf: NOW } }), undefined, 'the profile of an earlier day has none of its own');
+});
+
+test('how the page would have done, over the traders it lists: called, traded on, made money for a copier, and the sum', () => {
+  let i = 0; const row = (list, o) => Object.assign({ sid: 'r' + (++i), account: '0x' + String(i).padStart(40, '0'), volumeAll: 1, stats: { all: { pnl: 1 } }, copy: { past: list } }, o), day = (v, n, usd, open = 0, d = 30) => ({ d, score: 70, v, n, open, usd });
+  const rows = [row([day('Copyable', 10, 300, 1), day('Copyable', 2, 5, 0, 14)]), row([day('Copyable', 3, -120)]), row([day('Copyable', 0, 0)]), row([day('Copy with care', 50, 9999)]), row(null), row([day('Copyable', 5, 9999)], { inactive: true }), { sid: 'x', copy: null }];
+  assert.deepEqual(AN.track(rows), { size: 2000, days: [{ d: 14, called: 1, traded: 1, up: 1, n: 2, open: 0, usd: 5 }, { d: 30, called: 3, traded: 2, up: 1, n: 13, open: 1, usd: 180 }, { d: 45, called: 0, traded: 0, up: 0, n: 0, open: 0, usd: 0 }] });
+});
+
 test('copy profile: the 90th percentile by nearest rank, weeks from Monday 00:00 UTC', () => {
   const ten = Array.from({ length: 10 }, (_, i) => closedPos(i, { totalIncreaseNotional: String((i + 1) * 100) }));
   const p = AN.buildCopyProfile({ positions: ten, ref: cref });

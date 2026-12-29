@@ -62,6 +62,38 @@ test('the breakdown says what the slippage is read from: the median of the day\'
   p.close();
 });
 
+const back = (d, called, traded, up, n, open, usd) => ({ d, called, traded, up, n, open, usd }), track = (...days) => ({ track: { size: 2000, days } });
+test('over the list stands what the label would have been worth 30 days ago, however it turned out, and the other days behind a line', async () => {
+  const said = async (...x30) => { const p = await visit([leader()], track(back(14, 9, 9, 9, 99, 0, 9999), back(30, ...x30), back(45, 8, 4, 2, 88, 0, 16))), s = p.root.querySelector('.ct-track p').textContent; p.close(); return s; };
+  assert.equal(await said(5, 4, 3, 218, 8, 701), 'Of 5 leaders this page would have called Copyable 30 days ago, 4 traded on and 3 made money for a copier: +$701 over 218 positions of $2,000 (8 still open), after costs.');
+  assert.equal(await said(1, 1, 0, 1, 0, -585), 'Of 1 leader this page would have called Copyable 30 days ago, 1 traded on and none made money for a copier: -$585 over 1 position of $2,000, after costs.');
+  assert.equal(await said(2, 0, 0, 0, 0, 0), 'Of 2 leaders this page would have called Copyable 30 days ago, none has opened a position since.'); assert.equal(await said(0, 0, 0, 0, 0, 0), 'This page would have called no one Copyable 30 days ago.');
+  const p = await visit([leader()], track(back(14, 5, 4, 2, 83, 9, 146), back(30, 5, 4, 3, 218, 8, 701), back(45, 0, 0, 0, 0, 0, 0))), fold = () => p.root.querySelector('.ct-track .sub-fold');
+  assert.equal(fold().querySelectorAll('tbody tr').length, 0, 'folded at first'); fold().querySelector('button').click();
+  assert.deepEqual(fold().querySelectorAll('tbody tr').map((r) => r.children.map((c) => c.textContent)), [['14 days ago', '5', '4', '2', '83 (9 open)', '+$146'], ['30 days ago', '5', '4', '3', '218 (8 open)', '+$701'], ['45 days ago', '0', '0', '0', '0', '—']]);
+  assert.match(fold().textContent, /has not been shown to predict results/);
+  // sorting draws the list again, the next snapshot the sentence too: what the reader opened stays open
+  p.root.querySelectorAll('button').find((b) => b.textContent === 'All traders').click(); assert.ok(fold().classList.contains('open'));
+  file = { ...file, builtAt: NOW, ...track(back(30, 6, 0, 0, 0, 0, 0)) }; tab.document.hidden = false; await MD.router.pages.leaderboard.loadRemote(true); mock.timers.tick(61000); await settle(); assert.match(p.root.querySelector('.ct-track').textContent, /Of 6 leaders/); assert.ok(fold().classList.contains('open'));
+  p.close(); const old = await visit([leader()]); assert.equal(old.root.querySelector('.ct-track'), null, 'a snapshot from before has no such figures'); old.close();
+});
+
+test('beside it stands how the labels really given have done, once they are two weeks old, over everyone who ever had one', async () => {
+  const since = (days, pnl, closed) => ({ since: { at: NOW - days * D, pnl, closed } }), rows = [leader({}, since(20, 8400, 25)), leader({}, since(16, 12000, 29)), leader({}, since(15, 9000, 30)), leader({}, since(3, 100, 5))], x = track(back(30, 0, 0, 0, 0, 0, 0));
+  const p = await visit(rows, x), said = p.root.querySelectorAll('.ct-track p').map((e) => e.textContent); assert.equal(said.length, 2);
+  assert.equal(said[1], 'Of 3 leaders it really called Copyable two weeks ago or longer, 2 have closed a position since and 1 gained: median -$1,200 at their own sizes.');
+  p.root.querySelector('.ct-track button').click(); assert.match(p.root.querySelector('.ct-track').textContent, /The labels really givenThe first on Dec 4, 2026\. A leader stays in that count for good, also without the label\./); p.close();
+  const young = await visit([rows[3]], x); assert.equal(young.root.querySelectorAll('.ct-track p').length, 1); young.close();
+  const idle = await visit([rows[2]], x); assert.match(idle.root.querySelector('.ct-track').textContent, /Of 1 leader it really called Copyable two weeks ago or longer, none has closed a position since\./); idle.close();
+});
+
+test('a leader\'s breakdown says what this page would have said of it earlier, and what a copier has made since', async () => {
+  const r = leader({ past: [{ d: 14, score: 82, v: 'Copyable', n: 3, open: 1, usd: -61 }, { d: 30, score: 55, v: 'Copy with care', n: 0, open: 0, usd: 0 }] }, { since: { at: NOW - 20 * D, pnl: 8400, closed: 25 } }), old = leader(), p = await visit([r, old]);
+  const { text, line } = await p.open(r); assert.match(text, /What this page would have saidand what a copier with \$2,000 a position made since, after its costs/);
+  assert.match(text, /14 days agoCopyable · 82 · since then 3 positions \(1 open\): -\$6130 days agoCopy with care · 55 · no position opened sinceReally calledCopyable since Dec 4, 2026 · its own PnL since: \+\$600/);
+  assert.doesNotMatch((await p.open(old)).text, /What this page would have said/); p.close();
+});
+
 test('a leader\'s breakdown names the range of its average and its worst position', async () => {
   const luck = leader({ netTrimBps: 60, netMeanBps: 47, seBps: 40, tStat: 1.2 }), p = await visit([luck]);
   const { text } = await p.open(luck);

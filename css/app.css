@@ -1055,6 +1055,11 @@ table.tbl tbody tr.sel { background: var(--accent-dim); }
 .ct-hero { position: relative; overflow: hidden; background: radial-gradient(700px 300px at 85% 0%, rgba(35,212,188,.18), transparent 60%), var(--bg-2); }
 .ct-hero h1 { font-size: 24px; margin-bottom: 6px; }
 .ct-hero p { color: var(--text-2); max-width: 760px; margin: 0 0 6px; }
+/* whether the label works, over the list of leaders */
+.ct-track > p { margin: 0; padding: 10px 16px 0; max-width: 860px; color: var(--text-2); font-size: 13.5px; line-height: 1.45; }
+.ct-track > .sub-fold { border-top: 0; margin-top: 2px; }
+.ct-track > .sub-fold.open .toggle-head { border-bottom-color: transparent; }
+.ct-track .note-grid { padding: 10px 14px 14px; border-bottom: 1px solid var(--border-2); }
 .note-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .note-grid .it { background: var(--bg-3); border: 1px solid var(--border-2); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .note-grid .it .t { font-weight: 600; font-size: 13px; }

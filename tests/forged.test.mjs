@@ -35,6 +35,16 @@ test('the winning half of a hedge between two accounts is not Copyable; a strang
   assert.equal(scoreOf(many, drift).verdict, 'Copyable'); assert.notEqual(scoreOf(many, drift, { mirror: 1 }).verdict, 'Copyable');
 });
 
+test('a hedge takes the label from the days after it closed, and is not forgotten when the losing half has gone quiet', () => {
+  const day = (d) => AN.pastDay(d, now), leg = (long, net, closed) => ['p', long, 70, closed - D, closed, net], row = (more) => Object.assign({ fullAt: now, copy: { past: [14, 30, 45].map((d) => ({ d, score: 80, v: 'Copyable', n: 1, open: 0, usd: 1 })) } }, more), is = (r) => r.copy.past.map((x) => x.v === 'Copyable');
+  const legs = (closed) => new Map([['won', [leg(1, 900, closed)]], ['lost', [leg(0, -905, closed + 9000)]]]), rows = new Map([['won', row()], ['lost', row()]]);
+  AN.markMirrors(rows, legs(day(30) - D), null, now); assert.deepEqual(is(rows.get('won')), [false, false, true], 'closed 31 days ago'); assert.equal(rows.get('won').copy.mirror, 1); assert.equal(rows.get('won').copy.past[0].score, AN.COPY.copyableAt - 1); assert.deepEqual(is(rows.get('lost')), [true, true, true]); assert.ok(!('mirror' in rows.get('lost').copy));
+  // half an hour later the losing account is not read in full (no trade for 30 days): its legs are missing
+  const next = new Map([['won', row()]]), alone = new Map([['won', legs(day(30) - D).get('won')]]); AN.markMirrors(next, alone, rows, now); assert.deepEqual(is(next.get('won')), [false, false, true]); assert.equal(next.get('won').copy.mirror, 1);
+  // the day after every account is read again: what was found the day before counts no more
+  const old = new Map([['won', Object.assign({}, rows.get('won'), { fullAt: day(0) - 1 })]]), fresh = new Map([['won', row()]]); AN.markMirrors(fresh, alone, old, now); assert.deepEqual(is(fresh.get('won')), [true, true, true]); assert.ok(!('mirror' in fresh.get('won').copy));
+});
+
 test('three lucky positions are not enough for the label', () => {
   const few = Array.from({ length: 3 }, (_, i) => pos(i, true, 100, 105, 70, now - (9 - 2 * i) * D, now - (8 - 2 * i) * D));
   assert.notEqual(scoreOf(few, { drift1: 1, drift5: 1, n: 6, offUsd: 0 }).verdict, 'Copyable');
@@ -46,6 +56,7 @@ test('how the label has done counts everybody who ever had it, also the ones who
   assert.deepEqual(first.rows.map((r) => !!r.since), [true, true, false]);
   const later = AN.keepSince([row('a', 2600, 15), row('b', -500, 20), row('c', 100, 12)], [first], 2000), rec = AN.labelRecord(later);
   assert.deepEqual(rec, { called: 2, traded: 2, up: 1, median: (600 - 3500) / 2, from: 1000 });
+  later[1].since.at = 5000; assert.deepEqual(AN.labelRecord(later, 4999), { called: 1, traded: 1, up: 1, median: 600, from: 1000 }, 'labels of some age only'); assert.equal(AN.labelRecord(later, 999), null);
 });
 
 // ---- Predict ----

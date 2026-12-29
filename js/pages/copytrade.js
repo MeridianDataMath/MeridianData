@@ -146,6 +146,32 @@
     return cell('num ' + (K.kept < 40 ? 'neg' : K.kept >= 80 && c.tStat >= AN.COPY.sureT ? 'pos' : ''), U.fmtPct(K.kept, { dp: 0 }), title);
   }
 
+  const count = (n, one) => `${U.fmtNum(n, 0)} ${one}${n === 1 ? '' : 's'}`;
+  /** Whether the label works, as far as it can be told: a sentence over the list on the leaders this page would have called
+   *  Copyable 30 days ago and what a copier made with them since (the snapshot's track, AN.track; always the same 30 days,
+   *  however they turned out), one on the labels it really gave once they are two weeks old, and the other days behind a line.
+   *  Null for a snapshot without it. */
+  function trackNote(data) {
+    const T = data.track, days = (T && T.days) || [], x = days.find((y) => y.d === 30); if (!x) return null;
+    const size = U.fmtUsd(T.size, { dp: 0 }), usd = (v) => U.pnlEl(v, { dp: 0 }), was = `leader${x.called === 1 ? '' : 's'} this page would have called Copyable 30 days ago`;
+    const said = !x.called ? 'This page would have called no one Copyable 30 days ago.' : !x.traded ? `Of ${x.called} ${was}, none has opened a position since.`
+      : [`Of ${x.called} ${was}, ${x.traded} traded on and ${x.up || 'none'} made money for a copier: `, usd(x.usd), ` over ${count(x.n, 'position')} of ${size}${x.open ? ` (${U.fmtNum(x.open, 0)} still open)` : ''}, after costs.`];
+    const R = AN.labelRecord(AN.traders(data.rows), U.num(data.builtAt) - 14 * U.DAY);
+    const real = !R ? null : [`Of ${count(R.called, 'leader')} it really called Copyable two weeks ago or longer, `, !R.traded ? 'none has closed a position since.' : [`${R.traded} ${R.traded === 1 ? 'has' : 'have'} closed a position since and ${R.up || 'none'} gained: median `, usd(R.median), ' at their own sizes.']];
+    const it = (t, d) => h('div.it', h('div.t', t), h('div.d', d));
+    return h('div.ct-track', h('p', said), real ? h('p', real) : null, UI.fold('How the label would have done', '14, 30 and 45 days back', () => h('div', UI.table({ phone: { title: 'd' }, rows: days, cols: [
+      { key: 'd', label: 'Days ago', render: (y) => `${y.d} days ago` },
+      { key: 'c', label: 'Called Copyable', num: true, render: (y) => String(y.called) },
+      { key: 't', label: 'Traded on', num: true, title: 'Opened at least one position since', render: (y) => String(y.traded) },
+      { key: 'u', label: 'In profit', num: true, title: 'Made money for a copier since', render: (y) => String(y.up) },
+      { key: 'n', label: 'Positions since', num: true, render: (y) => U.fmtNum(y.n, 0) + (y.open ? ` (${U.fmtNum(y.open, 0)} open)` : '') },
+      { key: 'r', label: 'A copier\'s result', num: true, title: `Every position since, ${size} each, after a copier's costs`, render: (y) => (y.n ? usd(y.usd) : h('span.dim', '—')) }] }),
+    h('div.note-grid', it('The label of that day', 'Today\'s formula on what was known by then: the positions closed, the balances and the PnL up to that day, 00:00 UTC. Only what copying costs is today\'s.'),
+      it('A copier\'s result', `Every position these leaders opened since, ${size} each, entered and left a minute later at taker fees. A position still open counts at the market price.`),
+      it('What it does not say', 'A few accounts over a few weeks prove nothing about the next ones. The formula was last changed with these weeks in view, and the order of the list has not been shown to predict results.'),
+      R ? it('The labels really given', `The first on ${U.fmtDate(R.from)}. A leader stays in that count for good, also without the label.`) : null)), { card: false }));
+  }
+
   /** The full story behind one leader's score. */
   function openLeader(r, sc) {
     const c = r.copy; const s = (r.stats && r.stats.all) || {};
@@ -191,6 +217,9 @@
         ['Drawdown', h('span', s.ddPct == null || !(s.ddPct > 0) ? '—' : U.fmtDd(s.ddPct), h('span.dim.small', s.ddPct > 0 ? ' · of the trading return, at hourly closes' : ''))],
         // under a week old, perWeek is the plain count, not a weekly rate
         ['Activity', h('span', (c.lastAt ? 'last trade ' + U.fmtAgo(c.lastAt) : '—') + (c.tenureD != null ? (c.tenureD < 1 ? ' · less than a day on the exchange' : ` · ${U.fmtNum(c.tenureD, 0)} day${Math.round(c.tenureD) === 1 ? '' : 's'} on the exchange`) : '') + (c.perWeek != null ? (c.tenureD < 7 ? ` · ${c.closed} closed in its first ${U.fmtDuration(U.now() - c.firstAt)}` : ` · ${U.fmtNum(c.perWeek, c.perWeek >= 10 ? 0 : 1)} closed / week`) : ''))]])));
+    // what this page would have said of it on earlier days, and what a copier has made since (AN.pastLabels)
+    const said = (c.past || []).map((x) => [`${x.d} days ago`, h('span', `${x.v} · ${x.score}`, x.n ? [h('span.dim.small', ` · since then ${count(x.n, 'position')}${x.open ? ` (${U.fmtNum(x.open, 0)} open)` : ''}: `), U.pnlEl(x.usd, { dp: 0 })] : h('span.dim.small', ' · no position opened since'))])
+      .concat(r.since ? [['Really called', h('span', `Copyable since ${U.fmtDate(r.since.at)}`, h('span.dim.small', ' · its own PnL since: '), U.pnlEl(s.pnl - r.since.pnl, { dp: 0 }))]] : []);
     UI.modal({ wide: true,
       title: h('div.row.wrap', { style: { gap: '8px 10px' } }, UI.starBtn({ address: r.account, subaccountId: r.sid, name: r.name }), h('span', U.shortAddr(r.account, 6)), U.copyBtn(r.account), scorePill(sc, c), MD.router.pages.leaderboard ? MD.router.pages.leaderboard.carriedChip(r) : null, MD.bellBtn({ sid: r.sid, address: r.account, name: r.name }), h('span.grow'), h('a.btn.sm.primary', { href: '#/copytrade/sim?address=' + r.account + '&sub=' + r.sid }, 'Simulate'), h('a.btn.sm', { href: U.accountUrl(r.account, r.sid) }, 'Account page'), h('a.btn.sm.ghost', { href: '#/tax?address=' + r.account + '&sub=' + r.sid }, 'Tax')),
       body: h('div.stack',
@@ -198,6 +227,7 @@
         sc.caps.length ? h('div.small', { style: { color: 'var(--amber)' } }, 'Capped: ', sc.caps.map((x, i) => [i ? ' · ' : null, `${x.at} — ${x.why}`])) : null,
         pillars,
         UI.card('What is left for a copier', wfTbl, h('span.dim.small', `the same moves one minute later, at taker fees, with a ${usd0(c.copySize || AN.COPY_SIZE)} position`)),
+        said.length ? UI.card('What this page would have said', h('div', { style: { padding: '4px 14px 12px' } }, kv(said)), h('span.dim.small', `and what a copier with ${U.fmtUsd(AN.COPY_SIZE, { dp: 0 })} a position made since, after its costs`)) : null,
         facts,
         h('div.footer-note', { style: { textAlign: 'left', paddingBottom: 0 } }, 'From the public Meridian API: this account\'s positions and fills, one-minute oracle candles after its most recent fills (up to 400), and the order books the snapshot builds of the last 24 hours read. Past results are not a promise of future returns. Copyability puts what an account made first, then the risk it took and how much of its result a copier could have kept; it does not say whether there will be a result.')) });
   }
@@ -248,7 +278,7 @@
       ctx.onCleanup(U.on('favorites', () => render()));
       ctx.onCleanup(U.on('alerts', () => render()));
 
-      let data = null, loaded = false;
+      let data = null, loaded = false, track = null, trackOf = null;   // (built once a snapshot; its fold stays as the reader left it)
       U.replace(tableWrap, UI.loading('Loading the leaderboard snapshot…'));   // close to a megabyte: not a blank card
       try { data = LB ? await LB.loadRemote() : null; } catch (_) {}
       if (ctx.signal.aborted) return;
@@ -267,7 +297,7 @@
           U.replace(summary, ''); return;
         }
         // Meridian's own accounts and the market maker are no traders to copy (as on the home page; the Leaderboard keeps them, labelled)
-        const traders = data.rows.filter((r) => !r.inactive && r.stats && r.stats.all && !AN.noTrades(r) && !AN.exchangeAccount(r) && !AN.marketMaker(r));
+        const traders = AN.traders(data.rows);
         const scored = traders.map((r) => ({ r, sc: AN.copyScore(r), c: r.copy }));
         let rows = scored;
         if (state.filter === 'scored') rows = rows.filter((x) => x.sc);
@@ -282,9 +312,10 @@
         const pages = Math.max(1, Math.ceil(rows.length / PAGE)); if (state.page > pages) state.page = pages;
         const slice = rows.slice((state.page - 1) * PAGE, state.page * PAGE);
         MD.router.setParams({ page: state.page > 1 ? state.page : null, sort: state.sort.key === 'score' && state.sort.desc ? null : state.sort.key + (state.sort.desc ? '' : ':asc') }, { silent: true });
-        const noProfiles = !traders.some((r) => r.copy);
+        const noProfiles = !traders.some((r) => r.copy); if (trackOf !== data) { const open = track && track.querySelector('.sub-fold.open'); trackOf = data; track = trackNote(data); if (open && track) track.querySelector('.toggle-head').click(); }
         U.keepFocus(tableWrap, () => U.replace(tableWrap,
           noProfiles ? h('div.small.muted', { style: { padding: '10px 14px', borderBottom: '1px solid var(--border-2)' } }, data.remote ? 'This snapshot predates copyability; the next one (within 30 minutes) will carry the profiles.' : 'A leaderboard built in the browser has no copy profiles; scores need the published snapshot.') : null,
+          track,
           UI.table({
             rowKey: (x) => x.r.sid, sort: state.sort, onSort,
             cols: [

@@ -106,6 +106,7 @@ test('what an order costs is kept from build to build in the cache the deploy al
   assert.equal(first.r.status, 0, first.r.stderr); assert.equal(first.rows[0].copy.slipBps, 9); assert.equal(first.rows[0].copy.books, 1); assert.deepEqual(first.cache.books.p1.map((x) => x.slice(1)), [[9, 9, 9, 9, 9]]);
   assert.equal(next.rows[0].copy.slipBps, 2, 'four books alike and this one'); assert.equal(next.rows[0].copy.slipNowBps, 9); assert.equal(next.rows[0].copy.books, 5);
   assert.deepEqual(next.cache.books.p1.slice(0, 4), past, 'the one of 30 hours ago is gone'); assert.equal(next.cache.books.p1.length, 5); assert.deepEqual(next.cache.off, { x: 5 }, 'the rest of the file stays');
+  assert.deepEqual(next.file.track, { size: 2000, days: [14, 30, 45].map((d) => ({ d, called: 0, traded: 0, up: 0, n: 0, open: 0, usd: 0 })) }, 'how the label would have done, for the page');
   assert.match(next.r.stdout, /a copier's share: 0 of 0 moved by 10 points or more without a new closed position/);
 });
 
