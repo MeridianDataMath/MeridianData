@@ -24,6 +24,12 @@ test('the bettors are listed by what their bets make whoever copies them, beside
   assert.match(c.text(), /at least 10 decided bets, which made at least \$500 at the full stake, held to the verdict/); assert.doesNotMatch(c.text(), /token trades included\), the biggest first/); c.close();
 });
 
+test('a file that could not be read is said to be that, with a Retry, not that the first ideas are still to come', async () => {
+  let c = await card(null); assert.match(c.text(), /The first ideas arrive with the next Predict snapshot/); c.close();
+  c = await card(Promise.reject(new Error('The snapshot could not be read (HTTP 503)'))); assert.match(c.text(), /could not be read \(HTTP 503\)/); assert.doesNotMatch(c.text(), /first ideas arrive|with the next snapshot/);
+  const f = file(); P.snapshotFile = async () => f; c.press('Retry'); await settle(); assert.match(c.text(), /1 open slip/); assert.doesNotMatch(c.text(), /could not be read/); c.close();
+});
+
 test('a slip a sponsor paid part of says so', async () => {
   const c = await card(file([slip(1, { sponsored: 12.5 }), slip(2, { predictor: OTHER })])), cells = c.table('Their odds').col('Their odds').map((x) => x.textContent);
   assert.deepEqual(c.table('Their odds').rows[0].children.filter((x) => x.classList.contains('ph-wide')).map((x) => x.textContent.replace(/^YES.*/, 'the picks')), ['the picks', 'Copy to MeridianSlip'], 'on a phone the slip and its buttons have two thirds of a line: in one third the button is cut');

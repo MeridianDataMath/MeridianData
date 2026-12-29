@@ -120,12 +120,12 @@
       // every minute
       const drawPredict = async () => {
         try {
-          let s = null;
+          let s = null, unread = null;
           // (the host answers unknown paths with the app's index.html, status 200: only JSON counts)
-          try { const r = await fetch('data/predict-status.json', { cache: 'no-cache', signal: ctx.signal }); if (r.ok && /json/i.test(r.headers.get('content-type') || '')) s = await r.json(); } catch (e) { if (isAbort(e)) return; }
+          try { const r = await fetch('data/predict-status.json', { cache: 'no-cache', signal: ctx.signal }); if (r.ok && /json/i.test(r.headers.get('content-type') || '')) s = await r.json(); else if (!r.ok && r.status !== 404) unread = 'HTTP ' + r.status; } catch (e) { if (isAbort(e)) return; unread = 'no connection'; }
           // a publish from before the status file existed: read the snapshot's own header (the 1 MB the Predict pages load anyway)
-          if (!s) await MD.need('predict').catch(() => {});   // (P.loadSnapshot is in the Predict pages' scripts)
-          if (!s && MD.predict && MD.predict.loadSnapshot) {
+          if (!s && !unread) await MD.need('predict').catch(() => {});   // (P.loadSnapshot is in the Predict pages' scripts)
+          if (!s && !unread && MD.predict && MD.predict.loadSnapshot) {
             U.replace(predict, UI.loading('No status file yet: reading the Predict snapshot itself…'));
             try { const p = await MD.predict.loadSnapshot({ signal: ctx.signal }); const cov = p && p.agg && p.agg.vig ? p.agg.vig.coverage : null; if (p && p.remote) s = { builtAt: p.builtAt, source: p.source, predictions: p.predictions, apiTotal: p.apiTotal, preLaunch: p.preLaunch, bettors: p.agg && p.agg.bettors.length, makers: p.agg && MD.predict.splitMakers(p.agg.makers).makers.length, questions: p.questionsWithOi && p.questionsWithOi.length, recentFrom: p.recentFrom, selfMatched: p.agg && p.agg.totals.selfMatched, privateBets: p.agg && p.agg.totals.privateBets, vigCoverage: cov ? cov.withAtBet : null, vigTotal: cov ? cov.total : null, vigClean: cov ? cov.clean : null, vigSameEvent: cov ? cov.sameEvent : null, requests: p.requests, retries: p.retries, durationMs: p.durationMs }; } catch (e) { if (isAbort(e)) return; }
           }
@@ -154,7 +154,7 @@
               s.vigCoverage != null ? ['Priced at bet time', `${U.fmtNum(s.vigCoverage, 0)} of ${U.fmtNum(s.vigTotal != null ? s.vigTotal : s.predictions - (s.selfMatched || 0), 0)}` + (s.vigClean != null ? ` · ${U.fmtNum(s.vigClean, 0)} in the vig figures, ${U.fmtNum(s.vigSameEvent || 0, 0)} combos with legs on one match or asset shown apart` + (s.vigCoverage > s.vigClean + (s.vigSameEvent || 0) ? `, ${U.fmtNum(s.vigCoverage - s.vigClean - (s.vigSameEvent || 0), 0)} whose legs may be on one match left out` : '') : '')] : null,
               s.requests != null ? ['API requests', `${U.fmtNum(s.requests, 0)}` + (s.retries ? ` · ${s.retries} retried` : '')] : null,
               s.durationMs ? ['Build took', U.fmtDuration(s.durationMs)] : null,
-            ]) : h('div.empty', 'No Predict snapshot published yet.'),
+            ]) : unread ? UI.error('The Predict snapshot could not be read (' + unread + ')', drawPredict) : h('div.empty', 'No Predict snapshot published yet.'),
             h('div.dim.xs', { style: { marginTop: '10px' } }, 'Used by: every Predict page, the Predict tab of an account, the tax center\'s Predict ledger, and the Predict ideas on Copy trading.'));
         } catch (e) { if (!isAbort(e)) U.replace(predict, UI.error(e)); }
       };

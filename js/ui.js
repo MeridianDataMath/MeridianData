@@ -382,7 +382,7 @@
   // with the ages, every 30 s)
   UI.staleNote = (builtAt, hint) => {
     if (!builtAt) return null;
-    const el = h('span.stale-note', { style: { color: 'var(--amber)' } }, ' · ', h('a', { href: '#/status', style: { color: 'inherit' }, title: (hint ? hint + ' · ' : '') + 'refreshed every 30 minutes normally; click for the data status page' }, 'stale'));   // the age itself is printed just before
+    const el = h('span.stale-note', { style: { color: 'var(--amber)' } }, ' · ', h('a', { href: '#/status', style: { color: 'inherit', textDecoration: 'underline' }, title: (hint ? hint + ' · ' : '') + 'refreshed every 30 minutes normally; click for the data status page' }, 'stale'));   // the age itself is printed just before
     el.__t = builtAt; el.hidden = !(U.now() - builtAt > UI.STALE_MS);
     return el;
   };

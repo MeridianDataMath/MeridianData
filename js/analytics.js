@@ -189,9 +189,10 @@
     const add = (l) => out.push(Object.assign(l, { flow: (l.kind === 'ENTRY') === (l.posSide === 'long') ? 'buy' : 'sell', account: sa.account, sid: sa.id }));
     for (const p of st.positions) {
       const posSide = p.long ? 'long' : 'short', pos = sa.id + '|' + p.p.productId, posQty = p.abs;   // its exits share it (AN.stopFires counts it once)
+      // (a limit order in the book trades against the move, also where it closes at a loss: above the price a sell was drawn as a stop-loss)
       for (const [kind, list] of [['TP', p.tp], ['SL', p.sl]]) for (const e of list) {
         used.add(e.order.id); const qty = e.qty == null ? p.abs : e.qty;
-        add({ productId: p.p.productId, price: e.price, kind, posSide, qty, usd: qty * e.price, mech: e.kind, trigger: e.trigger, oco: e.oco, pos, posQty });
+        add({ productId: p.p.productId, price: e.price, kind: e.kind === 'limit' ? 'TP' : kind, posSide, qty, usd: qty * e.price, mech: e.kind, trigger: e.trigger, oco: e.oco, pos, posQty });
       }
       if (r.balances.length && p.trigPrice > 0) add({ productId: p.p.productId, price: p.trigPrice, kind: 'LIQ', posSide, qty: p.abs, usd: p.abs * p.trigPrice, mech: 'liq', pos, posQty, bk: AN.bankruptcyPrice(p) });
     }

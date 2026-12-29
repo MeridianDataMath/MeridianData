@@ -27,7 +27,7 @@ test('every chart of a result says so: green and red by sign, a settled result a
 });
 
 test('a tile\'s figure is sized by the room its tile has, not by its number of characters alone', () => {
-  assert.match(css, /\.stats > \.stat \{ container-type: inline-size; \}/); assert.match(css, /\.stat \.v \{ font-size: clamp\(12px, calc\(100cqw \/ \(var\(--n, 8\) \* \.6\)\), 20px\)/); assert.doesNotMatch(css, /\.stat \.v\.x?long/);
+  assert.match(css, /\.stats > \.stat \{ container-type: inline-size; \}/); assert.match(css, /\.stat \.v \{ font-size: clamp\(11px, calc\(100cqw \/ \(var\(--n, 8\) \* \.6\)\), 20px\)/); assert.doesNotMatch(css, /\.stat \.v\.x?long/);
 });
 
 test('where a browser does not know subgrid the trades\' tape keeps one line a trade: the grid is asked for only where it is known', () => {

@@ -56,6 +56,12 @@ for (const [how, a] of Object.entries({ 'every read is a 503': [503, '{"message"
   });
 }
 
+test('Data status: a Predict snapshot that could not be read is not one that was never published', async () => {
+  for (const [a, said, not] of [[[503, '{"message":"down"}'], /The Predict snapshot could not be read \(HTTP 503\)/, /published yet/], [null, /The Predict snapshot could not be read \(no connection\)/, /published yet/], [[404, 'no such file'], /No Predict snapshot published yet/, /snapshot could not be read/]]) {
+    answer = () => a; const t = await visit('#/status'); assert.match(t, said); assert.doesNotMatch(t, not);
+  }
+});
+
 // the exchange knows the wallet and its markets, and that is all it says
 const row = (x) => ({ data: [x], hasNext: false }), sub = { id: SID, account: WALLET, name: 'primary', createdAt: 1790000000000 };
 const CORE = { '/v1/product': row({ id: 'p1', ticker: 'BTCUSD', displayTicker: 'BTC-USD', status: 'ACTIVE', quoteTokenAddress: '0x1', tickSize: '0.1', lotSize: '0.001', maxLeverage: 10, volume24h: '1', openInterest: '1', takerFee: '0.0003', makerFee: '0', fundingRate1h: '0.00001' }), '/v1/token': row({ id: 'usd', address: '0x1', name: 'USD' }), '/v1/product/market-price': row({ productId: 'p1', oraclePrice: '100', bestBidPrice: '99', bestAskPrice: '101' }), '/v1/subaccount': row(sub), ['/v1/subaccount/' + SID]: sub, '/v1/time': { time: Date.now() } };

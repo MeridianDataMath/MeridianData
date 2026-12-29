@@ -32,6 +32,9 @@ test('an account\'s levels: its liquidation where the exchange acts, an entry st
   assert.deepEqual(AN.accountLevels(sa, { ...r, balances: [] }, { ref, mark }).map((l) => l.kind), ['ENTRY'], 'no balances, no liquidation price');
   assert.deepEqual(AN.accountLevels(sa, { ...r, positions: [{ ...position, size: '-100' }], pending: [{ ...entry, side: '0' }] }, { ref, mark }).map((l) => [l.kind, l.flow]), [['LIQ', 'buy'], ['ENTRY', 'buy']], 'a short\'s, and a stop that buys');
   assert.deepEqual(AN.accountLevels(sa, { positions: [], pending: [], working: [], balances: [] }, { ref, mark }), []);
+  // bought at 120, the price is 100: a limit order that sells at 105 waits for a rise, whatever the position loses there; a stop at 95 does not
+  const under = { ...r, positions: [{ ...position, cost: '12000' }], pending: [{ ...entry, id: 'o3', stopPrice: '95', reduceOnly: true, status: 'PENDING', stopType: 'STOP_LOSS' }], working: [{ id: 'o2', productId: 'x', side: '1', quantity: '5', price: '105', reduceOnly: true, status: 'NEW' }] };
+  assert.deepEqual(AN.accountLevels(sa, under, { ref, mark }).filter((l) => l.kind !== 'LIQ').map((l) => [l.kind, l.mech, l.price]).sort((a, b) => a[2] - b[2]), [['SL', 'stop', 95], ['TP', 'limit', 105]]);
 });
 
 test('the order book: changes go over the whole book, and a missed update is remembered until a whole one comes', () => {

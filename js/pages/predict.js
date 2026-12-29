@@ -1158,7 +1158,7 @@
           cell('Multiplier', mult(n.multiple), 'Payout ÷ stake'),
           cell('Odds', oddsPct(n.odds, 0), 'Locked odds: stake ÷ payout, the price of one USDe of payout'),
           n.decided ? cell('Settled', decidedAt ? U.fmtDate(decidedAt).replace(', ' + new Date().getFullYear(), '') : '—', decidedAt ? U.fmtDateTime(decidedAt) : null)
-            : fairNow != null ? cell(allLive ? 'Polymarket now' : noneOnly ? 'Estimate' : 'Estimate (snapshot)', oddsPct(fairNow, 0), (allLive ? 'The legs\' Polymarket prices now' : noneOnly ? 'Polymarket\'s prices where it has the market, Meridian\'s estimate for a leg it has not (a Kalshi one)' : 'Meridian\'s estimated prices from the snapshot (Polymarket has not loaded)') + ', multiplied (as if independent), against the ' + oddsPct(n.odds) + ' locked')
+            : fairNow != null ? cell(allLive ? 'Polymarket now' : noneOnly ? 'Estimate' : 'Est. (snapshot)', oddsPct(fairNow, 0), (allLive ? 'The legs\' Polymarket prices now' : noneOnly ? 'Polymarket\'s prices where it has the market, Meridian\'s estimate for a leg it has not (a Kalshi one)' : 'Meridian\'s estimated prices from the snapshot (Polymarket has not loaded)') + ', multiplied (as if independent), against the ' + oddsPct(n.odds) + ' locked')
               : cell('Placed', U.fmtAgo(n.t))),
         h('div.slip-legs-head', h('span', n.legs > 1 ? `${n.legs} legs` : '1 leg'), h('span.grow'), n.legs > 1 ? h('span', 'every leg must win') : null),
         h('div.slip-legs', n.picks.map(leg)),
@@ -1261,10 +1261,11 @@
     const segShow = UI.seg([{ v: 'all', label: 'All', title: 'Every winning bettor' }, { v: 'good', label: 'Beat their odds', title: 'Bettors that also won more of their bets than their odds implied (a good or strong record)' }], st.show, (v) => { st.show = v; render(); }, 'sm');
     const segSort = UI.seg([{ v: 'newest', label: 'Newest' }, { v: 'record', label: 'Top bettors', title: 'The slips of the bettors at the top of the list first' }, { v: 'closing', label: 'Ending soon' }], st.sort, (v) => { st.sort = v; render(); }, 'sm');
     if (!compact) U.append(controls, [segView, segShow, segSort]);
+    let unread = null;   // the file is there but could not be read
     const render = () => {
       segShow.style.display = segSort.style.display = st.view === 'slips' ? '' : 'none';
       U.replace(check, checkText(file)); U.replace(how, howText(file));
-      if (!file) { U.replace(body, UI.empty('The first ideas arrive with the next Predict snapshot (published every 30 minutes).')); U.replace(summary, ''); U.replace(bettorsNote, 'with the next snapshot'); return; }
+      if (!file) { U.replace(body, unread ? UI.error(unread, load) : UI.empty('The first ideas arrive with the next Predict snapshot (published every 30 minutes).')); U.replace(summary, ''); U.replace(bettorsNote, unread ? '' : 'with the next snapshot'); return; }
       const now = U.now(), copied = held(file);
       const appRec = Array.from(bettors.values()).some(ideaApp);   // the file has the app's records (P.ideas)
       let rows = ideas.filter(ideaOpen);
@@ -1317,7 +1318,7 @@
     // shown); R keeps markets five minutes, so asking every minute costs a request at most every five
     const refreshMarkets = () => { if (ids.length) R.load(ids, { signal: ctx.signal, deep: false }).then(() => { if (!ctx.signal.aborted && !quiet()) render(); return loadMids(ids, ctx.signal); }).then((ok) => { if (ok && !ctx.signal.aborted && !quiet()) render(); }).catch(() => {}); };
     const load = async () => {
-      let f = null; try { f = await P.snapshotFile('predict-ideas.json', { signal: ctx.signal }); } catch (e) { if (isAbort(e)) return; }
+      let f = null; unread = null; try { f = await P.snapshotFile('predict-ideas.json', { signal: ctx.signal }); } catch (e) { if (isAbort(e)) return; unread = e; }
       if (ctx.signal.aborted || !f || !Array.isArray(f.bettors) || !Array.isArray(f.ideas)) { if (!file) render(); return; }
       if (file && f.builtAt === file.builtAt) return;
       file = f; bettors = new Map(f.bettors.map((b) => [b.address, b]));

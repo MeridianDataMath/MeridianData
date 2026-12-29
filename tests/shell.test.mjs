@@ -45,7 +45,7 @@ const heads = () => doc.querySelectorAll('h1').map((x) => x.textContent), HEADS 
 
 test('the sentence for a browser too old to read the scripts: shown by the stylesheet alone, also where less motion is asked for, and gone once they run', () => {
   assert.equal(main.querySelector('.late'), null); assert.ok(main.querySelector('.route'));
-  assert.match(readFileSync(new URL('../css/app.css', import.meta.url), 'utf8'), /\n\.late \{ visibility: hidden; animation: late \d+s \d+s forwards !important; \}\s*@keyframes late \{ to \{ visibility: visible; \} \}/);
+  assert.match(readFileSync(new URL('../css/app.css', import.meta.url), 'utf8'), /\n\.late \{ visibility: hidden; animation: late \d+s \d+s forwards !important; font-family: sans-serif; \}[^\n]*\s*@keyframes late \{ to \{ visibility: visible; \} \}/);
 });
 
 test('every page has one main heading, and it names the page: an account\'s and a bettor\'s with the wallet', async () => {
