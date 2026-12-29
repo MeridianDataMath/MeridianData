@@ -58,7 +58,7 @@ test('predictions the exchange counts and the build has not read: read once more
   for (const p of ['predictions', 'prices', 'kalshi-prices', 'claims', 'questions', 'cash']) assert.ok(h.failed.includes(p), p + ' is named');
   for (const p of h.failed) assert.ok(S.PARTS.has(p), p + ' has words on the Data status page');
   assert.match(S.failedParts(h)[0], /^15 predictions the exchange counts: missing from every figure/);
-  assert.deepEqual(snapshot.health, h, 'the snapshot says the same'); assert.equal(snapshot.builtAt, status.builtAt);
+  assert.deepEqual(snapshot.health, h, 'the snapshot says the same'); assert.equal(snapshot.builtAt, status.builtAt); assert.equal(status.dataAt, (NOW - 7200) * 1000, 'when the newest prediction was placed');
   // the question list: every question with money on it, and 1,000 of the settled ones, the newest settled first
   assert.equal(status.questionsLive, 1210); assert.equal(list.length, 2210); assert.equal(status.questions, 2210);
   assert.deepEqual(list.slice(1210).map((q) => q.q), settled.slice(0, 1000).map((n) => n.pickConfig.picks[0].condition.question)); assert.equal(status.recentFrom, Date.parse(settled[999].settledAt), 'how far back they reach');

@@ -19,7 +19,8 @@ test('top wallets and books: traders only, the biggest PnL and the biggest open 
     Object.assign(row(10, 66666, { openCount: 13, notional: 1e6 }), { account: '0x2f46c3fce6bda596c2771bca618c4f69ae3e56b2' }),   // the market maker
     Object.assign(row(11, 55555, { openCount: 1, notional: 1e6 }), { account: '0x9ffea49e4dcedd6427c700c6a9d98faafc24790f' }),     // a wallet the site leaves out
   ];
-  const s = HS.build({ lb: { builtAt: NOW - 600000, accounts: 11, rows }, now: NOW });
+  const s = HS.build({ lb: { builtAt: NOW - 600000, dataAt: NOW - 900000, accounts: 11, rows }, now: NOW });
+  assert.equal(s.lb.dataAt, NOW - 900000, 'how far its data goes, for the ages on Home and the health check'); assert.ok(!('dataAt' in JSON.parse(JSON.stringify(HS.build({ lb: { builtAt: NOW, rows }, now: NOW }))).lb), 'a leaderboard from before it says nothing');
   assert.deepEqual(s.lb.top.map((r) => r.sid), ['s2', 's5', 's1', 's4', 's3'], 'five traders, the biggest PnL first');
   assert.deepEqual(s.lb.books.map((b) => b.sid), ['s3', 's2', 's6'], 'open books only, the biggest first, no market maker');
   assert.equal(s.lb.accounts, 11);

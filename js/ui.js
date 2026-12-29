@@ -364,6 +364,9 @@
 
   /** Inline warning when a published snapshot is older than it should be (the publishers run every 30 minutes). */
   UI.STALE_MS = 2 * 3600000;
+  /** The moment a published snapshot's figures are of: how far its data goes (dataAt), which building it again makes no newer; for a
+   *  file that does not say, when it was built */
+  UI.asOf = (s) => (s && (s.dataAt || s.builtAt)) || null;
   // kept on the page while the snapshot is young, and shown once it is not: a page left open turns stale on time (checked
   // with the ages, every 30 s)
   UI.staleNote = (builtAt, hint) => {

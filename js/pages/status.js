@@ -1,16 +1,17 @@
 /* MeridianDataHub — Data status (#/status): are the published snapshots fresh, is the exchange answering, and how is it
    set up (its contract, tokens and rate limits)? The perps snapshot is built by GitHub Actions every 30 minutes, the
    Predict snapshot on the site owner's computer (the Predict API refuses datacenter IPs) and pushed to the repository
-   MeridianData-snapshots; each carries its own build time, so their age is read from the files. */
+   MeridianData-snapshots; each carries its own build time and how far its data goes, so their age is read from the files. */
 (function () {
   const MD = window.MD; const U = MD.util; const A = MD.api; const UI = MD.ui; const h = U.h;
   const isAbort = (e) => e && e.name === 'AbortError';
   const LATE_MS = 45 * 60000;   // a build every 30 minutes that GitHub often starts late
 
-  /** fresh / late / stale / missing, with the colour the chip takes */
-  const ageState = (builtAt) => {
-    if (!builtAt) return ['not published', 'red'];
-    const age = U.now() - builtAt;   // (the exchange's clock where the device's is off)
+  /** fresh / late / stale / missing, with the colour the chip takes: the perps snapshot goes by its data (UI.asOf), the Predict one by its
+   *  build (hours can pass without a bet) */
+  const ageState = (at) => {
+    if (!at) return ['not published', 'red'];
+    const age = U.now() - at;   // (the exchange's clock where the device's is off)
     return age > UI.STALE_MS ? ['stale', 'red'] : age > LATE_MS ? ['late', 'amber'] : ['fresh', 'green'];
   };
   const kv = (pairs) => h('div.kv.wrap-v', pairs.filter(Boolean).map(([k, v, cls]) => [h('span.k', k), h('span.v', { class: cls || '' }, v)]));
@@ -82,7 +83,7 @@
           UI.explain(h('p.muted', { style: { margin: 0, maxWidth: '820px' } }, 'Live pages (accounts, dashboard, order books) read the exchange directly. The leaderboard, copyability scores and the Predict section read published snapshots: the perps one is rebuilt by GitHub Actions every 30 minutes, the Predict one every 30 minutes on the site owner\'s computer (the Predict API refuses requests from datacenter addresses), and both are published with the site. This page shows how old each one is right now.'), 'Where the data comes from')),
         h('div.grid.cols-2', perps, api), predict,
         conf,
-        h('div.footer-note', 'Times in your local time zone. "Late" means the last build is older than 45 minutes, "stale" older than two hours. A stale snapshot is also flagged on the Leaderboard, Copy trading, the Predict Overview, Bettors, Questions, Market makers and Vig & edge pages, and on slip pages.'))));
+        h('div.footer-note', 'Times in your local time zone. "Late" means the data of the perps snapshot, or the last Predict build, is older than 45 minutes, "stale" older than two hours. A stale snapshot is also flagged on the Leaderboard, Copy trading, the Predict Overview, Bettors, Questions, Market makers and Vig & edge pages, and on slip pages.'))));
 
       // ---- perps snapshot (data/leaderboard.json, already cached by the leaderboard page); its card is drawn again every
       // minute and the file read again every five, so a page left open turns "fresh" into "late" and "stale" on time
@@ -90,10 +91,11 @@
         try {
           const LB = MD.router.pages.leaderboard; const s = !LB ? null : force || LB._remote === undefined ? await LB.loadRemote(true) : LB._remote;   // between reads: the one in memory
           if (ctx.signal.aborted) return;
-          const [state, cls] = ageState(s && s.builtAt);
+          const [state, cls] = ageState(UI.asOf(s));
           U.replace(perps, h('div.row', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Perps snapshot'), UI.chip(state, cls)),
             s ? kv([
               ['Built', when(s.builtAt)],
+              s.dataAt ? ['Data up to', when(s.dataAt)] : null,   // (an exchange that gives nothing newer for three hours stops the build)
               ['Builder', s.source === 'github-actions' ? 'GitHub Actions' : s.source === 'local' ? 'a local run' : s.source || '—'],
               // rows include the ones carried over from an earlier build (mergeRows in scripts/build-snapshot.mjs: carried,
               // missing; an older snapshot has neither and lists only what it built); failed is after the retries, with what
@@ -131,6 +133,7 @@
           U.replace(predict, h('div.row.wrap', { style: { marginBottom: '10px', gap: '8px' } }, h('h2', 'Predict snapshot'), UI.chip(state, cls), failed && failed.length ? UI.chip(failed.length === 1 ? '1 part failed' : failed.length + ' parts failed', 'amber') : null, differs ? UI.chip('differs from Meridian', 'amber') : null),
             s ? kvL([
               ['Built', when(s.builtAt)],
+              s.dataAt ? ['Newest prediction', when(s.dataAt)] : null,
               !failed ? null : failed.length ? ['Failed or carried over', failed.map((t, i) => h('div', { style: { marginTop: i ? '6px' : 0 } }, t))] : ['Parts of it', 'all read, none carried over from an earlier build'],
               check ? ['Compared with Meridian', check, differs ? 'neg' : ''] : null,
               ['Builder', s.source === 'pc' ? 'the site owner\'s computer' : s.source === 'github-actions' ? 'GitHub Actions' : s.source || '—'],

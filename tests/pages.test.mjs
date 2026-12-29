@@ -141,6 +141,17 @@ run('Leaderboard: a published file that did not load is a Retry, never a build o
   } finally { files['data/leaderboard.json'] = file; globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }
 });
 
+run('a leaderboard built just now from data that stood still says how old it is, on every page that ranks it', async (visit) => {
+  const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt, LB._mem], media = globalThis.matchMedia, kept = { ...files }, home = files['data/home.json'](), row = { sid: 's1', account: '0x' + '1'.repeat(40), equity: 10, volumeAll: 5, positionsCount: 1, stats: { all: { pnl: 50, roi: 1, volume: 5 } } };
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const says = async (name, dataAt) => {
+    const lb = { builtAt: Date.now(), dataAt, rows: [row] }; Object.assign(files, { 'data/leaderboard.json': () => lb, 'data/home.json': () => ({ ...home, lb: { ...home.lb, ...lb, top: [row] } }) }); [LB._remote, LB._remoteAt, LB._mem] = [undefined, 0, undefined];
+    const p = await visit(name), note = p.root.querySelector('.stale-note'), text = p.text().replace(/\s+/g, ' '); p.close(); return [/(?:snapshot|Data updated) (\w+ ago)/.exec(text)[1], !note.hidden];
+  };
+  try { for (const name of ['leaderboard', 'copytrade', 'home']) { assert.deepEqual(await says(name, Date.now() - 2.5 * 3600000), ['2h ago', true], name); assert.deepEqual(await says(name, Date.now() - 300000), ['5m ago', false], name); assert.deepEqual(await says(name), ['0s ago', false], name + ', a file from before it'); } }
+  finally { Object.assign(files, kept); globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }
+});
+
 run('the leaderboard as it opens keeps its plain address, which search engines know; another interval is named in it', async (visit) => {
   const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt], set = MD.router.setParams, media = globalThis.matchMedia, at = {}; globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); MD.router.setParams = (patch) => { for (const [k, v] of Object.entries(patch)) if (v == null) delete at[k]; else at[k] = v; };
   try {

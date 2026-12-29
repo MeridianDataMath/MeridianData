@@ -197,7 +197,12 @@ that would publish no rows, or 5% fewer accounts than a snapshot under 6 hours o
 (`publishProblem`), and the deploy sends the published file out again. The same goes for an exchange that
 leaves out or renames a field the figures rest on (`PERPS_FIELDS`: of a product, its price, a balance, a position):
 read as 0, it would publish every account as empty, so the build stops and names the field in the run's log.
-A few odd rows cost only their accounts. Every request has a 60 s
+A few odd rows cost only their accounts. The build also stops when the exchange's archive has stood still for over
+three hours (`archiveClock`): most of a row is made of the archive's answers, which look the same then, and old figures
+would go out as built just now. `dataAt` in `leaderboard.json` and `home.json` (`lb`) says how far the archive went:
+the exchange's figures of an account carry the time they were worked out (`asOf`: about every five minutes, for all
+accounts at once), and its history has a row for every two hours up to the running ones. Of each, the newest over all
+accounts counts; of the two, the one that ends first. The ages on the pages go by it (`UI.asOf`), not by the build. Every request has a 60 s
 limit and is tried again on no answer, one that cannot be read, a 5xx or a 429 (after its Retry-After), the setup reads
 once more after 20 s; an unreadable total volume counts as unknown, never as an inactive account;
 a market whose book cannot be read is named (`booksMissing`); a candle window that fails is read
@@ -206,7 +211,8 @@ and a "+" on the count beyond that). The copy profile's leverage is the typical 
 the account traded with (its active days), none past the exchange's highest leverage, and its t
 is left out when the results show no spread. The Leaderboard, Copy
 trading and Home say how many rows are carried or missing, and a carried row reads "older". `/status` (**Data status**, linked from the home page's footer and from every
-"stale" note) shows both snapshots' age, builder, counts and build time, plus the exchange's
+"stale" note) shows both snapshots' age (the perps one's is that of its data; the Predict one's that of its build, with the
+time of the newest prediction, its `dataAt`, beside it: hours can pass without a bet), builder, counts and build time, plus the exchange's
 round trip, maintenance flag and clock offset; the Predict builder writes a few hundred bytes to
 `data/predict-status.json` for it so the page does not need the 1 MB snapshot. From its `health` the
 page names the parts of the last Predict build that failed or were carried over, in words, with what

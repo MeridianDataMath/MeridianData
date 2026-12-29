@@ -17,7 +17,7 @@ every page (the question mark in the top bar, on a phone an entry of More). The 
 labels, column headers and groups of choices of the page it was opened from with their explanations, each once, by card,
 a tile's label also for a text on its figure (`MD.tips.onPage`).
 Published snapshots
-that are more than two hours old are flagged as stale wherever they are shown. Subaccounts that
+that are more than two hours old (the perps one by its data, the Predict one by its build) are flagged as stale wherever they are shown. Subaccounts that
 never traded (the exchange's fee-collector account "earns" PnL from fees received) are tagged
 *no trades* on the leaderboard, and the exchange's own subaccount 0x1598… (it took over a
 liquidated trader's position and is credited the mPerps position fees) is tagged *exchange

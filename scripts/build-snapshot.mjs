@@ -1512,7 +1512,7 @@ async function buildPredict() {
   out.health.failed = Array.from(new Set(failed));
   fs.writeFileSync(path.join(outDir, 'predict.json'), JSON.stringify(out));
   // a few hundred bytes the site's status page can read without the 1 MB snapshot
-  fs.writeFileSync(path.join(outDir, 'predict-status.json'), JSON.stringify({ builtAt: out.builtAt, source: out.source, predictions: norms.length, apiTotal: probe, preLaunch, bettors: agg.bettors.length, makers: P.splitMakers(agg.makers).makers.length, questions: withOi.length, questionsLive, recentFrom, vigCoverage: agg.vig.coverage.withAtBet, vigTotal: agg.vig.coverage.total, vigClean: agg.vig.coverage.clean, vigSameEvent: agg.vig.coverage.sameEvent, selfMatched: agg.totals.selfMatched || 0, trades: trades.length, tradesMapped: trades.filter((t) => t.pc).length, requests: P.stats.requests, retries: P.stats.retries, durationMs: out.durationMs, health: out.health }));
+  fs.writeFileSync(path.join(outDir, 'predict-status.json'), JSON.stringify({ builtAt: out.builtAt, dataAt: norms.reduce((t, n) => Math.max(t, n.t || 0), 0) || undefined, source: out.source, predictions: norms.length, apiTotal: probe, preLaunch, bettors: agg.bettors.length, makers: P.splitMakers(agg.makers).makers.length, questions: withOi.length, questionsLive, recentFrom, vigCoverage: agg.vig.coverage.withAtBet, vigTotal: agg.vig.coverage.total, vigClean: agg.vig.coverage.clean, vigSameEvent: agg.vig.coverage.sameEvent, selfMatched: agg.totals.selfMatched || 0, trades: trades.length, tradesMapped: trades.filter((t) => t.pc).length, requests: P.stats.requests, retries: P.stats.retries, durationMs: out.durationMs, health: out.health }));
   if (badWallets.size) console.warn(`  predict: skipped ${badWallets.size} wallet values that are not addresses (${dropped} predictions left out, the rest trade parties without a file), e.g. ${Array.from(badWallets).slice(0, 3).map(shown).join(', ')}`);
   if (badConds.size) console.warn(`  predict: skipped ${badConds.size} question ids that are not condition ids (no question file, not in the list), e.g. ${Array.from(badConds).slice(0, 3).map(shown).join(', ')}`);
   // the settled predictions for the next build (mergeRaw). A test run (--limit) read only a slice and keeps nothing; a read
@@ -1687,6 +1687,20 @@ export function fieldWatch() {
     gone(least = 1) { for (const [path, s] of seen) if (!PERPS_FIELDS[path].spare && s.bad >= least && s.bad * 2 > s.n) return words(path, s.names); return null; },
   };
 }
+/** How far the exchange's archive goes, from which most of a row is made: an archive that stands still answers as ever, and old figures
+ *  went out as built just now. see(what, t): one of its answers goes up to t (ms; 0: it does not say); at(): how far the data goes: of
+ *  each kind of answer the newest over all accounts counts, of the kinds the one that ends first, and never later than now (null: none
+ *  said); behind(least): the kind that ended over BEHIND_MAX ago, in words, once `least` answers said so (the build then writes nothing
+ *  and the leaderboard published last stays), else null. */
+const BEHIND_MAX = 3 * 3600000;
+export function archiveClock(now = Date.now) {
+  const seen = new Map(), first = () => Array.from(seen.values()).sort((a, b) => a.t - b.t)[0];
+  return {
+    see(what, t) { if (!(t > 0)) return; const s = seen.get(what) || { what, t: 0, n: 0 }; seen.set(what, s); s.t = Math.max(s.t, t); s.n++; },
+    at: () => (seen.size ? Math.min(now(), first().t) : null),
+    behind(least = 1) { const s = first(), age = s ? now() - s.t : 0; return age > BEHIND_MAX && s.n >= least ? `the exchange's ${s.what} stopped at ${new Date(s.t).toISOString().slice(0, 16).replace('T', ' ')} UTC, ${(age / 3600000).toFixed(1)} h ago` : null; },
+  };
+}
 async function buildPerps() {
   const started = Date.now();
   // a 429 waits what Retry-After asks, up to a minute (Meridian asks 20 to 60 s; the browsers' 10 s cap made every request of
@@ -1706,13 +1720,21 @@ async function buildPerps() {
   // the setup reads, each tried once more after a pause (every request already retries its own failures)
   const twice = async (what, f) => { try { return await f(); } catch (e) { console.warn(`${what} failed (${e.message}); once more in 20 s`); await sleep(20000); return f(); } };
   const ref = await twice('products', () => A.ref(ctx));
-  // a field the rows need that the exchange does not send (any more) must stop the build, not publish zeros
-  const watch = fieldWatch(), page = A.page, stopIfGone = () => { const g = watch.gone(); if (g) { console.error('::error::the leaderboard is not built: ' + g); throw new Error(g); } };
+  // a field the rows need that the exchange does not send (any more) must stop the build, not publish zeros; so must an archive that
+  // has stopped. Both stop it early, the archive only after 25 accounts: a few whose own figures hang come first in every build
+  // (stalestFirst), and would keep all the others from being built
+  const watch = fieldWatch(), clock = archiveClock(), page = A.page, figures = A.performance, stopIfGone = () => { const g = watch.gone() || clock.behind(); if (g) { console.error('::error::the leaderboard is not built, the one published last stays online: ' + g); throw new Error(g); } };
   const check = (path, rows) => { try { watch.see(path, rows); } catch (e) { stopIfGone(); console.warn('::warning::' + e.message + ' on some markets'); } };
   check('/v1/product', ref.products);
   if (!ref.active.length) throw new Error('the exchange lists no active market');
   // (the exchange's own rows: the archive serves an account's balance over time at the same address as its balances)
-  A.page = async (base, path, ...rest) => { const rows = await page(base, path, ...rest); try { return watch.see(base === A.BASE ? path : base + path, rows); } finally { if (watch.gone(5)) stop.abort(); } };
+  A.page = async (base, path, q, ...rest) => {
+    const rows = await page(base, path, q, ...rest);
+    // (its history has a row for every bucket up to the running one; read up to now, the two-hour ones say it closest)
+    if (path === '/v1/subaccount/performance-history' && q.resolution === 'hour2' && !q.endTime) clock.see('performance history', Math.max(...rows.map((r) => U.num(r.time))) + A.RES.hour2.ms);
+    try { return watch.see(base === A.BASE ? path : base + path, rows); } finally { if (watch.gone(5) || clock.behind(25)) stop.abort(); }
+  };
+  A.performance = async (...a) => { const p = await figures(...a); if (p) clock.see('performance figures', p.at); return p; };
   // the left-out wallets' accounts (U.EXCLUDED) are not built at all, nor counted
   const all = await twice('account list', () => A.allSubaccounts({ signal: ctx.signal, ttl: 0 }));
   if (all.truncated) console.warn(`::warning::the account list stopped at ${all.length} accounts (A.allSubaccounts reads 100 pages): raise its maxPages`);
@@ -1829,7 +1851,7 @@ async function buildPerps() {
   const { carried, missing } = merged, rows = merged.rows.filter((r) => !(r && U.isExcluded(r.account)));   // left-out wallets (U.EXCLUDED)
   // partial: not every account was built by this run (carried: rows from an earlier snapshot; missing: accounts without a row)
   const softN = rows.filter((r) => r && !r.carried && r.soft).length;   // built with a part read in vain (row.soft)
-  const out = { builtAt: Date.now(), rows, partial: failed > 0 || skipped > 0, soft: softN, control: control || undefined, source: process.env.GITHUB_ACTIONS ? 'github-actions' : 'local', accounts: subs.length, failed, failReasons, skipped, retried: failedAt.length, carried, missing, budgetS: budgetMs / 1000, durationMs: Date.now() - started };
+  const out = { builtAt: Date.now(), dataAt: clock.at() || undefined, rows, partial: failed > 0 || skipped > 0, soft: softN, control: control || undefined, source: process.env.GITHUB_ACTIONS ? 'github-actions' : 'local', accounts: subs.length, failed, failReasons, skipped, retried: failedAt.length, carried, missing, budgetS: budgetMs / 1000, durationMs: Date.now() - started };
   if (ctx.copy.missing.length) out.booksMissing = ctx.copy.missing;
   const fullAt = fullAtOf(out, prevs); if (fullAt) out.fullAt = fullAt;
   // a build that would replace the published snapshot with an empty or cut-short list writes nothing: the step fails,

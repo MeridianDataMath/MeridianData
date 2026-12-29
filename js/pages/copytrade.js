@@ -287,7 +287,7 @@
           rows.length > PAGE ? UI.pager({ page: state.page, pageSize: PAGE, total: rows.length, onPage: (p) => { state.page = p; render(); tableWrap.scrollIntoView({ block: 'start' }); } }) : null));
         const copyable = scored.filter((x) => x.sc && x.sc.verdict === 'Copyable').length, nScored = scored.filter((x) => x.sc).length;
         // as the Leaderboard says it: accounts missing from the snapshot, rows carried over from an earlier build, staleness
-        U.replace(summary, `${rows.length} of ${traders.length} traders · ${nScored} scored · ${copyable} copyable · snapshot `, U.agoEl(data.builtAt), LB ? LB.coverageNote(data) : null, UI.staleNote(data.builtAt, 'the publishing job may be down'));
+        U.replace(summary, `${rows.length} of ${traders.length} traders · ${nScored} scored · ${copyable} copyable · snapshot `, U.agoEl(UI.asOf(data)), LB ? LB.coverageNote(data) : null, UI.staleNote(UI.asOf(data), 'the publishing job may be down, or the exchange gives nothing newer'));
       }
       render();
       // keep the page current with the published snapshot

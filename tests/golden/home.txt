@@ -43,7 +43,7 @@ stakes of $100 or more · snapshot 10m agoPredict <#/predict>
 9d ago {Dec 14, 2026 15:18}0xb2b2…b2b2 <#/predict/bettor?address=0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2> {0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2}Question 19? {YES · Question 19?}YES$1986.00× {Pays 6× the stake if it wins} {Open the slip}
 11d ago {Dec 13, 2026 05:42}0xa1a1…a1a1 <#/predict/bettor?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1> {0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1}Question 17?+1 leg {YES · Question 17? NO · Question 18?}YES$1612.40× {Pays 2.4× the stake if it wins} {Open the slip}
 12d ago {Dec 11, 2026 20:06}0xf6f6…f6f6 <#/predict/bettor?address=0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6> {0xf6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6}Question 15? {YES · Question 15?}YES$1241.60× {Pays 1.6× the stake if it wins} {Open the slip}
-app.meridian.xyz <https://app.meridian.xyz/?ref=BJ9Y51H9XB1L> · Data updated 10m ago <#/status> {How old the published snapshots are}
+app.meridian.xyz <https://app.meridian.xyz/?ref=BJ9Y51H9XB1L> · Data updated 13m ago <#/status> {How old the published snapshots are}
 > row: 10xa1a1…a1a1+$982.84+6.1% goes to /account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001
 > row: 0xa1a1…a1a1BTC-USDLONG$9,500+$500.00100. goes to /account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001
 > row: 31d ago0xa1a1…a1a1Question 37?+$730 goes to /predict/p/0x0000000000000000000000000000000000000000000000000000000000000019

@@ -174,7 +174,7 @@
       }
       function renderSummary(data) {
         if (!data) return;
-        U.replace(summary, `${data.rows.length} accounts · snapshot ${U.fmtAgo(data.builtAt)}`, data.remote ? h('span.dim', ' · published snapshot') : h('span.dim', ' · built in this browser'), !data.remote && P._remoteErr ? h('span.neg', { title: P._remoteErr.message }, ' · the published snapshot did not load') : null, P.coverageNote(data), UI.staleNote(data.builtAt, 'the publishing job may be down; press Update to rebuild in your browser'));
+        U.replace(summary, `${data.rows.length} accounts · snapshot ${U.fmtAgo(UI.asOf(data))}`, data.remote ? h('span.dim', ' · published snapshot') : h('span.dim', ' · built in this browser'), !data.remote && P._remoteErr ? h('span.neg', { title: P._remoteErr.message }, ' · the published snapshot did not load') : null, P.coverageNote(data), UI.staleNote(UI.asOf(data), 'the publishing job may be down, or the exchange gives nothing newer; press Update to rebuild in your browser'));
       }
       // keep the page current: re-check the published snapshot every minute, tick the age label every 30 s
       let shownBuiltAt = 0;

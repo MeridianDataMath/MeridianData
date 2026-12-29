@@ -1,4 +1,4 @@
-5 accounts · snapshot 10m ago · published snapshot · 1 from an earlier build {1 account could not be rebuilt for this snapshot: its row is carried over from an earlier build (the oldest from Dec 24, 07:30, 5h ago) and marked "older" where listed}
+5 accounts · snapshot 13m ago · published snapshot · 1 from an earlier build {1 account could not be rebuilt for this snapshot: its row is carried over from an earlier build (the oldest from Dec 24, 07:30, 5h ago) and marked "older" where listed}
 24h7d30dAll {The figures are those of the selected interval, as Meridian's Trade Stats has them; equity, positions and trading style are the account's own, whatever the interval}
 Filters
 Update

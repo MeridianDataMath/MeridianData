@@ -237,7 +237,7 @@
         else {
           const AN = MD.analytics, LB = MD.router.pages.leaderboard;
           // the ranking says, as the Leaderboard does, when accounts are missing from it or carried over, and when it is stale
-          U.replace(topNote, h('span', { title: 'All-time PnL as Meridian\'s Trade Stats (Net P&L): unrealized PnL, funding and all fees included, deposits and withdrawals left out; ROI on the deposits. Market makers, quoting bots and Meridian\'s own accounts are left out here; the Leaderboard has them, with their labels' }, 'traders, by all-time PnL', LB ? LB.coverageNote(lb) : null, UI.staleNote(lb.builtAt, 'the publishing job may be down')));
+          U.replace(topNote, h('span', { title: 'All-time PnL as Meridian\'s Trade Stats (Net P&L): unrealized PnL, funding and all fees included, deposits and withdrawals left out; ROI on the deposits. Market makers, quoting bots and Meridian\'s own accounts are left out here; the Leaderboard has them, with their labels' }, 'traders, by all-time PnL', LB ? LB.coverageNote(lb) : null, UI.staleNote(UI.asOf(lb), 'the publishing job may be down, or the exchange gives nothing newer')));
           U.replace(topBody, UI.table({ cols: [
             { key: 'rk', label: '#', render: (r) => UI.rank(lb.top.indexOf(r) + 1) },
             // a row carried over from an earlier build (the snapshot could not rebuild it) says how old its figures are
@@ -273,7 +273,7 @@
             h('span.num.dim.fix.opt', { title: Number.isFinite(n.multiple) ? 'Pays ' + multExact(n.multiple) + ' the stake if it wins' : 'Pays this many times the stake if it wins' }, mult(n.multiple))))) : UI.empty(pr.fullBets ? 'No bet of ' + usd0(P.BIG_BET) + ' or more yet' : 'No bet of ' + usd0(P.BIG_BET) + ' or more among the latest 25'));
         }
 
-        U.replace(foot, h('a', { href: A.APP_URL, target: '_blank', rel: 'noopener' }, 'app.meridian.xyz'), ' · ', h('a', { href: '#/status', title: 'How old the published snapshots are' }, 'Data updated ', lb && lb.builtAt ? U.fmtAgo(lb.builtAt) : '—'));
+        U.replace(foot, h('a', { href: A.APP_URL, target: '_blank', rel: 'noopener' }, 'app.meridian.xyz'), ' · ', h('a', { href: '#/status', title: 'How old the published snapshots are' }, 'Data updated ', UI.asOf(lb) ? U.fmtAgo(UI.asOf(lb)) : '—'));
       };
       drawSummary();
 
