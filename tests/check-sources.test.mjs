@@ -100,6 +100,8 @@ test('a service that has refused this machine from the first day on is left out,
   const no = { '1rpc.io': () => json({}, 403) }, first = await run(no, { only: 'services' }); assert.deepEqual(first.wrong, {}); assert.match(first.log, /::warning::1rpc\.io refuses this machine \(HTTP 403\) and has never answered it: not watched/);
   assert.ok(!first.seen.ok.includes('1rpc.io') && first.seen.ok.includes('ntfy.sh')); const well = await run({}, { only: 'services' }); assert.ok(well.seen.ok.includes('1rpc.io'));
   assert.deepEqual(names(await run(no, { only: 'services', seen: { ok: well.seen.ok } })), ['service 1rpc.io']); assert.deepEqual(names(await run({ '1rpc.io': () => json({}, 500) }, { only: 'services' })), ['service 1rpc.io'], 'an error is not a refusal');
+  // some drop the connection of a machine they do not want instead
+  const cut = { '1rpc.io': () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); } }; assert.deepEqual((await run(cut, { only: 'services' })).wrong, {}); assert.deepEqual(names(await run(cut, { only: 'services', seen: { ok: well.seen.ok } })), ['service 1rpc.io']);
 });
 
 test('the live site\'s own policy has to let its pages ask each of them', async () => {

@@ -263,8 +263,9 @@ export async function askServices(ok, { only, log, ...o }) {
     if (ended) log(`::warning::${hosts[0]}: ${ended}`);
     for (const h of hosts) {
       const mine = Object.keys(said).filter((name) => name.startsWith(h + ' ')), why = [...new Set(mine.map((name) => said[name]).filter(Boolean))]; if (!mine.length) continue;
-      // one that has refused this machine from the first day on refuses GitHub's, which says nothing about a visitor's
-      if (why.length && !good.has(h) && why.every((w) => /^HTTP (401|403|451)$/.test(w))) { log(`::warning::${h} refuses this machine (${why[0]}) and has never answered it: not watched`); continue; }
+      // one that has refused this machine from the first day on (or dropped its connection) refuses GitHub's, which says nothing
+      // about a visitor's
+      if (why.length && !good.has(h) && why.every((w) => /^(HTTP (401|403|451)$|no answer)/.test(w))) { log(`::warning::${h} refuses this machine (${why[0]}) and has never answered it: not watched`); continue; }
       if (!why.length) good.add(h);
       found['service ' + h] = why.length ? `${h} no longer answers as the site reads it: ${why.join('; ')}. The site has from it: ${USED[h]}` : null;
     }

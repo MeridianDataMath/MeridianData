@@ -15,7 +15,8 @@
  *   - the data in one of the two have stopped though it was built lately: its newest entry (dataAt) is over 24 hours old in
  *     the snapshot, over 3 hours in the leaderboard
  *   - the stops and liquidation prices live on the site (data/levels.json, as home.json sums it up) are over 2 hours old though
- *     the leaderboard is not: their part of the perps build fails, and the maps read every account in the browser
+ *     the leaderboard is not: their part of the perps build fails, and the maps read every account in the browser; or the site
+ *     has had none at all for two hours (no build has written them yet, or keep-live could not read the published ones)
  *   - an official exchange rate of the Tax center (data/fx/index.json) ends over 7 days ago
  *   - the Cloudflare timer (cron/) has not dispatched the deploy for over 75 minutes (its Worker stopped, or its GitHub
  *     token expired), or GitHub refuses to say
@@ -53,12 +54,13 @@ const ago = (ms) => (ms >= 2 * H ? `${(ms / H).toFixed(1)} h` : `${Math.round(ms
 /** The perps leaderboard as the live home.json sums it up (lb: builtAt, cov) → { age, what } when it is stale: not rebuilt
  *  for LB_MAX (the build fails on every run and keep-live sends the published file out again), or most of its rows carried
  *  from earlier builds for that long (the build runs, its reads fail); or built in the future, which would pass for fresh
- *  whatever its age. null when fine or unknown */
-export const leaderboardProblem = (lb, now) => {
+ *  whatever its age. null when fine or unknown. deploy: how this run's deploy ended; one that failed, or none known of ('': the
+ *  snapshot machine), says nothing of the perps build: the deploys may be what stopped */
+export const leaderboardProblem = (lb, now, deploy = 'success') => {
   if (!lb || !(lb.builtAt > 0)) return null;
   const age = now - lb.builtAt;
   if (age < -AHEAD_MAX) return { age, what: `the perps leaderboard on the site says it was built ${ago(-age)} from now: nothing can tell how old it is` };
-  if (age >= LB_MAX) return { age, what: `the perps leaderboard on the site is ${ago(age)} old: the perps build has failed on every run since (the published file goes out again; see the "Build perps snapshot" step)` };
+  if (age >= LB_MAX) return { age, what: `the perps leaderboard on the site is ${ago(age)} old${deploy === 'success' ? ': the perps build has failed on every run since (the published file goes out again; see the "Build perps snapshot" step)' : deploy ? `, and this run's deploy did not succeed (${deploy}): the deploys may be what stopped, not the perps build` : ': no deploy has gone out since, or the perps build fails on every run (see the last runs on GitHub)'}` };
   const c = lb.cov;
   // most rows carried: for how long the leaderboard has gone without a build mostly its own (fullAt). The oldest carried
   // row's age levels off, as stalest-first rebuilds the oldest rows every run, and alarmed on almost every run; a summary
@@ -73,14 +75,14 @@ export const leaderboardProblem = (lb, now) => {
 /** The problems open in a state file as it was read ({} for none, or one that cannot be read) */
 const openOf = (state) => (state && state.v === 1 && state.open && typeof state.open === 'object' ? state.open : {});
 // what a check is called once it is fine again
-const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy', pages: 'the check of every page before a deploy',
-  rates: 'the Tax center\'s official rates', 'behind home': 'the data in the perps leaderboard', levels: 'the stops and liquidation prices', 'behind status': 'the data in the Predict snapshot', api: 'Meridian\'s API', stream: 'Meridian\'s stream', policy: 'the site\'s Content-Security-Policy', size: 'the size of the Predict snapshot' };
+const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', 'timer unread': 'GitHub\'s word on the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy', pages: 'the check of every page before a deploy',
+  rates: 'the Tax center\'s official rates', 'behind home': 'the data in the perps leaderboard', levels: 'the stops and liquidation prices', 'no levels': 'the stops and liquidation prices', 'behind status': 'the data in the Predict snapshot', api: 'Meridian\'s API', stream: 'Meridian\'s stream', policy: 'the site\'s Content-Security-Policy', size: 'the size of the Predict snapshot' };
 // (a check with a name of two parts by the first: a part of the Predict build, and what scripts/check-sources.mjs asks)
 const KINDS = { part: 'the Predict build\'s part', api: 'Meridian\'s', archive: 'Meridian\'s', tradingview: 'Meridian\'s', stream: 'Meridian\'s stream', service: 'the service', blind: 'the check of', check: 'the health check\'s own part' };
 const called = (name) => NAMES[name] || name.replace(/^\w+/, (kind) => KINDS[kind] || kind);
 /** How long a check has to be wrong before it is told: a part of the Predict build recovers on its own, and what is somebody
  *  else's may be down for an hour */
-const patience = (name) => (/^part /.test(name) ? PART_MAX : /^(api|archive|tradingview|stream|service|policy)\b/.test(name) ? OUTAGE : 0);
+const patience = (name) => (/^part /.test(name) ? PART_MAX : /^(api|archive|tradingview|stream|service|policy|no levels)\b/.test(name) ? OUTAGE : 0);
 /** How long after it was told for the nth time it is told again: weekly where there are weeks to act */
 const repeat = (name, n) => (/^(size|blind)\b/.test(name) ? WEEKLY : n === 1 ? AGAIN : DAILY);
 /**
@@ -167,10 +169,11 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
     found.home = bad(error ? `the live home.json was not read (${error})` : !(lb && lb.builtAt > 0) && 'the live home.json sums up no leaderboard: the site has none, or the step that writes the summary fails');
     if (found.home) return;
     log(`perps leaderboard live: built ${ago(Math.max(0, now - lb.builtAt))} ago`);
-    const p = leaderboardProblem(lb, now); found.leaderboard = p && p.what;
+    const p = leaderboardProblem(lb, now, deploy); found.leaderboard = p && p.what;
     behind('home', lb.dataAt, lb.builtAt, HOME_BEHIND, !!p, 'the perps leaderboard on the site');
-    // (a version from before that file names none; with a leaderboard as old the build itself is what fails, told above)
+    // (a version from before that file names none, nor its dataAt; with a leaderboard as old the build itself is what fails, told above)
     const old = j.levels && j.levels.builtAt > 0 ? now - j.levels.builtAt : null; if (old != null && !p) found.levels = bad(old >= LB_MAX && `the stops and liquidation prices on the site (data/levels.json) are ${ago(old)} old while the leaderboard is current: their part of the "Build perps snapshot" step fails, and says why in a warning. The maps call them stale and read every account in the browser`);
+    if (lb.dataAt > 0 && !p) found['no levels'] = bad(old == null && 'the site has no stops and liquidation prices (data/levels.json): their part of the "Build perps snapshot" step fails on every run, and says why in a warning. The maps read every account in the browser, and no market has a page file of its own');
   };
   // after a deploy the edge may answer with the last version for some seconds: what is wrong is asked again until `edge` is up
   const live = async () => {
@@ -207,9 +210,9 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
     if (!token || !runsUrl) return;
     const { body: j, error, status: code } = await read(runsUrl, 'json', { fetchImpl, pause, headers: github(token) });
     // (refused, it stays refused, and a timer that stops then is seen by nobody; with GitHub in trouble the next run asks again)
-    if (error && code >= 400 && code < 500 && code !== 429) { found.timer = `nobody can tell whether the Cloudflare timer (cron/) still starts the deploys: GitHub refuses the question (${error}). Its API's version may have ended (github() in scripts/check-sources.mjs), or the health job have lost its right "actions: read"`; return; }
+    if (error && code >= 400 && code < 500 && code !== 429) { found['timer unread'] = `nobody can tell whether the Cloudflare timer (cron/) still starts the deploys: GitHub refuses the question (${error}). Its API's version may have ended (github() in scripts/check-sources.mjs), or the health job have lost its right "actions: read"`; return; }
     if (error) { log(`::warning::the timer's runs were not read: ${error}`); return; }
-    const run = ((j && j.workflow_runs) || [])[0], age = run ? now - Date.parse(run.created_at) : Infinity;
+    found['timer unread'] = null; const run = ((j && j.workflow_runs) || [])[0], age = run ? now - Date.parse(run.created_at) : Infinity;
     log(`last run dispatched by the timer: ${run ? ago(Math.max(0, age)) + ' ago' : 'none'}`);
     found.timer = bad(age >= TIMER_MAX && `the Cloudflare timer (cron/) has ${run ? 'not dispatched a deploy for ' + ago(age) : 'never dispatched a deploy'}: check the meridiandatahub-cron Worker's Cron Trigger and its DISPATCH_TOKEN`);
   };
