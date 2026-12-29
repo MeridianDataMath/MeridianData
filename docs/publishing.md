@@ -271,8 +271,10 @@ December): their stops and targets, the orders that close a position, positions 
 `data/levels.json` (`levelsOf`, `AN.slimExits`) keeps of that what the Dashboard's two maps and the markets' pages are drawn
 from, so that they stand at once, and the day's markets, for their addresses. It takes four requests an account and one for
 the liquidator's pools, 377 that day, and has 70 KB (13 KB as sent). It gets two minutes at most and never more than the build
-has left. Anybody can place stops by the thousand for nothing, so one page of each kind of orders is read (200; the most anybody
-had were 40), and over 3 MB the accounts with the most go in without theirs: both count as not read whole. When five accounts in a row or one in ten cannot be read, or the time is up, the run only warns: the leaderboard
+has left. Anybody can place stops by the thousand for nothing. So up to five pages of each kind of orders are read (200 each),
+but no more than 60 pages past the first for all accounts together, the largest positions first (on 29 December one of 95
+accounts had more than a page, a market maker), and over 3 MB the accounts with the most go in without theirs. What is left out
+counts as not read whole. When five accounts in a row or one in ten cannot be read, or the time is up, the run only warns: the leaderboard
 stands as it is, and the published levels go out again with their own age. Without the file, or with one over two hours old,
 the Dashboard reads the accounts in the browser. `home.json` carries its age and size (`levels`), which Data status shows and
 the health job watches.

@@ -1702,20 +1702,24 @@ export function archiveClock(now = Date.now) {
  *  their pages (scripts/build-pages.mjs). A left-out wallet (U.EXCLUDED) is not in it. Throws when nobody holds a position, or
  *  five accounts in a row or one in ten could not be read: the last file is better than one with holes. Anybody can place
  *  stops by the thousand for nothing, a visitor loads the file whole, and one over 25 MB fails the deploy of the whole site: so
- *  over LEVELS_BYTES the accounts with the most go in without theirs, as not read whole. For the same reason one page of each
- *  kind is read (200; the most anybody had on 29 Dec 2026 were 40): some forty accounts with 2,000 orders each took all of
- *  LEVELS_MAX, and there was no file for anybody. `asked`: the requests it took */
-const LEVELS_BYTES = 3e6;   // (70 KB on 29 Dec 2026)
+ *  over LEVELS_BYTES the accounts with the most go in without theirs, as not read whole. For the same reason LEVELS_PAGES: some
+ *  forty accounts with 2,000 orders each took all of LEVELS_MAX, and there was no file for anybody. Up to five pages of each kind
+ *  are read (1,000 orders), but past the first only that many of all accounts together, the largest positions first (on 29 Dec
+ *  2026 one of 95 accounts had more than a page, a market maker's 364 quotes). Once they are used up an account has one page of
+ *  each, and with more it counts as not read whole.
+ *  `asked`: the requests it took */
+const LEVELS_BYTES = 3e6, LEVELS_PAGES = 60;   // (70 KB on 29 Dec 2026)
 export async function levelsOf(rows, ref, { signal } = {}) {
-  const held = rows.filter((r) => r && r.openCount > 0 && !U.isExcluded(r.account)), got = new Array(held.length); let down = 0, failed = 0, cut = 0, asked = 1;
+  const held = rows.filter((r) => r && r.openCount > 0 && !U.isExcluded(r.account)), got = new Array(held.length); let down = 0, failed = 0, cut = 0, asked = 1, further = LEVELS_PAGES;
   if (!held.length) throw new Error('no account holds a position');
   const one = async (r, i) => {
     if (down >= 5) return;
-    const x = await AN.readExits(r.sid, { signal, pages: 1 }), more = x.ok && !!(x.pending.truncated || x.working.truncated); down = x.ok ? 0 : down + 1; if (!x.ok) failed++; if (more) cut++;
-    asked += 2 + (x.positions.length || x.pending.length ? 1 : 0) + (x.positions.length ? 1 : 0);
+    const x = await AN.readExits(r.sid, { signal, pages: further > 0 ? 5 : 1 }), more = x.ok && !!(x.pending.truncated || x.working.truncated); down = x.ok ? 0 : down + 1; if (!x.ok) failed++; if (more) cut++;
+    const past = U.sum([x.pending, x.working], (l) => Math.max(0, Math.ceil(l.length / A.MAX_LIMIT) - 1)); further -= past;
+    asked += past + 2 + (x.positions.length || x.pending.length ? 1 : 0) + (x.positions.length ? 1 : 0);
     got[i] = Object.assign({ sid: r.sid, account: r.account }, x.ok && !more ? null : { ok: false }, AN.slimExits(x));
   };
-  await U.pLimit(held.map((r, i) => () => one(r, i)), 4);
+  await U.pLimit(U.sortBy(held.map((r, i) => i), (i) => U.num(held[i].notional), true).map((i) => () => one(held[i], i)), 4);
   if (signal && signal.aborted) throw new Error('its time was up');
   if (down >= 5 || got.includes(undefined) || failed > held.length / 10) throw new Error(`${failed} of ${held.length} accounts could not be read`);
   const bytes = new Map(got.map((r) => [r, JSON.stringify(r).length])); let all = U.sum(got, (r) => bytes.get(r));
