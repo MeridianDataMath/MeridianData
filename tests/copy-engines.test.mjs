@@ -155,6 +155,37 @@ test('the share kept is against the leader\'s result at the copier\'s size: a co
   }
 });
 
+// ---- the money a copy ties up, and what its result rests on
+const HR = 3600000, leg = (h, q, p = 100) => ({ t: h * HR, q, px: p, fee: 0, oid: 'o' + h }), ep = (pid, ...fills) => { const qty = fills.reduce((a, f) => a + f.q, 0); return { pid, start: fills[0].t, end: qty ? null : fills[fills.length - 1].t, side: Math.sign(fills[0].q), qty, fundingRecv: 0, posFee: 0, fills }; };
+const replayed = (episodes, s) => S.replay({ episodes, settings: Object.assign({}, base, { mode: 'fixed', feeRate: 0 }, s), marks: { p: 100, q: 100 }, since: 0, ref: null }), heldBy = async (episodes, s) => (await replayed(episodes, s)).T.held;
+
+test('the money a copy holds at once: positions side by side add up, one after the other the larger one counts, a reversal is held once', async () => {
+  const both = await heldBy([ep('p', leg(0, 1), leg(10, -1)), ep('q', leg(5, 3), leg(15, -3))]);
+  near(assert, both.usd, 4000, 1e-9); assert.equal(both.at, 5 * HR); assert.deepEqual(both.by.map(([pid, v]) => [pid, Math.round(v)]), [['p', 2000], ['q', 2000]]); near(assert, both.avg, (2000 * 5 + 4000 * 5 + 2000 * 5) / 15, 1e-9, 'over time');
+  const late = await heldBy([ep('p', leg(0, 1), leg(10, -1)), ep('q', leg(5, 3), leg(15, -3))], { delaySec: 60 }); assert.equal(late.at, 5 * HR + 60000, 'when the copier acts'); near(assert, late.usd, 4000, 1e-9);
+  const inTurn = await heldBy([ep('p', leg(0, 1), leg(5, -1)), ep('q', leg(6, 1), leg(7, 1), leg(10, -2))]); near(assert, inTurn.usd, 4000, 1e-9); assert.equal(inTurn.by.length, 1); near(assert, inTurn.avg, (2000 * 5 + 0 + 2000 + 4000 * 3) / 10, 1e-9, 'an hour with nothing open counts as nothing');
+  // long, then short through zero with one fill: the engine splits it in two episodes of the same moment
+  const turned = await heldBy([ep('p', leg(0, 1), leg(5, -1)), ep('p', leg(5, -1), leg(9, 1))]); near(assert, turned.usd, 2000, 1e-9, 'never both'); near(assert, turned.avg, 2000, 1e-9); assert.equal(turned.by.length, 1);
+  near(assert, (await heldBy([ep('p', leg(0, 2), leg(5, -1), leg(20, -1)), ep('q', leg(5, 1), leg(9, -1))])).usd, 3000, 1e-9, 'half of one sold in the moment another opens: after both, not between');
+  near(assert, (await heldBy([scaledIn])).usd, 5 * 2000, 1e-6, 'a leader who scales in: the cap'); near(assert, (await heldBy([scaledIn], { maxPos: 3000 })).usd, 3000, 1e-6);
+  near(assert, (await heldBy([ep('p', leg(0, 2), leg(3, -1, 150), leg(6, -1))])).usd, 2000, 1e-9, 'half sold at 150: $1,500 held'); assert.deepEqual(await heldBy([]), { usd: 0, at: null, by: [], avg: 0 });
+});
+
+test('what is still open is held to now, and the average is never above the most held', async () => {
+  const { rows } = await replayed([ep('p', leg(0, 1)), ep('q', leg(0, 1), leg(5, -1))]); const h = S.held(rows, 10 * HR); near(assert, h.usd, 4000, 1e-9); near(assert, h.avg, (4000 * 5 + 2000 * 5) / 10, 1e-9);
+  const fresh = S.held((await replayed([ep('p', leg(0, 1))])).rows, 0); assert.deepEqual([fresh.usd, fresh.avg, fresh.at], [2000, 2000, 0], 'opened this very moment');
+  near(assert, S.held([{ e: { pid: 'p' }, C: { legs: [leg(0, 0.1), leg(1, 0.2), leg(2, -0.3)] } }], 10 * HR).avg, 20, 1e-9, 'what 0.1 + 0.2 − 0.3 leaves in floating point is closed, not open for eight hours more');
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, many = Array.from({ length: 60 }, (_, i) => { const from = rnd() * 400, to = from + rnd() * 60; return ep('m' + i, leg(from, 1, 50 + 100 * rnd()), leg((from + to) / 2, rnd() < 0.5 ? 1 : -0.5, 50 + 100 * rnd()), leg(to, 0)); });
+  for (const e of many) { const open = e.fills[0].q + e.fills[1].q; e.fills[2].q = -open; e.qty = 0; e.end = e.fills[2].t; }
+  const R = await replayed(many), H = R.T.held, value = (t) => R.rows.reduce((a, r) => { let q = 0, p = 0; for (const l of r.C.legs) if (l.t <= t) { q += l.q; p = l.px; } return a + Math.abs(q) * p; }, 0);
+  near(assert, H.usd, Math.max(...R.rows.flatMap((r) => r.C.legs.map((l) => value(l.t)))), 1e-6, 'counted anew at every fill'); assert.ok(H.avg > 0 && H.avg < H.usd);
+});
+
+test('how much of the net the five best positions made, and the median one', async () => {
+  const made = (...gains) => replayed(gains.map((g, i) => ep('m' + i, leg(i, 1), leg(i + 0.5, -1, 100 + g))), { mode: 'ratio', ratio: 1 }).then((R) => [R.T.copierNet, R.T.best5, R.T.median].map((x) => (x == null ? null : Math.round(x * 1e6) / 1e6)));
+  assert.deepEqual(await made(10, 20, -5, 40, 30, 1, -50), [46, 101, 10]); assert.deepEqual(await made(10, 20, -5, 40, 30, 1), [96, 101, 15], 'between the middle two'); assert.deepEqual(await made(-3), [-3, -3, -3]); assert.deepEqual(await made(), [0, 0, null]);
+});
+
 test('paper copy: average-cost basis keeps the entry price; partial closes are booked, not unrealized', () => {
   const ratio1 = { mode: 'ratio', ratio: 1, delay: 0, slipBps: 0, feeRate: { p: 0 } };
   const go = (st, id, side, qty, p) => PP.apply(st, { id, t: 1, pid: 'p', ticker: 'P', side, qty, px: p }, { px: p, live: true, at: 1 });

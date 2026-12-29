@@ -17,13 +17,14 @@ const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) 
 let ids = 0;
 const leader = (copy = {}, more = {}) => { const i = String(++ids).padStart(2, '0'), all = { pnl: 9000, volume: 1e6, roi: 60, twr: 60, sharpe: null, ddPct: 5, closed: 30, winRate: 60 }; return Object.assign({ sid: 'sid-' + i, account: '0x' + i.repeat(20), createdAt: NOW - 90 * D, equity: 20000, balance: 20000, upnl: 0, notional: 0, openCount: 0, volumeAll: 1e6, basis: 'net', owed: 0, stats: { all, '30d': all, '7d': all, '24h': all }, winRate: 60, positionsCount: 30, closedCount: 30, liquidated: 0, style: 'Swing', inactive: false,
   copy: Object.assign({ closed: 30, open: 1, closed30: 10, liq: 0, adl: 0, holdMed: 2 * D, hold: { scalp: 0, intra: 5, swing: 20, long: 5 }, notMed: 3000, notP90: 6000, lev: 1, markets: [{ t: 'BTC-USD', n: 30, share: 100 }], nMarkets: 1, grossTrimBps: 62, nTrim: 30, netTrimBps: 60, netMeanBps: 55, seBps: 10, tStat: 5.5, worst: { bps: -80, t: 'BTC-USD', at: NOW - 9 * D }, grossMedBps: 50, feesBps: 6, posFeeBps: 0, fundPosBps: 0, top: 12, weeksActive: 12, weeksPos: 9, lastAt: NOW - 3600000, firstAt: NOW - 90 * D, tenureD: 90, perWeek: 2.3, copySize: 2000, slipBps: 1, slipOwnBps: 1, depthOk: 100, feeBps: 3, drift1: 0.5, drift5: 1, driftN: 60 }, copy) }, more); };
+const simLinks = (el) => el.querySelectorAll('a').map((a) => a.getAttribute('href')).filter((x) => /copytrade\/sim/.test(x));
 /** the page over these rows */
 const visit = async (rows, extra = {}) => {
   file = { builtAt: NOW - 600000, rows, accounts: rows.length, ...extra }; MD.api.clearCache(''); const root = tab.document.createElement('div'), left = new AbortController(); tab.document.body.appendChild(root);
   await MD.router.pages.leaderboard.loadRemote(true); await MD.router.pages.copytrade.mount(root, { path: '/copytrade', params: {} }, { signal: left.signal, onCleanup() {} }); await settle();
   const row = (r) => root.querySelectorAll('tbody tr').find((tr) => tr.textContent.includes(MD.util.shortAddr(r.account)));
   /** what a leader's breakdown says: its words, and those of the row with this text */
-  const open = async (r) => { row(r).click(); await settle(); const box = tab.document.body.querySelectorAll('.modal-bg').pop(), text = box.textContent, lines = box.querySelectorAll('tr').map((x) => x.textContent); box.querySelector('[aria-label="Close"]').click(); return { text, line: (s) => lines.find((x) => x.includes(s)) }; };
+  const open = async (r) => { row(r).click(); await settle(); const box = tab.document.body.querySelectorAll('.modal-bg').pop(), text = box.textContent, lines = box.querySelectorAll('tr').map((x) => x.textContent), links = simLinks(box); box.querySelector('[aria-label="Close"]').click(); return { text, links, line: (s) => lines.find((x) => x.includes(s)) }; };
   return { root, text: () => root.textContent, score: (r) => row(r).children[2], keeps: (r) => row(r).children[3], open, close() { left.abort(); root.remove(); } };
 };
 const notes = (cell) => cell.querySelectorAll('.caution').map((x) => x.textContent), tip = (el) => el.getAttribute('title');
@@ -52,6 +53,12 @@ test('the share a copier keeps is green only over a result clear of chance, and 
   // a jackpot cut back: the lower average counts, and the tooltip says so
   const jack = leader({ netTrimBps: 30, netMeanBps: 80, seBps: 30, tStat: 2.7 }), q = await visit([jack]); assert.match(tipOf(q.keeps(jack)), /the leader makes \+0\.30%[^]*The plain average is \+0\.80%[^]*Without the most extreme 5% on each side it is \+0\.30%: the lower one counts\./); q.close();
   assert.match(tipOf(p.keeps(old)), /the leader makes \+0\.60%/, 'a snapshot from before'); assert.doesNotMatch(tipOf(p.keeps(old)), /plain average|undefined|NaN/);
+  p.close();
+});
+
+test('Simulate opens the simulator with the minute\'s delay the share beside it was worked out at, and both say what their share counts', async () => {
+  const l = leader(), p = await visit([l]), box = await p.open(l), to = `#/copytrade/sim?address=${l.account}&sub=${l.sid}&delay=60`;
+  assert.deepEqual(simLinks(p.root), [to], 'the row\'s'); assert.deepEqual(box.links, [to], 'the breakdown\'s'); assert.match(box.text, /the same moves one minute later, at taker fees, with a \$2,000 position; every closed position counts once/);
   p.close();
 });
 

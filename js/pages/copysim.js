@@ -3,7 +3,7 @@
 (function () {
   const MD = window.MD; const U = MD.util; const A = MD.api; const AN = MD.analytics; const UI = MD.ui; const C = MD.charts; const S = MD.copysim; const h = U.h;
   const isAbort = (e) => e && e.name === 'AbortError';
-  const DELAYS = [0, 5, 15, 30, 60, 120];
+  const DELAYS = [0, 5, 15, 30, 60, 120], LEVS = [1, 2, 5, 10, 20];
   const PAGE = 25;
   const isoDate = (ms) => new Date(U.num(ms)).toISOString().slice(0, 10);
   const usd0 = (v, o) => U.fmtUsd(v, Object.assign({ dp: 0 }, o));
@@ -68,6 +68,7 @@
         delay: route.params.delay != null && DELAYS.includes(U.num(route.params.delay)) ? U.num(route.params.delay) : 30,
         slip: route.params.slip === 'auto' || route.params.slip == null ? 'auto' : U.num(route.params.slip),
         markets: route.params.markets ? new Set(route.params.markets.split(',')) : null,
+        lev: LEVS.includes(U.num(route.params.lev)) ? U.num(route.params.lev) : 10,   // what the money held is shown as margin at; no result depends on it
       };
       const body = h('div.stack');
       U.replace(root, h('div.page', h('div.stack', h('div.row.wrap', { style: { gap: '8px' } }, h('a.btn.sm.ghost', { href: '#/copytrade' }, '← Leaders'), h('span.dim.small', 'Copy simulator · nothing here places orders')), body)));
@@ -89,7 +90,7 @@
 
       const head = h('div.card', h('div.row.wrap', { style: { gap: '10px' } },
         UI.starBtn({ address: sa.account, subaccountId: sid }), MD.bellBtn({ sid, address: sa.account }), h('h2', U.shortAddr(sa.account, 6)), U.copyBtn(sa.account),
-        sc ? h('span.chip', { class: { 'Copyable': 'green', 'Copy with care': 'amber' }[sc.verdict] || 'red' }, `copyability ${sc.total} · ${sc.verdict}`) : null,
+        sc ? MD.scorePill(sc, lbRow.copy) : null,
         h('span.grow'), h('a.btn.sm', { href: U.accountUrl(sa.account, sid) }, 'Account page')),
         h('p.muted', { style: { margin: '8px 0 0' } }, 'What a follower would have kept copying this account.'),
         UI.explain(h('p.muted', { style: { margin: '8px 0 0', maxWidth: '900px' } }, 'What a follower would have kept copying this account: every position it opened since the start date is replayed with your size, entered and exited a set number of seconds after each of its fills at the oracle price of that moment, at taker fees, with slippage from today\'s order books at your size (' + usd0(AN.COPY_SIZE) + ' in % of leader mode). Funding and mPerp position fees follow the leader\'s, scaled to your size.')));
@@ -176,7 +177,7 @@
         // models the copier stays on the site's net basis, the leader's net beside it included, so the two compare like
         // for like (against the app's figure, the position fees both pay would count as a cost of copying)
         const tiles = h('div.stats',
-          UI.stat('Copier net', h('span', { title: COPIER_NET }, usd0(T.copierNet, { sign: true })), `${sizeLabel} · ${st.delay ? st.delay + ' s' : 'instant'} delay` + (T.edgeKept != null ? ` · ${U.fmtPct(T.edgeKept, { dp: 0 })} of the leader's net at your size` : ''), U.pnlClass(T.copierNet)),
+          UI.stat('Copier net', h('span', { title: COPIER_NET }, usd0(T.copierNet, { sign: true })), h('span', { title: 'The copier\'s net ÷ the leader\'s net on the same positions, opened since the start date, each counted by its size. "Copier keeps" in the list of leaders is another share: every closed position counts once, a minute late, and the lower of two averages is taken' }, `${sizeLabel} · ${st.delay ? st.delay + ' s' : 'instant'} delay` + (T.edgeKept != null ? ` · ${U.fmtPct(T.edgeKept, { dp: 0 })} of the leader's net at your size` : '')), U.pnlClass(T.copierNet)),
           UI.stat('Leader P&L', h('span', { title: `Meridian's figures for the same positions, summed: Closed P&L (realized − trading fees + settled funding, without position fees) for closed ones, and P&L at the mark (before fees and funding) for open ones. Site's net incl. position fees and unsettled funding (open ones also with their partial closes, fees and funding): ${U.fmtUsd(T.leaderNet, { sign: true, dp: 2 })}; the copier is modelled on that basis, and the share it keeps is measured against it.` }, usd0(T.leaderApp, { sign: true })), 'the same positions as Meridian shows them: Closed P&L, open ones at the mark', U.pnlClass(T.leaderApp)),
           UI.stat('Per position', (perPos > 0 ? '+' : '') + U.fmtNum(avgEntry ? (perPos / avgEntry) * 1e4 : 0, 0) + ' bps', h('span', { title: 'Both on the site\'s net basis (trading and position fees, all funding), so they compare like for like; the leader\'s Closed P&L % of each position is beside its P&L in the table' }, `${usd0(perPos, { sign: true })} on ${usd0(avgEntry)} average entry` + (st.mode === 'fixed' && avgEntry > st.size * 1.3 ? ' (the leader adds to positions)' : '') + ` · leader ${lBps != null ? (lBps > 0 ? '+' : '') + U.fmtNum(lBps, 0) : '—'} bps net at your size`), U.pnlClass(perPos)),
           UI.stat('Positions', String(T.n), `${U.fmtPct(T.winRate || 0, { dp: 0 })} profitable for the copier` + (T.open ? ` · ${T.open} still open (marked)` : '') + (T.liq ? ` · ${T.liq} liquidated` : '') + (T.capped ? ` · ${T.capped} capped at ${usd0(maxPos)}` : '')),
@@ -184,6 +185,25 @@
           UI.stat('Funding', usd0(T.funding, { sign: true }), 'the leader\'s, scaled to your size', U.pnlClass(T.funding)),
           UI.stat(h('span', { title: 'The deepest fall of the copier\'s cumulative result, each position booked when it closes: a position that went deep into a loss and recovered before closing shows no drawdown here, so the real one, open positions marked to the market, can be larger' }, 'Max drawdown (realized)'), usd0(T.maxDd), (avgEntry ? `${U.fmtPct((T.maxDd / avgEntry) * 100, { dp: 1 })} of an average position · ` : '') + 'by position close, open dips not counted'),
           UI.stat('If instant', usd0(R0.copierNet, { sign: true }), 'the same copy with zero delay: what latency costs is the gap', U.pnlClass(R0.copierNet)));
+        // ---- the money behind the result, and what it rests on: one idea a line
+        const H = T.held, note = (t) => h('span.dim.small', ' · ' + t), many = (n) => `${U.fmtNum(n, 0)} position${n === 1 ? '' : 's'}`, pnl = (v, dp = 0) => U.pnlEl(v, { dp });
+        const marginName = h('span.k'), marginEl = h('span'), renderMargin = () => {
+          const top = ([pid]) => AN.productMargin(ref.byId[pid]).lev, m = U.sum(H.by, (x) => x[1] / Math.min(st.lev, top(x))), less = H.by.filter((x) => top(x) < st.lev);
+          U.replace(marginName, `Margin at ${st.lev}×`); U.replace(marginEl, h('span', { title: 'The most held at once ÷ the leverage' + (less.length ? '. Where a market allows less, that counts: ' + less.map((x) => `${(ref.byId[x[0]] || {}).displayTicker || x[0]} ${top(x)}×`).join(', ') : '') }, usd0(m)), note(`the net is ${U.fmtPct((T.copierNet / m) * 100, { dp: 0 })} of it; a move of ${U.fmtPct((m / H.usd) * 100, { dp: 0 })} against the positions takes all of it`));
+        };
+        const levSeg = UI.seg(LEVS.map((v) => ({ v, label: v + '×' })), st.lev, (v) => { st.lev = v; MD.router.setParams({ lev: v !== 10 ? v : null }, { silent: true }); renderMargin(); }, 'sm');
+        // the day the list first called this leader Copyable (row.since): the label was given on the trades before it, so only the ones after it test it
+        const cut = lbRow && lbRow.since && lbRow.since.at > Date.parse(st.since + 'T00:00:00Z') ? lbRow.since.at : null, after = cut ? R.rows.filter((r) => r.t0 >= cut) : [], netAfter = U.sum(after, (r) => r.C.net);
+        renderMargin();
+        const behind = !H.usd ? null : UI.card('Behind the result', h('div', { style: { padding: '4px 14px 12px' } }, h('div.kv', [
+          ['Most held at once', h('span', usd0(H.usd), note(`${many(H.by.length)}, ${U.fmtUTC(H.at)}`))],
+          ['Held on average', h('span', usd0(H.avg), note(T.open ? 'over time, from the first position to now' : 'over time, from the first position to the last close'))],
+          [marginName, marginEl],
+          T.n >= 10 ? ['Five best positions', h('span', pnl(T.best5), note((T.copierNet > 0 && T.best5 <= T.copierNet ? `${U.fmtPct((T.best5 / T.copierNet) * 100, { dp: 0 })} of the net; ` : '') + `the other ${U.fmtNum(T.n - 5, 0)} together `), pnl(T.copierNet - T.best5))] : null,
+          ['Median position', h('span', pnl(T.median, 2), note('half of them did better, half worse'))],
+          cut ? ['Before ' + isoDate(cut), h('span', pnl(T.copierNet - netAfter), note(many(T.n - after.length) + ' opened before the list first called this leader Copyable'))] : null,
+          cut ? ['Since ' + isoDate(cut), after.length ? h('span', pnl(netAfter), note(many(after.length) + ' opened after it: only these test the label')) : h('span.dim', 'no position opened after it')] : null,
+        ].filter(Boolean).map(([k, v]) => [typeof k === 'string' ? h('span.k', k) : k, h('div', v)]))), h('span.row', { style: { gap: '8px' } }, h('span.dim.small', 'leverage'), levSeg));
         const canvas = h('canvas');
         const col = C.colors();
         const chartCard = h('div.card.chart-fill', h('div.row', { style: { marginBottom: '6px', flex: 'none' } }, h('h3', 'Cumulative result'), h('span.grow'), h('span.dim.small', { title: 'The leader\'s line is its net (position fees and all funding, as the copier\'s), not Meridian\'s Closed P&L' }, 'by position close · the leader\'s net scaled to your size, position by position')), h('div.chart-box', canvas));
@@ -224,7 +244,7 @@
           h('div.it', h('div.t', 'Prices'), h('div.d', (st.delay ? 'Each of the leader\'s fills is copied at the estimated oracle price ' + st.delay + ' seconds later: a straight line between the one-minute closes before and after that moment' : 'Each of the leader\'s fills is copied at the leader\'s own fill price') + ', then moved against you by the slippage. Your size in dollars is turned into a quantity at the oracle price too. The leader\'s own fills are what it actually paid.')),
           h('div.it', h('div.t', 'Fees, funding, position fees'), h('div.d', 'You pay the taker fee of each market on every fill. Funding and mPerp position fees are the leader\'s for the same position, scaled to your size: you would hold it over the same hours. The leader\'s P&L is what Meridian shows for its positions (Closed P&L: realized − trading fees + settled funding, without position fees; an open position at the mark, before fees and funding); your net, the share kept and the leader\'s line on the chart count the position fees and the funding not yet settled too, on both sides, so they compare like for like.')),
           h('div.it', h('div.t', 'Sizing'), h('div.d', st.mode === 'fixed' ? `The leader's opening order (all of its fills, not just the first piece) becomes ${usd0(st.size)} for you; later adds follow the leader in proportion until the position reaches ${usd0(maxPos)}, the most one position may hold (a leader who opens small and scales in would otherwise make yours any multiple of ${usd0(st.size)}). A reduction cuts your position by the same share as the leader's.` : st.mode === 'perfill' ? `Every entry fill becomes ${usd0(st.size)} for you, until the position reaches ${usd0(maxPos)}, the most one position may hold; a reduction cuts your position by the same share as the leader's.` : `Every fill is ${U.fmtNum(st.ratio, 1)}% of the leader's quantity.`)),
-          h('div.it', h('div.t', 'Liquidations and open positions'), h('div.d', 'A position the leader was liquidated out of is closed at the leader\'s exit price; whether you would have been liquidated depends on your own margin. Positions still open are marked at the current oracle price.')),
+          h('div.it', h('div.t', 'Liquidations and open positions'), h('div.d', 'A position the leader was liquidated out of is closed at the leader\'s exit price; whether you would have been liquidated depends on your own margin (Behind the result shows what the most held at once takes). Positions still open are marked at the current oracle price.')),
           h('div.it', h('div.t', 'Books'), h('div.d', slipNote)),
           h('div.it', h('div.t', 'Not modelled'), h('div.d', 'Your own market impact on top of the leader\'s, rejected or partially filled orders, the exchange\'s smallest order (the agent keeps an add below it until the next ones make it enough), and the leader trading in more than one subaccount.')),
           (data.truncated || data.positionsTruncated || T.partial || T.noFunding || T.unmarked || (candleStats && candleStats.noCandle)) ? h('div.it', h('div.t', 'Data limits'), h('div.d',
@@ -234,8 +254,10 @@
             (T.partial ? `${T.partial} position${T.partial > 1 ? 's' : ''} whose opening lies before that window ${T.partial > 1 ? 'were' : 'was'} left out. ` : '') +
             (T.noFunding ? `${T.noFunding} position${T.noFunding > 1 ? 's have' : ' has'} no position record from the exchange, so ${T.noFunding > 1 ? 'their' : 'its'} funding and liquidation status are unknown (counted as zero). ` : '') +
             (candleStats && candleStats.noCandle ? `${U.fmtNum(candleStats.noCandle, 0)} of ${U.fmtNum(candleStats.fills, 0)} delayed fills had no candle and were priced at the leader's fill (no drift).` : ''))) : null));
-        U.replace(results, tiles, h('div.grid.cols-2', chartCard, sensCard), UI.card('Positions', wrap, h('span.dim.small', `${T.n} opened since ${st.since} (UTC), newest first`)), notes);
-        C.timeSeries(canvas, { series: [{ points: R.curveL, color: col.blue, label: 'Leader net (at your size)' }, { points: R.curve, color: col.accent, label: 'Copier' }], stepped: 'before', yFmt: C.axisUsd, tipFmt: (v) => U.fmtUsd(v, { dp: 0, sign: true }) });
+        // (first of all, for a leader of the list: the replay runs over the very trades the leader was picked for)
+        const hindsight = sc ? h('div.notice', h('b', 'Chosen with hindsight. '), 'The list ranks leaders by these same trades, so a replay of one from the top shows a gain almost by definition. What counts is what it does from now on: the paper copy below can follow it.') : null;
+        U.replace(results, tiles, hindsight, behind, h('div.grid.cols-2', chartCard, sensCard), UI.card('Positions', wrap, h('span.dim.small', `${T.n} opened since ${st.since} (UTC), newest first`)), notes);
+        C.timeSeries(canvas, { series: [{ points: R.curveL, color: col.blue, label: 'Leader net (at your size)' }, { points: R.curve, color: col.accent, label: 'Copier' }], marks: cut ? [{ x: cut, label: 'first called Copyable' }] : [], xMax: cut ? Math.max(cut, R.curve[R.curve.length - 1].x) : undefined, stepped: 'before', yFmt: C.axisUsd, tipFmt: (v) => U.fmtUsd(v, { dp: 0, sign: true }) });
       }
 
       // ---- paper copy: the same copier, live, in a virtual account kept in this browser

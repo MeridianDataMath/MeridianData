@@ -154,3 +154,13 @@ test('axis money: the decimals come from the step, so no two ticks read the same
   assert.equal(C.axisUsd(-1500), '-$1,500', 'without a step: whole dollars');
   assert.equal(C.axisUsd(2.5), '$2.50');
 });
+
+test('C.timeSeries: a marked moment is a dashed line with its name on the side that has room, and is in the chart\'s words; none leaves the chart as it was', () => {
+  const said = {}, canvas = { setAttribute: (k, v) => { said[k] = v; } }, points = [{ x: 0, y: 1 }, { x: 100, y: 2 }], drawnBy = (marks) => {
+    const cfg = C.timeSeries(canvas, { name: 'Result', points, marks, titleFmt: (x) => 'day ' + x }).config; canvas.__chart = null; if (!cfg.plugins) return null;
+    const out = [], ctx = { save() {}, restore() {}, setLineDash: (d) => out.push('dash ' + d), beginPath() {}, moveTo: (x) => out.push('line ' + x), lineTo() {}, stroke() {}, fillText(t, x) { out.push(`${t} ${this.textAlign} at ${x}`); } };
+    cfg.plugins[0].afterDatasetsDraw({ ctx, chartArea: { left: 0, right: 200, top: 0, bottom: 50 }, scales: { x: { getPixelForValue: (v) => v * 2 } } }); return out;
+  };
+  assert.deepEqual(drawnBy([{ x: 20, label: 'early' }, { x: 90, label: 'late' }, { x: 120, label: 'off the chart' }]), ['dash 4,4', 'line 40', 'early left at 46', 'line 180', 'late right at 174']);
+  assert.match(said['aria-label'], /^Result\. From day 0 to day 100\. Last .*\. Early day 20\. Late day 90\./); assert.equal(drawnBy([]), null); assert.equal(drawnBy(undefined), null); assert.doesNotMatch(said['aria-label'], /Early/);
+});

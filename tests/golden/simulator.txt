@@ -1,7 +1,9 @@
 ← Leaders <#/copytrade>Copy simulator · nothing here places orders
 {Favorite} {Alert me when this account trades}
 0xa1a1a1…a1a1a1
-{Copy}copyability 59 · Copy with careAccount page <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001>
+{Copy}
+59Copy with carecould be luck {Its average result per position is not clearly above zero: that takes a t of 2 or more. The plain average is +1.40%, give or take 2.53% (t = 1.1): chance alone can give that. Worst position: -5.27%, BTC-USD, Dec 5, 2026.} {Capped: $770 of its profit came from fills more than 1% better than the market price at that moment: a copier does not get those}
+Account page <#/account?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1&sub=01a00030-0000-7000-8000-000000000001>
 What a follower would have kept copying this account.
 How this is worked out
 What a follower would have kept copying this account: every position it opened since the start date is replayed with your size, entered and exited a set number of seconds after each of its fills at the oracle price of that moment, at taker fees, with slippage from today's order books at your size ($2,000 in % of leader mode). Funding and mPerp position fees follow the leader's, scaled to your size.
@@ -14,7 +16,7 @@ BTC-USDETH-USDXAU-USDSPY-USDEUR-USD
 Run
 Copier net
 +$129 {Modelled for the copier, not a Meridian figure: its fills less taker fees and mPerp position fees, plus the leader's funding (settled and not yet settled), scaled to your size. The leader's result it is compared with is on the same basis.}
-$2,000 per position (the opening order) · 30 s delay · 32% of the leader's net at your size
+$2,000 per position (the opening order) · 30 s delay · 32% of the leader's net at your size {The copier's net ÷ the leader's net on the same positions, opened since the start date, each counted by its size. "Copier keeps" in the list of leaders is another share: every closed position counts once, a minute late, and the lower of two averages is taken}
 Leader P&L
 +$969 {Meridian's figures for the same positions, summed: Closed P&L (realized − trading fees + settled funding, without position fees) for closed ones, and P&L at the mark (before fees and funding) for open ones. Site's net incl. position fees and unsettled funding (open ones also with their partial closes, fees and funding): +$978.59; the copier is modelled on that basis, and the share it keeps is measured against it.}
 the same positions as Meridian shows them: Closed P&L, open ones at the mark
@@ -36,6 +38,20 @@ $34
 If instant
 +$401
 the same copy with zero delay: what latency costs is the gap
+Chosen with hindsight. The list ranks leaders by these same trades, so a replay of one from the top shows a gain almost by definition. What counts is what it does from now on: the paper copy below can follow it.
+Behind the result
+leverage
+1×2×5×10×20×
+Most held at once
+$5,545 · 3 positions, 2026-12-23 07:42 UTC
+Held on average
+$1,199 · over time, from the first position to now
+Margin at 10×
+$554 {The most held at once ÷ the leverage} · the net is 23% of it; a move of 10% against the positions takes all of it
+Five best positions
++$209 · the other 9 together -$80
+Median position
+-$3.38 · half of them did better, half worse
 Cumulative result
 by position close · the leader's net scaled to your size, position by position {The leader's line is its net (position fees and all funding, as the copier's), not Meridian's Closed P&L}
 [Cumulative result. From Oct 26, 2026 18:30 to Dec 24, 2026 12:30. Leader net (at your size): last +$402, highest +$402, lowest +$86. Copier: last +$129, highest +$152, lowest -$33]
@@ -73,7 +89,7 @@ You pay the taker fee of each market on every fill. Funding and mPerp position f
 Sizing
 The leader's opening order (all of its fills, not just the first piece) becomes $2,000 for you; later adds follow the leader in proportion until the position reaches $10,000, the most one position may hold (a leader who opens small and scales in would otherwise make yours any multiple of $2,000). A reduction cuts your position by the same share as the leader's.
 Liquidations and open positions
-A position the leader was liquidated out of is closed at the leader's exit price; whether you would have been liquidated depends on your own margin. Positions still open are marked at the current oracle price.
+A position the leader was liquidated out of is closed at the leader's exit price; whether you would have been liquidated depends on your own margin (Behind the result shows what the most held at once takes). Positions still open are marked at the current oracle price.
 Books
 Slippage from today's books at $2,000: BTC-USD 0.1 bps · ETH-USD 0.3 bps · XAU-USD 0.2 bps · SPY-USD 0.1 bps · EUR-USD 0.9 bps. A size the book cannot fill, or one costing more than 60 bps, counts as 60 bps.
 Not modelled
@@ -81,6 +97,9 @@ Your own market impact on top of the leader's, rejected or partially filled orde
 Paper copy
 liveStart following
 Follow this account in a virtual account with the settings above (size, delay, slippage and markets as set when you start). Each of its fills is mirrored 30 seconds later at the mark price of that moment, so the delay cost is measured on the real tape rather than modelled. The account lives in this browser: it follows while a tab with this page is open, and fills that happen while it is closed are caught up from the exchange's fill history at candle prices when you come back. The browser may delete it (Safari does after seven days without a visit): save a copy <#/favorites?at=copy>.
+> 20×
+Margin at 20×
+$277 {The most held at once ÷ the leverage} · the net is 47% of it; a move of 5% against the positions takes all of it
 > Run
 > 120 s
 Follow this account in a virtual account with the settings above (size, delay, slippage and markets as set when you start). Each of its fills is mirrored 120 seconds later at the mark price of that moment, so the delay cost is measured on the real tape rather than modelled. The account lives in this browser: it follows while a tab with this page is open, and fills that happen while it is closed are caught up from the exchange's fill history at candle prices when you come back. The browser may delete it (Safari does after seven days without a visit): save a copy <#/favorites?at=copy>.

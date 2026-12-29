@@ -115,7 +115,7 @@
   /** Lines or bars over time: [{ label, points: [{x, y}], fmt }] */
   const timeInWords = (canvas, opts, series) => {
     const some = series.filter((s) => s.points && s.points.length), xs = some.flatMap((s) => [s.points[0].x, s.points[s.points.length - 1].x]);
-    inWords(canvas, opts, some.length ? [fromTo(xs, opts.titleFmt || U.fmtDateTime)].concat(some.map((s) => U.capitalize((some.length > 1 && s.label ? s.label + ': ' : '') + ends(s.points.map((p) => p.y), s.fmt)))) : []);
+    inWords(canvas, opts, some.length ? [fromTo(xs, opts.titleFmt || U.fmtDateTime)].concat(some.map((s) => U.capitalize((some.length > 1 && s.label ? s.label + ': ' : '') + ends(s.points.map((p) => p.y), s.fmt)))).concat((opts.marks || []).map((m) => `${U.capitalize(m.label)} ${(opts.titleFmt || U.fmtDateTime)(m.x)}`)) : []);
   };
   /** A value per label: each of them when they are few (`text`: i → the value as the chart says it) */
   const LISTED = 12;
@@ -125,8 +125,15 @@
     inWords(canvas, opts, !is.length ? [] : [(opts.catTitle ? opts.catTitle + '. ' : '') + (is.length <= LISTED ? is.map(at).join('; ') : `${is.length} bars. Highest ${at(best(true))}; lowest ${at(best(false))}`)]);
   };
 
+  /** Moments marked on a time chart: a dashed line from top to bottom, with its name on the side that has more room */
+  const markLines = (marks, color) => ({ id: 'marks', afterDatasetsDraw(chart) {
+    const ctx = chart.ctx, a = chart.chartArea; ctx.save(); ctx.font = labelFont(); ctx.fillStyle = ctx.strokeStyle = color; ctx.setLineDash([4, 4]); ctx.textBaseline = 'top';
+    for (const m of marks) { const x = chart.scales.x.getPixelForValue(m.x), left = x - a.left > a.right - x; if (x < a.left || x > a.right) continue; ctx.beginPath(); ctx.moveTo(x, a.top); ctx.lineTo(x, a.bottom); ctx.stroke(); ctx.textAlign = left ? 'right' : 'left'; ctx.fillText(m.label, x + (left ? -6 : 6), a.top + 2); }
+    ctx.restore();
+  } });
   /**
    * line/bar chart of time series. opts: {points:[{x,y}], color, type:'line'|'bar', yFmt, tooltipLabel, zero:true,
+   * marks: [{x, label}] (moments to tell apart: a dashed line each),
    * titleFmt (the tooltip's title from x; a local date and time unless given, U.fmtDayUTC for per-UTC-day buckets),
    * name (what it shows, for a screen reader; its card's heading unless given)}
    */
@@ -191,6 +198,7 @@
         },
       },
     };
+    if (opts.marks && opts.marks.length) config.plugins = [markLines(opts.marks, col.text)];
     // a chart that already exists on this canvas is updated in place (auto-refresh every 30 s): no flicker, and a
     // tooltip the reader is hovering survives the refresh
     const existing = canvas.__chart;

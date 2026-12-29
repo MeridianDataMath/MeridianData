@@ -133,7 +133,8 @@ signer.
 
 ## Copy simulator
 
-(`/copytrade/sim?address=…&sub=…`, the Simulate button on every leader)
+(`/copytrade/sim?address=…&sub=…`, the Simulate button on every leader, which opens it with the
+minute's delay the list itself counts with; on its own the page takes 30 seconds)
 – replays a leader's positions as a follower with a chosen size (fixed dollars per position,
 or a percentage of the leader's quantity), delay (instant … 120 s), slippage (from today's
 books at your size, or a set number of bps) and market selection, since a chosen date.
@@ -176,9 +177,25 @@ split into fees / drift / slippage (drift signed as a cost everywhere: + = a wor
 funding, the copier's max drawdown, the cumulative curves of both, a latency-sensitivity
 table (the same copy at every delay, each delay counting its own fills without a candle)
 and every position with both sides' results, newest opened first. The start date is a UTC
-day. `sim-leaders.mjs --replay
-<style>` runs the engine on a synthetic leader and checks the arithmetic against the style's
-known parameters (the leader's cash flows are conserved exactly).
+day.
+
+What the net took and rests on stands right under it. First that the leader was picked with
+hindsight: the list ranks leaders by the very trades the page replays (on 28 Dec 2026 the default
+90 days held every closed position of every Copyable leader). Then the money
+(`S.held`, from the copier's own fills in the order of time): the most held at one moment, each
+position's quantity at the price of its last fill, and the average over time. For one leader,
+$2,000 a position meant up to $73,759 in eight positions at once. As margin, that is the same
+sum at a leverage the reader picks, or at a market's highest where that is less; it changes no
+result. Then the five best positions beside all the others together, and the median one. Once
+the list has called a leader Copyable (`row.since`), that day is a line in the chart and the
+net is split by it: positions opened before, on which the label was given, and after. The share
+kept here counts positions by their size since the start date; "Copier keeps" in the list counts
+every closed position once and takes the lower of two averages, so the two differ. The agent's
+limit per market is the field "max" (a leader holds one position a market at a time); its limit
+on open positions is not modelled, here or in the paper copy.
+
+`sim-leaders.mjs --replay <style>` runs the engine on a synthetic leader and checks the
+arithmetic against the style's known parameters (the leader's cash flows are conserved exactly).
 
 ## Paper copy
 

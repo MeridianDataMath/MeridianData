@@ -26,7 +26,9 @@ cards and in the tax report `predict-sponsor-views`), the makers' pages as drawn
 average vig rests on and when a return gets a colour; `predict-bettor-page`, a wallet's page from its file, live and
 cut short; `predict-questions-page`, the tabs, filters and order, and the gap a failed request leaves;
 `predict-snapshot-page`, where the data comes from and the Bettors table), the copy simulator's and paper copy's sizing, cap, reductions, funding
-share, position records and cost basis (`copy-engines`), the copy agent's decisions (`agent`:
+share, position records, cost basis and the money held at once (`copy-engines`), what their pages say about it
+(`copytrade`: the doubts beside a label, what a share rests on, how the label would have done; `copysim`: the money behind a result,
+the hindsight, the day the label was given), the copy agent's decisions (`agent`:
 the lines between `@pure-begin` and `@pure-end` in `agent/copy-agent.mjs`, loaded on their own
 since the agent needs ethers and a key) and its page's form against them (`agent-page`: every limit the agent knows is offered,
 and nothing the page writes stops the agent), account analytics, the copy profile and the

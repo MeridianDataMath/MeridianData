@@ -227,8 +227,8 @@
 
   /**
    * Replay every episode of a leader that opened at or after `since`. Returns per-episode rows (leader vs copier), totals,
-   * cumulative curves for both (the leader's scaled to the copier's size), and the copier's max drawdown on its own
-   * cumulative net.
+   * cumulative curves for both (the leader's scaled to the copier's size), the copier's max drawdown on its own cumulative
+   * net, the money it held (T.held: S.held), what its five best positions made (T.best5) and the median one (T.median).
    */
   S.replay = async function ({ episodes, settings, marks, since = 0, ref }) {
     const rows = []; let partial = 0, noFunding = 0, unmarked = 0;
@@ -260,9 +260,30 @@
       cum += r.C.net; cumL += lAtC; curve.push({ x: r.t1, y: cum }); curveL.push({ x: r.t1, y: cumL });
       if (cum > peak) peak = cum; if (peak - cum > dd) dd = peak - cum;
     }
-    T.maxDd = dd; T.winRate = rows.length ? (T.wins / rows.length) * 100 : null;
+    T.maxDd = dd; T.winRate = rows.length ? (T.wins / rows.length) * 100 : null; T.held = S.held(rows);
+    const nets = rows.map((r) => r.C.net).sort((a, b) => b - a), mid = nets.length >> 1;
+    T.best5 = U.sum(nets.slice(0, 5), (x) => x); T.median = !nets.length ? null : nets.length % 2 ? nets[mid] : (nets[mid - 1] + nets[mid]) / 2;
     T.edgeKept = T.leaderScaled > 0 ? (T.copierNet / T.leaderScaled) * 100 : null;
     return { rows, T, curve, curveL };
+  };
+
+  /**
+   * The money a copy ties up, from the copier's own fills in the order of time: each position's quantity at the price of its
+   * last fill. {usd, at, by: [[pid, usd]] (the most held at one moment, and in which markets), avg (over time, from the first
+   * fill to the last one, or to now while a position is open)}. All fills of a moment count before it is measured: a reversal
+   * closes one position and opens the next at once, and never held both.
+   */
+  S.held = function (rows, now = Date.now()) {
+    const legs = rows.flatMap((r) => r.C.legs.map((l) => ({ t: l.t, r, l }))).sort((a, b) => a.t - b.t), open = new Map(), out = { usd: 0, at: null, by: [], avg: 0 };
+    let end = 0, area = 0;
+    legs.forEach(({ t, r, l }, i) => {
+      const q = (open.has(r) ? open.get(r).q : 0) + l.q, next = legs[i + 1]; if (Math.abs(q) * l.px < 0.01) open.delete(r); else open.set(r, { q, px: l.px });
+      if (next && next.t === t) return;
+      const by = Array.from(open, ([x, o]) => [x.e.pid, Math.abs(o.q) * o.px]), usd = U.sum(by, (x) => x[1]);
+      end = next ? next.t : open.size ? Math.max(t, now) : t; area += usd * (end - t); if (usd > out.usd) Object.assign(out, { usd, at: t, by });
+    });
+    out.avg = legs.length && end > legs[0].t ? area / (end - legs[0].t) : out.usd;
+    return out;
   };
 
   /**
