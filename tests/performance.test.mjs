@@ -125,6 +125,11 @@ test('without the history each bucket comes from the ledger, to the cent the sam
   }
   const renamed = exchange((u) => (last(u) === 'performance-history' ? [200, { data: world(u.href).data.map(({ pnlUsd, ...r }) => ({ ...r, pnl: pnlUsd })), hasNext: false }] : null)), sid = accounts[0].id;
   await on(renamed, NOW, () => assert.rejects(A.performanceHistory(sid, { start: NOW - D, resolution: 'hour1' }), (e) => e instanceof A.ApiError)); assert.ok((await on(renamed, NOW, () => AN.loadRows(sid, '24h', accounts[0].createdAt, {}))).some((r) => r.pnl), 'the ledger stands in');
+  const empty = exchange((u) => (last(u) === 'performance-history' ? [200, { data: [], hasNext: false }] : null)), sum = (rows) => U.sum(rows, (r) => r.pnl);
+  near(assert, sum(await on(empty, NOW, () => AN.loadRows(sid, 'all', accounts[0].createdAt, {}))), sum(await on(exchange(), NOW, () => AN.loadRows(sid, 'all', accounts[0].createdAt, {}))), 0.02, 'an empty history is not a PnL of $0');
+  let asked = 0; const counted = exchange((u) => { asked++; return last(u) === 'performance-history' ? [200, { data: [], hasNext: false }] : null; });
+  assert.deepEqual(await on(counted, NOW, () => AN.loadRows(sid, 'all', accounts[0].createdAt, { perf: Promise.resolve({}) })), []); assert.equal(asked, 1, 'beside the exchange\'s own figures it costs the build no further request');
+  assert.ok((await on(counted, NOW, () => AN.loadRows(sid, 'all', accounts[0].createdAt, { perf: Promise.resolve(null) }))).length, 'without them the ledger stands in there as well');
   const off = new AbortController(); off.abort(); await on(exchange(), NOW, () => assert.rejects(AN.loadRows(sid, '7d', 0, { signal: off.signal }), (e) => e.name === 'AbortError'));
 });
 

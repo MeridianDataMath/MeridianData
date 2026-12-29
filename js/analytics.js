@@ -79,7 +79,9 @@
     // a minute or two short of the whole length, which the archive takes in one request, wherever the first bucket is the
     // same one (in the last two minutes before that bucket ends it would be the next)
     const near = (Math.ceil((U.now() - len) / 60000) + 1) * 60000, start = bucket(near) === bucket(from) ? Math.max(from, near) : from;
-    try { return await A.performanceHistory(sid, Object.assign({ start, resolution }, o)); } catch (e) { if (e && e.name === 'AbortError') throw e; }
+    // (an empty one says nothing yet, not that nothing was made: the archive follows within minutes. Beside the exchange's own figures,
+    // o.perf, the build needs no more than that)
+    try { const rows = await A.performanceHistory(sid, Object.assign({ start, resolution }, o)); if (rows.length || (o && o.perf && await o.perf)) return rows; } catch (e) { if (e && e.name === 'AbortError') throw e; }
     return AN.ledgerRows(await AN.loadSeries(sid, Object.assign({ start: from, resolution, withVolume: false }, o)));
   };
   /** A ledger series as such rows: a bucket made its realized PnL and settled funding, less its trading, position and
@@ -477,10 +479,10 @@
       return row;
     }
     const copyCtx = ctx && ctx.copy;   // {depth, candles} from AN.copyContext: the snapshot build adds a copy profile per account
-    const so = { signal: o.signal, ttl: 60000 }, born = sa.createdAt, rowsOf = (iv) => AN.loadRows(sid, iv, born, so);
+    const figures = A.performance(sid, o).catch((e) => { if (e && e.name === 'AbortError') throw e; return null; });
+    const so = { signal: o.signal, ttl: 60000 }, born = sa.createdAt, rowsOf = (iv) => AN.loadRows(sid, iv, born, Object.assign({ perf: figures }, so));
     const [positions, perf, r7, r30, rAll, volDay, volHour] = await Promise.all([
-      A.positions(sid, { maxPages: AN.POS_PAGES, signal: o.signal }),
-      A.performance(sid, o).catch((e) => { if (e && e.name === 'AbortError') throw e; return null; }),
+      A.positions(sid, { maxPages: AN.POS_PAGES, signal: o.signal }), figures,
       rowsOf('7d'), rowsOf('30d'), rowsOf('all'), AN.volumeRows(sid, 'all', born, so), AN.volumeRows(sid, '24h', born, so),
     ]);
     if (!perf) { row.basis = 'own'; soft.push('performance'); }

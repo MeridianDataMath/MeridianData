@@ -368,6 +368,8 @@
     if (!changes.some((c) => c.type === 'childList' || c.target.data.length > c.oldValue.length)) return;
     clearTimeout(scrollStops._t); scrollStops._t = setTimeout(scrollStops, 60);
     clearTimeout(fitTabs._t); fitTabs._t = setTimeout(UI.fitTabs, 50);
+    // tiles just put on the page stand in even rows before they are first seen: 50 ms later everything under them jumped
+    if (tileRO && [...document.querySelectorAll('.stats:not(.four)')].some((el) => !watched.has(el))) balanceStats();
     clearTimeout(balanceStats._m); balanceStats._m = setTimeout(balanceStats, 50);
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, characterDataOldValue: true });
 
@@ -410,8 +412,9 @@
       else if (modals.length) modals[modals.length - 1].scroller.focus({ preventScroll: true });   // the dialog underneath keeps the keyboard
     };
     const shut = () => { close(); if (onClose) onClose(); };
-    // the focus goes to the scrolling body, so the arrow keys, Page Down and Space scroll the dialog
-    const scroller = h('div.modal-body', { tabindex: -1 }, U.kid(body));
+    // the focus goes to the scrolling body, so the arrow keys, Page Down and Space scroll the dialog; it is a stop of the Tab key
+    // as well: with -1 there was no way back to it, and the rest of a long dialog was out of a keyboard's reach
+    const scroller = h('div.modal-body', { tabindex: 0 }, U.kid(body));
     const titleId = 'dlg-' + (++dialogSeq);   // the dialog is named by its title (aria-labelledby)
     const dialog = h('div.modal', { class: wide ? 'wide' : '', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, h('div.modal-head', h('h2', { id: titleId }, U.kid(title)), h('button.btn.sm.icon.ghost', { title: 'Close', 'aria-label': 'Close', onclick: shut }, U.icon('x'))), scroller);
     // (a click that also began on the backdrop: a drag selecting text, let go past the dialog's edge, closed it)

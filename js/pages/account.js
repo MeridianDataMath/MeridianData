@@ -359,7 +359,7 @@
     // once a balance has moved (reloadSeries)
     const REFRESH = [{ v: 0, label: 'Off' }, { v: 15, label: '15s' }, { v: 30, label: '30s' }, { v: 60, label: '60s' }];
     let refreshSec = U.num(U.storage.get('md.refresh', 30)); let refreshT = null; let lastLoad = 0;
-    const updLbl = h('span.dim.small.nowrap');
+    const updLbl = h('span.dim.small.nowrap', { style: { minWidth: '97px', textAlign: 'right' } });   // (as wide as "updated 48m ago": at 360 px the row broke in two and closed again as the seconds went from 5 to 10, and the chart under it jumped)
     const refreshSeg = UI.seg(REFRESH, refreshSec, (v) => { refreshSec = v; U.storage.set('md.refresh', v); schedule(); }, 'sm');
     const glance = h('div.row.wrap', { style: { gap: '6px', alignItems: 'center' } });   // Predict at a glance (predictGlance)
     // the refresh controls stay together on the right, also when a narrow screen wraps them under the Predict line
@@ -1148,7 +1148,8 @@
       };
       const onBook = (m) => {
         if (curMarket !== ticker) return;
-        lb.apply(m.data || {}); drawBook();
+        // (a market's first book at once: a price that came just before it had begun the half second, with nothing to draw)
+        const first = !lb.loaded; lb.apply(m.data || {}); (first ? renderBook : drawBook)();
         if (lb.behind && !resubTimer) resubTimer = setTimeout(askAgain, Math.max(0, lastResub + 10000 - Date.now()));
       };
       unsubBook = A.ws.subscribe('L2Book', ticker, onBook, bookOpts);

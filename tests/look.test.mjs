@@ -30,6 +30,20 @@ test('a tile\'s figure is sized by the room its tile has, not by its number of c
   assert.match(css, /\.stats > \.stat \{ container-type: inline-size; \}/); assert.match(css, /\.stat \.v \{ font-size: clamp\(12px, calc\(100cqw \/ \(var\(--n, 8\) \* \.6\)\), 20px\)/); assert.doesNotMatch(css, /\.stat \.v\.x?long/);
 });
 
+test('where a browser does not know subgrid the trades\' tape keeps one line a trade: the grid is asked for only where it is known', () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, ''), at = [...plain.matchAll(/grid-template-columns: subgrid;/g)].map((m) => m.index); assert.ok(at.length);
+  for (const i of at) { let depth = 0, inside = false; for (let k = i; k >= 0; k--) { if (plain[k] === '}') depth++; else if (plain[k] === '{') { if (depth) depth--; else if (/@supports \(grid-template-columns: subgrid\)\s*$/.test(plain.slice(0, k))) inside = true; } } assert.ok(inside, 'a subgrid outside of @supports'); }
+});
+
+test('a market\'s price line on a phone has one height whatever its digits: bid and ask stand on a line of their own', () => {
+  assert.match(css.slice(css.indexOf('@media screen and (max-width: 720px) {')), /\n  \.mkt-head \.now > :last-child \{ flex: 1 0 100%; \}/);
+  assert.match(readFileSync(new URL('../js/pages/market.js', import.meta.url), 'utf8'), /U\.replaceLive\(now, h\('span\.px'[^\n]*`bid [^\n]*\/ ask [^\n]*`\)\)/, 'the last part of the line is bid and ask');
+});
+
+test('the sentence that only a browser too old ever shows costs the others nothing: no font of the site is looked up for it', () => {
+  assert.match(css, /\n\.late \{[^}]* font-family: sans-serif; \}/);
+});
+
 test('a table wider than its card shows it, and its name column stays', () => {
   assert.match(css, /\.tbl-wrap\.cut \{ [^}]*mask-image: linear-gradient/); assert.match(css, /\.tbl-wrap\.wide td\.ph-title, \.tbl-wrap\.wide th\.ph-name \{ position: sticky; left: 0;/);
 });

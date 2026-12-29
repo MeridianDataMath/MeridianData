@@ -26,6 +26,11 @@ test('a dialog opened without a pointer, as a screen reader presses a button, gi
   });
 });
 
+test('the text of a dialog is a stop of the Tab key, with a ring: a long one could be scrolled from the keyboard only until the first Tab', () => {
+  const m = UI.modal({ title: 'A', body: 'x' }); try { assert.equal(m.scroller.getAttribute('tabindex'), '0'); } finally { m.close(); }
+  assert.ok(!/\.modal-body:focus \{[^}]*outline: none/.test(css), 'and it shows where the keyboard is');
+});
+
 test('a chart is a picture with words: what it shows, from when to when, its last, highest and lowest value, written again at every draw', () => {
   const cv = h('canvas'), at = (d) => Date.UTC(2026, 11, d), name = () => cv.getAttribute('aria-label'), pts = [{ x: at(1), y: 10 }, { x: at(2), y: -5.5 }, { x: at(3), y: 7 }];
   h('div.card', h('h2', 'Season 1'), h('h3', 'Points'), h('p', 'text'), h('h3', 'Cumulative PnL'), h('div', cv), h('h3', 'Later'));

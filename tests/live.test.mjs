@@ -76,6 +76,11 @@ test('the Dashboard looked at again after some minutes: the stream brings its pr
   } finally { A.marketPrices = marketPrices; } await p.go();
 });
 
+test('a market\'s first order book stands as soon as it comes, also when a price came just before it', async () => {
+  const p = await live(), levels = () => p.all('.live .book .lvl').length; tick('BTCUSD', 50000); assert.equal(levels(), 0);
+  ws.say('L2Book', 'BTCUSD', { data: { s: 'BTCUSD', t: 1, pt: 0, b: [['49990', '1']], a: [['50010', '1']] } }); assert.equal(levels(), 2, 'not half a second later'); await p.go();
+});
+
 test('the pointer on the Live tab: the positions go on under it; the tape holds still, says since when, and catches up', () => mouse(async () => {
   const p = await live(), mark = () => p.all('.live .scroll-y')[0].querySelectorAll('tbody td')[4].textContent.replace(/\D/g, ''); tick('BTCUSD', 50000); await seconds(2); tab.pointer(p.all('.live .scroll-y')[0].querySelectorAll('tbody td')[4]); const seen = [];
   for (const n of [50100, 50200, 50300]) { tick('BTCUSD', n); await seconds(2); seen.push(mark()); } assert.deepEqual(seen, ['50100', '50200', '50300']);

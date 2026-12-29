@@ -13,7 +13,13 @@ const tab = page(), doc = tab.document;
 // what a cell's words and icons take as drawn (el.drawn), and who watches which element for its size
 doc.createRange = () => ({ selectNodeContents(el) { this.el = el; }, getBoundingClientRect() { return { width: this.el.drawn || 0 }; } });
 const sized = new Map(); globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; } observe(el) { sized.set(el, this.fn); } unobserve() {} disconnect() {} };
+const changed = []; globalThis.MutationObserver = class { constructor(fn) { changed.push(fn); } observe() {} disconnect() {} };
 const MD = load(['js/util.js', 'js/ui.js']), h = MD.util.h, UI = MD.ui;
+
+test('tiles stand in even rows as soon as they are on the page, not a moment later: everything under them jumped', () => {
+  const w0 = globalThis.innerWidth, tiles = h('div.stats', [1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('div.stat', String(i)))); Object.assign(tiles, { clientWidth: 1170 }); globalThis.innerWidth = 1440;
+  try { doc.body.appendChild(tiles); for (const fn of changed) fn([{ type: 'childList', target: doc.body, addedNodes: [tiles] }]); assert.equal(tiles.style.gridTemplateColumns, 'repeat(4, minmax(0, 1fr))', 'four and four, not seven and one'); } finally { globalThis.innerWidth = w0; tiles.remove(); }
+});
 
 test('the leaderboard\'s filters are folded by the stylesheet and moved by the script at the same width', () => {
   const css = /@media \(max-width: (\d+)px\) \{\s*\.lb \{ grid-template-columns: minmax\(0, 1fr\); \}/.exec(read('css/app.css')), js = /const narrow = window\.matchMedia\('\(max-width: (\d+)px\)'\)/.exec(read('js/pages/leaderboard.js'));

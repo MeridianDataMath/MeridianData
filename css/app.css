@@ -382,7 +382,7 @@ label.lbl { display: block; font-size: 11.5px; color: var(--text-3); margin-bott
 /* modal (resolution details etc.) */
 .modal-bg { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.62); display: grid; place-items: center; padding: 16px; }
 .modal { background: var(--bg-2); border: 1px solid var(--border-3); border-radius: 12px; width: min(720px, 100%); max-height: min(86vh, 900px); max-height: min(86dvh, 900px); display: flex; flex-direction: column; box-shadow: 0 24px 70px rgba(0,0,0,.55); min-width: 0; }   /* min-width 0: a wide table scrolls inside rather than widening the dialog past a phone's screen */
-.modal-body:focus { outline: none; }   /* focused on open (UI.modal) so the keyboard lands in the dialog and scrolls it; no ring needed */
+.modal-body:focus-visible { outline-offset: -2px; }   /* focused on open (UI.modal) so the keyboard lands in the dialog and scrolls it; opened with the mouse it shows no ring */
 .modal-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border-2); }
 .modal-head h2 { font-size: 15px; font-weight: 600; margin: 0; flex: 1; line-height: 1.35; min-width: 0; }
 /* the leader breakdown's notes: a readable column on a wide screen, the cell's own width on a phone */
@@ -760,8 +760,10 @@ table.tbl tr.few td, table.tbl tr.few :is(.pos, .neg, .muted, .addr) { color: va
 .feed .it { display: flex; gap: 10px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--border-2); font-size: 12.5px; }
 .feed .it:last-child { border-bottom: 0; }
 /* the trades' tape: one line a trade, its columns in line from row to row (each row was a flex box of its own: at 1440 px
-   nearly every trade broke into two lines, with the prices at another place in each) */
-@media screen and (min-width: 721px) {
+   nearly every trade broke into two lines, with the prices at another place in each). Where subgrid is not known (Chrome
+   before 117, so also the last one for Windows 7 and 8; Safari before 16) a row stays a flex box of its own: without it the
+   six parts of a trade stood one under the other */
+@supports (grid-template-columns: subgrid) { @media screen and (min-width: 721px) {
   .feed.tape { display: grid; grid-template-columns: repeat(3, max-content) minmax(max-content, 1fr) repeat(2, max-content); column-gap: 10px; align-content: start; }
   .feed.tape > :not(.it) { grid-column: 1 / -1; }
   .feed.tape .it { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; gap: normal; }
@@ -769,7 +771,7 @@ table.tbl tr.few td, table.tbl tr.few :is(.pos, .neg, .muted, .addr) { color: va
   .feed.tape .it > .num { text-align: right; }
   .feed.tape.one { grid-template-columns: repeat(2, max-content) minmax(max-content, 1fr) repeat(2, max-content); }   /* (one market's: no column for it) */
   .feed-card .feed-fill { container: tape / inline-size; }
-}
+} }
 @container tape (max-width: 540px) { .feed.tape { column-gap: 7px; } }
 /* half a laptop's window: without the links to both accounts (the row opens the one that took the trade) */
 @container tape (max-width: 515px) {
@@ -984,7 +986,7 @@ table.tbl tbody tr.sel { background: var(--accent-dim); }
 @keyframes spin { to { transform: rotate(360deg); } }
 /* index.html's sentence for a browser too old to read the scripts, which clear it away as soon as they run: shown after 8 s.
    !important: where less motion is asked for no animation runs, and this one moves nothing */
-.late { visibility: hidden; animation: late 0s 8s forwards !important; }
+.late { visibility: hidden; animation: late 0s 8s forwards !important; font-family: sans-serif; }   /* (the font: laying out a line nobody sees yet in the site's own kept a phone's page black for half a second longer) */
 @keyframes late { to { visibility: visible; } }
 #banner:not(:empty) ~ .late { display: none; }   /* (a file of the page did not come, and the banner says so) */
 @media (scripting: none) { .late { display: none; } }   /* (the <noscript> beside it says why) */
@@ -1250,6 +1252,7 @@ textarea.input:focus { border-color: var(--accent); }
   .wide-only { display: none; }
   .ph-only { display: block; }
   .chart-box .watermark { font-size: 20px; }   /* (the whole word) */
+  .mkt-head .now > :last-child { flex: 1 0 100%; }   /* (bid and ask: with a wider digit they went to a second line and came back, and the whole page under them jumped) */
   .state-card:not(.all) .lo { display: none; }
   .state-card .ph-more { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; margin: 4px 0 -10px; padding: 0; background: none; border: 0; color: var(--accent); font-size: 13px; text-align: left; cursor: pointer; }
   .state-card .ph-more svg { width: 14px; height: 14px; flex: none; transition: transform .15s; }
