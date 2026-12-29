@@ -174,6 +174,11 @@ test('a paper copy restored, or removed, while another tab follows the same lead
   } finally { PP.load = load; }
 });
 
+test('a paper copy has the live prices while its tab is hidden too: it goes on following there', async () => {
+  const { ws } = MD.api, { subscribe } = ws, prices = []; ws.subscribe = function (type, id, f, o) { if (type === 'Ticker') prices.push(!!o && o.unseen); return subscribe.call(this, type, id, f, o); };
+  try { browser(); await visit('#/copytrade/sim?address=' + W(1) + '&sub=' + S(1)); main.querySelectorAll('button').find((x) => /^Start/.test(x.textContent)).click(); await settle(); assert.ok(prices.length); assert.ok(prices.every((unseen) => unseen === true)); } finally { ws.subscribe = subscribe; }
+});
+
 test('the browser is asked to keep the storage when something of worth goes into it, once a week at most, and never by opening a page', async () => {
   let asked = 0, granted = false; Object.defineProperty(globalThis.navigator, 'storage', { configurable: true, value: { persisted: async () => granted, persist: async () => { asked++; return granted; } } });
   const does = async (what, f) => { tab.store.delete('md.keep'); asked = 0; await f(); await settle(1); assert.equal(asked, 1, what); };

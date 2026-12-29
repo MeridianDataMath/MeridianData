@@ -60,7 +60,7 @@
   // when a minute's read last brought the products anew (into the rows A.ref keeps five minutes)
   let productsAt = 0;
   const M = (MD.markets = { ratePct, fundingGap, fundingOf, restTrade, wsTrades, lastLongGap, chargesSum, pctT, tradeFee, fees24h, oiUse });
-  /** fn, called only while the tab is seen, and once on the return to it (its streams go on: the alerts share the socket) */
+  /** fn, called only while the tab is seen, and once on the return to it (its trades go on, its prices for a minute: A.ws) */
   M.whileSeen = (ctx, fn) => {
     let missed = false;
     const back = () => { if (!document.hidden && missed) { missed = false; fn(); } };
@@ -147,17 +147,18 @@
     // a market without a tick for a minute (that connection blocked or dropped, or no market of this page) is priced over
     // REST; its last tick goes, so that F.mark and F.row take the newer figures
     const pricesWithoutTicks = async () => {
+      if (A.ws.status === 'open') await U.sleep(2000, ctx.signal);   // (a tab shown again has its ticks back within that)
       const quiet = (p) => !(U.since(liveAt[p.ticker]) < 60000), late = ref.active.filter(quiet); if (!late.length) return false;
       Object.assign(prices, await A.marketPrices(late.map((p) => p.id), ctx));
       F.pricesAt = Date.now(); for (const p of late) if (quiet(p)) delete live[p.ticker];
       return true;
     };
-    /** From now on: on.tick() after every price that comes, on.status() when the connection changes. And once a minute (not
+    /** From now on: on.tick(anew) after every price that comes (anew: the market's first in 5 seconds), on.status() when the connection changes. And once a minute (not
      *  while the tab is hidden: U.every) the products (last funding charge, cumulative funding, open interest, REST volume), the
      *  projected rates and the closures, which change on the exchange every hour or faster: on.rest() after the first two,
      *  on.gaps() after the third, on.last() at the end */
     F.start = (on) => {
-      for (const p of list) ctx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { live[p.ticker] = m.data; liveAt[p.ticker] = Date.now(); on.tick(); }));
+      for (const p of list) ctx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { const anew = !(U.since(liveAt[p.ticker]) < 5000); live[p.ticker] = m.data; liveAt[p.ticker] = Date.now(); on.tick(anew); }));
       ctx.onCleanup(A.ws.onStatus(on.status));
       const part = async (r, get) => { r.due = r.due || Date.now(); try { await get(); r.at = Date.now(); r.due = 0; } catch (_) {} };   // (one that fails keeps its figures, which say of when they are: F.asOf)
       ctx.onCleanup(U.every(60000, async () => {

@@ -36,7 +36,7 @@ and nothing the page writes stops the agent), account analytics, the copy profil
 copyability caps (`analytics`), the API client's time limit, retries, shared requests, answers it cannot
 read, windows on the exchange's clock and the snapshot build's kept funding windows (`api`), the
 WebSocket client against a stand-in server (`stream`: subscribing again after a drop, the growing wait
-when a server accepts and closes, a connection whose other end is gone, closing for good), the leader alerts (`alerts`, `alerts-gap`: what
+when a server accepts and closes, a connection whose other end is gone, closing for good, what a hidden tab gives up), the leader alerts (`alerts`, `alerts-gap`: what
 changed while nothing was listening), the clock's measurement and what the search box makes of its
 input (`app`), the pages' addresses in both forms, with old links, clicks, Back and Forward (`addresses`), Home and Favorites on a stand-in page (`pages`, with `tests/_dom.mjs`: failed reads, the
 minute's refresh, a star changed in another tab), the copy of what a visitor entered (`backup`: what is in the file and

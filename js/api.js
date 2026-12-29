@@ -436,8 +436,12 @@
   };
 
   // ---------- WebSocket stream ----------
+  /** Prices and order books: nearly all that a page receives (12 MB an hour), and of use only to someone who looks. A tab
+   *  hidden for A.HIDDEN_MS gives them up, and has them back as soon as it is shown. Trades, fills and an account's events
+   *  go on: the leader alerts tell of them, and one that was missed does not come again */
+  const SEEN_ONLY = /^(Ticker|L2Book)\|/; A.HIDDEN_MS = 60000;
   A.ws = ({
-    sock: null, status: 'closed', subs: new Map(), handlers: new Map(), statusFns: new Set(), retry: 0, idleT: null,
+    sock: null, status: 'closed', subs: new Map(), handlers: new Map(), statusFns: new Set(), retry: 0, idleT: null, unseen: false,
     key(type, id) { return type + '|' + id; },
     onStatus(fn) { this.statusFns.add(fn); fn(this.status); return () => this.statusFns.delete(fn); },
     setStatus(s) { this.status = s; this.statusFns.forEach((f) => { try { f(s); } catch (_) {} }); },
@@ -447,15 +451,14 @@
       this.setStatus('connecting');
       let sock;
       try { sock = new WebSocket(A.WS_URL); } catch (e) { this.setStatus('closed'); return; }
-      this.sock = sock; this.pingAt = 0; let openAt = 0;
+      this.sock = sock; this.pingAt = 0; let openAt = 0; this.subs.forEach((sub) => { sub.on = false; });
       // every handler first checks that its socket is still the current one: a socket closed and replaced (the idle close,
       // then a page subscribing) reported "closed" over the live one when its close finally came in
       sock.onopen = () => {
         if (this.sock !== sock) return;
-        openAt = Date.now(); this.setStatus('open');
-        for (const [, sub] of this.subs) this.send(sub.payload);
+        openAt = Date.now(); this.setStatus('open'); this.tell();
       };
-      sock.onmessage = (ev) => { if (this.sock !== sock) return; this.lastMsg = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } this.route(m); };
+      sock.onmessage = (ev) => { if (this.sock !== sock) return; this.lastMsg = Date.now(); this.later(); let m; try { m = JSON.parse(ev.data); } catch (_) { return; } this.route(m); };
       this.lastMsg = Date.now();
       this.watch();
       sock.onclose = () => {
@@ -470,13 +473,27 @@
       sock.onerror = () => {};
     },
     send(obj) { if (this.sock && this.sock.readyState === 1) this.sock.send(JSON.stringify(obj)); },
+    /** Asks for the streams that are wanted now and not on, and gives up those on and not wanted (all, or the one of key k).
+     *  A reader's `again` is called whenever its stream is asked for anew: an order book begins with the whole book then */
+    tell(k) {
+      if (!this.sock || this.sock.readyState !== 1) return;
+      for (const key of k ? [k] : [...this.subs.keys()]) {
+        const sub = this.subs.get(key), readers = [...this.handlers.get(key).values()], on = !this.unseen || !SEEN_ONLY.test(key) || readers.some((o) => o.unseen);
+        if (on === sub.on) continue;
+        sub.on = on; if (on) for (const o of readers) if (o.again) o.again();
+        this.send(on ? sub.payload : Object.assign({}, sub.payload, { event: 'unsubscribe' }));
+      }
+    },
     /** Keepalive and liveness. Meridian's server closes a connection that has carried nothing for a minute (code 1006),
      *  which a socket with account streams only (the leader alerts: fills come when the account trades) did every minute,
      *  and fills in the gap were lost. After 20 s with nothing in, a ping goes out ({"event":"ping"}); its pong
      *  ({"e":"pong"}) is traffic both ways. A socket can also stay "open" after the laptop slept or the network blipped
      *  while nothing arrives any more: a ping left unanswered for 10 s, coming back online after 5 s of quiet, or a ping
      *  unanswered for 5 s when the tab becomes visible again force a reconnect, so the status dot and the data are honest.
-     *  (A hidden tab's timers can run once a minute: the pong of each ping keeps the socket from counting as dead.) */
+     *  (In a hidden tab Chrome soon runs an interval once a minute only, no sooner than the server closes: a connection was
+     *  lost now and then. A wait that a message begins keeps its time, so there each message begins the next ping's: later.) */
+    later() { clearTimeout(this.pingT); if (document.visibilityState !== 'visible') this.pingT = setTimeout(() => this.ping(), 20000); },
+    ping() { this.pingAt = Date.now(); this.send({ event: 'ping' }); },
     watch() {
       if (this.watchT) return;
       const open = () => !!(this.sock && this.sock.readyState === 1 && this.subs.size);
@@ -485,16 +502,18 @@
       // closed for the page at once: when the other end is gone the browser waits for its answer before it reports the close
       // (a minute in Chrome), and until then the status said "open" and nobody connected again
       const kick = () => { const s = this.sock; try { s.close(); } catch (_) {} s.onclose(); };
-      const ping = () => { this.pingAt = Date.now(); this.send({ event: 'ping' }); };
       this.watchT = setInterval(() => {
         if (!open()) return;
         if (unanswered(10000)) { kick(); return; }
-        if (quiet() > 20000 && !(this.pingAt > (this.lastMsg || 0))) ping();
+        if (quiet() > 20000 && !(this.pingAt > (this.lastMsg || 0))) this.ping();
       }, 5000);
+      let hideT = null; const look = (hidden) => { this.unseen = hidden; this.tell(); };
+      const seen = () => { clearTimeout(hideT); if (document.visibilityState === 'visible') look(false); else hideT = setTimeout(() => look(true), A.HIDDEN_MS); };
+      seen();   // (a page opened in a background tab is hidden from the start, and no event says so)
       window.addEventListener('online', () => { if (open()) { if (quiet() > 5000) kick(); } else if (this.subs.size) { this.retry = 0; this.ensure(); } });   // (the wait after an outage can be 22 s: not once the network is back)
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState !== 'visible' || !open() || quiet() < 10000) return;
-        ping(); setTimeout(() => { if (open() && unanswered(4000)) kick(); }, 5000);
+        seen(); if (document.visibilityState !== 'visible' || !open() || quiet() < 10000) return;
+        this.ping(); setTimeout(() => { if (open() && unanswered(4000)) kick(); }, 5000);
       });
     },
     route(m) {
@@ -509,27 +528,26 @@
       for (const k of keys) {
         if (seen.has(k)) continue; seen.add(k);
         const hs = this.handlers.get(k); if (!hs) continue;
-        hs.forEach((h) => { try { h(m); } catch (e) { console.error(e); } });
+        hs.forEach((o, h) => { try { h(m); } catch (e) { console.error(e); } });
       }
     },
-    /** subscribe('Ticker', 'BTCUSD', fn) / subscribe('OrderFill', '<sid>', fn). Returns unsubscribe fn. */
-    subscribe(type, id, handler) {
+    /** subscribe('Ticker', 'BTCUSD', fn) / subscribe('OrderFill', '<sid>', fn). Returns unsubscribe fn. o: `unseen`, a price
+     *  or a book that is needed while nobody looks too; `again()`, see tell. */
+    subscribe(type, id, handler, o = {}) {
       const k = this.key(type, id);
-      if (!this.handlers.has(k)) this.handlers.set(k, new Set());
-      this.handlers.get(k).add(handler);
+      if (!this.handlers.has(k)) this.handlers.set(k, new Map());
+      this.handlers.get(k).set(handler, o);
       if (!this.subs.has(k)) {
         const data = /^(L2Book|Ticker|TradeFill)$/.test(type) ? { type, symbol: id } : { type, subaccountId: id };
-        const payload = { event: 'subscribe', data };
-        this.subs.set(k, { payload });
-        this.send(payload);
+        this.subs.set(k, { payload: { event: 'subscribe', data }, on: false });
       }
-      this.ensure();
+      this.tell(k); this.ensure();
       return () => {
         const hs = this.handlers.get(k); if (hs) hs.delete(handler);
         if (!hs || hs.size === 0) {
           this.handlers.delete(k);
           const sub = this.subs.get(k);
-          if (sub) { this.subs.delete(k); this.send(Object.assign({}, sub.payload, { event: 'unsubscribe' })); }
+          if (sub) { this.subs.delete(k); if (sub.on) this.send(Object.assign({}, sub.payload, { event: 'unsubscribe' })); }
           if (this.subs.size === 0) { clearTimeout(this.idleT); this.idleT = setTimeout(() => { if (this.subs.size === 0 && this.sock) { try { this.sock.close(); } catch (_) {} } }, 20000); }
         }
       };

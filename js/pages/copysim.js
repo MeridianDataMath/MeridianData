@@ -435,7 +435,8 @@
       function attach() {
         detach();
         if (paper && !paper.fundingAt) paper.fundingAt = Date.now();
-        for (const p of ref.active) unsubs.push(A.ws.subscribe('Ticker', p.ticker, (m) => { const d = m.data || {}; const prod = ref.byTicker[d.s]; if (prod && U.num(d.markPx)) { live[prod.id] = U.num(d.markPx); liveT[prod.id] = Date.now(); } }));
+        // (while the tab is hidden too: it goes on following there, and a fill is copied at the mark of its moment)
+        for (const p of ref.active) unsubs.push(A.ws.subscribe('Ticker', p.ticker, (m) => { const d = m.data || {}; const prod = ref.byTicker[d.s]; if (prod && U.num(d.markPx)) { live[prod.id] = U.num(d.markPx); liveT[prod.id] = Date.now(); } }, { unseen: true }));
         unsubs.push(A.ws.subscribe('SubaccountLiquidation', sid, () => scheduleSync(3000)));   // (no fill comes for it)
         unsubs.push(A.ws.subscribe('OrderFill', sid, (m) => {
           const d = m.data || {}; const items = Array.isArray(d.d) ? d.d : [];

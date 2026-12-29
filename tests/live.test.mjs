@@ -17,7 +17,7 @@ const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) 
 const seconds = async (n) => { for (let i = 0; i < n; i++) { mock.timers.tick(1000); await new Promise((r) => setImmediate(r)); } await settle(); };
 
 // the stream: say(topic, key) an event, turn(status) its state; the exchange: two markets, what `x` holds
-const ws = { status: 'open', fns: new Set(), heard: new Map(), onStatus(f) { this.fns.add(f); f(this.status); return () => this.fns.delete(f); }, subscribe(what, key, f) { this.heard.set(what + key, f); return () => {}; }, turn(s) { this.status = s; for (const f of [...this.fns]) f(s); }, say(what, key, m = {}) { this.heard.get(what + key)(m); } };
+const ws = { status: 'open', fns: new Set(), heard: new Map(), wants: new Map(), onStatus(f) { this.fns.add(f); f(this.status); return () => this.fns.delete(f); }, subscribe(what, key, f, o = {}) { this.heard.set(what + key, f); this.wants.set(what + key, o); return () => {}; }, turn(s) { this.status = s; for (const f of [...this.fns]) f(s); }, say(what, key, m = {}) { this.heard.get(what + key)(m); } };
 const market = (id, ticker) => ({ id, ticker: ticker + 'USD', displayTicker: ticker + '-USD', baseTokenName: ticker, tickSize: '1', lotSize: '0.001', status: 'ACTIVE', marginMode: 'CROSS', category: 'CRYPTO', volume24h: '1000', openInterest: '10', takerFee: '0.000175', makerFee: '0.000025', fundingRate1h: '0', cumulativeFundingUsd: '0', maxLeverage: 20, maintenanceMarginRate: '0.01' });
 const active = [market('p1', 'BTC'), market('p2', 'ETH')], ref = { active, products: active, tokens: [], byId: Object.fromEntries(active.map((p) => [p.id, p])), byTicker: Object.fromEntries(active.map((p) => [p.ticker, p])), byDisplay: {} };
 const long = { id: 'pos1', productId: 'p1', side: 'BUY', size: '1', cost: '50000', totalIncreaseQuantity: '1', totalIncreaseNotional: '50000', totalDecreaseQuantity: '0', totalDecreaseNotional: '0', realizedPnl: '0', fundingUsd: '0', fundingAccruedUsd: '0', feesAccruedUsd: '0', positionFeesAccruedUsd: '0', updatedAt: Date.now(), createdAt: Date.now() };
@@ -31,6 +31,12 @@ const open = async (name, params = {}) => {
   return { text: (s) => { const e = root.querySelector(s); return e ? e.textContent : null; }, all: (s) => root.querySelectorAll(s), async go() { left.abort(); for (const f of ends) f(); root.remove(); ws.fns.clear(); ws.heard.clear(); await settle(); assert.deepEqual(went, []); } };
 };
 const live = () => open('account', { address: me, sub: 's1', tab: 'live' }), head = (p) => p.all('.live .card-head')[0].textContent, rows = (p) => p.all('.live .scroll-y')[0].querySelectorAll('tbody tr').length;
+
+test('an order book asked for anew, after a gap or in a tab that was hidden, is what comes next, with nothing left of the one before', async () => {
+  const p = await live(), book = () => p.all('.live .book .lvl').map((e) => e.textContent.slice(0, 6)), say = (t, pt, bid, ask) => ws.say('L2Book', 'BTCUSD', { data: { s: 'BTCUSD', t, pt, b: [[bid, '1']], a: [[ask, '1']] } });
+  say(1, 0, '49990', '50010'); await seconds(1); assert.deepEqual(book(), ['50,010', '49,990']); say(2, 1, '49980', '50020'); await seconds(1); assert.deepEqual(book(), ['50,020', '50,010', '49,990', '49,980'], 'a change is laid over it');
+  ws.wants.get('L2BookBTCUSD').again(); say(3, 2, '49970', '50030'); await seconds(1); assert.deepEqual(book(), ['50,030', '49,970']); await p.go();
+});
 
 test('the Live tab without a live connection: read again every minute, with the time of what it shows, and no book that never comes', async () => {
   ws.status = 'closed'; const p = await live(); assert.equal(rows(p), 1); assert.match(head(p), /Open positions *connecting$/, 'the first seconds are nobody\'s fault');
@@ -60,6 +66,15 @@ test('a pointer resting on the Dashboard\'s Markets table while prices change: t
   // the focus in a row, by the keyboard, holds nothing back either
   tab.pointer(null); const th = p.all('.mkt-body th').find((e) => e.dataset.focusKey); th.focus(); tab.byKeys(true); tick('BTCUSD', 50600); await seconds(2); assert.match(px(), /50,600/); assert.equal(tab.document.activeElement.dataset.focusKey, th.dataset.focusKey); tab.byKeys(false); th.blur(); await p.go();
 }));
+
+test('the Dashboard looked at again after some minutes: the stream brings its prices, and only a market it does not bring is read another way', async () => {
+  const p = await open('dashboard'), { marketPrices } = A, read = [], row = (name) => p.all('.mkt-body tbody tr').find((r) => r.textContent.startsWith(name)).textContent; A.marketPrices = async (ids) => { read.push(ids.join()); return { p1: { oraclePrice: 1 }, p2: { oraclePrice: 2222 } }; };
+  try {
+    const away = async () => { tab.hide(true); await seconds(200); tab.hide(false); await seconds(1); };
+    for (const t of ['BTCUSD', 'ETHUSD']) tick(t, 50000); await seconds(3); await away(); tick('BTCUSD', 50600); tick('ETHUSD', 2100); await seconds(1); assert.match(row('BTC-USD'), /50,600/); assert.match(row('ETH-USD'), /2,100/, 'all that came at once is drawn at once'); await seconds(3); assert.deepEqual(read, []);
+    await away(); tick('BTCUSD', 50700); await seconds(4); assert.deepEqual(read, ['p2']); assert.match(row('BTC-USD'), /50,700/); assert.match(row('ETH-USD'), /2,222/);
+  } finally { A.marketPrices = marketPrices; } await p.go();
+});
 
 test('the pointer on the Live tab: the positions go on under it; the tape holds still, says since when, and catches up', () => mouse(async () => {
   const p = await live(), mark = () => p.all('.live .scroll-y')[0].querySelectorAll('tbody td')[4].textContent.replace(/\D/g, ''); tick('BTCUSD', 50000); await seconds(2); tab.pointer(p.all('.live .scroll-y')[0].querySelectorAll('tbody td')[4]); const seen = [];

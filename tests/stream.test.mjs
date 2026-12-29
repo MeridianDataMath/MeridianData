@@ -8,19 +8,21 @@ const A = load(['js/util.js', 'js/api.js']).api;
 const page = {}, on = (o) => (type, fn) => { o[type] = fn; };
 globalThis.document = { visibilityState: 'visible', addEventListener: on(page) }; globalThis.addEventListener = on(page);
 
-/** mode: 'accept' (opens and stays), 'drop' (opens, then closes at once), 'refuse' (never opens) */
-const server = { mode: 'accept', socks: [] };
+/** mode: 'accept' (opens and stays), 'drop' (opens, then closes at once), 'refuse' (never opens). answers: a ping with a
+ *  pong, any other wish with "ok"; idle: after so many ms with nothing in or out it closes, as Meridian's does */
+const server = { mode: 'accept', socks: [], answers: false, idle: 0 };
 globalThis.WebSocket = class {
   constructor(url) {
     this.url = url; this.readyState = 0; this.sent = []; this.at = Date.now(); server.socks.push(this);
     setTimeout(() => {
       if (this.readyState !== 0) return;
       if (server.mode === 'refuse') return this.drop();
-      this.readyState = 1; this.onopen(); if (server.mode === 'drop') setTimeout(() => this.drop(), 5);
+      this.readyState = 1; this.moved(); this.onopen(); if (server.mode === 'drop') setTimeout(() => this.drop(), 5);
     }, 20);
   }
-  send(s) { this.sent.push(JSON.parse(s)); }
-  say(m) { this.onmessage({ data: typeof m === 'string' ? m : JSON.stringify(m) }); }
+  moved() { clearTimeout(this.idle); if (server.idle) this.idle = setTimeout(() => { if (this.readyState === 1) this.drop(); }, server.idle); }
+  send(s) { const m = JSON.parse(s); this.sent.push(m); this.moved(); if (server.answers) setTimeout(() => { if (this.readyState === 1) this.say(m.event === 'ping' ? { e: 'pong' } : { ok: true }); }, 5); }
+  say(m) { this.moved(); this.onmessage({ data: typeof m === 'string' ? m : JSON.stringify(m) }); }
   drop() { this.readyState = 3; this.onclose(); }
   close() { if (this.readyState < 2) { this.readyState = 2; setTimeout(() => this.drop(), 5); } }
 };
@@ -29,7 +31,7 @@ const last = () => server.socks[server.socks.length - 1], asked = (s, event = 's
 /** a fresh client on a stand-in clock (Date and the timers; chance is fixed at none unless given) */
 function stream(fn, chance = 0) {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1e12 }); const rnd = Math.random; Math.random = () => chance;
-  Object.assign(server, { mode: 'accept', socks: [] }); const ws = Object.assign(Object.create(null), A.ws, { sock: null, status: 'closed', subs: new Map(), handlers: new Map(), statusFns: new Set(), retry: 0, idleT: null, watchT: null });
+  Object.assign(server, { mode: 'accept', socks: [], answers: false, idle: 0 }); const ws = Object.assign(Object.create(null), A.ws, { sock: null, status: 'closed', subs: new Map(), handlers: new Map(), statusFns: new Set(), retry: 0, idleT: null, watchT: null });
   // in small steps: a timer set by another one must fall due at its own time, not at the end of the tick
   try { fn(ws, (ms) => { for (let left = ms; left > 0; left -= 5) mock.timers.tick(Math.min(5, left)); }); } finally { mock.timers.reset(); Math.random = rnd; }
 }
@@ -50,6 +52,35 @@ test('after a drop every stream is asked for again, and a late word from the old
   tick(520); assert.equal(server.socks.length, 2); assert.equal(ws.status, 'open'); assert.deepEqual(asked(last()), ['Ticker BTCUSD', 'OrderFill sid-1']);
   old.say({ e: 'Ticker', data: { s: 'BTCUSD' } }); old.onclose(); assert.equal(n, 1); assert.equal(ws.status, 'open');
   assert.deepEqual(said, ['closed', 'connecting', 'open', 'closed', 'connecting', 'open']);
+}));
+
+test('a tab hidden for a minute gives up prices and order books, and nothing else; it has them back as soon as it is shown', () => {
+  const look = (state) => { document.visibilityState = state; page.visibilitychange(); }, all = ['Ticker BTCUSD', 'L2Book BTCUSD', 'TradeFill BTCUSD', 'OrderFill sid-1'], seenOnly = all.slice(0, 2);
+  const read = (ws, got = []) => { for (const s of all) { const [type, id] = s.split(' '); ws.subscribe(type, id, (m) => got.push(s), { again: () => got.push('again ' + s) }); } return got; }, news = (got) => got.splice(0);
+  const wide = (s) => { for (const k of ['Ticker', 'TradeFill']) s.say({ e: k, data: { s: 'BTCUSD' } }); s.say({ e: 'OrderFill', data: { sid: 'sid-1' } }); };
+  try {
+    stream((ws, tick) => {
+      server.answers = true; const got = read(ws); tick(20); assert.deepEqual(asked(last()), all); assert.deepEqual(news(got), all.map((s) => 'again ' + s));
+      // a look into another tab costs nothing
+      look('hidden'); tick(59000); look('visible'); tick(120000); assert.deepEqual(asked(last(), 'unsubscribe'), []);
+      look('hidden'); tick(59000); assert.deepEqual(asked(last(), 'unsubscribe'), []); tick(1100); assert.deepEqual(asked(last(), 'unsubscribe'), seenOnly); assert.equal(ws.status, 'open'); wide(last()); assert.deepEqual(news(got).filter((s) => s !== 'Ticker BTCUSD'), ['TradeFill BTCUSD', 'OrderFill sid-1']);
+      // a price asked for meanwhile waits too, and one no longer read is not given up twice
+      const off = ws.subscribe('Ticker', 'ETHUSD', () => {}); ws.subscribe('Ticker', 'SOLUSD', () => {})(); off(); ws.subscribe('Ticker', 'ETHUSD', () => {}); assert.equal(asked(last()).length, 4); assert.equal(asked(last(), 'unsubscribe').length, 2);
+      // the connection drops while nobody looks: what comes back is what goes on
+      last().drop(); tick(1000); assert.equal(server.socks.length, 2); assert.deepEqual(asked(last()), ['TradeFill BTCUSD', 'OrderFill sid-1']); news(got);
+      look('visible'); assert.deepEqual(asked(last()).slice(2), [...seenOnly, 'Ticker ETHUSD'], 'at once'); assert.deepEqual(news(got), seenOnly.map((s) => 'again ' + s), 'whoever reads a book hears that it begins anew'); tick(300000); assert.equal(asked(last()).length, 5);
+    });
+    // a reader that needs the price while nobody looks (the paper copy) keeps that one
+    stream((ws, tick) => { ws.subscribe('Ticker', 'BTCUSD', () => {}); ws.subscribe('Ticker', 'ETHUSD', () => {}); ws.subscribe('Ticker', 'ETHUSD', () => {}, { unseen: true }); tick(20); look('hidden'); tick(61000); assert.deepEqual(asked(last(), 'unsubscribe'), ['Ticker BTCUSD']); look('visible'); });
+    // a page opened in a background tab is hidden from the start, without an event
+    document.visibilityState = 'hidden'; stream((ws, tick) => { ws.subscribe('Ticker', 'BTCUSD', () => {}); tick(61000); assert.deepEqual(asked(last(), 'unsubscribe'), ['Ticker BTCUSD']); look('visible'); assert.equal(asked(last()).length, 2); });
+  } finally { document.visibilityState = 'visible'; }
+});
+
+test('a quiet page in the background keeps its connection, though an interval runs there once a minute, as late as the server closes a silent one', () => stream((ws, tick) => {
+  // (Chrome does so in a tab hidden for some minutes; a wait that a message began keeps its time)
+  const { setInterval: every } = globalThis; globalThis.setInterval = (f) => every(f, 60010); Object.assign(server, { answers: true, idle: 60000 }); document.visibilityState = 'hidden';
+  try { ws.subscribe('OrderFill', 'sid-1', () => {}); tick(600000); assert.equal(server.socks.length, 1); assert.equal(last().sent.filter((m) => m.event === 'ping').length, 29, 'a ping after every 20 s of silence'); } finally { globalThis.setInterval = every; document.visibilityState = 'visible'; }
 }));
 
 test('a server that accepts and then closes is asked no more often than one that refuses, and the wait grows to 15 s', () => {

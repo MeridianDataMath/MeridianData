@@ -236,7 +236,10 @@ An account counts as checked only when its orders, positions and balances were a
 could not be is counted in amber on both cards and keeps its levels from the reading before.
 Without a live connection (some networks block WebSockets) the prices are read over REST once a
 minute and the Markets card says from when they are. A trade shows in the tape once both its
-accounts are known; nothing is drawn while the tab is hidden.
+accounts are known; nothing is drawn while the tab is hidden, and after a minute there the prices
+and order books, nearly all that the connection carries (about 12 MB an hour), are given up. They are
+asked for again as soon as the tab is shown (a price comes about once a second). Trades, fills and an
+account's events go on (the leader alerts tell of them), and so do the prices of a paper copy.
 Since 2026-12-11 (user: "major improvements"; a ladder of one market's prices at a time showed
 neither where the money sits nor which market to look at) each card opens with tiles across
 the exchange (what would sell in a fall and buy in a rise, or the longs and shorts liquidated,

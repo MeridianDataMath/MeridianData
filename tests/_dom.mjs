@@ -80,7 +80,7 @@ export function fire(el, type, props) {
 export function page() {
   const store = new Map(), win = new E('window'), html = new E('html'), body = new E('body'); html.appendChild(body);
   const document = Object.assign(new E('document'), { documentElement: html, body, readyState: 'loading', hidden: false, activeElement: body, createElement: (t) => new E(t), createElementNS: (_, t) => new E(t), createTextNode: (t) => new T(t), getSelection: () => null, elementFromPoint: () => null });
-  document.querySelectorAll = (s) => html.querySelectorAll(s); document.querySelector = (s) => html.querySelector(s);
+  document.querySelectorAll = (s) => html.querySelectorAll(s); document.querySelector = (s) => html.querySelector(s); Object.defineProperty(document, 'visibilityState', { get: () => (document.hidden ? 'hidden' : 'visible') });
   class Watcher { observe() {} unobserve() {} disconnect() {} }
   // what is on the screen: all a page watches, until sight() below takes it off
   const eyes = new Set(); class Eye { constructor(f) { this.f = f; this.on = new Set(); eyes.add(this); } observe(el) { this.on.add(el); queueMicrotask(() => { if (this.on.has(el)) this.f([{ target: el, isIntersecting: true }]); }); } unobserve(el) { this.on.delete(el); } disconnect() { this.on.clear(); eyes.delete(this); } }

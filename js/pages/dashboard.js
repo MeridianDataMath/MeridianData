@@ -240,9 +240,10 @@
         drawSparks();
       }
       function drawSparks() { for (const cv of mktBody.querySelectorAll('canvas')) { const p = ref.byTicker[cv.dataset.focusKey.slice(6)], v = p && sparkData[p.ticker]; if (v && !cv.__chart) C.sparkline(cv, v, { name: sparkName(p), fmt: (x) => U.fmtPrice(x, p.tickSize) }); } }
-      const renderMarketsThrottled = U.throttle(M.whileSeen(ctx, () => { renderMarkets(); renderTiles(); }), 1500);
+      const drawMarkets = M.whileSeen(ctx, () => { renderMarkets(); renderTiles(); }), renderMarketsThrottled = U.throttle(drawMarkets, 1500);
+      const drawAnew = U.debounce(drawMarkets, 100);   // the first ticks after a gap, together: with one of them the other prices are as old as the gap
       renderTiles(); renderMarkets(); loadSparks(); loadPf();
-      F.start({ tick: renderMarketsThrottled, status: () => conn.show(F), rest: () => { renderMarketsThrottled(); renderSpecs(); }, gaps: () => { renderGaps(); renderMarketsThrottled(); },
+      F.start({ tick: (anew) => (anew ? drawAnew : renderMarketsThrottled)(), status: () => conn.show(F), rest: () => { renderMarketsThrottled(); renderSpecs(); }, gaps: () => { renderGaps(); renderMarketsThrottled(); },
         last: loadPf });   // the next position fee changes every charge; the last weekend's figure only after a new weekend
 
       // ---- the maps: read only while one of them is open and on the screen (the page can stay open all day, scrolled

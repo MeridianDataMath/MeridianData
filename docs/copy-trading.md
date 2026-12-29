@@ -205,7 +205,8 @@ the browser's localStorage (`js/copy/paper.js`, `md.paper.<sid>`, version 4).
   message only schedules a sync `delay` seconds after the fill. Each fill is applied once,
   under its own id, with the leader's real quantity.
 - **Pricing:** a fill applied on time is priced at the live mark of that moment (`Ticker`
-  stream, or the market price when the stream is quiet), so the delay cost is measured on the
+  stream, which this page keeps while its tab is hidden, or the market price when the stream is
+  quiet), so the delay cost is measured on the
   real tape. Fills found later (the tab was closed, the stream dropped; a 2-minute poll looks
   too) are priced at candle closes and marked "caught up". Catch-up resumes from the newest
   fill applied, not from the last visit.

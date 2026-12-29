@@ -930,10 +930,10 @@
 
     // WS subscriptions
     let curMarket = null, unsubBook = null;
-    const throttledPos = U.throttle(renderPos, 1000);
+    const throttledPos = U.throttle(renderPos, 1000), posAnew = U.debounce(renderPos, 100);   // (posAnew: the first ticks after a gap, together)
     cx.onCleanup(A.ws.onStatus(say)); cx.onCleanup(U.every(5000, say));
     cx.onCleanup(U.every(60000, () => { const off = A.ws.status !== 'open'; if (off || behind) reload(); if (off) { loadFills(); loadEvents(); const prod = ref.byTicker[curMarket]; if (prod) loadTrades(curMarket, prod); } }));
-    for (const p of ref.active) cx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { const d = m.data; marks[d.s] = { mark: U.num(d.markPx), bid: U.num(d.bidPx), ask: U.num(d.askPx) }; if (positions.some((x) => ref.byId[x.productId] && ref.byId[x.productId].ticker === d.s)) throttledPos(); if (d.s === curMarket) drawBook(); }));
+    for (const p of ref.active) cx.onCleanup(A.ws.subscribe('Ticker', p.ticker, (m) => { const d = m.data, anew = !(U.since((marks[d.s] || {}).at) < 5000); marks[d.s] = { mark: U.num(d.markPx), bid: U.num(d.bidPx), ask: U.num(d.askPx), at: Date.now() }; if (positions.some((x) => ref.byId[x.productId] && ref.byId[x.productId].ticker === d.s)) (anew ? posAnew : throttledPos)(); if (d.s === curMarket) drawBook(); }));
     cx.onCleanup(A.ws.subscribe('PositionUpdate', sid, () => reloadThrottled()));
     cx.onCleanup(A.ws.subscribe('OrderUpdate', sid, () => reloadThrottled()));
     cx.onCleanup(A.ws.subscribe('OrderFill', sid, (m) => {
@@ -959,10 +959,11 @@
     }));
 
     // order book
+    // (lb.loaded: the market's first message is in; until then the book shows its loader)
     const lb = AN.liveBook(), { bids, asks } = lb;
-    // a socket that (re)opens re-subscribes, and the book's next message is a full snapshot. It carries the latest
-    // update's pt and t, so after a gap of exactly one update it would still chain: start the chain afresh here
-    cx.onCleanup(A.ws.onStatus((s) => { if (s === 'open') lb.restart(); }));   // (lb.loaded: the market's first message is in; until then the book shows its loader)
+    // whenever the book is asked for anew (a new connection, a tab that was hidden) its next message is the whole book. It
+    // carries the latest update's pt and t, so after a gap of exactly one update it would still chain: start afresh then
+    const bookOpts = { again: lb.restart };
     cx.onCleanup(U.every(5000, () => { if (!lb.loaded && A.ws.status !== 'open' && !early()) U.replace(book, UI.empty('The order book comes over the live connection, and there is none right now')); }));
     let centerNext = true;    // the next render of a full book scrolls the spread into the middle of its box
     // every resting limit order of every account (AN.restingOrders), read on request: the public book has no owners.
@@ -1141,14 +1142,14 @@
       // sends it
       const askAgain = () => {
         resubTimer = null; if (!lb.behind || curMarket !== ticker || cx.signal.aborted) return;
-        lastResub = Date.now(); lb.restart(); if (unsubBook) unsubBook(); unsubBook = A.ws.subscribe('L2Book', ticker, onBook);
+        lastResub = Date.now(); if (unsubBook) unsubBook(); unsubBook = A.ws.subscribe('L2Book', ticker, onBook, bookOpts);
       };
       const onBook = (m) => {
         if (curMarket !== ticker) return;
         lb.apply(m.data || {}); drawBook();
         if (lb.behind && !resubTimer) resubTimer = setTimeout(askAgain, Math.max(0, lastResub + 10000 - Date.now()));
       };
-      unsubBook = A.ws.subscribe('L2Book', ticker, onBook);
+      unsubBook = A.ws.subscribe('L2Book', ticker, onBook, bookOpts);
       cx.onCleanup(() => { if (unsubBook) unsubBook(); if (unsubTrades) unsubTrades(); });
     }
     const biggest = positions.length ? U.sortBy(positions, (p) => Math.abs(U.num(p.cost)), true)[0] : null;

@@ -78,7 +78,8 @@ js/api.js               REST + Archive + candles + WebSocket client; every GET h
                         cut short; readers of one address share one request, which is cancelled when the last of them
                         has left; a dropped WebSocket comes back after 0.5 s, doubling to 15 s (up to half as long
                         again at random) until it has stayed open for 30 s, and at once when the browser
-                        is back online; one that no longer answers a ping is given up
+                        is back online; one that no longer answers a ping is given up; a tab hidden for a minute
+                        gives up prices and order books (not trades, fills and an account's events) until it is shown
 js/analytics.js         series building, interval stats, position stats, margin state
 js/charts.js            Chart.js wrappers
 js/ui.js                tables, pagers, tiles, segmented controls, tabs, and what is said to a screen reader
