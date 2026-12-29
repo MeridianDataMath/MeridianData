@@ -75,10 +75,12 @@
   /** An interval's buckets (AN.resFor), oldest first: the exchange's history of equity and net P&L (A.performanceHistory), or
    *  the same from its ledger where that cannot be read. The first one may begin before the interval does (o.at: readAt). */
   AN.loadRows = async function (sid, iv, createdAt, o) {
-    const resolution = AN.resFor(iv), from = AN.startFor(iv, createdAt, readAt(o)), len = AN.INTERVALS[iv], bucket = (t) => Math.floor(t / A.RES[resolution].ms);
+    const resolution = AN.resFor(iv), from = AN.startFor(iv, createdAt, readAt(o)), len = AN.INTERVALS[iv], { ms } = A.RES[resolution], bucket = (t) => Math.floor(t / ms);
     // a minute or two short of the whole length, which the archive takes in one request, wherever the first bucket is the
     // same one (in the last two minutes before that bucket ends it would be the next)
-    const near = (Math.ceil((U.now() - len) / 60000) + 1) * 60000, start = bucket(near) === bucket(from) ? Math.max(from, near) : from;
+    const near = (Math.ceil((U.now() - len) / 60000) + 1) * 60000, begin = bucket(near) === bucket(from) ? Math.max(from, near) : from;
+    // (a span under one bucket is refused, which all time by days is on the day an account is opened: a bucket more, as AN.volumeRows)
+    const start = U.now() - begin < 2 * ms ? begin - ms : begin;
     // (an empty one says nothing yet, not that nothing was made: the archive follows within minutes. Beside the exchange's own figures,
     // o.perf, the build needs no more than that)
     try { const rows = await A.performanceHistory(sid, Object.assign({ start, resolution }, o)); if (rows.length || (o && o.perf && await o.perf)) return rows; } catch (e) { if (e && e.name === 'AbortError') throw e; }
@@ -120,7 +122,7 @@
     let v = 0, peak = 0, ddUsd = 0, eq = opening, idx = 1, top = 1, dd = 0, exact = true;
     const curve = [{ t: Math.min(from, now), v: 0 }], rets = [];
     bars.forEach((b, i) => {
-      if (i === bars.length - 1) b.v = pnl - v;
+      if (i === bars.length - 1) b.v = Math.round((pnl - v) * 1e9) / 1e9 || 0;   // (the archive's 9 decimals: what a sum leaves over made "This month <$0.01" of nothing)
       v += b.v; curve.push({ t: Math.min(b.t + ms, now), v });
       if (v > peak) peak = v; if (peak - v > 0.005) ddUsd = Math.max(ddUsd, peak - v);
       // a bucket's return is on the capital it had, the equity at its start and what was paid in during it: on the equity
@@ -145,13 +147,15 @@
    * What an account has made up to this moment. The exchange works its figures out about every five minutes, while the equity
    * beside them on the page moves with every price: what the equity moved by since then goes on top of each interval's PnL and
    * its return. Not where something may have been paid in or out meanwhile: the ledger (its buckets: ms) is behind the balance,
-   * or has a transfer in a bucket that goes on after that moment.
+   * or has a transfer in a bucket that goes on after that moment, unless the exchange has counted as much as the ledger since
+   * the interval iv began (then it was before that moment: a day's bucket holds this morning's deposit all day).
    * perf: A.performance, or null: then the last of the rows (AN.loadRows) is moved on; acct: AN.accountState, now (null: not
    * known). → {perf, rows, at: the moment they stand for}
    */
-  AN.upToNow = function ({ perf, rows = [], ledger = [], acct, ms, now = U.now() }) {
+  AN.upToNow = function ({ perf, rows = [], ledger = [], acct, ms, now = U.now(), iv }) {
     const end = rows[rows.length - 1], was = perf ? perf.equity : end ? end.equity : null, since = perf ? perf.at : end ? end.t : now;
-    if (!acct || was == null || AN.behind(ledger, acct.balance) || ledger.some((b) => b.t + ms > since && (b.deposit || b.withdrawal))) return { perf, rows, at: perf ? perf.at : now };
+    const p = perf && perf[iv], its = p ? ledger.filter((b) => b.t + ms > U.num(p.from)) : [], same = (f, theirs) => Math.abs(U.sum(its, f) - theirs) < 0.01, counted = !!p && same((b) => b.deposit, p.deposits) && same((b) => b.withdrawal - U.num(b.wfee), p.withdrawals);
+    if (!acct || was == null || AN.behind(ledger, acct.balance) || (!counted && ledger.some((b) => b.t + ms > since && (b.deposit || b.withdrawal)))) return { perf, rows, at: perf ? perf.at : now };
     const equity = acct.balance + acct.grossUpnl, up = equity - was, by = was > 1 ? Math.max(0, equity / was) : 1;
     if (!perf) return { perf, at: now, rows: rows.slice(0, -1).concat({ ...end, equity, pnl: end.pnl + up, ret: end.ret == null ? end.ret : (1 + end.ret) * by - 1 }) };
     const on = { ...perf, at: now, equity }; for (const iv of Object.keys(AN.INTERVALS)) { const p = perf[iv]; on[iv] = { ...p, pnl: p.pnl + up, twr: p.twr == null ? null : ((1 + p.twr / 100) * by - 1) * 100 }; }
@@ -508,7 +512,10 @@
     if (ctx && ctx.control && perf) {
       const last = new Map(); for (const r of await A.history('balance', sid, Object.assign({ start: U.now() - 2 * U.DAY, resolution: 'day1' }, so)).catch((e) => { if (e && e.name === 'AbortError') throw e; return []; })) last.set(r.tokenId, r);
       const pnl = (positionsOpen.length && perf.equity != null ? perf.equity : acct.balance + acct.grossUpnl) - U.sum(Array.from(last.values()), (r) => U.num(r.deposit) + U.num(r.withdrawal));
-      row.own = { closed: positions.truncated ? null : ps.closed.length, won: ps.closed.filter(AN.won).length, pnl: last.size ? pnl : null, near: 1 };
+      // (what was moved after the exchange's answer is in the ledger and not in that equity: there is nothing to compare then. By
+      // the hour, asked only where the two differ)
+      const moved = last.size && Math.abs(pnl - perf.all.pnl) > 1 && (await AN.loadSeries(sid, Object.assign({ start: perf.at, resolution: 'hour1', withVolume: false, withUpnl: false }, so)).catch((e) => { if (e && e.name === 'AbortError') throw e; return []; })).some((b) => b.t + U.HOUR > perf.at && (b.deposit || b.withdrawal));
+      row.own = { closed: positions.truncated ? null : ps.closed.length, won: ps.closed.filter(AN.won).length, pnl: last.size && !moved ? pnl : null, near: 1 };
     }
     row.curve = AN.compactCurve(curve.all);   // the all-time PnL line for the account's link preview card, ending at its PnL
     if (copyCtx) {

@@ -75,6 +75,19 @@ test('on the day an account is opened its volume by days comes too: the archive 
   }
 });
 
+test('an account opened today: its history comes in one request too, a bucket earlier than it was opened, for the archive refuses a span under one bucket', async () => {
+  for (const now of [6 * MIN, 59 * MIN, 61 * MIN, 5 * H, 14 * H, 23 * H, 25 * H, 2 * D, 3 * D].map((x) => BORN + x)) for (const iv of Object.keys(AN.INTERVALS)) {
+    const asked = [], ms = A.RES[AN.resFor(iv)].ms, what = iv + ' at ' + new Date(now).toISOString(), rows = await on(archive(asked), now, () => AN.loadRows('s', iv, BORN, {})), from = AN.startFor(iv, BORN, now - 6 * MIN);
+    assert.deepEqual(asked, ['performance-history ' + AN.resFor(iv)], what); assert.ok(rows[0].t <= from && rows[0].t + ms > from, what + ': begins in its first bucket');
+    const own = AN.periodStats(null, rows, { iv, createdAt: BORN, now }); assert.equal(own.exact, true, what); near(assert, own.pnl, made(now) - made(own.from), 1e-6, what); near(assert, own.twr, (index(now) / index(own.from) - 1) * 100, 1e-6, what);
+  }
+});
+
+test('an account that made nothing today has 0 there and for this month, not what a sum of floats leaves over', () => {
+  const rows = [0.1, 0.2, 0].map((pnl, i) => ({ t: NOW - (NOW % D) - (2 - i) * D, equity: 100, deposit: 0, withdrawal: 0, pnl, ret: 0 })), p = { from: rows[0].t, opening: 100, deposits: 0, withdrawals: 0, pnl: 0.3, twr: 0, dd: 0 }, { bars } = AN.periodStats(p, rows, { iv: 'all', createdAt: rows[0].t, now: NOW });
+  assert.notEqual(0.3 - (0.1 + 0.2), 0); assert.equal(bars[2].v, 0); assert.equal(U.fmtUsd(bars[2].v, { sign: true }), '$0.00');
+});
+
 test('figures of the exchange from before the hour began: their first hour is in the chart, and nothing made after them is', async () => {
   const hour = BORN + 27 * D + 19 * MIN, now = hour + 3 * MIN, at = hour - 2 * MIN;   // (09:41 + 19 min: a full hour; the answer is five minutes old)
   for (const iv of ['24h', '7d', '30d']) {
@@ -98,6 +111,10 @@ test('figures up to this moment: what the equity moved by since the exchange\'s 
   const x = live({}); assert.deepEqual([x.at, x.rows, x.perf.at, x.perf.equity], [now, rows, now, 1020]); assert.deepEqual(['24h', '7d', '30d', 'all'].map((iv) => x.perf[iv].pnl), [70, 70, 70, 70]); near(assert, x.perf.all.twr, (1.05 * 1.02 - 1) * 100, 1e-9); assert.equal(x.perf['7d'].twr, null); assert.equal(x.perf.all.dd, 3, 'measured at the end of each hour'); assert.equal(perf.all.pnl, 50, 'the answer itself stays as it is');
   // the balance is not in the ledger yet, a transfer in the hour of the answer or after it, no equity known: as the exchange said, of when it said it
   for (const o of [{ acct: { balance: 1400, grossUpnl: 120 } }, { ledger: [] }, { ledger: [ledger[0], { ...ledger[1], deposit: 25 }] }, { ledger: [ledger[0], { ...ledger[1], withdrawal: 25 }] }, { acct: null }, { perf: { ...perf, equity: null } }]) { const y = live(o); assert.equal(y.at, at, JSON.stringify(o)); assert.equal(y.perf.all.pnl, 50); assert.equal(y.rows, rows); }
+  // the same transfer counted by the exchange already (its deposits since the interval began are the ledger's): it was before the answer, and the figures go on; one that came after it stays out
+  const in25 = [ledger[0], { ...ledger[1], deposit: 25 }], had = (deposits) => ({ ...perf, all: { ...one, deposits, withdrawals: 0 } });
+  assert.deepEqual([live({ ledger: in25, iv: 'all', perf: had(125) }).at, live({ ledger: in25, iv: 'all', perf: had(125) }).perf.all.pnl], [now, 70]); assert.equal(live({ ledger: in25, iv: 'all', perf: had(100) }).at, at);
+  const out = [ledger[0], { ...ledger[1], withdrawal: 26, wfee: 1 }], gone = (withdrawals) => ({ ...perf, all: { ...one, deposits: 100, withdrawals } }); assert.deepEqual([25, 0].map((w) => live({ ledger: out, iv: 'all', perf: gone(w) }).at), [now, at], '25 taken out, for a fee of 1');
   // none from the exchange: the bucket in progress goes on in its place
   const own = live({ perf: null }); assert.deepEqual([own.at, own.perf, own.rows.length, own.rows[0]], [now, null, 2, rows[0]]); assert.deepEqual([own.rows[1].equity, own.rows[1].pnl], [1020, 30]); near(assert, own.rows[1].ret, 1.02 * 1.02 - 1, 1e-12); assert.equal(live({ perf: null, rows: [] }).at, now);
   assert.equal(live({ perf: null, rows: [rows[0], { ...rows[1], ret: undefined }] }).rows[1].ret, undefined, 'from the ledger, which has no returns');

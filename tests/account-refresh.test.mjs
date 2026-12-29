@@ -20,7 +20,7 @@ globalThis.fetch = async (url, o) => {
 };
 const turn = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); }, pass = async (s, step = 250) => { for (let i = 0; i < (s * 1000) / step; i++) { mock.timers.tick(step); await turn(3); } await turn(); };
 const root = tab.document.createElement('div'), top = tab.document.createElement('div'); top.id = 'topbar-title'; tab.document.body.appendChild(top); tab.document.body.appendChild(root); R.root = root;
-const open = async (q) => { asked = []; A.clearCache(''); mock.timers.setTime(NOW); location.hash = '#/account?' + q; R.current = null; R.dispatch(); await turn(); await pass(6); };
+const open = async (q, at = NOW) => { asked = []; A.clearCache(''); mock.timers.setTime(at); location.hash = '#/account?' + q; R.current = null; R.dispatch(); await turn(); await pass(6); };
 const reads = (res) => asked.filter((u) => u.pathname.endsWith('/performance-history') && u.searchParams.get('resolution') === res).length, press = async (text) => { root.querySelectorAll('.seg button, .tabs button').find((b) => b.textContent.trim() === text).click(); await turn(); };
 /** The input of the Flex card for a period, as its button on the page asks for it */
 const flex = async (v) => { const real = MD.flex.open; let o, card; MD.flex.open = (x) => { o = x; }; try { tab.document.querySelector('[aria-label="Flex"]').click(); } finally { MD.flex.open = real; } o.build(v).then((x) => { card = x; }); await pass(3); return card; };
@@ -62,12 +62,39 @@ test('one failed read of the positions fails one card of the Flex dialog, not ev
   o.build('7d').then((x) => { card = x; }, () => {}); await pass(3); assert.equal(card && card.period, '7 days', 'the next try');
 });
 
-test('an account with more positions than the site reads has the exchange\'s count of them, and the number read with a "+" where that is not known', async () => {
+test('an account with more positions than the site reads has the exchange\'s count of them, and the number read with a "+" where that is not known; the Flex card says the same number as the tab', async () => {
   const real = A.positions, shown = () => root.querySelectorAll('.fig').find((x) => x.querySelector('.k').textContent.startsWith('Positions')).querySelector('.v').textContent;
   const p = answer('https://archive.meridian.xyz/v1/subaccount/performance?subaccountId=' + sa.id).periods.find((x) => x.period === 'all'), open_ = answer('https://api.meridian.xyz/v1/position?open=true&subaccountId=' + sa.id).data.length;
+  const card = async () => (await flex('all')).stats.find((x) => x[0] === 'Positions')[1];
+  // one was closed since the exchange's answer: it is in the list, not in its count
+  change = (u, had) => (/\/subaccount\/performance$/.test(u.pathname) ? { ...had, periods: had.periods.map((x) => ({ ...x, closedPositions: x.closedPositions - 1 })) } : undefined);
+  try { await open(all + '&tab=performance'); await pass(3); assert.equal(shown(), String(p.closedPositions + open_)); assert.equal(await card(), shown()); } finally { change = null; }
   A.positions = async (...a) => Object.assign((await real(...a)).slice(0, 4), { truncated: true });
   try {
-    await open(all + '&tab=performance'); await pass(3); assert.equal(shown(), String(p.closedPositions + open_));
-    change = (u) => (/\/subaccount\/performance$/.test(u.pathname) ? 'down' : undefined); await open(all + '&tab=performance'); await pass(6); assert.equal(shown(), '4+');
+    await open(all + '&tab=performance'); await pass(3); assert.equal(shown(), String(p.closedPositions + open_)); assert.equal(await card(), shown());
+    change = (u) => (/\/subaccount\/performance$/.test(u.pathname) ? 'down' : undefined); await open(all + '&tab=performance'); await pass(6); assert.equal(shown(), '4+'); assert.equal(await card(), '4+');
   } finally { A.positions = real; change = null; }
+});
+
+test('the Volume chart ends at its tile, also in the first minutes of an hour and of a UTC day, when the window read is still the one before', async () => {
+  const C = MD.charts, draw = C.timeSeries, { HOUR, DAY, fmtUsd } = MD.util; let points; C.timeSeries = (el, o) => { points = o.points; return draw(el, o); };
+  const tile = () => root.querySelectorAll('.stat').find((x) => /^Volume/.test(x.textContent)).textContent.replace('Volume', '');
+  try {
+    for (const [range, step] of [['24h', HOUR], ['7d', DAY], ['30d', DAY]]) for (let i = 1; i <= 4; i++) { await open(all + '&metric=volume&range=' + range, (Math.floor(NOW / step) + i) * step + 60000); assert.equal(fmtUsd(points[points.length - 1].y), tile(), range + ', ' + i); }
+  } finally { C.timeSeries = draw; }
+});
+
+test('whoever asks for figures up to now says which interval its ledger covers: else a deposit of this morning would hold them still all day', async () => {
+  const { analytics: AN } = MD, up = AN.upToNow; let of = []; AN.upToNow = (o) => { of.push(o.iv); return up(o); }; const seen = async (f) => { of = []; await f(); return [...new Set(of)].join(); };
+  try {
+    for (const range of ['24h', '7d', '30d', 'all']) assert.equal(await seen(() => open(all + '&range=' + range)), range);
+    assert.equal(await seen(() => flex('30d')), '24h'); assert.equal(await seen(async () => { await open(all + '&tab=performance'); await pass(3); }), 'all');
+  } finally { AN.upToNow = up; }
+});
+
+test('the months under the daily PnL: the newest is called "This month" only while it is this month, which it is not yet in the first minutes of the next one', async () => {
+  const months = () => root.querySelector('.months').textContent, d = new Date(NOW), name = d.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' }); await open(all + '&tab=performance'); await pass(3); assert.match(months(), /^This month/);
+  // (the exchange's answer is from 23:57, and the balance has moved since: the figures stand for that moment)
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); change = (u, had) => (/\/subaccount\/performance$/.test(u.pathname) ? { ...had, asOf: next - 3 * 60000 } : u.host.startsWith('api') && u.pathname === '/v1/subaccount/balance' ? { ...had, data: had.data.map((b) => ({ ...b, amount: String(+b.amount + 5) })) } : undefined);
+  try { A.clearCache(''); mock.timers.setTime(next + 60000); R.current = null; R.dispatch(); await turn(); await pass(9); assert.match(months(), new RegExp('^' + name)); assert.doesNotMatch(months(), /This month/); } finally { change = null; }
 });

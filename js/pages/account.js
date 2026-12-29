@@ -20,13 +20,13 @@
         if (!posP) { posP = A.positions(sid, Object.assign({ maxPages: AN.POS_PAGES }, o)); posP.catch(() => { posP = null; }); }   // (one read for every period; one that failed is asked again, not kept for all of them)
         const [perf, rows, positions, { open, acct }, ledger, volumes] = await Promise.all([A.performance(sid).catch(() => null), AN.loadRows(sid, p, born, o), posP, stateNow(sid, ref, { ttl: 5000 }),
           AN.loadSeries(sid, { start: U.now() - U.DAY, resolution: 'hour1', withVolume: false, withUpnl: false, ttl: 5000 }).catch(() => []), p === 'all' ? A.totalVolume(sid, o) : AN.volumeRows(sid, p, born, o)]);
-        const live = AN.upToNow({ perf: perfNow(perf), rows, ledger, acct, ms: U.HOUR }), x = AN.periodStats(live.perf && live.perf[p], live.rows, { iv: p, createdAt: born, now: live.at });
+        const live = AN.upToNow({ perf: perfNow(perf), rows, ledger, acct, ms: U.HOUR, iv: '24h' }), x = AN.periodStats(live.perf && live.perf[p], live.rows, { iv: p, createdAt: born, now: live.at });
         const from = AN.appWindow(p, born, live.at).from, volume = p === 'all' ? volumes : U.sum(volumes.filter((b) => b.t >= from), (b) => b.volume);
         const curve = x.curve.map((c) => [Math.round(c.t / 1000), Math.round(c.v * 100) / 100]);
-        // the positions of the period: those open now and those closed in it. Without the exchange's count, those open or
-        // updated since its start (a close is the last update)
+        // the positions of the period: those open now and those closed in it, for all time as the Performance tab counts them, in the
+        // list where it is whole. Without the exchange's count, those open or updated since its start (a close is the last update)
         const all = AN.positionStats(positions, ref), ps = p === 'all' ? all : AN.positionStats(positions.filter((q) => U.num(q.size) !== 0 || U.num(q.updatedAt) >= x.from), ref);
-        const wr = x.closed == null ? ps.winRate : x.winRate, n = U.fmtNum(x.closed == null ? ps.count : x.closed + open.length, 0), dd = (x.ddFloor && x.ddPct > 0 ? '≥ ' : '') + U.fmtDd(x.ddPct), wrTxt = wr == null ? '—' : U.fmtPct(wr, { dp: 0 });
+        const wr = x.closed == null ? ps.winRate : x.winRate, cut = positions.truncated, n = x.closed == null ? U.fmtNum(ps.count, 0) + (cut ? '+' : '') : U.fmtNum(p === 'all' && !cut ? ps.count : x.closed + open.length, 0), dd = (x.ddFloor && x.ddPct > 0 ? '≥ ' : '') + U.fmtDd(x.ddPct), wrTxt = wr == null ? '—' : U.fmtPct(wr, { dp: 0 });
         const style = all.style && all.style !== '—' ? all.style : null;
         return {
           kind: 'perps', address: addr, period: FLEX_PERIODS.find((q) => q.v === p).label, pnl: x.pnl, roi: x.roi, curve, periodRange: K.range(curve[0][0] * 1000, curve[curve.length - 1][0] * 1000),
@@ -731,7 +731,7 @@
       const s = loadingRange ? null : series, over = (...kids) => { C.destroy(chartCanvas); chartBox.appendChild(h('div.overlay', ...kids)); };
       if (loadingRange || held || (!s && !seriesErr)) { over(h('span.loading', h('span.spinner'), 'Loading history…')); return; }
       if (s) readFunding(s, range);
-      const ms = A.RES[AN.resFor(range)].ms, live = AN.upToNow({ perf: perfNow(given), rows: s ? s.rows : [], ledger: s ? s.ledger : [], acct: base && base.acct, ms }), perf = live.perf, nowT = live.at;
+      const ms = A.RES[AN.resFor(range)].ms, live = AN.upToNow({ perf: perfNow(given), rows: s ? s.rows : [], ledger: s ? s.ledger : [], acct: base && base.acct, ms, iv: range }), perf = live.perf, nowT = live.at;
       const x = AN.periodStats(perf && perf[range], live.rows, { iv: range, createdAt: sa.createdAt, now: nowT });
       const from = x.from, ledger = s ? s.ledger.filter((b) => b.t + ms > from) : [], owed = base ? base.acct.unsettledFunding : 0, owedFees = base ? base.acct.unsettledPositionFee : 0;
       const charged = s && s.funding ? s.funding.filter((c) => U.num(c.time) >= from) : null, asCharged = !!charged || range === 'all';   // (for all time: all that settled + what is owed)
@@ -753,7 +753,7 @@
         const before = s.ledger.filter((b) => b.t + ms <= from).pop();
         pts = [{ x: from, y: before ? before.balance : 0 }].concat(ledger.map((b) => ({ x: end(b), y: b.balance })));
       } else {
-        let rows = s.volume.map((b) => ({ t: b.t, v: b.volume }));
+        let rows = s.volume.filter((b) => b.t >= AN.appWindow(range, sa.createdAt, nowT).from).map((b) => ({ t: b.t, v: b.volume }));   // (as its tile counts: read for up to 6 minutes ago, it can hold a bucket more)
         if (metric === 'fees') { rows = ledger.map((b) => ({ t: b.t, v: b.fee + b.posFee })); if (range === 'all' && rows.length) rows[rows.length - 1].v += owedFees; }
         if (metric === 'funding') { const by = new Map(); for (const c of charged || []) { const t = Math.floor(U.num(c.time) / ms) * ms; by.set(t, (by.get(t) || 0) - U.num(c.fundingCharge)); } rows = ledger.map((b) => ({ t: b.t, v: charged ? by.get(b.t) || 0 : b.funding })); }
         let acc = 0; pts = rows.map((b) => { acc += b.v; return line ? { x: end(b), y: acc } : { x: b.t, y: b.v }; });
@@ -1171,7 +1171,7 @@
       AN.loadRows(sid, 'all', born, o), AN.loadSeries(sid, Object.assign({ start: AN.startFor('all', born), resolution: 'day1', withVolume: false, withUpnl: false }, o)),
       A.performance(sid, cx).catch((e) => { if (isAbort(e)) throw e; return null; }), stateNow(sid, ref, { signal: cx.signal, ttl: 5000 }), A.totalVolume(sid, o).catch(() => null),
     ]);
-    const live = AN.upToNow({ perf: perfNow(given), rows, ledger, acct, ms: U.DAY }), perf = live.perf;
+    const live = AN.upToNow({ perf: perfNow(given), rows, ledger, acct, ms: U.DAY, iv: 'all' }), perf = live.perf;
     const ps = AN.positionStats(positions, ref), x = AN.periodStats(perf && perf.all, live.rows, { iv: 'all', createdAt: born, now: live.at });
     // the exchange counts every position ever closed; the list above ends at the newest 5,000
     const closed = x.closed == null ? ps.closed.length : x.closed, winRate = x.closed == null ? ps.winRate : x.winRate, won = Math.round((closed * U.num(winRate)) / 100);
@@ -1217,8 +1217,8 @@
       ], rows: ps.byMarket, empty: 'No positions yet', phone: { title: 'm', aside: 'pnl' },
     });
     // the months under the days, as figures: "what did I make this month" stood nowhere but in the Tax center
-    const months = AN.byMonth(x.bars).slice(-6).reverse(), monthName = (t) => new Date(t).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC', year: new Date(t).getUTCFullYear() === new Date(U.now()).getUTCFullYear() ? undefined : 'numeric' });
-    const byMonth = h('div.months', { title: 'The days\' PnL added up by UTC month' + (AN.byMonth(x.bars).length > 6 ? ', the last six' : '') }, months.map((b, i) => h('span', h('span.dim', i ? monthName(b.t) + ' ' : 'This month '), U.pnlEl(b.v))));
+    const months = AN.byMonth(x.bars).slice(-6).reverse(), thisMonth = AN.byMonth([{ t: U.now(), v: 0 }])[0].t, monthName = (t) => new Date(t).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC', year: new Date(t).getUTCFullYear() === new Date(U.now()).getUTCFullYear() ? undefined : 'numeric' });
+    const byMonth = h('div.months', { title: 'The days\' PnL added up by UTC month' + (AN.byMonth(x.bars).length > 6 ? ', the last six' : '') }, months.map((b) => h('span', h('span.dim', (b.t === thisMonth ? 'This month' : monthName(b.t)) + ' '), U.pnlEl(b.v))));   // (in its first minutes the newest one can be the month before: the exchange's figures are older)
     const dayNote = 'UTC days, today up to now: together they add up to Total PnL. Meridian\'s own P&L calendar leaves position fees and the fees of withdrawals out, so on a day with one of them its figure is higher; it labels a UTC day with the local date that day starts on, a date earlier west of UTC.';
     U.replace(el, h('div.stack', grid, h('div.row', { style: { marginTop: '-8px' } }, h('span.grow'), MD.defsLink()),
       h('div.grid.cols-2', h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Cumulative PnL'), h('div.chart-box.sm', c1), h('div.chart-note', 'Since the account was created, ending at Total PnL.')), h('div.card', h('h3', { 'aria-level': 2, style: { marginBottom: '10px' } }, 'Daily PnL'), h('div.chart-box.sm', c2), byMonth, UI.explain(h('div.chart-note', dayNote), 'What a day\'s bar holds'))),
