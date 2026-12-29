@@ -389,7 +389,7 @@
    *  from a question's list): Escape closes the top one, and a page change closes them all (UI.closeModals from the
    *  router, and after a click on a link to the page already shown). The top dialog takes the focus, everything behind
    *  it is inert (no Tab or Enter reaches the page), and a dialog opened from the keyboard gives the focus back where it
-   *  was when it closes. */
+   *  was when it closes. onClose: called where the reader closed it himself, not a page change or the code. */
   const modals = []; let dialogSeq = 0;
   // how the last dialog was opened: only a keyboard user gets the focus back on close (a mouse user's row, focused by
   // the click, would otherwise hold its live tape still under U.replaceLive's keyboard-focus rule)
@@ -397,8 +397,8 @@
   let lastInput = 'keyboard';
   if (typeof document !== 'undefined') { document.addEventListener('keydown', () => { lastInput = 'keyboard'; }, true); document.addEventListener('pointerdown', () => { lastInput = 'pointer'; }, true); }
   const syncInert = () => { const app = document.querySelector('.app'); if (app) app.inert = modals.length > 0; modals.forEach((x, i) => { x.el.inert = i < modals.length - 1; }); };
-  UI.modal = function ({ title, body, wide }) {
-    const onKey = (e) => { if (e.key === 'Escape' && modals[modals.length - 1] === m) close(); };
+  UI.modal = function ({ title, body, wide, onClose }) {
+    const onKey = (e) => { if (e.key === 'Escape' && modals[modals.length - 1] === m) shut(); };
     const back = document.activeElement, byKeyboard = lastInput === 'keyboard';
     // a live list may have replaced the element meanwhile: its successor carries the same data-focus-key
     const key = back && back.dataset ? back.dataset.focusKey : null;
@@ -409,13 +409,14 @@
       if (to && typeof to.focus === 'function' && !to.closest('[inert]')) to.focus({ preventScroll: true });
       else if (modals.length) modals[modals.length - 1].scroller.focus({ preventScroll: true });   // the dialog underneath keeps the keyboard
     };
+    const shut = () => { close(); if (onClose) onClose(); };
     // the focus goes to the scrolling body, so the arrow keys, Page Down and Space scroll the dialog
     const scroller = h('div.modal-body', { tabindex: -1 }, U.kid(body));
     const titleId = 'dlg-' + (++dialogSeq);   // the dialog is named by its title (aria-labelledby)
-    const dialog = h('div.modal', { class: wide ? 'wide' : '', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, h('div.modal-head', h('h2', { id: titleId }, U.kid(title)), h('button.btn.sm.icon.ghost', { title: 'Close', 'aria-label': 'Close', onclick: close }, U.icon('x'))), scroller);
+    const dialog = h('div.modal', { class: wide ? 'wide' : '', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, h('div.modal-head', h('h2', { id: titleId }, U.kid(title)), h('button.btn.sm.icon.ghost', { title: 'Close', 'aria-label': 'Close', onclick: shut }, U.icon('x'))), scroller);
     // (a click that also began on the backdrop: a drag selecting text, let go past the dialog's edge, closed it)
     let downOnBg = false;
-    const bg = h('div.modal-bg', { onpointerdown: (e) => { downOnBg = e.target === bg; }, onclick: (e) => { if (e.target === bg && downOnBg) close(); downOnBg = false; } }, dialog);
+    const bg = h('div.modal-bg', { onpointerdown: (e) => { downOnBg = e.target === bg; }, onclick: (e) => { if (e.target === bg && downOnBg) shut(); downOnBg = false; } }, dialog);
     // capture phase: links in a dialog often stop the click's propagation (a row behind them has its own action); the
     // dialogs close once the click has gone through, and only when it navigated here (not a new tab, not prevented)
     bg.addEventListener('click', (e) => {

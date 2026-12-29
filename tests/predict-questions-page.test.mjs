@@ -3,9 +3,9 @@
 // with an end, and until then a count is no fact).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { P, U, json, open, fire, pred, seconds, ME, NOW, DAY } from './_predict.mjs';
+import { MD, P, U, json, open, fire, pred, seconds, settle, ME, NOW, DAY } from './_predict.mjs';
 
-const R = P.res, H = 3600000, id = (i) => '0x' + i.toString(16).padStart(64, '0');
+const UI = MD.ui, R = P.res, H = 3600000, id = (i) => '0x' + i.toString(16).padStart(64, '0');
 /** A question with one open bet of $10 on YES, unless said otherwise */
 const question = (i, o = {}) => Object.assign({ id: id(i), q: 'Question ' + i + '?', cat: 'Crypto', slug: 'crypto', tags: [], ep: 0.5, oi: 20, end: NOW + 10 * DAY, created: NOW - 30 * DAY, settled: false, yes: false, nd: false, pub: true, src: 'https://polymarket.com/event/q' + i, n: 1, b: 1, s: 10, sw: 10, l: NOW - DAY, op: [{ id: 'p' + i, s: 10, p: ME, k: [[id(i), 1]] }] }, o);
 // Polymarket, as the page asks it: 40 questions a request; refuse(ids): a refusal, or nothing
@@ -21,9 +21,9 @@ globalThis.fetch = async (url) => {
 };
 const rounds = () => asked.filter((x) => x.length > 30);   // (the page's own question: the rows on screen are at most 25)
 const visit = async (list, params, fn) => {
-  asked = []; P.loadSnapshot = async () => ({ remote: true, builtAt: NOW, agg: {}, questionsWithOi: json(list), tags: ['BTC', 'NBA', 'Nobody'] });
+  asked = []; P.loadSnapshot = async () => (P._snap = { remote: true, builtAt: NOW, agg: {}, questionsWithOi: json(list), tags: ['BTC', 'NBA', 'Nobody'] });
   const p = await open('/predict/questions', params); p.names = () => p.table('Question').rows.map((r) => r.children[0].textContent.replace(/\?.*/, '')); p.tab = () => p.button('Ended').textContent; p.note = () => p.root.querySelectorAll('span.dim.small').map((x) => x.textContent).find((t) => /ended, not settled|with Meridian bets$|with Meridian bets ·/.test(t));
-  try { await fn(p); } finally { p.close(); refuse = () => null; }
+  try { await fn(p); } finally { p.close(); refuse = () => null; P._snap = null; }
 };
 
 test('a refused request leaves the other questions unread only until its pause is over, and no count is a fact before', async () => {
@@ -104,6 +104,25 @@ test('Questions, ended: the furthest along first, the payout Meridian owes befor
     assert.deepEqual(p.names(), ['Waiting for Meridian', 'Proposed', 'Still trading']); assert.equal(p.tab(), 'Ended · unsettled (3)'); assert.match(p.note(), /^3 ended, not settled yet · 1 more not listed: nothing is at stake on it any more/);
     assert.match(p.text(), /1 prediction whose legs have all resolved in the bettor's favour on Polymarket, .*oldest 12 days/); assert.deepEqual(row(p, 'Staked on Meridian'), ['Still trading', 'Proposed', 'Waiting for Meridian'], 'a chosen column goes before the pipeline');
   });
+});
+
+test('a question opens over the page, from its row and by its address: its chance now with its age and source first, then who bet on it', async () => {
+  const bets = [json(P.slim(pred(id(0xd1), { stake: 40, cp: 60, legs: [{ id: id(101), q: 'Bitcoin above 100k?' }] }), { ids: true }))], get = globalThis.fetch, asked = [], dialogs = () => document.querySelectorAll('.modal'), box = () => dialogs().pop(); let mid = '0.373';
+  globalThis.fetch = async (url, o) => { const u = String(url); if (/data\/questions\//.test(u)) return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ id: id(101), total: 1, predictions: bets }) }; if (/midpoints/.test(u)) { asked.push(u); return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ 77: mid }) }; } return get(url, o); };
+  // (four questions no other test has asked Polymarket for: what it said is kept for five minutes, and the clock here stands still)
+  const list = [question(101, { q: 'Bitcoin above 100k?', sw: 500 }), question(102, { q: 'Lakers win?', sw: 900, end: NOW + DAY }), question(103, { q: 'Alcaraz wins?', settled: true, yes: true, oi: 0, b: 0, op: [] }), question(104, { q: 'Nobody left?', oi: 0, b: 0, op: [] })];
+  market(101, { clobTokenIds: '["77","78"]', endDate: new Date(NOW + 10 * DAY).toISOString() }); market(102, { outcomePrices: '["0.61","0.39"]', endDate: new Date(NOW + DAY).toISOString() });
+  try {
+    await visit(list, {}, async (p) => {
+      p.table('Question').rows[1].click(); await settle(); assert.equal(dialogs().length, 1); assert.match(box().textContent, /^Bitcoin above 100k\?37%Chance of YESthe middle of Polymarket's order book, read 0s ago/, box().textContent.slice(0, 200)); assert.match(box().textContent, /1 prediction on this question.*Copy link.*\$40\.00/s);
+      mid = '0.52'; const n = asked.length; await seconds(95); assert.ok(asked.length > n, 'asked again while it is open'); assert.match(box().textContent, /^Bitcoin above 100k\?52%Chance of YES/); UI.closeModals(); const m = asked.length; await seconds(29); assert.equal(asked.length - m <= 1, true, 'the list alone asks on');
+      p.table('Question').rows[0].click(); await settle(); assert.match(box().textContent, /^Lakers win\?61%Chance of YESPolymarket's last price, read \d+[sm] ago/); UI.closeModals();
+    });
+    // by its address: also one that Polymarket has not answered for, a settled one (its result, no chance), and one that is not here
+    await visit(list, { question: id(104) }, async () => { assert.match(box().textContent, /^Nobody left\?50%Chance of YESMeridian's estimate in the snapshot, which can lag, read \d+[smh] ago/); UI.closeModals(); });
+    await visit(list, { question: id(103).toUpperCase().replace('0X', '0x') }, async () => { assert.match(box().textContent, /^Alcaraz wins\?YESSettled on Meridian/); assert.doesNotMatch(box().textContent, /Chance of YES/); UI.closeModals(); });
+    for (const [what, says] of [[id(0xeee), /No such question here.*nobody has bet on it through Meridian, or its bets were settled earlier\.Meridian Predict/], ['0x12', /No such question here.*That is not a question's id/]]) await visit(list, { question: what }, async (p) => { assert.match(box().textContent, says); assert.equal(p.names().length, 2, 'over the list'); UI.closeModals(); });
+  } finally { globalThis.fetch = get; UI.closeModals(); }
 });
 
 test('a slip is offered for copying until the first leg\'s listed end, by the exchange\'s clock', async () => {

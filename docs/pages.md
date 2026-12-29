@@ -6,7 +6,9 @@ The addresses of all pages: `/`, `/dashboard`, `/market/<ticker>` (`/market/eth-
 `/account?address=0x…`, `/favorites`, `/leaderboard`, `/copytrade`, `/copytrade/sim`, `/tax`,
 `/predict`, `/predict/bettors`, `/predict/bettor?address=0x…`, `/predict/questions`, `/predict/makers`,
 `/predict/vig`, `/predict/p/<prediction id>` and `/status`. A copy run locally has the same ones behind a `#`
-(`#/leaderboard`), and one more, the copy agent's (`#/copytrade/agent`).
+(`#/leaderboard`), and one more, the copy agent's (`#/copytrade/agent`). A dialog can have an address too
+(`MD.router.dialog`, so far a question's): one parameter of its page opens it, and a change of that one alone, by Back, Forward or a
+link, leaves the page as it stands.
 
 ## On every page
 

@@ -636,21 +636,28 @@
   // after a minute at most, by whichever list is on screen.
   const MID_FRESH_MS = 2 * 60000, MID_ASK_MS = 60000;
   const mids = new Map();   // YES token → { p, at }
+  let midsAsked = Promise.resolve();   // the request on its way: who wants the same ones meanwhile waits for its answer
   const yesToken = (id) => { const m = id ? R.get(id).m : null; return m && !m.closed && m.tokens && m.tokens[0] ? String(m.tokens[0]) : null; };
   const midNow = (id) => { const t = yesToken(id); const x = t && mids.get(t); return x && x.p != null && U.since(x.at) <= MID_FRESH_MS ? x.p : null; };
   /** Ask the midpoints of these questions' YES tokens (their Polymarket markets loaded first, R.load); true when any came. */
   async function loadMids(ids, signal) {
     const now = Date.now();
     const want = Array.from(new Set((ids || []).map(yesToken).filter(Boolean))).filter((t) => { const x = mids.get(t); return !x || now - x.asked > MID_ASK_MS; });
-    if (!want.length) return false;
+    if (!want.length) { await midsAsked; return false; }
     for (const t of want) mids.set(t, Object.assign(mids.get(t) || { p: null, at: 0 }, { asked: now }));
-    let got = {}; try { got = await P.midpoints(want, { signal }); } catch (e) { if (isAbort(e)) throw e; return false; }
+    const answer = P.midpoints(want, { signal }); midsAsked = answer.catch(() => {});
+    let got = {}; try { got = await answer; } catch (e) { if (isAbort(e)) throw e; return false; }
     for (const [t, p] of Object.entries(got)) mids.set(t, { p, at: Date.now(), asked: now });
     return Object.keys(got).length > 0;
   }
   // YES now: the CLOB midpoint (as the app), else Polymarket's last price (Gamma), else the estimatedPrice Meridian's API
-  // reported, which stops following the market once a game starts
-  const probNow = (c) => { const mid = midNow(qId(c)); if (mid != null) return { p: mid, live: true }; const m = R.get(qId(c)).m; if (m && m.prices && m.prices.length && Number.isFinite(m.prices[0])) return { p: m.prices[0], live: !m.kalshi, kalshi: !!m.kalshi }; const ep = c.ep != null ? c.ep : c.estimatedPrice; return ep == null ? null : { p: Number(ep), live: false }; };
+  // reported, which stops following the market once a game starts. from and at: which of them, and when it was read
+  const probNow = (c) => {
+    const id = qId(c), mid = midNow(id); if (mid != null) return { p: mid, live: true, from: 'the middle of Polymarket\'s order book', at: mids.get(yesToken(id)).at + U.clockSkew };
+    const r = R.get(id), m = r.m, p = m && m.prices && m.prices.length ? m.prices[0] : NaN;
+    if (Number.isFinite(p)) return m.kalshi ? { p, live: false, kalshi: true, from: 'Kalshi\'s price in the snapshot', at: m.kalshi.at } : { p, live: true, kalshi: false, from: m.closed ? 'Polymarket\'s closing price' : 'Polymarket\'s last price', at: r.at + U.clockSkew };
+    const ep = c.ep != null ? c.ep : c.estimatedPrice; return ep == null ? null : { p: Number(ep), live: false, from: 'Meridian\'s estimate in the snapshot, which can lag', at: P._snap && P._snap.builtAt };
+  };
   // a settled question shows its result, not a price; a price in whole percent, as Meridian's app rounds it
   const probCell = (c) => { const v = qView(c); if (v.settled) return h('span.dim', v.nd ? 'resolved 50/50' : v.yes === true ? 'resolved YES' : v.yes === false ? 'resolved NO' : 'settled'); const x = probNow(c); return probBar(x && x.p, x && (x.kalshi ? 'Kalshi, as of the snapshot: ' : x.live ? 'Polymarket now: ' : 'Meridian estimate (may lag): '), 0); };
   /** A question's volume over a window ('24h' / '7d') as Meridian's app shows it on its list cards sorted Hot / Top (the
@@ -679,15 +686,25 @@
   const qSub = (snap, c) => { const m = matchEl(snap, c), tags = (c.tags || []).slice(0, 4).join(' · '); return h('div.xs.dim', m, m && tags ? ' · ' : null, tags || null); };
   const volColTitle = (win) => `Volume on the mirrored Polymarket market (Kalshi for the questions from there) over the last ${winText(win)}, low-odds trading left out: the figure Meridian's app adds up over a group's questions on its list cards sorted ${win === '24h' ? 'Hot (24H Volume)' : 'Top (7D Volume)'}. A figure's tooltip has every trade, and the all-time volume its question page shows`;
   const PROB_TITLE = 'The chance of YES now as Meridian\'s app shows it: the midpoint of Polymarket\'s order book, rounded to a whole percent; until that has loaded, Polymarket\'s last price, else Meridian\'s own estimate, which stops moving once a game starts. Settled questions show their result';
-  /** Every prediction on a question (from the snapshot's question file), each with all its legs: who bet, how much,
-   *  at what odds, and where each leg stands, so a "won" leg can be read together with the rest of the combo. */
-  async function openQuestion(c, ctx) {
+  /** The address of a question: the Questions page with its dialog open */
+  const questionUrl = (id) => '#/predict/questions?question=' + encodeURIComponent(id);
+  /** A question: its chance now, then every prediction on it (from the snapshot's question file), each with all its legs: who bet,
+   *  how much, at what odds, and where each leg stands, so a "won" leg can be read together with the rest of the combo.
+   *  onClose: the reader closed it (the Questions page takes it out of the address). */
+  async function openQuestion(c, ctx, onClose) {
     const id = qId(c); const view = qView(c);
-    const body = h('div', UI.loading('Loading predictions…'));
-    const modal = UI.modal({ title: view.question || 'Question', body, wide: true });
+    const chance = h('div.row.wrap', { style: { gap: '8px', marginBottom: '10px' } }), body = h('div', UI.loading('Loading predictions…'));
+    const modal = UI.modal({ title: view.question || 'Question', body: h('div', view.settled ? null : chance, body), wide: true, onClose });
+    const open = () => !ctx.signal.aborted && document.body.contains(body);
+    // the chance with its age, asked again as long as the dialog is open; a settled question's result is in the line under it
+    if (!view.settled) {
+      const draw = () => { const x = probNow(c); U.replace(chance, x ? [probBar(x.p, null, 0), h('span.small', 'Chance of YES'), h('span.dim.small', x.from + ', read ', U.agoEl(x.at))] : h('span.dim.small', 'No price for this question yet')); };
+      const ask = () => R.load([id], { signal: ctx.signal, deep: false }).then(() => loadMids([id], ctx.signal)).then(() => { if (open()) draw(); }).catch(() => {});
+      draw(); ask(); const stop = U.every(30000, () => (open() ? ask() : stop())); ctx.onCleanup(stop);
+    }
     let file = null;
     // a file that could not be read is not one that is not written yet: said, with a Retry
-    try { file = await P.snapshotFile('questions/' + id + '.json'); } catch (e) { U.replace(body, UI.error(e, () => { modal.close(); openQuestion(c, ctx); })); return; }
+    try { file = await P.snapshotFile('questions/' + id + '.json'); } catch (e) { U.replace(body, UI.error(e, () => { modal.close(); openQuestion(c, ctx, onClose); })); return; }
     if (!file) { U.replace(body, h('div.empty', 'No prediction detail for this question in the snapshot yet (it is written by the next snapshot run).')); return; }
     const preds = file.predictions.map(P.unslim);
     const legIds = Array.from(new Set(preds.flatMap((n) => n.picks.map((k) => k.id)).filter(Boolean)));
@@ -714,6 +731,7 @@
     const volEl = vAll ? h('span.small', { title: 'All-time volume on the mirrored Polymarket market, as the question\'s page in Meridian\'s app shows it' }, P.fmtVol(vAll) + ' Vol') : null;
     const render = () => { const st = R.state(view, id); U.replace(body,
       h('div.row.wrap', { style: { gap: '8px', marginBottom: st.sub ? '2px' : '10px' } }, R.chip(view, id), h('span.small', st.main || ''), h('span.grow'), volEl, h('span.dim.small', `${file.total} prediction${file.total > 1 ? 's' : ''} on this question${file.total > preds.length ? ' · newest ' + preds.length + ' shown' : ''}`),
+        h('button.btn.sm.ghost', { type: 'button', dataset: { focusKey: 'question:link' }, title: 'A link that opens this question here', onclick: () => U.copyText(U.link(questionUrl(id)), 'Link copied') }, U.icon('copy'), 'Copy link'),
         h('a.btn.sm.ghost', { href: questionAppUrl(id), target: '_blank', rel: 'noopener', title: 'This question on Meridian Predict' }, U.icon('external'), 'Meridian Predict')),
       st.sub ? h('div.xs.dim', { style: { marginBottom: '10px' } }, st.sub) : null,
       h('div.card.tight', UI.table({ cols: [
@@ -729,7 +747,6 @@
       ], rows: preds, empty: 'No predictions', onRow: (n) => openPrediction(n, ctx) })),
       h('div.footer-note', { style: { textAlign: 'left' } }, 'A combo pays only if every leg resolves in the bettor\x27s favour; one leg resolved against it loses the whole stake even while the others are still open. The bold leg is this question. Click a prediction for its details.')); };
     render();
-    const open = () => !ctx.signal.aborted && document.body.contains(body);
     if (legIds.length) R.load(legIds, { signal: ctx.signal, deep: false }).then(() => { if (!open()) return; render(); return R.load(legIds, { signal: ctx.signal, deep: true }); }).then(() => { if (open()) render(); }).catch(() => {});
     return modal;
   }
@@ -924,8 +941,8 @@
         h('div.card.tight', UI.table({ cols: [
           { key: 's', label: 'Pick', render: (k) => sideChip(k.yes) },
           { key: 'q', label: n.legs > 1 ? 'Leg' : 'Question', render: (k) => { const q = snapQuestion(k.id); return h('div', { style: { whiteSpace: 'normal', minWidth: '220px', maxWidth: '520px', lineHeight: '1.3' } },
-            // a plain click opens the question's dialog; a new tab or a copied link opens the Questions page on it
-            q ? h('a', { href: '#/predict/questions?status=all&q=' + encodeURIComponent(k.q || ''), title: 'Every prediction on this question', onclick: (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openQuestion(q, ctx); } }, k.q) : k.q,
+            // a plain click opens the question's dialog here; a new tab or a copied link opens it on the Questions page
+            q ? h('a', { href: questionUrl(k.id), title: 'Every prediction on this question', onclick: (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openQuestion(q, ctx); } }, k.q) : k.q,
             // a settled leg dates from its settlement; an open one shows the end Meridian lists, which is no betting
             // cutoff (Meridian has taken bets after it) and can be long before the question resolves
             k.settled ? h('div.xs.dim', 'settled on Meridian' + (k.settledAt ? ' ' + U.fmtDateTime(k.settledAt) : '')) : k.endTime ? h('div.xs.dim', 'listed end ' + U.fmtDateTime(k.endTime)) : null); } },
@@ -1349,7 +1366,7 @@
     const st = { search: route.params.q || '', cat: route.params.cat || '', status: route.params.status || 'open', sort: route.params.sort || 'OPEN_INTEREST', col: { key: route.params.col || 'sw', desc: route.params.dir !== 'asc' }, tag: route.params.tag || '', page: Math.max(1, Math.floor(U.num(route.params.page)) || 1) };
     // The default view never waits for the API probe (a refused CORS preflight can take a second); only `all=1` needs it.
     const liveP = P.live();
-    if (route.params.all !== '1') return mountQuestionsWithBets(body, route, ctx, st, liveP);
+    if (route.params.all !== '1' || route.params.question) return mountQuestionsWithBets(body, route, ctx, st, liveP);
     if (!(await liveP)) return mountQuestionsWithBets(body, route, ctx, st, liveP);
     if (ctx.signal.aborted) return;
     let cats = []; let counts = null;
@@ -1421,7 +1438,7 @@
    *  question of those opens). Closed until opened, the choice kept in this browser; null without the lists (an older
    *  snapshot: h1 and d1 only, from a list without the app's filter). */
   const HOT_TABS = [{ v: 'h1', label: 'Breaking', win: '1h', title: 'Breaking (1H Volume) in Meridian\'s app' }, { v: 'h4', label: 'Trending', win: '4h', title: 'Trending (4H Volume) in Meridian\'s app' }, { v: 'd1', label: 'Hot', win: '24h', title: 'Hot (24H Volume): the list Meridian\'s app opens with' }, { v: 'd7', label: 'Top', win: '7d', title: 'Top (7D Volume) in Meridian\'s app' }];
-  function hotCard(snap, all, ctx) {
+  function hotCard(snap, all, show) {
     const hot = snap.hot; const tabs = hot ? HOT_TABS.filter((x) => Array.isArray(hot[x.v])) : [];
     if (!tabs.length) return null;
     const KEY = 'md.predict.hotOpen'; let win = tabs.some((x) => x.v === 'd1') ? 'd1' : tabs[0].v;
@@ -1434,7 +1451,7 @@
     // a group's or a match's row with several questions this site lists: a short list to pick one from
     const pickQuestion = (r, qs) => {
       const m = UI.modal({ title: r.q || 'Questions', body: h('div.stack', { style: { gap: '6px' } }, h('div.small.dim', qs.length + ' of its questions have Meridian bets' + (qs.some((q) => q.settled) ? ', settled ones included' : '') + ':'),
-        qs.map((q) => h('button.btn.sm.ghost', { type: 'button', style: { justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal' }, onclick: () => { m.close(); openQuestion(q, ctx); } }, qView(q).question || q.q))) });
+        qs.map((q) => h('button.btn.sm.ghost', { type: 'button', style: { justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal' }, onclick: () => { m.close(); show(q); } }, qView(q).question || q.q))) });
     };
     const draw = () => {
       const rows = hot[win] || [], tab = tabs.find((x) => x.v === win) || tabs[0];
@@ -1447,7 +1464,7 @@
           { key: 'c', label: 'Category', render: (r) => r.cat || '—' },
           { key: 'v', label: 'Volume ' + tab.win, num: true, title: `The mirrored markets' volume over the last ${tab.win}, low-odds trading left out, as Meridian's app shows it on this list: a group's questions added up (those it lists, between 1 and 99 %), a match's open questions together`, render: (r) => P.fmtVol(r.v) },
           { key: 'm', label: 'On Meridian', num: true, title: 'Bettor stakes ever placed through Meridian on the question, or on the group\'s or the match\'s questions: a prediction once, however many of its legs are in it', render: (r) => { const sw = hot.stakes ? r.mw || 0 : oursOf(r).reduce((s, q) => s + (q.sw || 0), 0); return sw ? usd(sw, { compact: true }) : h('span.dim', '—'); } },   // (a snapshot without mw: the listed questions' stakes added up)
-        ], rows, empty: 'No list in this snapshot', canRow: (r) => oursOf(r).length > 0, onRow: (r) => { const qs = oursOf(r); if (qs.length === 1) openQuestion(qs[0], ctx); else if (qs.length > 1) pickQuestion(r, qs); } }),
+        ], rows, empty: 'No list in this snapshot', canRow: (r) => oursOf(r).length > 0, onRow: (r) => { const qs = oursOf(r); if (qs.length === 1) show(qs[0]); else if (qs.length > 1) pickQuestion(r, qs); } }),
         h('div.xs.dim', { style: { padding: '6px 14px' } }, 'As of the snapshot ', U.agoEl(hot.at || snap.builtAt), ', the first page of the list. Any market on the exchange can be on these lists; most have no Meridian bets yet. A row with questions this site lists opens them (a group or a match with several: a list to pick from); one without any has nothing to open here, and the arrow opens Meridian\'s page.'));
     };
     const card = h('div.card.tight.collapsible');
@@ -1458,6 +1475,10 @@
     set(U.storage.get(KEY, false) === true);
     return card;
   }
+  /** The address of a question that the snapshot does not have, or that is none (cut short in a chat) */
+  const noQuestion = (id, snap, onClose) => UI.modal({ title: 'No such question here', onClose, body: P.isPredictionId(id)
+    ? h('div', h('p.muted', { style: { margin: '0 0 12px' } }, 'The snapshot has the questions of open bets and of those settled ' + (snap.recentFrom ? 'since ' + U.fmtDate(snap.recentFrom) : 'last') + '. This one is not among them: nobody has bet on it through Meridian, or its bets were settled earlier.'), h('a.btn.sm', { href: questionAppUrl(id), target: '_blank', rel: 'noopener' }, U.icon('external'), 'Meridian Predict'))
+    : h('p.muted', { style: { margin: 0 } }, 'That is not a question\'s id. A link to a question ends in 0x and 64 hex digits.') });
   async function mountQuestionsWithBets(body, route, ctx, st, liveP) {
     await withSnapshot(body, ctx, async (snap) => {
       await P.loadQuestions(snap);
@@ -1466,6 +1487,10 @@
       const all = (snap.questionsWithOi || []).filter(hasBets);
       const cats = Array.from(new Map(all.filter((q) => q.slug).map((q) => [q.slug, q.cat])).entries()).sort((a, b) => a[1].localeCompare(b[1]));
       if (st.cat && !cats.some(([slug]) => slug === st.cat)) st.cat = '';   // (a link's category that is none of these: all, as the select reads)
+      // an opened question is in the address (question=<id>): sent, reloaded or gone back to, it opens again, and Back closes it
+      const byId = new Map((snap.questionsWithOi || []).map((q) => [String(q.id).toLowerCase(), q]));
+      const openId = (id) => { UI.closeModals(); if (id) { const q = byId.get(String(id).toLowerCase()); if (q) openQuestion(q, ctx, dialog.closed); else noQuestion(String(id), snap, dialog.closed); } };
+      const dialog = MD.router.dialog(ctx, 'question', openId), show = (q) => dialog.open(qId(q));
       let page = st.page; const wrap = h('div'); const summary = h('span.dim.small');
       const search = h('input.input', { placeholder: 'Search questions with Meridian bets', 'aria-label': 'Search questions with Meridian bets', value: st.search, style: { maxWidth: '360px' }, oninput: U.debounce((e) => { st.search = e.target.value.trim().toLowerCase(); page = 1; render(); }, 250) });
       // on the Open and Ended tabs: an unsettled question whose open predictions have all lost on Polymarket (a leg
@@ -1565,7 +1590,7 @@
           { key: 'v7', label: 'Vol 7d', num: true, sortVal: 1, title: volColTitle('7d'), render: (c) => volCell(c, '7d') },
           ...resCols(slice),
           { key: 'l', label: '', name: 'Source', render: (c) => (webUrl(c.src) ? srcBtn(c.src) : '') },
-        ], rows: slice, phone: { title: 'q', aside: 'sw', wide: ['r'] }, empty: st.status === 'ended' ? 'Nothing waiting for resolution' : 'No questions match', onRow: (c) => openQuestion(c, ctx) }), UI.pager({ page, pageSize: PAGE, total, onPage: (p) => { page = p; render(); wrap.scrollIntoView({ block: 'start' }); } }));
+        ], rows: slice, phone: { title: 'q', aside: 'sw', wide: ['r'] }, empty: st.status === 'ended' ? 'Nothing waiting for resolution' : 'No questions match', onRow: show }), UI.pager({ page, pageSize: PAGE, total, onPage: (p) => { page = p; render(); wrap.scrollIntoView({ block: 'start' }); } }));
         // (the Open tab's own questions are not asked for all at once, only what has ended: a combo's ended leg may have lost it)
         const gap = st.status === 'ended' || (hideDead && endedAsk !== 'first') ? rows.filter(unread).length : 0, some = gap === total ? (gap === 1 ? 'it' : 'any of them') : U.fmtNum(gap, 0) + ' of them';
         const gapNote = !gap ? '' : endedAsk === 'first' ? ` · checking ${gap === total ? 'them' : some} with Polymarket…` : ` · Polymarket did not answer for ${some}${endedAsk === 'again' ? ' yet (asked again shortly)' : ' (reload the page to ask again)'}: ${gap === 1 ? 'it' : 'some of these'} may have nothing at stake any more`;
@@ -1575,8 +1600,8 @@
         // price checks too, not only the ones visible on the first render
         if (!keepTracking || slice.some((q) => !tracked.has(qId(q)))) { slice.forEach((q) => tracked.add(qId(q))); const my = ++renderSeq; trackResolution(slice, ctx, () => render(true), () => my === renderSeq); }
       }
-      U.replace(body, controls, backlog, h('div.card.tight', wrap), hotCard(snap, all, ctx), h('div.footer-note', 'Only questions people have bet on through Meridian: those with money still on them (open predictions, or decided ones not yet claimed), then the questions of the most recently settled predictions' + (snap.recentFrom ? ', back to those settled ' + U.fmtDateTime(snap.recentFrom) : '') + ', ' + U.fmtNum(all.length, 0) + ' questions in all, as of the snapshot ', U.agoEl(snap.builtAt), UI.staleNote(snap.builtAt, 'the publishing job may be down'), (snap.questions ? ` (the exchange lists ${U.fmtNum(snap.questions.all, 0)} questions in total)` : '') + '. A combo counts in full on every question it includes, so stakes and open interest overlap across rows and do not add up to a total.' + (live ? '' : ' Searching every question on the exchange needs live API access, which the Predict API does not grant to this domain.')), resFootnote());
-      render();
+      U.replace(body, controls, backlog, h('div.card.tight', wrap), hotCard(snap, all, show), h('div.footer-note', 'Only questions people have bet on through Meridian: those with money still on them (open predictions, or decided ones not yet claimed), then the questions of the most recently settled predictions' + (snap.recentFrom ? ', back to those settled ' + U.fmtDateTime(snap.recentFrom) : '') + ', ' + U.fmtNum(all.length, 0) + ' questions in all, as of the snapshot ', U.agoEl(snap.builtAt), UI.staleNote(snap.builtAt, 'the publishing job may be down'), (snap.questions ? ` (the exchange lists ${U.fmtNum(snap.questions.all, 0)} questions in total)` : '') + '. A combo counts in full on every question it includes, so stakes and open interest overlap across rows and do not add up to a total.' + (live ? '' : ' Searching every question on the exchange needs live API access, which the Predict API does not grant to this domain.')), resFootnote());
+      render(); if (route.params.question) openId(route.params.question);
       // (shown: the rows on screen, whose midpoints are asked again once a minute is up)
       resTicker(ctx, (n) => { loadEnded(); refreshEndedLabel(); render(true); loadMids(shown.map(qId), ctx.signal).then((ok) => { if (ok && !ctx.signal.aborted) render(true); }).catch(() => {}); if (n % 4 === 0) reResolve(shown.map(qId), ctx, () => render(true)); });
     });

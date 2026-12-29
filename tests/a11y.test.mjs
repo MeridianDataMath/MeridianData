@@ -20,6 +20,9 @@ test('a dialog opened without a pointer, as a screen reader presses a button, gi
   const b = h('button', 'Open'); shown(b, () => {
     b.focus(); UI.modal({ title: 'A', body: 'x' }).close(); assert.equal(document.activeElement, b);
     fire(b, 'pointerdown', { pointerType: 'mouse' }); UI.modal({ title: 'A', body: 'x' }).close(); assert.equal(document.activeElement, document.body, '(it would hold a live list still)');
+    // whoever closes it himself is told apart from the code and a page change
+    let shut = 0; const dlg = () => { UI.modal({ title: 'A', body: 'x', onClose: () => shut++ }); return document.querySelectorAll('.modal-bg').pop(); };
+    dlg().querySelector('[aria-label="Close"]').click(); assert.equal(shut, 1); dlg(); fire(document, 'keydown', { key: 'Escape' }); assert.equal(shut, 2); assert.equal(document.querySelectorAll('.modal').length, 0); dlg(); UI.closeModals(); assert.equal(shut, 2);
   });
 });
 

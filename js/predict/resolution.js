@@ -296,7 +296,7 @@
     if (late.length) await R.history(late, { signal, now });
     return read;
   };
-  R.get = (id) => { const m = markets.get(lc(id)); const km = kalshiMs.get(lc(id)); const o = oracles.get(lc(id)); const hv = hist.get(lc(id)); return { m: m && m.m ? m.m : km || (m ? m.m : undefined), o: o ? o.o : undefined, hv: hv ? hv.h : undefined, loaded: !!m || !!km }; };
+  R.get = (id) => { const m = markets.get(lc(id)); const km = kalshiMs.get(lc(id)); const o = oracles.get(lc(id)); const hv = hist.get(lc(id)); return { m: m && m.m ? m.m : km || (m ? m.m : undefined), o: o ? o.o : undefined, hv: hv ? hv.h : undefined, loaded: !!m || !!km, at: m ? m.at : null }; };   // (at: when Polymarket's record was read, by this device's clock)
   /** Which side of a Meridian question the source market resolved to: true = YES (Polymarket's first outcome, the one
    *  Meridian's YES mirrors), false = NO, 'void' = 50/50, null = not resolved or unknown. */
   R.relayFee = null;   // POL, the Polygon reader's quote in the snapshot (predict.json relayFee), set by the page

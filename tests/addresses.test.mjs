@@ -96,6 +96,26 @@ test('Back returns to where the reader was on the page, a link to a page seen be
   }
 });
 
+test('a dialog over a page has an address of its own: Back closes it and Forward opens it again while the page stays as it stands, in both forms', async () => {
+  for (const local of [false, true]) {
+    const form = (p) => (local ? '/#' : '') + p, s = open(form('/predict/questions?status=all'), { local }), shown = []; let ctx, dialog, drawn = 0;
+    s.R.pages.predict = { mount: (root, route, c) => { ctx = c; drawn++; dialog = s.R.dialog(c, 'question', (id) => shown.push(id)); if (route.params.question) shown.push(route.params.question); } };
+    await s.start(); s.main.scrollTop = 300;
+    dialog.open('0xa1'); assert.equal(s.at(), form('/predict/questions?status=all&question=0xa1')); assert.deepEqual(shown.splice(0), ['0xa1']); assert.equal(s.entries.length, 2); assert.deepEqual(s.R.current.params, { status: 'all', question: '0xa1' });
+    s.R.setParams({ page: null, col: null }, { silent: true }); assert.equal(s.at(), form('/predict/questions?status=all&question=0xa1'), 'the page behind it writes its own view and leaves the dialog\'s parameter alone');
+    history.back(); await s.seen(); assert.deepEqual(shown.splice(0), [undefined], 'closed'); assert.equal(s.at(), form('/predict/questions?status=all')); history.forward(); await s.seen(); assert.deepEqual(shown.splice(0), ['0xa1']);
+    // closed by the reader: a step back, not one entry more to go back through
+    dialog.closed(); await s.seen(); assert.equal(s.at(), form('/predict/questions?status=all')); assert.deepEqual(shown.splice(0), [undefined]); dialog.closed(); await s.seen(); assert.equal(s.at(), form('/predict/questions?status=all'), 'closed already: nothing');
+    assert.equal(drawn, 1, 'the page was never drawn again'); assert.equal(s.main.scrollTop, 300);
+    // a link to it, from another page: closing it leaves the reader on the page, and Back where he came from
+    s.R.go('#/tax'); await s.seen(); s.R.go('#/predict/questions?question=0xb2'); await s.seen(); assert.deepEqual(shown.splice(0), ['0xb2']); assert.equal(drawn, 2); dialog.closed(); await s.seen(); assert.equal(s.at(), form('/predict/questions')); assert.deepEqual(shown, []);
+    // on the page itself a link to another one is that one's; a change of anything else draws the page
+    s.R.go('#/predict/questions?question=0xc3'); await s.seen(); assert.deepEqual(shown.splice(0), ['0xc3']); assert.equal(drawn, 2); s.R.go('#/predict/questions?question=0xc3&page=2'); await s.seen(); assert.equal(drawn, 3); shown.length = 0;
+    // from the dialog to another page and back: it is open again, where the reader was
+    s.main.scrollHeight = 5000; s.main.clientHeight = 500; s.main.scrollTop = 420; s.R.go('#/tax'); await s.seen(); const left = ctx; history.back(); await s.seen(); assert.deepEqual(shown.splice(0), ['0xc3']); assert.equal(s.main.scrollTop, 420); assert.notEqual(ctx, left);
+  }
+});
+
 test('an old #/ link becomes the real address, also typed into an open page; an anchor in the page stays one', async () => {
   // (index.html's first script has done it before the page's scripts run; without it the router does)
   let s = open('/#/predict/questions?status=all&q=0x1'); assert.deepEqual(await s.start(), ['predict /predict/questions {"status":"all","q":"0x1"}']); assert.equal(s.at(), '/predict/questions?status=all&q=0x1'); assert.equal(s.entries.length, 1);

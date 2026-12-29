@@ -76,6 +76,8 @@ As of the snapshot 10m ago, the first page of the list. Any market on the exchan
 > row: Question 5?Politics28%$1004 predictions 
 Question 5?
 {Close}
+28% {YES: 28.0%}
+Chance of YESMeridian's estimate in the snapshot, which can lag, read 10m ago
 No prediction detail for this question in the snapshot yet (it is written by the next snapshot run).
 > row: 1North vs South · a match · CUP · Dec 24
 North vs South

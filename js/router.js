@@ -105,14 +105,27 @@
     setTimeout(() => R.dispatch());
   };
   R.navigate = (path, params, opts = {}) => { const u = R.url(path, params); if (opts.replace) { history.replaceState(null, '', U.href(u)); R.dispatch(); } else R.go(u); };
-  /** update query params of the current route without a remount when `silent` */
+  /** update query params of the current route without a remount when `silent`, in an entry of its own when `push` too: Back then leads to
+   *  the same page without them (over) */
   R.setParams = (patch, opts = {}) => {
     const r = R.parse();
     const params = Object.assign({}, r.params, patch);
     for (const k of Object.keys(params)) if (params[k] == null || params[k] === '') delete params[k];
     const u = R.url(r.path, params);
-    if (opts.silent) { R.silent = true; history.replaceState(history.state, '', U.href(u)); R.silent = false; if (R.current) R.current.params = params; curHash = U.here(); headOf(R.parse()); }
+    if (opts.silent) { R.silent = true; if (opts.push) history.pushState({ i: (curEntry = ++entrySeq), over: true }, '', U.href(u)); else history.replaceState(history.state, '', U.href(u)); R.silent = false; if (R.current) R.current.params = params; curHash = U.here(); headOf(R.parse()); }
     else R.go(u);
+  };
+
+  /** A dialog over a page (ctx: the page's) that has an address of its own: the parameter `name` holds what it shows. Where that parameter
+   *  alone changes, by Back, Forward or a link, show(value) is told (no value: it is closed) and the page stays as it stands. open(value)
+   *  shows it in an entry of its own; closed(), once the reader has closed it, takes it out of the address: one step back, or in
+   *  its place where a link led straight to it */
+  R.dialog = (ctx, name, show) => {
+    ctx.dialog = { name, show };
+    return {
+      open: (value) => { R.setParams({ [name]: value }, { silent: true, push: true }); show(value); },
+      closed: () => { if (ctx.signal.aborted || !R.parse().params[name]) return; if (history.state && history.state.over) history.back(); else R.setParams({ [name]: null }, { silent: true }); },
+    };
   };
 
   // Scroll positions per hash, so Back returns to where the reader was instead of the top of the page.
@@ -214,6 +227,9 @@
     if (was == null) { try { if (hs) hs.replaceState(Object.assign({}, hs.state, { i: ++entrySeq }), ''); } catch (_) {} curEntry = entrySeq; } else curEntry = was;
     // same page + same params → nothing (another one: the card of the page left is not its card)
     const same = prev && prev.path === route.path && JSON.stringify(prev.params) === JSON.stringify(route.params);
+    // only the dialog over the page is another one (R.dialog)
+    const over = !same && prev && prev.path === route.path && R.ctx && R.ctx.dialog, rest = (x) => JSON.stringify(Object.assign({}, x.params, { [over.name]: undefined }));
+    if (over && rest(prev) === rest(route)) { R.current = route; curHash = U.here(); headOf(route); over.show(route.params[over.name]); return; }
     if (!same) share = null; headOf(route); if (same) return;
     // a dialog belongs to the page it was opened on (Back, Forward, a link or a notification leave it behind otherwise)
     if (window.MD.ui && window.MD.ui.closeModals) window.MD.ui.closeModals();

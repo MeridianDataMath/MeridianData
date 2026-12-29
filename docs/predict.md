@@ -276,7 +276,11 @@
   yet*. The ⓘ button opens the proposal / dispute details and the market's resolution rules.
   The same per-leg status sits on the open positions of every bettor page. Every question row
   opens a panel with the actual predictions on it: bettor, stake, odds, payout, maker, and every
-  leg of the combo with its own state, since a combo pays only if all legs resolve for the bettor.
+  leg of the combo with its own state, since a combo pays only if all legs resolve for the bettor. It
+  begins with the chance of YES, where that is from and when it was read, asked again every minute while the
+  panel is open (a settled question has its result there). An opened question is in the address
+  (`/predict/questions?question=<condition id>`; *Copy link*): sent, reloaded or gone back to, it opens over
+  the list again, and Back closes it. An id that is not in the snapshot says so.
   On the Open and Ended tabs, an unsettled question none of whose open predictions can still win
   (each has a leg resolved against its bettor, or 50/50, on Polymarket, or was cashed out to a
   market maker) is left out and counted under the list; Settled and All list every question. What is open is one rule
