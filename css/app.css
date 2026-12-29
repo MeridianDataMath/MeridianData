@@ -240,6 +240,7 @@ h3 { font-size: 13px; color: var(--text-2); font-weight: 500; text-transform: up
 .card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 12px 16px; border-bottom: 1px solid var(--border-2); }
 .card-head h2 { flex: 1 1 auto; white-space: nowrap; }
 .card-head h2:has(~ .grow) { flex: 0 1 auto; }   /* (what pushes the rest to the edge is the .grow, not the title: its note stood alone in the middle) */
+.card-head > .grow + a.small { margin-left: auto; }   /* (a link alone on a line of its own, on a phone, stood left or right as the .grow had gone with it or not) */
 /* a card whose body folds away behind its header (the header is the toggle) */
 /* a long explanation folded behind one line (UI.explain): the figures come first, on a wide screen as on a phone; on paper
    the text stands there whole */
