@@ -49,14 +49,16 @@ test('the perps card goes by the age of the exchange\'s data, not by the build\'
   page(); const M = load(['js/util.js', 'js/router.js', 'js/ui.js', 'js/api.js', 'js/pages/status.js']), H = 3600000; M.setTopbar = () => {};
   const cards = async (perps, predict) => {
     const now = Date.now(), at = (x) => ({ builtAt: now - x.built * H, dataAt: x.data == null ? undefined : now - x.data * H }); M.router.pages.leaderboard = { loadRemote: async () => ({ ...at(perps), rows: [] }) };
-    globalThis.fetch = async (u) => { if (!String(u).includes('predict-status')) throw new Error('no network'); return new Response(JSON.stringify({ ...at(predict), predictions: 5 }), { headers: { 'content-type': 'application/json' } }); };
+    globalThis.fetch = async (u) => { if (String(u) === 'data/home.json' && perps.levels !== undefined) return new Response(JSON.stringify({ levels: { accounts: 95, builtAt: now - perps.levels * H, failed: perps.failed } }), { headers: { 'content-type': 'application/json' } }); if (!String(u).includes('predict-status')) throw new Error('no network'); return new Response(JSON.stringify({ ...at(predict), predictions: 5 }), { headers: { 'content-type': 'application/json' } }); };
     const root = document.createElement('div'), left = new AbortController(); document.body.appendChild(root); M.router.pages.status.mount(root, {}, { signal: left.signal, onCleanup() {} });
     const card = (s) => root.querySelectorAll('.card').find((c) => c.textContent.startsWith(s) && c.textContent.includes('Built')); for (const end = Date.now() + 5000; !(card('Perps snapshot') && card('Predict snapshot')) && Date.now() < end;) await new Promise((r) => setTimeout(r, 5));
-    left.abort(); const text = ['Perps snapshot', 'Predict snapshot'].map((s) => card(s).textContent); root.remove(); return text;
-  };
+    left.abort(); red = card('Perps snapshot').querySelectorAll('.neg').length; const text = ['Perps snapshot', 'Predict snapshot'].map((s) => card(s).textContent); root.remove(); return text;
+  }; let red;
   const [old, quiet] = await cards({ built: 0, data: 2.5 }, { built: 0.1, data: 9 }); assert.match(old, /^Perps snapshotstaleBuilt\d+s ago · .*Data up to2h ago · /); assert.match(quiet, /^Predict snapshotfreshBuilt6m ago · .*Newest prediction9h ago · /, 'nobody bet for nine hours: no fault of the data');
   const [late, before] = await cards({ built: 0.7, data: 0.8 }, { built: 3 }); assert.match(late, /^Perps snapshotlateBuilt42m ago · .*Data up to48m ago/); assert.match(before, /^Predict snapshotstaleBuilt3h ago/); assert.doesNotMatch(before, /Newest prediction/, 'a file from before it');
   assert.match((await cards({ built: 0.2 }, { built: 0 }))[0], /^Perps snapshotfreshBuilt12m ago(?!.*Data up to)/, 'a leaderboard from before it goes by its build');
+  // the stops and liquidation prices have their own age: their part of the build can fail alone
+  const [maps] = await cards({ built: 0.2, levels: 0.2 }, { built: 0 }); assert.match(maps, /Stops and liquidation prices95 accounts with an open position · 12m ago/); assert.equal(red, 0); const [stuck] = await cards({ built: 0.2, levels: 5, failed: 3 }, { built: 0 }); assert.match(stuck, /95 accounts with an open position, 3 not read whole · 5h ago/); assert.equal(red, 1);
 });
 
 test('the Predict card says how many predictions the build has not read; a file from before it counted them goes by the exchange\'s total', async () => {

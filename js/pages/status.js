@@ -59,10 +59,10 @@
    *  comparison with Meridian that found a difference is no part that failed: its own line says it (checkText). Missing
    *  predictions come with their number (health.missing) */
   const failedParts = (health) => (health && Array.isArray(health.failed) ? health.failed.filter((p) => p !== 'exchange check').map((p) => (p === 'predictions' && health.missing > 0 ? U.fmtNum(health.missing, 0) + ' ' : '') + (PARTS.has(p) ? PARTS.get(p).join(': ') : String(p))) : null);
-  /** The build's comparison of some wallets' PnL with Meridian's own figure, in words; null when it made none */
   /** What the perps build counted again by itself, against the exchange's figures (AN.controlOf) */
   const controlText = (c) => [['all-time PnL', c.pnl, (v) => U.fmtUsd(v)], ['closed positions', c.closed, (v) => U.fmtNum(v, 0)], ['wins', c.won, (v) => U.fmtNum(v, 0)]].filter(([, x]) => x && x.of)
     .map(([name, x, txt]) => (x.off ? `${name}: ${U.fmtNum(x.off, 0)} of ${U.fmtNum(x.of, 0)} accounts differ from the exchange, by ${txt(x.max)} at most` : `${name}: the exchange's figure for all ${U.fmtNum(x.of, 0)} accounts`)).join(' · ');
+  /** The build's comparison of some wallets' PnL with Meridian's own figure, in words; null when it made none */
   const checkText = (c) => {
     if (!c || !(c.checked > 0)) return null;
     const off = Array.isArray(c.off) ? c.off : [], n = (x) => (x == null ? '—' : U.fmtNum(x, 2));
@@ -87,8 +87,13 @@
 
       // ---- perps snapshot (data/leaderboard.json; the light one the Leaderboard loads has no copy profiles to count); its
       // card is drawn again every minute and the file read again every five, so a page left open turns "fresh" into "late" and "stale" on time
+      let levels = null;   // when the stops and liquidation prices are from, as the home page's summary says (their own file is 70 KB)
+      const readLevels = async () => {
+        try { const r = await fetch('data/home.json', { cache: 'no-cache', signal: ctx.signal }); if (r.ok && /json/i.test(r.headers.get('content-type') || '')) levels = (await r.json()).levels || null; } catch (e) { if (isAbort(e)) throw e; }
+      };
       const drawPerps = async (force) => {
         try {
+          if (force) await readLevels();
           const LB = MD.router.pages.leaderboard; const s = !LB ? null : force || LB._remote === undefined || (LB._remote && LB._remote.lite) ? await LB.loadRemote(true) : LB._remote;   // between reads: the one in memory
           if (ctx.signal.aborted) return;
           const [state, cls] = ageState(UI.asOf(s));
@@ -103,9 +108,10 @@
               ['Accounts', `${U.fmtNum(s.rows.length - (s.carried || 0), 0)} of ${U.fmtNum(s.accounts || s.rows.length, 0)} built` + (s.carried ? ` · ${s.carried} carried over from an earlier build` : '') + (s.missing ? ` · ${s.missing} missing` : '') + (s.failed ? ` · ${s.failed} failed${s.retried ? ' after retrying' : ''}` + (s.failReasons && Object.keys(s.failReasons).length ? ' (' + Object.entries(s.failReasons).sort((a, b) => b[1] - a[1]).map(([w, n]) => w + (n > 1 ? ' ×' + n : '')).join('; ') + ')' : '') : '') + (s.skipped ? ` · ${s.skipped} not reached in the ${U.fmtDuration((s.budgetS || 0) * 1000)} budget` : '') + (s.partial ? ' · partial' : ''), s.failed || s.skipped || s.missing ? 'neg' : ''],
               s.control ? ['Counted again by the site', controlText(s.control)] : null,   // (how many of the exchange's figures its own ledger and position lists confirm)
               ['Copy profiles', `${U.fmtNum(s.rows.filter((r) => r.copy && r.copy.driftN).length, 0)} accounts with their price move after a fill measured`],
+              levels && levels.builtAt > 0 ? ['Stops and liquidation prices', `${U.fmtNum(levels.accounts, 0)} accounts with an open position${levels.failed ? `, ${levels.failed} not read whole` : ''} · ${U.fmtAgo(levels.builtAt)}`, U.since(levels.builtAt) > UI.STALE_MS ? 'neg' : ''] : null,
               s.durationMs ? ['Build took', U.fmtDuration(s.durationMs)] : null,
             ]) : LB && LB._remoteErr ? UI.error(LB._remoteErr, () => drawPerps(true)) : h('div.empty', 'No published perps snapshot. The Leaderboard page can build one in the browser.'),
-            h('div.dim.xs', { style: { marginTop: '10px' } }, 'Used by: Leaderboard, Copy trading (scores, also in the simulator), Home (top wallets), Favorites (PnL 30d), Dashboard (stop map account list).'));
+            h('div.dim.xs', { style: { marginTop: '10px' } }, 'Used by: Leaderboard, Copy trading (scores, also in the simulator), Home (top wallets), Favorites (PnL 30d), Dashboard and the markets\' pages (the stop and liquidation maps).'));
         } catch (e) { if (!isAbort(e)) U.replace(perps, UI.error(e)); }
       };
       drawPerps(true);

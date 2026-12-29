@@ -16,10 +16,11 @@
   // a top row keeps what the card and its tooltips read (AN.pnlTitle reads basis and owed)
   const topRow = (r) => ({ account: r.account, sid: r.sid, style: r.style, basis: r.basis, owed: r.owed, carried: r.carried || undefined, builtAt: r.carried ? r.builtAt : undefined, stats: { all: r.stats.all } });
 
-  /** The summary of a leaderboard snapshot (lb), a Predict snapshot (snap, with its agg) and the Predict status file
-   *  (status); a part whose source is missing is left out. Wins and bets stay in the snapshot's own slim and compact
+  /** The summary of a leaderboard snapshot (lb), a Predict snapshot (snap, with its agg), the Predict status file (status)
+   *  and the accounts' stops and liquidation prices (levels: only of when they are and of how many, for the Data status
+   *  page and the deploy's health check); a part whose source is missing is left out. Wins and bets stay in the snapshot's own slim and compact
    *  forms (P.full opens them). */
-  HS.build = ({ lb = null, snap = null, status = null, now = Date.now() } = {}) => {
+  HS.build = ({ lb = null, snap = null, status = null, levels = null, now = Date.now() } = {}) => {
     const out = { builtAt: now };
     if (lb && Array.isArray(lb.rows)) {
       const tr = HS.traders(lb.rows);
@@ -46,6 +47,7 @@
       };
     }
     if (status) out.status = { builtAt: status.builtAt, bettors: status.bettors, predictions: status.predictions, questionsLive: status.questionsLive };
+    if (levels && levels.builtAt > 0 && Array.isArray(levels.rows)) out.levels = { builtAt: levels.builtAt, accounts: levels.rows.length, failed: levels.failed || undefined };
     return out;
   };
 })();

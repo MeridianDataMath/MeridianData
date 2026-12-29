@@ -33,6 +33,7 @@ test('build-home writes what Home shows, without a left-out wallet; with nothing
   const text = fs.readFileSync(path.join(d, 'data/home.json'), 'utf8'), h = JSON.parse(text);
   assert.deepEqual(h.lb.top.map((x) => x.account || x.a), [W('a'), W('b'), W('c')].slice(0, h.lb.top.length)); assert.ok(h.lb.books.length && h.predict.wins.length && h.predict.bets.length);
   assert.ok(!text.toLowerCase().includes(OUT), 'a left-out wallet is in home.json'); assert.match(r.said, new RegExp(`: ${(text.length / 1024).toFixed(1).replace('.', '\\.')} KB · ${h.lb.top.length} top wallets`));
+  assert.ok(!('levels' in h), 'no levels.json, nothing said of it'); put(d, 'data/levels.json', { v: 1, builtAt: now - 60000, failed: 1, rows: [{ sid: 'sid-1', account: W('a') }, { sid: 'sid-2', account: W('b'), ok: false }] }); await run('build-home.mjs', '--data', path.join(d, 'data')); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'data/home.json'), 'utf8')).levels, { builtAt: now - 60000, accounts: 2, failed: 1 });
   const none = tmp(), e = await run('build-home.mjs', '--data', none); assert.equal(e.code, 0); assert.match(e.said, /nothing to summarise, no data\/home\.json written/); assert.deepEqual(fs.readdirSync(none), []);
 });
 

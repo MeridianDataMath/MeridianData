@@ -25,6 +25,8 @@ deploy fails the run, which GitHub mails, when something is wrong with the live 
   been carried from earlier builds for that long;
 - the data in one of the two have stopped though it was built lately: its newest entry (`dataAt`) is over 24 hours old in the
   snapshot, over three hours in the leaderboard;
+- the stops and liquidation prices (`data/levels.json`, as `home.json` sums it up) are over two hours old beside a current
+  leaderboard: their part of the perps build fails, and the published file goes out again and again;
 - an official exchange rate of the Tax center (`data/fx/index.json`) ends over a week ago;
 - the Cloudflare timer has not dispatched a deploy for 75 minutes, or GitHub refuses to say;
 - after a deploy: the site is not the one just deployed (`index.html` with this run's build id,
@@ -268,7 +270,8 @@ from, so that they stand at once, and the day's markets, for their addresses. It
 the liquidator's pools, 377 that day, and has 70 KB (13 KB as sent). It gets a minute at most and never more than the build
 has left. When five accounts in a row or one in ten cannot be read, or the time is up, the run only warns: the leaderboard
 stands as it is, and the published levels go out again with their own age. Without the file, or with one over two hours old,
-the Dashboard reads the accounts in the browser.
+the Dashboard reads the accounts in the browser. `home.json` carries its age and size (`levels`), which Data status shows and
+the health job watches.
 
 ## Privacy notes
 

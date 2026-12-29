@@ -3,8 +3,8 @@ Where the data comes from
 Live pages (accounts, dashboard, order books) read the exchange directly. The leaderboard, copyability scores and the Predict section read published snapshots: the perps one is rebuilt by GitHub Actions every 30 minutes, the Predict one every 30 minutes on the site owner's computer (the Predict API refuses requests from datacenter addresses), and both are published with the site. This page shows how old each one is right now.
 Perps snapshot
 fresh
-Built10m ago · Dec 24, 2026 12:20Data up to13m ago · Dec 24, 2026 12:17BuilderGitHub ActionsAccounts4 of 5 built · 1 carried over from an earlier buildCounted again by the siteall-time PnL: the exchange's figure for all 4 accounts · closed positions: the exchange's figure for all 4 accounts · wins: the exchange's figure for all 4 accountsCopy profiles4 accounts with their price move after a fill measured
-Used by: Leaderboard, Copy trading (scores, also in the simulator), Home (top wallets), Favorites (PnL 30d), Dashboard (stop map account list).
+Built10m ago · Dec 24, 2026 12:20Data up to13m ago · Dec 24, 2026 12:17BuilderGitHub ActionsAccounts4 of 5 built · 1 carried over from an earlier buildCounted again by the siteall-time PnL: the exchange's figure for all 4 accounts · closed positions: the exchange's figure for all 4 accounts · wins: the exchange's figure for all 4 accountsCopy profiles4 accounts with their price move after a fill measuredStops and liquidation prices3 accounts with an open position · 10m ago
+Used by: Leaderboard, Copy trading (scores, also in the simulator), Home (top wallets), Favorites (PnL 30d), Dashboard and the markets' pages (the stop and liquidation maps).
 Exchange API
 answering
 Round trip0 msYour clockwithin 1 s of the exchangeMaintenanceoffWebSocket (this tab)connecting

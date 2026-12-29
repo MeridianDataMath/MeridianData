@@ -14,6 +14,8 @@
  *     and the published file goes out again), or most of its rows have been carried from earlier builds for that long
  *   - the data in one of the two have stopped though it was built lately: its newest entry (dataAt) is over 24 hours old in
  *     the snapshot, over 3 hours in the leaderboard
+ *   - the stops and liquidation prices live on the site (data/levels.json, as home.json sums it up) are over 2 hours old though
+ *     the leaderboard is not: their part of the perps build fails, and the maps read every account in the browser
  *   - an official exchange rate of the Tax center (data/fx/index.json) ends over 7 days ago
  *   - the Cloudflare timer (cron/) has not dispatched the deploy for over 75 minutes (its Worker stopped, or its GitHub
  *     token expired), or GitHub refuses to say
@@ -72,7 +74,7 @@ export const leaderboardProblem = (lb, now) => {
 const openOf = (state) => (state && state.v === 1 && state.open && typeof state.open === 'object' ? state.open : {});
 // what a check is called once it is fine again
 const NAMES = { status: 'predict-status.json on the live site', age: 'the age of the Predict snapshot', home: 'home.json on the live site', leaderboard: 'the perps leaderboard', timer: 'the Cloudflare timer', exchange: 'the PnL compared with Meridian\'s own, no difference found for a week', refused: 'the newest Predict snapshot, accepted again', live: 'the site after its deploy', pages: 'the check of every page before a deploy',
-  rates: 'the Tax center\'s official rates', 'behind home': 'the data in the perps leaderboard', 'behind status': 'the data in the Predict snapshot', api: 'Meridian\'s API', stream: 'Meridian\'s stream', policy: 'the site\'s Content-Security-Policy', size: 'the size of the Predict snapshot' };
+  rates: 'the Tax center\'s official rates', 'behind home': 'the data in the perps leaderboard', levels: 'the stops and liquidation prices', 'behind status': 'the data in the Predict snapshot', api: 'Meridian\'s API', stream: 'Meridian\'s stream', policy: 'the site\'s Content-Security-Policy', size: 'the size of the Predict snapshot' };
 // (a check with a name of two parts by the first: a part of the Predict build, and what scripts/check-sources.mjs asks)
 const KINDS = { part: 'the Predict build\'s part', api: 'Meridian\'s', archive: 'Meridian\'s', tradingview: 'Meridian\'s', stream: 'Meridian\'s stream', service: 'the service', blind: 'the check of', check: 'the health check\'s own part' };
 const called = (name) => NAMES[name] || name.replace(/^\w+/, (kind) => KINDS[kind] || kind);
@@ -167,6 +169,8 @@ export async function checkSite({ site, deploy, build, refused, unchecked, runsU
     log(`perps leaderboard live: built ${ago(Math.max(0, now - lb.builtAt))} ago`);
     const p = leaderboardProblem(lb, now); found.leaderboard = p && p.what;
     behind('home', lb.dataAt, lb.builtAt, HOME_BEHIND, !!p, 'the perps leaderboard on the site');
+    // (a version from before that file names none; with a leaderboard as old the build itself is what fails, told above)
+    const old = j.levels && j.levels.builtAt > 0 ? now - j.levels.builtAt : null; if (old != null && !p) found.levels = bad(old >= LB_MAX && `the stops and liquidation prices on the site (data/levels.json) are ${ago(old)} old while the leaderboard is current: their part of the "Build perps snapshot" step fails, and says why in a warning. The maps call them stale and read every account in the browser`);
   };
   // after a deploy the edge may answer with the last version for some seconds: what is wrong is asked again until `edge` is up
   const live = async () => {

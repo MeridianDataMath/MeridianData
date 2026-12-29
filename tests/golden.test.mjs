@@ -40,7 +40,7 @@ async function publish() {
   files['data/predict-ideas.json'] = { builtAt, criteria: P.IDEAS, ...P.ideas(norms, agg, NOW) };
   for (const who of [wallet('a1'), wallet('b2'), wallet('f6'), MAKER]) { const mine = norms.filter((x) => x.predictor === who || x.counterparty === who); files[`data/bettors/${who}.json`] = { address: who, total: mine.length, truncated: false, newest: mine.length, predictions: mine.map((x) => P.slim(x, { stx: true, vt: true })), claim: [], cash: null }; }
   files['data/predict-questions.json'] = { builtAt, questionsWithOi: questions, matches, hot: { at: builtAt, h1: [], h4: [], d1: [{ k: 'm', id: 'KXGAME-1', q: 'North vs South', cat: 'Sports', ev: 'KXGAME-1', t: NOW + 5 * 3600000, lg: 'cup', v: 240 }], d7: [], stakes: true }, tags: ['Today', 'Football'] };
-  files['data/home.json'] = MD.homeSummary.build({ lb: json(files['data/leaderboard.json']), snap: json(files['data/predict.json']), status: files['data/predict-status.json'], now: NOW - 5 * 60000 });
+  files['data/home.json'] = MD.homeSummary.build({ lb: json(files['data/leaderboard.json']), snap: json(files['data/predict.json']), status: files['data/predict-status.json'], levels: files['data/levels.json'], now: NOW - 5 * 60000 });
 }
 
 // ---- a page in words: a line per block, cells between bars, a tooltip in {}, a link's address in <>, a chart as it is read out
