@@ -1,7 +1,9 @@
 Overview <#/predict>Bettors <#/predict/bettors>Questions <#/predict/questions>Market makers <#/predict/makers>Vig & edge <#/predict/vig>
-[Search address]Min predictions
+[Search address]
+Min predictions
 131025
-Top categoryAllCryptoPoliticsSports3 of 3 bettors · snapshot 10m ago · all predictions since launch
+Top categoryAllCryptoPoliticsSports
+3 of 3 bettors · snapshot 10m ago · all predictions since launch
 Open slips of the bettors whose bets made the most at the full stake: Predict ideas from winning bettors <#/predict?show=ideas>
 Sort byBettorPredictionsWageredNet PnLROIWin rateWon / expectedAvg oddsCombosAvg vig paidBest winLast bet↓ {Reverse the order}
 # | Bettor | Predictions | Wagered | Net PnL | ROI {Net PnL ÷ its own stakes on decided predictions (claimed or not), plus the sold share of open predictions' stakes. Where a sponsor paid part of them: the return of the same bets at the full stake, held to the verdict. Sorted by it, bettors with under 10 decided bets come after the others} | Win rate {Won ÷ (won + lost) as Meridian's app counts them (its Win Rate): each prediction once its verdict is in, claimed or not, unless its tokens were sold before. A figure's tooltip has the site's own count, every decided prediction, sold or not. What it sold them for is in Net PnL. Sorted by it, bettors with under 10 decided bets come after the others} | Won / expected {Its decided bets won, and the number the odds it locked implied, sorted by the difference. Predictions that share a question count as one bet. A figure's tooltip says how often luck alone gives a record this good} | Avg odds {Average locked odds, stake ÷ (stake + maker collateral), over all its predictions, open ones included} | Combos {Share of its predictions with two or more legs} | Avg vig paid {Locked odds minus the source market's price at the moment of the bet (Polymarket's, or Kalshi's for a question mirrored from there), averaged over this bettor's singles and its combos with every leg on a different match. Grey: fewer than half of its predictions are in it; a figure's tooltip has the count} | Best win {Largest net result on one decided prediction, claimed or not: payout − its own stake, or for a position traded on the secondary market, the bettor's own result with the sale} | Top category {The category with the most predictions (a tie goes to the larger stake). Mixed: a combo with legs in more than one category.} | Last bet {When this wallet last placed a prediction}
@@ -35,6 +37,6 @@ Net PnL counts every decided prediction, claimed or not: a win earns the maker's
 > Last bet, descending: 2h ago | 1d ago | 2d ago
 > Last bet, ascending: 2d ago | 1d ago | 2h ago
 > 25
-Top categoryAllCryptoPoliticsSports0 of 3 bettors · 25+ predictions · snapshot 10m ago · all predictions since launch
+0 of 3 bettors · 25+ predictions · snapshot 10m ago · all predictions since launch
 No bettors match
 0-0 of 0Page 1 of 1 {First} {Previous} {Next} {Last}
