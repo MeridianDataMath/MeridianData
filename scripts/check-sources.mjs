@@ -57,6 +57,7 @@ export const routes = (a, c) => [
   // the markets that close (metals, stocks): a weekend lies in any nine days
   ['api /v1/product/mark-price-gap', { productIds: c.isolated, startTime: c.now - 9 * DAY, endTime: c.now }, 'data', 'productId startTime endTime effectiveSigma', { keep: ([g]) => { c.closing = g.productId; } }],
   ['api /v1/position-fee', { productId: c.closing, startTime: c.now - 9 * DAY, endTime: c.now, order: 'asc', limit: 5 }, 'data', 'chargedAt cadenceMinutes positionFeeRate chargePerUnitUsd'],
+  ['api /v1/funding', { productId: c.market, startTime: c.now - DAY, endTime: c.now, limit: 5 }, 'data', 'chargedAt fundingRate1h', { newest: 'chargedAt', within: 2 * DAY }],
   ['api /v1/position-fee/projected-rate', { productIds: c.isolated }, 'data', 'productId scheduledAt cadenceMinutes positionFeeRate', { quiet: true }],
   ['api /v1/position/liquidation', { limit: 5 }, 'data', 'subaccountId productId positionSide cost liquidationPrice cause createdAt'],
   ['api /v1/rpc/config', {}, 'domain', 'name version chainId verifyingContract'],

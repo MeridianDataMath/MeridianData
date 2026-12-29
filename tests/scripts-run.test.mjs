@@ -68,7 +68,7 @@ test('keep-live, started by the deploy, puts back what a builder did not write',
 });
 
 test('keep-live --all fills a copy of the site whose data/ is empty or old; a file the site does not give stays as it is', async () => {
-  const at = now - 1800000, names = ['leaderboard', 'home', 'predict', 'predict-status', 'predict-questions', 'predict-ideas'].map((n) => `${n}.json`), rate = (day) => ({ dates: [day], rates: {} });
+  const at = now - 1800000, names = ['leaderboard', 'home', 'predict', 'predict-status', 'predict-questions', 'predict-ideas', 'levels'].map((n) => `${n}.json`), rate = (day) => ({ dates: [day], rates: {} });
   const live = { ...Object.fromEntries(names.map((n) => ['data/' + n, { builtAt: at, is: n }])), 'data/fx/index.json': { v: 1, builtAt: 'today', files: { ecb: { file: 'ecb.json', to: '2026-12-28' } } }, 'data/fx/ecb.json': rate('2026-12-28') };
   const s = http.createServer((q, a) => { const j = live[q.url.slice(1)]; a.writeHead(j ? 200 : 404).end(typeof j === 'string' ? j : JSON.stringify(j)); }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   const d = tmp(), fetched = () => run('keep-live.mjs', '--all', '--site', `http://127.0.0.1:${s.address().port}`, '--data', path.join(d, 'data')), read = (f) => JSON.parse(fs.readFileSync(path.join(d, 'data', f), 'utf8'));
@@ -77,7 +77,7 @@ test('keep-live --all fills a copy of the site whose data/ is empty or old; a fi
     assert.deepEqual([read('fx/index.json').files.ecb.to, read('fx/ecb.json')], ['2026-12-28', rate('2026-12-28')]); assert.match(r.said, new RegExp(`leaderboard\\.json: built ${new Date(at).toISOString()}`)); assert.doesNotMatch(r.said, /the perps build|not read/);
     // the next day: newer files come over the old ones; no answer, a page in a file's place and a file without a build time do not
     for (const n of names) live['data/' + n] = { builtAt: now, is: 'new ' + n }; live['data/home.json'] = '<!doctype html>'; delete live['data/predict-ideas.json']; live['data/predict.json'] = { is: 'cut' }; live['data/fx/index.json'] = { v: 1, builtAt: 'tomorrow', files: { ecb: { file: 'ecb.json', to: '2026-12-29' } } }; live['data/fx/ecb.json'] = rate('2026-12-29');
-    const t = await fetched(); assert.equal(t.code, 0, t.said); assert.deepEqual(names.map((n) => read(n).is), ['new leaderboard.json', 'home.json', 'predict.json', 'new predict-status.json', 'new predict-questions.json', 'predict-ideas.json']);
+    const t = await fetched(); assert.equal(t.code, 0, t.said); assert.deepEqual(names.map((n) => read(n).is), ['new leaderboard.json', 'home.json', 'predict.json', 'new predict-status.json', 'new predict-questions.json', 'predict-ideas.json', 'new levels.json']);
     assert.deepEqual([read('fx/index.json').builtAt, read('fx/index.json').files.ecb.to, read('fx/ecb.json')], ['tomorrow', '2026-12-29', rate('2026-12-29')]); assert.match(t.said, /home\.json: not read \(.*\n.*predict\.json: not read \(it has no build time\)[^]*predict-ideas\.json: not read \(HTTP 404\)/);
   } finally { s.close(); }
 });

@@ -88,7 +88,7 @@ export async function keepFx({ site, data, all = false, fetchImpl = globalThis.f
 }
 
 /** What the pages open with, beside the exchange rates */
-const PUBLISHED = ['leaderboard.json', 'home.json', 'predict.json', 'predict-status.json', 'predict-questions.json', 'predict-ideas.json'];
+const PUBLISHED = ['leaderboard.json', 'home.json', 'predict.json', 'predict-status.json', 'predict-questions.json', 'predict-ideas.json', 'levels.json'];
 /** --all: these files and the exchange rates from the live site; one that cannot be read there stays here as it is. → a line for each */
 export async function fetchAll({ site, data, fetchImpl = globalThis.fetch }) {
   const said = []; fs.mkdirSync(data, { recursive: true });
