@@ -37,6 +37,14 @@ test('a wallet the site leaves out is not asked for and not in the file', async 
   try { const { file } = await levelsOf(held, ref); assert.equal(file.rows.length, 2); assert.ok(!asked.some((u) => u.includes(accounts[0].id))); assert.ok(!JSON.stringify(file).includes(accounts[0].account) && !JSON.stringify(file).includes(accounts[0].id)); } finally { U.isExcluded = isExcluded; }
 });
 
+test('somebody places stops by the thousand: the file stays one a visitor can load, his positions in it, and everybody else\'s stops', async () => {
+  const { readExits } = AN, of = { [held[0].sid]: 1000, [held[1].sid]: 40000 };
+  AN.readExits = async (sid, o) => { const r = await readExits(sid, o); return of[sid] ? { ...r, pending: Array.from({ length: of[sid] }, (_, i) => ({ id: 'o' + i, productId: r.positions[0].productId, side: 1, quantity: '0.001', stopPrice: String(90000 + i), stopType: 1, stopPriceType: 1, reduceOnly: true, status: 'PENDING' })) } : r; };
+  try {
+    const { file } = await levelsOf(held, ref), size = JSON.stringify(file).length; assert.ok(size < 3.2e6, size + ' bytes'); assert.equal(file.failed, 1); assert.deepEqual(file.rows.map((r) => [r.pending.length, r.ok]).slice(0, 2), [[1000, undefined], [0, false]]); assert.ok(file.rows[1].positions.length && file.rows[1].balances.length);
+  } finally { AN.readExits = readExits; }
+});
+
 test('no file with holes: nobody holds a position, five accounts in a row or one in ten unread, or no time left; one of many is said in it', () => withClock(async (pass) => {
   const many = Array.from({ length: 24 }, (_, i) => ({ sid: 's' + i, account: wallet('e' + (i % 10)), openCount: 1 })), of = (u) => +/subaccountId=s(\d+)/.exec(u)?.[1], made = async (rows, bad, o) => { down = bad; asked = []; let out; levelsOf(rows, ref, o).then((x) => { out = x; }, (e) => { out = e; }); for (let i = 0; i < 60 && !out; i++) await pass(1000); down = () => false; return out; };
   assert.match((await made(held.map((r) => ({ ...r, openCount: 0 })), () => false)).message, /no account holds a position/); assert.equal(asked.length, 0);

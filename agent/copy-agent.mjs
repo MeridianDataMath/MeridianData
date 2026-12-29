@@ -577,9 +577,9 @@ async function run() {
   // a push gets 10 s and a refusal is logged; with a key (a market), one of a kind per key every 10 minutes: a burst of
   // rejections could reach ntfy's limit, and the "stopped" or "paused" push after it was refused without a trace
   const pushedAt = {};
-  const push = async (title, msg, key) => {
+  const push = async (title, msg, key, every = 600000) => {
     if (!(cfg.ntfy && cfg.ntfy.topic)) return;
-    if (key != null) { const k = title + '|' + key; if (Date.now() - (pushedAt[k] || 0) < 600000) return; pushedAt[k] = Date.now(); }
+    if (key != null) { const k = title + '|' + key; if (Date.now() - (pushedAt[k] || 0) < every) return; pushedAt[k] = Date.now(); }
     try { const r = await fetch(((cfg.ntfy.server || 'https://ntfy.sh').replace(/\/+$/, '')) + '/' + encodeURIComponent(cfg.ntfy.topic), { method: 'POST', body: msg, headers: { Title: title, Tags: 'robot', Priority: '4' }, signal: AbortSignal.timeout(10000) }); if (!r.ok) log('warn', `push "${title}" refused by ntfy: HTTP ${r.status}`); }
     catch (e) { log('warn', `push "${title}" not sent: ${e.message}`); }
   };
@@ -784,6 +784,8 @@ async function run() {
         // a reduction taken in and not matched yet may still go in: not sent again before the last look for it
         if (r && !final && reduceOnly && !close) (S.cuts[prod.id] || (S.cuts[prod.id] = { since: Date.now(), tries: 0 })).next = Date.now() + 330000;
         if (!close && got < q - 1e-12) carry(q - got, rec.status === 'rejected' ? 'was rejected' : 'did not fill inside the slippage cap');   // an opening is never chased; a reduction is owed
+        // (while the mark stands still, two small quotes of one person can make that price: the owner hears of it at once)
+        if (cr.from === 'book' && got > 1e-12 && Math.abs(cr.gapPct) > 2) push('Copy agent closed off the mark', `${prod.displayTicker}: ${got} ${side ? 'sold' : 'bought'} about ${Math.abs(cr.gapPct).toFixed(1)}% ${cr.gapPct < 0 ? 'under' : 'over'} a mark that has not moved for ${Math.round((Date.now() - tk.since) / 60000)} minutes, at the price in the book: its market is likely closed`, prod.displayTicker);
       }
     } catch (e) {
       rec.status = 'rejected'; rec.error = e.message; S.errors++; S.lastError = { t: Date.now(), msg: e.message };
@@ -1051,7 +1053,7 @@ async function run() {
     const opening = !ownNow || !!shrunk[prod.id];
     if (opening) {
       const opens = S.opens[l.sid] = (S.opens[l.sid] || []).filter((t) => Math.abs(Date.now() - t) < 864e5);   // (one from a clock that was ahead would count until then)
-      if (opens.length >= risk.maxOpensPerDay) { const msg = `${name} has opened ${opens.length} positions within 24 hours, the limit (risk.maxOpensPerDay): no more of its openings are copied until older ones are a day old; closes still are`; missed({ leader: name, sid: l.sid, pid: prod.id, ticker: prod.displayTicker, kind, q: g.q, px: ctxL.leaderPx, t: g.t || null, why: 'more openings within 24 hours than risk.maxOpensPerDay' }); push('Copy agent: a leader opens too often', msg, 'opens-' + l.sid); return; }
+      if (opens.length >= risk.maxOpensPerDay) { const msg = `${name} has opened ${opens.length} positions within 24 hours, the limit (risk.maxOpensPerDay): no more of its openings are copied until older ones are a day old; closes still are`; missed({ leader: name, sid: l.sid, pid: prod.id, ticker: prod.displayTicker, kind, q: g.q, px: ctxL.leaderPx, t: g.t || null, why: 'more openings within 24 hours than risk.maxOpensPerDay' }); push('Copy agent: a leader opens too often', msg, 'opens-' + l.sid, 864e5); return; }
     }
     // too small for an order of its own: kept, and sent with the leader's next pieces or adds there once it is enough (an order
     // that filled in forty small pieces was never copied, each of them being below the minimum)

@@ -68,8 +68,9 @@
     return () => { if (document.hidden) missed = true; else fn(); };
   };
   /** Every account but the wallets the site leaves out (U.EXCLUDED: neither counted nor listed); their subaccounts go into
-   *  `hidden`, so that their trades and liquidations are left out too */
-  M.accounts = async (hidden, o) => { const list = await A.allSubaccounts(o); for (const sa of list) if (U.isExcluded(sa.account)) hidden.add(sa.id); return list.filter((sa) => !hidden.has(sa.id)); };
+   *  `hidden`, so that their trades and liquidations are left out too. As long as the list was never read (hidden.unread) nobody
+   *  can tell whose they are: trades and liquidations are shown without their accounts */
+  M.accounts = async (hidden, o) => { if (hidden.unread == null) hidden.unread = true; const list = await A.allSubaccounts(o); hidden.unread = false; for (const sa of list) if (U.isExcluded(sa.account)) hidden.add(sa.id); return list.filter((sa) => !hidden.has(sa.id)); };
   /** Whether the prices are live: a dot, a word, and where they come from; show(F) after each change */
   M.liveLine = () => {
     const dot = h('span.status-dot.warn'), txt = h('span.dim.small', 'connecting'), via = h('span', 'prices via WebSocket');
@@ -202,8 +203,8 @@
       if (sid) MD.router.navigate('/account', { address: '', sub: sid }); else U.toast('Account not available for this trade');
     };
     const tradeRow = (t) => {
-      const link = (which, label) => { const sid = t[which]; return sid || t[which + 'Order'] ? h('a', { href: sid ? U.accountUrl('', sid) : '#', title: sid || 'resolving…', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openAccount(t, which); } }, label) : h('span.dim', label); };
-      const clickable = !!(t.taker || t.takerOrder);
+      const link = (which, label) => { const sid = t[which]; return !hidden.unread && (sid || t[which + 'Order']) ? h('a', { href: sid ? U.accountUrl('', sid) : '#', title: sid || 'resolving…', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openAccount(t, which); } }, label) : h('span.dim', label); };
+      const clickable = !hidden.unread && !!(t.taker || t.takerOrder);
       const row = h('div.it', { class: (U.justIn(t) ? 'flash ' : '') + (clickable ? 'click' : ''), title: clickable ? 'Open the account that took this trade' : undefined, dataset: { focusKey: 'trade:' + t.id } },
         h('span.t', U.fmtFeedTime(t.t)), rows ? null : h('span.m', t.ticker), U.sideEl(t.side), h('span.num', U.fmtQty(t.size, t.lot) + ' @ ' + U.fmtPrice(t.price, t.tick)), h('span.num.dim', { title: feeTitle(t) }, U.fmtUsd(U.num(t.size) * U.num(t.price))),
         h('span.xs.tm', link('taker', 'taker'), h('span.dim', ' · '), link('maker', 'maker')));   // .tm: left out on a phone (css)
@@ -273,12 +274,12 @@
     return h('span', { title: c[1] + charge + ` (API cause: ${r.cause})` }, r.cause === 'MarkChanged' ? h('span.dim', c[0]) : UI.chip(c[0], 'amber'));
   };
   /** Liquidations as the exchange reports them (A.liquidations) in a table; one: of one market, which is then no column */
-  M.liqTable = (rows, { ref, subs }, one) => {
+  M.liqTable = (rows, { ref, subs, hidden }, one) => {
     const subOf = new Map((subs || []).map((sa) => [sa.id, sa]));
     return UI.table({
       cols: [
         { key: 't', label: 'Time', render: (r) => h('span.dim', U.fmtDateTimeS(r.createdAt)) },
-        { key: 'acct', label: 'Account', render: (r) => { const sa = subOf.get(r.subaccountId); return sa ? U.addrLink(sa.account, sa.id) : h('a.addr', { href: U.accountUrl('', r.subaccountId) }, U.shortAddr(r.subaccountId, 4)); } },
+        { key: 'acct', label: 'Account', render: (r) => { const sa = subOf.get(r.subaccountId); return sa ? U.addrLink(sa.account, sa.id) : hidden.unread ? h('span.dim', { title: 'The list of accounts could not be read' }, '—') : h('a.addr', { href: U.accountUrl('', r.subaccountId) }, U.shortAddr(r.subaccountId, 4)); } },
         one ? null : { key: 'm', label: 'Market', render: (r) => UI.marketLink(ref.byId[r.productId] && ref.byId[r.productId].displayTicker) },
         { key: 'side', label: 'Side', render: (r) => U.sideEl(r.positionSide, true) },
         { key: 'cost', label: 'Notional', num: true, title: 'USD value of the position closed by the liquidation (size × liquidation fill price), as the exchange reports it; not the trader\'s loss', render: (r) => U.fmtUsd(r.cost) },

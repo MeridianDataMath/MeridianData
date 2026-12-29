@@ -127,3 +127,13 @@ test('the maps: accounts that could not be read are no accounts without orders, 
   asked = 0; x.positions = async () => { asked++; return []; }; p.all('.lmap')[0].querySelector('button').click(); await seconds(3); assert.equal(asked, 40, 'Retry asks them all'); assert.match(p.all('.lmap')[0].textContent, /No stop orders on the exchange/);
   x.positions = async () => [long]; await p.go();
 });
+
+test('while the list of accounts cannot be read, trades and liquidations are shown without their accounts: one of them may be left out', async () => {
+  const { allSubaccounts, liquidations } = A; A.liquidations = async () => [{ id: 'l1', createdAt: Date.now() - 1000, subaccountId: 'left-out', productId: 'p1', positionSide: 0, cost: '100', liquidationPrice: '49000', cause: 'MarkChanged' }];
+  const links = (p) => p.all('a').map((a) => a.getAttribute('href') || '').filter((h) => /left-out|of-(taker|maker)/.test(h)).length;
+  try {
+    ws.status = 'closed'; let p = await open('dashboard'); await seconds(2); assert.ok(links(p) > 2, 'with the list each trade has its accounts: ' + links(p)); await p.go();
+    A.allSubaccounts = down; p = await open('dashboard'); await seconds(2); assert.match(p.all('.feed-card')[0].textContent, /BTC-USD/, 'the trades are there'); assert.ok(p.all('td').some((c) => /49,000/.test(c.textContent)), 'and the liquidation'); assert.equal(links(p), 0); await p.go();
+    const hidden = new Set(); await assert.rejects(MD.markets.accounts(hidden)); assert.equal(hidden.unread, true); A.allSubaccounts = allSubaccounts; await MD.markets.accounts(hidden); A.allSubaccounts = down; await assert.rejects(MD.markets.accounts(hidden)); assert.equal(hidden.unread, false, 'a later reading that fails takes nothing away');
+  } finally { Object.assign(A, { allSubaccounts, liquidations }); ws.status = 'open'; }
+});

@@ -71,6 +71,9 @@ limits cap it, with the reason shown:
   or half of the gains from positions another account held the other way round in the same
   minutes (`AN.mirrorShare`)
 
+Not every hedge can be found, and nobody can see who is behind a wallet: somebody with several can show the one that
+came out best. The page says so.
+
 Fewer than 3 closed positions means no score. Verdicts: Copyable
 (60+), Copy with care (45+), Hard to copy, Losing so far. Meridian's own accounts, its
 market maker (0x2f46…56b2) and the eight automated quoters (left out at the user's request
@@ -409,7 +412,7 @@ Hardening of the key-holding process:
 - **Linking.** The page's link step shows the signer it is about to authorise, and warns when it
   differs from the running agent's.
 - **Checksum.** The SHA-256 of `copy-agent.mjs` as published is
-  `bd8831eeb3e7dea4751eb5da910dd9ca0af19f6032f0611fc8f7e15c1f9efa1e` (`tests/agent.test.mjs` fails when this line is
+  `16e7e1fe996235e26235bc7540ea3c9a1b48610c6f02c14ae2946a3a8cdadccd` (`tests/agent.test.mjs` fails when this line is
   stale). Check a download with `certutil -hashfile copy-agent.mjs SHA256` (Windows) or
   `shasum -a 256 copy-agent.mjs`; the page points here, a channel apart from the site that serves the file.
 - **Requests.** Each has a time limit (15 s for reads, 10 s for orders). Reads are tried again

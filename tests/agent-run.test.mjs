@@ -100,7 +100,8 @@ agent('an add while a cut is still owed is taken off it, not bought on top', asy
 agent('a frozen mark with its book elsewhere: a cut is priced off the book, like a close', async (E) => {
   const { X } = E; X.still = true; await E.start(dir, await E.folder(dir, AGENT));
   E.leaderTrades(10); await E.wait(6 * 60000); E.book(100); await E.wait(3000);   // the mark has stood still for six minutes, its book trades 1 % lower
-  E.leaderTrades(-5); await E.wait(5000); near(X.own.size, 1, 1e-9);
+  E.leaderTrades(-5); await E.wait(5000); near(X.own.size, 1, 1e-9); assert.ok(!X.pushes.some((p) => /under a mark/.test(p)), 'one percent is nothing to be called for');
+  E.book(500); await E.wait(3000); E.leaderTrades(-5); await E.wait(5000); near(X.own.size, 0, 1e-9); assert.equal(X.pushes.filter((p) => /SOL-USD: 1 sold about 5\.0% under a mark that has not moved for \d+ minutes/.test(p)).length, 1, 'closed 5 % under the mark: said on the phone, once: ' + X.pushes.join(' | '));
 });
 
 agent('an order that fills in forty small pieces is copied, and cut in proportion', async (E) => {
@@ -191,7 +192,7 @@ agent('a leader who goes in and out all the time costs his copier twenty opening
   while (E.clock() - t0 < 36e5) { E.leaderTrades(0.12); await E.wait(5000); E.leaderTrades(-X.leader.size); await E.wait(5000); trips++; if ((await A.status()).tripped) break; }
   const s = await A.status(); assert.ok(trips > 300, trips + ' round trips'); assert.ok(!s.tripped, 'the daily stop was reached: ' + JSON.stringify(s.tripped));
   assert.equal(X.orders.filter((o) => o.side === 'BUY' && o.filled > 0).length, 20, 'openings copied'); assert.ok(b0 - X.balance < 20, 'lost ' + (b0 - X.balance).toFixed(2)); near(X.own.size, 0, 1e-9, 'every one of them closed again');
-  assert.ok(X.pushes.some((p) => /openings|a day/i.test(p)), 'it is said: ' + X.pushes.join(' | '));
+  assert.ok(X.pushes.some((p) => /openings|a day/i.test(p)), 'it is said: ' + X.pushes.join(' | ')); assert.equal(X.pushes.length, 1, 'and once: ' + X.pushes.length + ' pushes within the hour');
 });
 
 agent('opening with next to nothing and adding the rest is no way around that limit', async (E) => {

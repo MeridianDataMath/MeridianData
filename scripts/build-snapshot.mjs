@@ -1700,8 +1700,10 @@ export function archiveClock(now = Date.now) {
  *  that holds an open position (rows: the leaderboard's) its stops, its closing orders, its positions and its balances
  *  (AN.slimExits), read as the maps read them, four accounts at a time; the liquidator's pools; and the markets of the day, for
  *  their pages (scripts/build-pages.mjs). A left-out wallet (U.EXCLUDED) is not in it. Throws when nobody holds a position, or
- *  five accounts in a row or one in ten could not be read: the last file is better than one with holes. `asked`: the
- *  requests it took */
+ *  five accounts in a row or one in ten could not be read: the last file is better than one with holes. Anybody can place
+ *  stops by the thousand for nothing, a visitor loads the file whole, and one over 25 MB fails the deploy of the whole site: so
+ *  over LEVELS_BYTES the accounts with the most go in without theirs, as not read whole. `asked`: the requests it took */
+const LEVELS_BYTES = 3e6;   // (70 KB on 29 Dec 2026)
 export async function levelsOf(rows, ref, { signal } = {}) {
   const held = rows.filter((r) => r && r.openCount > 0 && !U.isExcluded(r.account)), got = new Array(held.length); let down = 0, failed = 0, asked = 1;
   if (!held.length) throw new Error('no account holds a position');
@@ -1714,6 +1716,8 @@ export async function levelsOf(rows, ref, { signal } = {}) {
   await U.pLimit(held.map((r, i) => () => one(r, i)), 4);
   if (signal && signal.aborted) throw new Error('its time was up');
   if (down >= 5 || failed > held.length / 10) throw new Error(`${failed} of ${held.length} accounts could not be read`);
+  const bytes = new Map(got.map((r) => [r, JSON.stringify(r).length])); let all = U.sum(got, (r) => bytes.get(r));
+  for (const r of U.sortBy(got, (x) => bytes.get(x), true)) { if (all <= LEVELS_BYTES) break; all -= bytes.get(r); failed++; Object.assign(r, { ok: false, pending: [], working: [] }); }
   const pools = await A.balances(AN.LIQUIDATOR_SID, { signal }).catch(() => null);
   return { file: { v: 1, builtAt: Date.now(), failed, pools: pools && Object.fromEntries(pools.map((b) => [String(b.tokenAddress).toLowerCase(), U.num(b.amount)])),
     markets: ref.active.map((p) => ({ id: p.id, ticker: p.displayTicker, name: AN.marketName(p) || undefined })), rows: got }, asked };

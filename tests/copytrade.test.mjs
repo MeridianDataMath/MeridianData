@@ -3,6 +3,7 @@
 process.env.TZ = 'UTC';
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { page } from './_dom.mjs';
 import { load } from './_load.mjs';
 
@@ -39,6 +40,11 @@ test('a label that rests on few positions, on what chance can give, or on an acc
   assert.match(p.score(sure).textContent, /Copyable$/); assert.match(p.score(luck).textContent, /Copyable/, 'the label stays: it is the doubt that is said'); assert.match(p.score(quiet).textContent, /^59Copy with care/);
   const why = tip(p.score(luck).querySelector('.caution')).split('\n'); assert.match(why[0], /not clearly above zero: that takes a t of 2 or more/); assert.match(why[1], /^The plain average is \+0\.47%, give or take 0\.80% \(t = 1\.2\): chance alone can give that\.$/); assert.match(why[2], /^Worst position: -0\.80%, BTC-USD, Dec 15, 2026\.$/);
   p.close();
+});
+
+test('that no check finds every record made up by somebody with several wallets is said where the label is explained, on the page and in the glossary', async () => {
+  const p = await visit([leader()]); assert.match(p.text(), /Nobody can see who is behind a wallet,[^]*cannot find all of them: a short record of a new wallet proves little/); p.close();
+  const words = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8'); assert.doesNotMatch(words, /never Copyable/); assert.match(words, /nobody can see who is behind a wallet/);
 });
 
 test('the share a copier keeps is green only over a result clear of chance, and its tooltip has the plain average, its range and the worst position', async () => {

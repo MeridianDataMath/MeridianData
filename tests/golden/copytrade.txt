@@ -3,6 +3,7 @@ Nothing on this page places orders. Copying itself is done by the copy agent, a 
 How this is worked out
 Leaders are ranked the way the large exchanges rank their lead traders: by what they made first (all-time PnL and ROI), then by the risk they took (drawdown, liquidations, steady weeks), then by how much of it a follower would keep, entering a minute later at taker fees against the order books of the last 24 hours with a position the size of the leader's median one but no more than $2,000.
 Copyable takes a score of 60 or more, at least $500 made all-time, 10 closed positions, something open or a trade in the last 14 days, and, where it can be measured, something left for a copier after its own costs. "Could be luck" beside a label: its average result per position is not clear of what chance can give.
+Nobody can see who is behind a wallet, and somebody with several can show the one that came out best. The site looks for wallets that trade against each other and cannot find all of them: a short record of a new wallet proves little, whatever its label.
 Every wallet with at least 3 closed positions is scored, and the numbers behind each score are one click away.
 Predict is copied by hand, one slip at a time: further down are open slips of bettors at least $500 in profit, the biggest winners first; each opens on Meridian Predict, where Add To Slip adds its picks to your slip.
 Set up the copy agent <#/copytrade/agent>simulate and paper-copy a leader firstLeader alertsPredict ideas

@@ -115,7 +115,7 @@ const NODE = { path: () => '', rows: (b) => { const of = (id) => (b.find((x) => 
 export const services = [
   [
     { ...GAMMA, path: () => '/markets/keyset?limit=20&order=createdAt&ascending=false', want: MARKET, newest: 'createdAt', within: DAY, keep: (rows, c) => { c.ids = rows.slice(0, 2).map((m) => m.conditionId); },
-      also: (rows) => { const other = [...new Set(rows.map((m) => String(m.version)))].filter((v) => !KINDS.includes(v)); return other.length ? `its new markets are of a kind the site does not know (${other.join(', ')})` : ''; } },
+      also: (rows) => { const other = [...new Set(rows.map((m) => String(m.version)))].filter((v) => !KINDS.includes(v)); return other.length ? `its new markets are of a kind the site does not know (${oneLine(other.join(', '))})` : ''; } },
     { ...GAMMA, path: (c) => c.ids && '/markets/keyset?limit=2&' + c.ids.map((id) => 'condition_ids=' + id).join('&'), want: 'conditionId', also: (rows, c) => (rows.every((m) => c.ids.includes(m.conditionId)) ? '' : 'asked for two markets by their ids, it answers with others') },
     { ...GAMMA, path: () => '/markets/keyset?limit=20&closed=true&order=closedTime&ascending=false', want: 'conditionId closedTime outcomePrices', newest: 'closedTime', within: DAY, keep: (rows, c) => { c.closed = rows.map((m) => m.conditionId); } },
     { ...GAMMA, path: () => '/markets/keyset?limit=5&closed=false&order=volume24hr&ascending=false', want: 'clobTokenIds', keep: (rows, c) => { c.tokens = rows.map((m) => JSON.parse(m.clobTokenIds)[0]); } },
