@@ -109,7 +109,8 @@ inline script in `index.html` asks for it before any other script has come: on a
 **Names made of the content.** The deploy names every script and stylesheet by what is in it
 (`js/app.js` → `js/app.<hash>.js`, `scripts/version-assets.mjs`, after the pages' files) and points every page to
 those names; a page that asks for one otherwise fails the run. One name is one content for good, so `_headers`
-lets browsers keep `js/`, `css/` and `vendor/` a year without asking again. For some seconds after a deploy
+lets browsers keep `js/`, `css/` and `vendor/` a year without asking again (the fonts and the icon in `assets/`, whose
+names do not say what is in them, a month: a changed one needs a new name). For some seconds after a deploy
 one part of Cloudflare's network already has the new page while another still lacks its new files:
 * a file that is not there is a 404 nobody keeps (`worker/site.js`), never the site's page in its place;
 * the page watches its own files (the second inline script in `index.html`): when one does not come it loads itself

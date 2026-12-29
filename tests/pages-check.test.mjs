@@ -66,11 +66,11 @@ test('the check opens every page the site has', () => {
 });
 
 test('dist/ is served as the host serves it: the rules of _headers, a page\'s file at its address, a real 404', async () => {
-  const dir = put(tmp(), { 'index.html': 'the page', 'predict.html': 'predict', 'predict/questions.html': 'questions', 'predict/p.html': 'a slip', '404.html': 'no page', 'js/app.js': 'app()', 'a/0x1/index.html': 'a share page', '_headers': read(root, '_headers'), 'data/x.json': '{}' }), server = await serve(dir);
+  const dir = put(tmp(), { 'index.html': 'the page', 'predict.html': 'predict', 'predict/questions.html': 'questions', 'predict/p.html': 'a slip', '404.html': 'no page', 'js/app.js': 'app()', 'assets/fonts/x.woff2': 'a font', 'a/0x1/index.html': 'a share page', '_headers': read(root, '_headers'), 'data/x.json': '{}' }), server = await serve(dir);
   const get = async (p, redirect) => { const r = await fetch(`http://127.0.0.1:${server.address().port}${p}`, { redirect }); return { s: r.status, h: r.headers, t: await r.text() }; };
   try {
     const page = await get('/'), policy = /^ +Content-Security-Policy: (.*)/m.exec(read(root, '_headers'))[1].trim(); assert.equal(page.t, 'the page'); assert.equal(page.h.get('content-security-policy'), policy); assert.match(page.h.get('content-type'), /^text\/html/);
-    const js = await get('/js/app.js'); assert.equal(js.h.get('cache-control'), 'public, max-age=31536000, immutable'); assert.equal(js.h.get('x-content-type-options'), 'nosniff'); assert.match(js.h.get('content-type'), /javascript/);
+    const js = await get('/js/app.js'); assert.equal(js.h.get('cache-control'), 'public, max-age=31536000, immutable'); assert.equal(js.h.get('x-content-type-options'), 'nosniff'); assert.match(js.h.get('content-type'), /javascript/); assert.equal((await get('/assets/fonts/x.woff2')).h.get('cache-control'), 'public, max-age=2592000');
     const gone = await get('/js/gone.js'); assert.equal(gone.s, 404); assert.match(gone.h.get('content-type'), /^text\/plain/); assert.equal((await get('/data/gone.json')).s, 404);
     assert.equal((await get('/a/0x1')).t, 'a share page'); const route = await get('/predict/questions?q=1'); assert.equal(route.t, 'questions'); assert.equal(route.s, 200); assert.equal(route.h.get('content-security-policy'), policy); assert.equal((await get('/predict')).t, 'predict');
     // one address for each page, as Cloudflare's own server answers (wrangler dev 4.173.1, 25 Dec 2026)
