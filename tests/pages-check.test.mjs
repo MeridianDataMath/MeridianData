@@ -138,20 +138,21 @@ const player = (does, count) => async () => {
 };
 /** The check of the eleven Predict pages with that browser. version: what the workflow says in NEW_VERSION ('true', 'false'; null: by hand). played: the time is no real one; it stands
  *  until the browser is there and goes on by a millisecond whenever nothing is left to do: a machine that stalls for a second takes none of it → the exit code, what was said, what the
- *  health job is told, and how many browsers it took */
+ *  health job is told, how long it took (in that time) and how many browsers */
 const look = async (version, does, { only = '/predict', jobs = '12', times = {}, files = { _headers: '', 'index.html': '' }, played = false } = {}) => {
-  const was = Object.assign({}, TIMES), env = { NEW_VERSION: version, GITHUB_OUTPUT: path.join(tmp(), 'out.txt') }, before = Object.keys(env).map((k) => [k, process.env[k]]), set = (all) => { for (const [k, v] of all) if (v == null) delete process.env[k]; else process.env[k] = v; }, said = [], count = { started: 0, closed: 0 }, began = performance.now();
+  const was = Object.assign({}, TIMES), env = { NEW_VERSION: version, GITHUB_OUTPUT: path.join(tmp(), 'out.txt') }, before = Object.keys(env).map((k) => [k, process.env[k]]), set = (all) => { for (const [k, v] of all) if (v == null) delete process.env[k]; else process.env[k] = v; }, said = [], count = { started: 0, closed: 0 }, real = performance.now(); let over = !played;
   Object.assign(TIMES, { ask: 5, empty: 60, quiet: 1, settle: 50 }, times); set(Object.entries(env)); if (played) mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const time = () => (played ? Date.now() : performance.now()), began = time();
   try {
-    const going = check(['--dist', put(tmp(), files), '--chrome', path.join(root, 'package.json'), '--only', only, '--jobs', jobs], { log: (s) => said.push(s), launch: player(does, count) }); let over = !played; if (played) going.then(() => { over = true; }, () => { over = true; });
-    while (!over) { if (count.started) mock.timers.tick(1); await new Promise((r) => setImmediate(r)); }
-    const code = await going; return { code, said, text: said.join('\n'), told: fs.existsSync(env.GITHUB_OUTPUT) ? fs.readFileSync(env.GITHUB_OUTPUT, 'utf8') : '', took: performance.now() - began, browsers: count.started };
-  } finally { if (played) mock.timers.reset(); Object.assign(TIMES, was); set(before); assert.equal(count.closed, count.started, 'every Chrome is closed again'); }
+    const going = check(['--dist', put(tmp(), files), '--chrome', path.join(root, 'package.json'), '--only', only, '--jobs', jobs], { log: (s) => said.push(s), launch: player(does, count) }); if (played) going.then(() => { over = true; }, () => { over = true; });
+    while (!over) { if (performance.now() - real > 30000) throw new Error('the check does not come to an end'); if (count.started) mock.timers.tick(1); await new Promise((r) => setImmediate(r)); }
+    const code = await going; return { code, said, text: said.join('\n'), told: fs.existsSync(env.GITHUB_OUTPUT) ? fs.readFileSync(env.GITHUB_OUTPUT, 'utf8') : '', took: time() - began, browsers: count.started };
+  } finally { if (played) mock.timers.reset(); Object.assign(TIMES, was); set(before); if (over) assert.equal(count.closed, count.started, 'every Chrome is closed again'); }
 };
 const VIG = '/predict/vig', MAKERS = '/predict/makers', MISS = { missing: '/js/a.js' }, ORDER = /(?:^|\n)pages: 11 opened in \S+ s, all in order$/, ALL = ['true', 'false', null];
-const fine = (r, note = '') => { assert.equal(r.code, 0, note + r.text); assert.equal(r.told, '', note); assert.match(r.text, ORDER, note); };
-const stops = (r, says, note = '') => { assert.equal(r.code, 1, note + r.text); assert.equal(r.told, '', note); assert.match(r.text, says, note); };
-const goesOut = (r, why, note = '') => { assert.equal(r.code, 0, note + r.text); assert.equal(r.told, `unchecked=${why}\n`, note); assert.equal(r.said.at(-1), `::warning title=Pages not checked::${why}: the site goes out without its whole page check (scripts/check-pages.mjs)`, note); assert.ok(!r.text.includes('::error'), note + r.text); };
+const fine = (r, note = '') => { assert.equal(r.code, 0, note + JSON.stringify(r.text)); assert.equal(r.told, '', note); assert.match(r.text, ORDER, note); };   // (at the start of a line in the log its notes would be GitHub's)
+const stops = (r, says, note = '') => { assert.equal(r.code, 1, note + JSON.stringify(r.text)); assert.equal(r.told, '', note); assert.match(r.text, says, note); };
+const goesOut = (r, why, note = '') => { assert.equal(r.code, 0, note + JSON.stringify(r.text)); assert.equal(r.told, `unchecked=${why}\n`, note); assert.equal(r.said.at(-1), `::warning title=Pages not checked::${why}: the site goes out without its whole page check (scripts/check-pages.mjs)`, note); assert.ok(!r.text.includes('::error'), note + JSON.stringify(r.text)); };
 const VIG_MISSES = /(?:^|\n)::error title=A page is broken::\/predict\/vig: js\/a\.js is not there\n/;
 
 test('a page that fails twice stops the deploy, and a cause many pages share is said once; a hiccup does not', async () => {

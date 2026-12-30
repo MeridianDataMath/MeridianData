@@ -185,7 +185,7 @@ export async function checkSite({ site, deploy, build, refused, unchecked, tests
     if (deploy !== 'success') return;
     found.refused = bad(refused && `the deploy did not take the newest Predict snapshot and published the last accepted one: ${refused}`);
     found.pages = bad(unchecked && `the site went out without its whole page check (${unchecked}, on GitHub's runner): a page that is broken could go out unseen`);
-    found.tests = bad(tests && `a test fails that the live version had passed before (which one: on this run's page at GitHub, under "A test failed". Without such a note there the deploy's step "${tests}" was cut off: then it is in the file of the last test in its log, or in the next one): the data still go out. Until that test is repaired, push or merge nothing else: a new version that fails it is not published and holds the data back too, until it is reverted. If the test is about figures, those on the site may be wrong`);
+    found.tests = bad(tests && `a test fails that the live version had passed before (which one: on this run's page at GitHub, under "A test failed"; where no such note stands, in the log of the deploy's step "${tests}": by its name, or, if that step was cut off, in the file of the last test there or in the next one): the data still go out. Until that test is repaired, push or merge nothing else: a new version that fails it is not published and holds the data back too, until it is reverted. If the test is about figures, those on the site may be wrong`);
     const until = Date.now() + edge;
     const settle = async (f) => { for (;;) { const wrong = await f(); if (!wrong || Date.now() >= until) return wrong; await sleep(pause); } };
     const wrong = (await Promise.all([

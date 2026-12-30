@@ -15,8 +15,9 @@ import { pick, problems, usage, excludedWallets, MAX_FILES, MAX_AGE, NEAR, NAME 
 import { keepLeaderboard, keepLevels, keepFx } from '../scripts/keep-live.mjs';
 import { versionPage, unversioned, buildId, stampBuild, nameFor, toKeep, KEEP_MAX, main as nameAssets } from '../scripts/version-assets.mjs';
 import { PAGES } from '../scripts/build-pages.mjs';
+import notes from './_notes.mjs';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'md-deploy-'));
+const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'md-deploy-')); test.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 })); return d; };   // (gone again after its test: a snapshot too large to go out is 54 MB)
 const put = (dir, rel, text) => { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
 const W = (n) => '0x' + String(n).repeat(40).slice(0, 40);
 
@@ -329,12 +330,30 @@ test('a test that fails is a note on the run\'s page: where, and what was wrong,
 test('good', () => {}); test('for later', { todo: true }, () => { throw new Error('not yet'); });
 test('around it', async (t) => { await t.test('two figures', () => {
   same(11, 1); }); });`, b: "import './nowhere.mjs';", c: "import { test } from 'node:test';\nfor (const n of [1, 2, 3]) test('no. ' + n, () => { throw new Error('what ' + n); });" };
-  for (const [f, text] of Object.entries(files)) put(dir, `${f}.test.mjs`, text); const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
-  const r = spawnSync(process.execPath, ['--test', '--test-force-exit', ...NOTES, ...Object.keys(files).map((f) => path.join(dir, `${f}.test.mjs`))], { cwd: root, encoding: 'utf8', env }), said = r.stderr.split('\n'), note = '::warning title=A test failed::';
-  assert.equal(r.status, 1, r.stdout + r.stderr); assert.equal(said.length, 5, r.stderr); assert.match(said[0], /^::warning title=A test failed::tests\/a\.test\.mjs line 2, 5\b[\d, ]*: two figures: 11 is not 1, 100%25 sure of 0x…/);
+  for (const [f, text] of Object.entries(files)) put(dir, `${f}.test.mjs`, text); const env = { ...process.env }; delete env.NODE_TEST_CONTEXT; delete env.MD_SCRIPTS;
+  const r = spawnSync(process.execPath, ['--test', '--test-force-exit', ...NOTES, ...Object.keys(files).map((f) => path.join(dir, `${f}.test.mjs`))], { cwd: root, encoding: 'utf8', env, timeout: 50000 }), said = r.stderr.split('\n'), note = '::warning title=A test failed::';
+  // (as they are, at the start of a line in the log, these samples would be notes on the run's page themselves)
+  assert.equal(r.status, 1, JSON.stringify(r.stdout + r.stderr)); assert.equal(said.length, 5, JSON.stringify(r.stderr)); assert.match(said[0], /^::warning title=A test failed::tests\/a\.test\.mjs line 2, 5\b[\d, ]*: two figures: 11 is not 1, 100%25 sure of 0x…/);
   assert.match(said[1], /^::warning title=A test failed::tests\/b\.test\.mjs: it ended with 1: Error \[ERR_MODULE_NOT_FOUND\]: Cannot find module .*nowhere\.mjs/); assert.deepEqual(said.slice(2), [note + 'tests/c.test.mjs line 2: no. 1: what 1', note + 'and 2 more', '']);
   assert.match(r.stdout, /✖ two figures/, 'and the usual report as ever');
-  const fine = spawnSync(process.execPath, ['--test', '--test-force-exit', '--test-name-pattern=good', ...NOTES, path.join(dir, 'a.test.mjs')], { cwd: root, encoding: 'utf8', env }); assert.deepEqual([fine.status, fine.stderr], [0, ''], fine.stdout);
+  const fine = spawnSync(process.execPath, ['--test', '--test-force-exit', '--test-name-pattern=good', ...NOTES, path.join(dir, 'a.test.mjs')], { cwd: root, encoding: 'utf8', env, timeout: 50000 }); assert.deepEqual([fine.status, fine.stderr], [0, ''], fine.stdout);
+});
+
+test('the note of an odd failure: it says what there is, and never ends the run', async () => {
+  const file = path.join(root, 'tests/a.test.mjs'), was = process.env.MD_SCRIPTS, note = '::warning title=A test failed::tests/a.test.mjs', fails = (error, more = {}) => ({ type: 'test:fail', data: { file, name: 'a name', details: { error }, ...more } });
+  const said = async (...events) => { let all = ''; for await (const s of notes((async function* () { yield* events; })())) all += s; return all; };
+  try {
+    delete process.env.MD_SCRIPTS;
+    // a file that could not be started, or whose hook failed, ended with nothing: the reason is the runner's own
+    assert.equal(await said(fails({ message: 'spawn node ENOENT' }, { name: file })), note + ': spawn node ENOENT\n'); assert.equal(await said(fails({ signal: 'SIGKILL', message: 'test failed' }, { name: file })), note + ': it ended with SIGKILL\n');
+    // what Node counts as no failure is none here
+    assert.equal(await said(fails({ message: 'x' }, { todo: '' }), fails({ message: 'x' }, { skip: true })), '');
+    // a reason that cannot be read costs its own note, not the report of all others
+    assert.equal(await said(fails({ cause: { message: { toString: 1 } } }), fails({ message: 'the next one' })), '::warning title=A test failed::which one, says the log alone (its note could not be written)\n' + note + ': a name: the next one\n');
+    // the longest names have 250 characters: there is room for the reason behind them
+    assert.equal(await said(fails({ message: 'why' }, { name: 'n'.repeat(250) })), `${note}: ${'n'.repeat(250)}: why\n`);
+    process.env.MD_SCRIPTS = 'dist'; assert.equal(await said(fails({ message: 'why' })), note + ' (on the smaller files): a name: why\n');
+  } finally { if (was == null) delete process.env.MD_SCRIPTS; else process.env.MD_SCRIPTS = was; }
 });
 
 test('the workflow: what one step hands to another, and the way back', () => {
