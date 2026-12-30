@@ -1,0 +1,19 @@
+// A reporter for node --test, beside the usual one (.github/workflows/pages.yml): each test that failed is a note on the run's page at GitHub too, with
+// its file, the lines there and what was wrong. The log says all of it, but opens only for those who are signed in there.
+import path from 'node:path';
+
+const MOST = 3;   // (GitHub shows ten warnings of a step: those of both tries have room)
+/** In one line, as GitHub's runner reads it, and without the address of a wallet */
+const words = (s) => String(s).replace(/0x[0-9a-f]{40,}/gi, '0x…').replace(/\s+/g, ' ').trim().slice(0, 300).replace(/%/g, '%25');
+export default async function* (events) {
+  const said = new Map(), name = (f) => path.basename(String(f)); let n = 0;   // (what a file printed about an error, by its name)
+  for await (const { type, data } of events) {
+    if (/^test:(?:stderr|diagnostic)$/.test(type) && data.file && !said.has(name(data.file)) && /^(?:\w*Error\b|Error: )/.test(data.message)) said.set(name(data.file), data.message);
+    const e = type === 'test:fail' && !data.todo && data.details && data.details.error; if (!e || e.failureType === 'subtestsFailed' || ++n > MOST) continue;   // (a test around one that failed says nothing new)
+    // a file that ended by itself (what it imports is not there, an error after its tests) has the reason in what it printed
+    const file = name(data.file), whole = name(data.name) === file, why = whole ? `it ended with ${e.exitCode ?? e.signal}${said.has(file) ? `: ${said.get(file)}` : ''}` : (e.cause && e.cause.message) || e.message;
+    const lines = whole ? [] : [...new Set([...String(e.cause && e.cause.stack).matchAll(/([\w.-]+):(\d+):\d+\)?$/gm)].filter((m) => m[1] === file).map((m) => m[2]))];
+    yield `::warning title=A test failed::tests/${file}${lines.length ? ` line ${lines.join(', ')}` : ''}: ${words(whole ? why : `${data.name}: ${why}`)}\n`;
+  }
+  if (n > MOST) yield `::warning title=A test failed::and ${n - MOST} more\n`;
+}

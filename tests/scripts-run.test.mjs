@@ -13,7 +13,7 @@ import { excludedWallets } from '../scripts/check-snapshot.mjs';
 import { predictions, wallet, MAKER } from './_world.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), { predict: P } = load(['js/util.js', 'js/api.js', 'js/analytics.js', 'js/predict/api.js', 'js/predict/analytics.js']);
-const run = (script, ...args) => new Promise((done) => { const p = spawn(process.execPath, [path.join(root, 'scripts', script), ...args], { cwd: root }); let said = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { said += d; }); p.on('exit', (code) => done({ code, said })); });
+const run = (script, ...args) => new Promise((done) => { const p = spawn(process.execPath, [path.join(root, 'scripts', script), ...args], { cwd: root }); let said = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { said += d; }); p.on('close', (code) => done({ code, said })); });   // (at 'exit' its last words may still be on their way)
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'md-run-')), put = (d, rel, x) => { const f = path.join(d, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof x === 'string' ? x : JSON.stringify(x)); };
 const files = (d, rel) => (fs.existsSync(path.join(d, rel)) ? fs.readdirSync(path.join(d, rel)).sort() : []);
 const OUT = [...excludedWallets()][0], W = (c) => wallet(c + c), now = Date.now();   // (OUT is a left-out wallet: never in a message)

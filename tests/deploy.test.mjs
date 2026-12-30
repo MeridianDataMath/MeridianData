@@ -321,6 +321,22 @@ test('the version step hands the build id to the health job; without a place for
   assert.equal(step('').status, 0);
 });
 
+/** What the deploy's tests are started with so that one that fails is a note on the run's page too (tests/_notes.mjs) */
+const NOTES = ['--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=./tests/_notes.mjs', '--test-reporter-destination=stderr'];
+test('a test that fails is a note on the run\'s page: where, and what was wrong, in one line without a wallet\'s address', () => {
+  const dir = tmp(), files = { a: `import { test } from 'node:test'; import assert from 'node:assert/strict'; const same = (a, b) =>
+  assert.equal(a, b, a + ' is not ' + b + ',\\n 100% sure of ${W('ab')}');
+test('good', () => {}); test('for later', { todo: true }, () => { throw new Error('not yet'); });
+test('around it', async (t) => { await t.test('two figures', () => {
+  same(11, 1); }); });`, b: "import './nowhere.mjs';", c: "import { test } from 'node:test';\nfor (const n of [1, 2, 3]) test('no. ' + n, () => { throw new Error('what ' + n); });" };
+  for (const [f, text] of Object.entries(files)) put(dir, `${f}.test.mjs`, text); const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, ['--test', '--test-force-exit', ...NOTES, ...Object.keys(files).map((f) => path.join(dir, `${f}.test.mjs`))], { cwd: root, encoding: 'utf8', env }), said = r.stderr.split('\n'), note = '::warning title=A test failed::';
+  assert.equal(r.status, 1, r.stdout + r.stderr); assert.equal(said.length, 5, r.stderr); assert.match(said[0], /^::warning title=A test failed::tests\/a\.test\.mjs line 2, 5\b[\d, ]*: two figures: 11 is not 1, 100%25 sure of 0x…/);
+  assert.match(said[1], /^::warning title=A test failed::tests\/b\.test\.mjs: it ended with 1: Error \[ERR_MODULE_NOT_FOUND\]: Cannot find module .*nowhere\.mjs/); assert.deepEqual(said.slice(2), [note + 'tests/c.test.mjs line 2: no. 1: what 1', note + 'and 2 more', '']);
+  assert.match(r.stdout, /✖ two figures/, 'and the usual report as ever');
+  const fine = spawnSync(process.execPath, ['--test', '--test-force-exit', '--test-name-pattern=good', ...NOTES, path.join(dir, 'a.test.mjs')], { cwd: root, encoding: 'utf8', env }); assert.deepEqual([fine.status, fine.stderr], [0, ''], fine.stdout);
+});
+
 test('the workflow: what one step hands to another, and the way back', () => {
   const y = fs.readFileSync(path.join(root, '.github/workflows/pages.yml'), 'utf8').replace(/\r/g, '');
   const at = (name) => { const i = y.indexOf(`- name: ${name}`); assert.ok(i > 0, name); return i; }, step = (name) => { const s = y.slice(at(name)); return s.slice(0, s.slice(1).search(/\n {6}- |\n {2}\w+:/) + 1); };
@@ -357,15 +373,17 @@ test('the workflow: what one step hands to another, and the way back', () => {
   // when nothing changes any more. A version without one of these scripts goes out all the same (DEPLOY_REF)
   const order = ['Assemble the site (dist/)', 'Scripts and stylesheets made smaller', 'Tests on the smaller files', 'Link preview cards', 'A file for every page', 'Scripts and stylesheets named by their content', 'Within Cloudflare\'s file limit', 'Every page opens', 'Deploy to Cloudflare'].map(at); assert.deepEqual(order, order.slice().sort((a, b) => a - b));
   for (const [n, f] of [['Scripts and stylesheets made smaller', 'minify'], ['A file for every page', 'build-pages'], ['Every page opens', 'check-pages']]) { assert.match(step(n), new RegExp(`if \\[ ! -f scripts/${f}\\.mjs \\]; then echo "[^"]+"; exit 0; fi\n +node scripts/${f}\\.mjs --dist dist\n +timeout-minutes: 3\n`)); assert.doesNotMatch(step(n), /continue-on-error/, n); }
-  assert.match(step('Tests on the smaller files'), /if \[ ! -f scripts\/minify\.mjs \]; then echo "[^"]+"; exit 0; fi\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests\/\*\.test\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
-  assert.match(step('Tests'), /\n +run: \|\n +node --test --test-timeout=60000 --test-force-exit "tests\/\*\.test\.mjs" && exit 0\n +if \[ "\$KNOWN" = true \]; then exit 1; fi\n +echo "::warning::[^"]+"\n +node --test --test-timeout=60000 --test-force-exit "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
+  assert.match(step('Tests on the smaller files'), /if \[ ! -f scripts\/minify\.mjs \]; then echo "[^"]+"; exit 0; fi\n +if \[ -f tests\/_notes\.mjs \]; then notes="[^"]+"; fi\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
+  assert.match(step('Tests'), /\n +run: \|\n +if \[ -f tests\/_notes\.mjs \]; then notes="[^"]+"; fi\n +node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs" && exit 0\n +if \[ "\$KNOWN" = true \]; then exit 1; fi\n +echo "::warning::[^"]+"\n +node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
   // the time a test has: enough for a machine five times as slow as usual (the slowest one takes ten seconds), and a first run in
   // which three tests of one file hang, one after the other, leaves time for the second
   for (const n of ['Tests', 'Tests on the smaller files']) { const each = [...step(n).matchAll(/ --test-timeout=(\d+) --test-force-exit /g)].map((m) => +m[1]), limit = 60000 * /\n +timeout-minutes: (\d+)\n/.exec(step(n))[1]; assert.equal(each.length, 2, n); assert.ok(each.every((ms) => ms >= 60000) && 3 * each[0] + 60000 < limit, `${n}: ${each} of ${limit}`); }
   // tests that fail run once more, and only those that fail again fail the step; for a version that had passed them (KNOWN)
-  // the next run is the second try: as GitHub runs the step (bash -e), with a node that fails so many times
+  // the next run is the second try: as GitHub runs the step (bash -e), with a node that fails so many times. What failed is said by a
+  // reporter of our own, beside the usual one; an older version, which has none (DEPLOY_REF), is tested all the same
   if (spawnSync('bash', ['-c', 'true']).status === 0) for (const [n, KNOWN, plays] of [['Tests', '', [[0, 0, 1], [1, 0, 2], [2, 1, 2]]], ['Tests', 'true', [[0, 0, 1], [1, 1, 1]]], ['Tests on the smaller files', '', [[0, 0, 1], [1, 0, 2], [2, 1, 2]]]]) for (const [fails, status, runs] of plays) {
-    const cmd = step(n).slice(step(n).indexOf('run: |\n') + 7).split('\n        timeout-minutes')[0], r = spawnSync('bash', ['-e', '-c', `k=0; node() { case "$*" in --test*) k=$((k+1)); echo "tests run"; [ $k -gt ${fails} ];; esac; }\n` + cmd], { encoding: 'utf8', cwd: root, env: { ...process.env, KNOWN } });
+    const cmd = step(n).slice(step(n).indexOf('run: |\n') + 7).split('\n        timeout-minutes')[0], go = (cwd) => spawnSync('bash', ['-e', '-c', `k=0; node() { case "$*" in --test*) k=$((k+1)); echo "tests run $*"; [ $k -gt ${fails} ];; esac; }\n` + cmd], { encoding: 'utf8', cwd, env: { ...process.env, KNOWN } }), r = go(root), old = go(tmp());
+    assert.equal(r.stdout.split(` ${NOTES.join(' ')} tests/*.test.mjs\n`).length - 1, runs, n + ': ' + r.stdout); assert.deepEqual([old.status, old.stdout.split('tests run').length - 1], n === 'Tests' ? [status, runs] : [0, 0], n); assert.ok(!old.stdout.includes('reporter'), old.stdout);
     assert.equal(r.status, status, `${n}, ${fails} failed: ${r.stdout}${r.stderr}`); assert.equal(r.stdout.split('tests run').length - 1, runs, n); assert.equal(/::warning::/.test(r.stdout), runs > 1, n);
   }
   // the version that goes out, for the entry above; and the snapshot repository: asked three times, and where it cannot be read

@@ -15,7 +15,9 @@ The last test of `golden` names the pages that load the light leaderboard, and s
 half a minute) runs in the workflow before any data is built; a failure stops the job, so nothing is
 deployed, unless this very version has passed them all and gone live in an earlier run ([publishing.md](publishing.md)).
 (Those of a new version run once more first: a test that a stalling machine failed passes then, with a warning in the run;
-a real fault fails twice.) They load the site's own scripts the way the snapshot builder does and cover the money
+a real fault fails twice.) Each one that failed is a note on the run's page at GitHub, with its place and the reason
+(`tests/_notes.mjs`, a reporter beside the usual one): the log opens only for those who are signed in there.
+The tests load the site's own scripts the way the snapshot builder does and cover the money
 math: the Predict secondary-market ledger with the cases checked against the exchange
 (`predict-ledger`), the snapshot builder's reader of position-token burns against a fake RPC
 that refuses wide ranges (`predict-burns`: the width the refusal names kept across runs, every

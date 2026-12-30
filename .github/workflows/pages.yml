@@ -129,17 +129,20 @@ jobs:
       # both switches the step's own limit cut the first one off). One that keeps its process busy ends with the step only, and
       # the log stops in its file or before it. With half a minute each, a machine five times as slow as usual (29 December 2026) failed
       # sound tests in both tries, here and on the smaller files: an alarm over nothing, and a deploy five seconds before the
-      # job's limit
+      # job's limit.
+      # What failed is a note on the run's page too (tests/_notes.mjs; an older version, which DEPLOY_REF can name, has none):
+      # the log opens only for those who are signed in at GitHub
       - name: Tests
         id: tests
         continue-on-error: ${{ steps.tested.outputs.cache-hit == 'true' }}
         env:
           KNOWN: ${{ steps.tested.outputs.cache-hit }}
         run: |
-          node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs" && exit 0
+          if [ -f tests/_notes.mjs ]; then notes="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tests/_notes.mjs --test-reporter-destination=stderr"; fi
+          node --test --test-timeout=60000 --test-force-exit $notes "tests/*.test.mjs" && exit 0
           if [ "$KNOWN" = true ]; then exit 1; fi
           echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
-          node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs"
+          node --test --test-timeout=60000 --test-force-exit $notes "tests/*.test.mjs"
         timeout-minutes: 5
 
       # what one perps build keeps for the next (data/cache/perps-funding.json, named when it held the funding charges): what
@@ -292,9 +295,10 @@ jobs:
         if: steps.tested.outputs.cache-hit != 'true'
         run: |
           if [ ! -f scripts/minify.mjs ]; then echo "tested above as written"; exit 0; fi
-          MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs" && exit 0
+          if [ -f tests/_notes.mjs ]; then notes="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tests/_notes.mjs --test-reporter-destination=stderr"; fi
+          MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit $notes "tests/*.test.mjs" && exit 0
           echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
-          MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit "tests/*.test.mjs"
+          MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit $notes "tests/*.test.mjs"
         timeout-minutes: 5
 
       # link previews: a card image per perps account, Predict wallet and shared Predict slip plus the small pages behind

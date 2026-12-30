@@ -63,14 +63,15 @@ GitHub account can read. One that was a Text until now needs a new value as well
 still show the old one: another topic, to which the phone has to be subscribed too, or a new token. The old token goes on
 working until it is deleted on GitHub, under Settings → Developer settings → Personal access tokens.)
 
-**What does not hold the data back.** The tests run before every deploy, also when only the data are new. A new version has to
-pass them all, as written and once more on the smaller files (below). One that has, and is live, leaves an entry in the Actions
-cache (`tests-ok-<tree>`, git's name for all its files together). From then on they run once per deploy, as written, and
-one that fails only warns: what changed is the date, the machine or Node. The data go out, and the health job tells it once
-the next run has seen it too (one slow machine of GitHub's is no reason for an alarm), with the step whose log names the
-test. So **while a test fails, push or merge nothing but its repair**: any other change fails it too and holds the data back
-with it, until it is reverted (a version taken back is the one from before, and its entry stays for a week). And look at what
-the test is about: if it is figures, those on the site may be wrong until it is repaired.
+**What does not hold the data back.** The tests run before every deploy, also when only the data are new. A new version
+has to pass them all, as written and once more on the smaller files (below). One that has, and is live, leaves an entry
+in the Actions cache (`tests-ok-<tree>`, git's name for all its files together). From then on they run once per deploy,
+as written, and one that fails only warns: what changed is the date, the machine or Node. The data go out, and the
+health job tells it once the next run has seen it too (one slow machine of GitHub's is no reason for an alarm). Which
+test it is stands on the page of each such run, under “A test failed”. So **while a test fails, push or merge nothing
+but its repair**: any other change fails it too and holds the data back with it, until it is reverted (a version taken
+back is the one from before, and its entry stays for a week). And look at what the test is about: if it is figures,
+those on the site may be wrong until it is repaired.
 
 Where the snapshot repository cannot be read, tried three times, the last accepted Predict snapshot goes out (below): the
 one that was live, or one half an hour older.
