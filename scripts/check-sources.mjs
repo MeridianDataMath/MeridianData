@@ -79,7 +79,7 @@ export const routes = (a, c) => [
   ['api /v1/linked-signer/address/:signer', { signer: c.signer }, '', 'signer status expiresAt'],
   ['api /v1/linked-signer/quota', { subaccountId: a.sid }, '', 'maxLinkedSignersInPeriod maxLinkedSignersPeriodDays linkedSignersUsedInPeriod'],
   ['api /v1/points/summary', { address: a.account }, 'data', 'season totalPoints referralPoints rank tier', { quiet: true }],
-  ['api /v1/points', { address: a.account, season: 1, epoch: 1 }, 'data', 'name points referralPoints', { quiet: true }],
+  ['api /v1/points', { address: a.account, season: 1, epoch: 1 }, 'data', 'points referralPoints', { quiet: true }],
   ['archive /v1/subaccount/total-volume', { subaccountId: a.sid }, '', 'volumeUsd'],
   // every headline figure of an account, and its chart. Without one of the four periods, or with an archive that stands still,
   // the pages show figures of their own, or old ones, under the names the exchange's app uses

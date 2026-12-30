@@ -1359,7 +1359,7 @@
           let rows = [];
           try { rows = await A.points(addr, s.season, e, cx); } catch (err) { if (isAbort(err)) return; failed = e; break; }
           if (!rows.length) { misses++; continue; }
-          misses = 0; for (const r of rows) pts.push({ epoch: e, name: r.name, points: U.num(r.points), ref: U.num(r.referralPoints), t: r.endedAt || r.startedAt });
+          misses = 0; for (const r of rows) pts.push({ epoch: e, points: U.num(r.points), ref: U.num(r.referralPoints) });
         }
         if (!pts.length) { U.replace(epochs, UI.empty(failed ? 'The epochs could not be read: open the tab again in a moment' : 'No epoch breakdown available')); return; }
         if (failed) epochs.after(h('div.chart-note', `Epoch ${failed} and later could not be read: open the tab again in a moment`));
