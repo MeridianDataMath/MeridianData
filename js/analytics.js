@@ -119,7 +119,7 @@
     const pnl = p ? p.pnl : U.sum(bars, (b) => b.v);
     // the bucket in progress gives way to now; none there yet (the archive follows within minutes, and an account may be new): one is added
     if (!first || bars[bars.length - 1].t + ms <= now) bars.push({ t: Math.floor(now / ms) * ms, v: 0, eq: first ? bars[bars.length - 1].eq : opening, dep: 0, wd: 0, ret: 0 });
-    let v = 0, peak = 0, ddUsd = 0, eq = opening, idx = 1, top = 1, dd = 0, exact = true;
+    let v = 0, peak = 0, ddUsd = 0, eq = opening, idx = 1, top = 1, dd = 0, exact = true, moved = 0;
     const curve = [{ t: Math.min(from, now), v: 0 }], rets = [];
     bars.forEach((b, i) => {
       if (i === bars.length - 1) b.v = Math.round((pnl - v) * 1e9) / 1e9 || 0;   // (the archive's 9 decimals: what a sum leaves over made "This month <$0.01" of nothing)
@@ -127,13 +127,14 @@
       if (v > peak) peak = v; if (peak - v > 0.005) ddUsd = Math.max(ddUsd, peak - v);
       // a bucket's return is on the capital it had, the equity at its start and what was paid in during it: on the equity
       // alone, a day that began with $76 and took in $9,996 before losing $956 counted as −1,259 %
-      const base = eq + b.dep; if (base > 1) { const r = b.v / base; rets.push(r); if (b.ret == null && ms > U.HOUR) exact = false; idx *= Math.max(0, 1 + (b.ret == null ? r : b.ret)); top = Math.max(top, idx); dd = Math.max(dd, 1 - idx / top); }
+      const base = eq + b.dep; if (base > 1) { const r = b.v / base; rets.push(r); if (Math.abs(r) > 1e-9 && !AN.feesAlone(b.v, b.wd)) moved++; if (b.ret == null && ms > U.HOUR) exact = false; idx *= Math.max(0, 1 + (b.ret == null ? r : b.ret)); top = Math.max(top, idx); dd = Math.max(dd, 1 - idx / top); }
       eq = b.eq;
     });
     // Sharpe from a handful of returns, or from a day or two of them, is noise (AN.sharpeError): it needs AN.SHARPE.returns
-    // of them that cover AN.SHARPE.days, so there is none for 24h
+    // of them that cover AN.SHARPE.days, so there is none for 24h, and AN.SHARPE.moved that trading made, not the fees of
+    // withdrawals alone (AN.feesAlone: an account that did nothing but withdraw showed a Sharpe of -6.5)
     let sharpe = null;
-    if (rets.length >= AN.SHARPE.returns && rets.filter((r) => Math.abs(r) > 1e-9).length >= AN.SHARPE.moved && rets.length * ms >= AN.SHARPE.days * U.DAY) {
+    if (rets.length >= AN.SHARPE.returns && moved >= AN.SHARPE.moved && rets.length * ms >= AN.SHARPE.days * U.DAY) {
       const mean = U.sum(rets) / rets.length, sd = Math.sqrt(U.sum(rets, (x) => (x - mean) ** 2) / (rets.length - 1));
       if (sd > 0) sharpe = (mean / sd) * Math.sqrt((365 * U.DAY) / ms);
     }
@@ -162,7 +163,8 @@
     return { perf: on, rows, at: now };
   };
 
-  /** The fewest returns a Sharpe is worked out from, how many of them not 0, and the days they cover (AN.periodStats). */
+  /** The fewest returns a Sharpe is worked out from, how many of them made by trading (not 0, nor the fee of a withdrawal
+   *  alone: AN.feesAlone), and the days they cover (AN.periodStats). */
   AN.SHARPE = { returns: 10, moved: 3, days: 5 };
   /** Daily bars (AN.periodStats) as UTC months: [{t: its first moment, v}], oldest first. */
   AN.byMonth = (bars) => { const m = new Map(); for (const b of bars) { const d = new Date(b.t), t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth()); m.set(t, (m.get(t) || 0) + b.v); } return Array.from(m, ([t, v]) => ({ t, v })); };
@@ -258,11 +260,12 @@
   AN.capitalOf = (r, iv) => { const s = r.stats[iv]; return Math.max(U.num(r.equity) - s.pnl, s.roi ? (s.pnl / s.roi) * 100 : 0); };
   /** Whether a leaderboard row has enough behind its rate `key` of iv (roi, ddPct, winRate, sharpe) to be ranked by it, best or
    *  worst first; one that has not comes after those that have. A Sharpe must be clear of chance on the side looked at:
-   *  with either side, the clear losers stood right after the few clear winners. */
+   *  with either side, the clear losers stood right after the few clear winners. A drawdown must be more than the fees of
+   *  withdrawals: the $1 of a single one took the first places. */
   AN.ranksBy = (r, key, iv, desc) => {
     const s = r.stats && r.stats[iv]; if (!s) return false;
     if (key === 'winRate') return U.num(s.closed != null ? s.closed : iv === 'all' ? r.closedCount : 0) >= AN.RANKED.closed;   // (a row of an older build: all-time only)
-    return Math.round(AN.capitalOf(r, iv)) >= AN.RANKED.capital && (key !== 'sharpe' || (AN.sharpeStands(s.sharpe, iv, r.createdAt) && (s.sharpe > 0) === desc));
+    return Math.round(AN.capitalOf(r, iv)) >= AN.RANKED.capital && (key !== 'ddPct' || !AN.onlyWithdrew(r, iv)) && (key !== 'sharpe' || (AN.sharpeStands(s.sharpe, iv, r.createdAt) && (s.sharpe > 0) === desc));
   };
 
   /** A curve of what was made (AN.periodStats) as at most `max` [unix seconds, USD] pairs from 0,
@@ -561,8 +564,17 @@
    *  its build (a published snapshot carries a row over for up to a week); null: there is nothing to say. */
   AN.rowNote = (r) => (!r || r.basis === 'net' ? null : r.basis === 'own' ? 'The exchange gave no figures for this account when the snapshot was built: the site worked them out from its history, by the same definition. The drawdown is read at the ends of 2 hours (7d), 8 hours (30d) and days (all time) instead of every hour, so the real one can be larger'
     : 'From an older build, by the rules of then: mPerp position fees left out of the PnL, and its 7 and 30 days counted in whole UTC days');
-  /** The tooltip of its PnL: what is owed on the open positions and not in it yet, or where the figure comes from. */
-  AN.pnlTitle = (r) => AN.rowNote(r) || (r && Math.abs(U.num(r.owed)) >= 0.01 ? `Not in it yet: ${U.fmtUsd(-r.owed, { sign: true })} of funding and position fees charged to the open positions, which count when they settle` : null);
+  /** Whether what a stretch of time made (pnl) is the fees of its withdrawals alone: the exchange takes $1 of each
+   *  (withdrawFee of /v1/token) and counts it in its PnL, so it is a loss of whole dollars beside a withdrawal. Nobody traded
+   *  that: it is none of the returns by trading that a Sharpe needs (AN.SHARPE), and no week of the weekly record */
+  AN.feesAlone = (pnl, withdrawn) => withdrawn > 0 && pnl < 0 && Math.abs(pnl - Math.round(pnl)) < 1e-6;
+  /** An account that traded nothing in an interval and holds nothing, and yet is below zero by whole dollars: the fees of its
+   *  withdrawals (30 Dec 2026: so in all 26 such accounts of the last 30 days) */
+  AN.onlyWithdrew = (r, iv) => { const s = r && r.stats && r.stats[iv]; return !!s && s.pnl < 0 && s.pnl % 1 === 0 && s.volume === 0 && !(s.closed > 0) && !(r.openCount > 0); };
+  AN.idleNote = (r, iv) => (AN.onlyWithdrew(r, iv) ? 'Nothing was traded in this time: this is what Meridian charged for withdrawals' : null);
+  /** The tooltip of its PnL: where the figure comes from, what is owed on the open positions and not in it yet, or why it is
+   *  below zero without a trade. */
+  AN.pnlTitle = (r, iv) => AN.rowNote(r) || (r && Math.abs(U.num(r.owed)) >= 0.01 ? `Not in it yet: ${U.fmtUsd(-r.owed, { sign: true })} of funding and position fees charged to the open positions, which count when they settle` : AN.idleNote(r, iv));
 
   /** A leaderboard row that never traded: no volume and no positions. The exchange's fee-collector subaccount is one —
    *  its "PnL" is fees received — so lists of traders leave these out and the leaderboard labels them. */
@@ -837,10 +849,11 @@
     out.fundPosBps = withCost.length ? r1(mean(perPos((c) => -U.num(c.p.fundingAccruedUsd)))) : null;
     const wins = closed.filter((c) => c.net > 0); const winSum = U.sum(wins, (c) => c.net);
     out.top = wins.length ? r1((Math.max(...wins.map((c) => c.net)) / winSum) * 100) : null;                             // largest win as % of all wins
-    // consistency: profitable weeks among active weeks (flow-adjusted daily gains)
+    // consistency: profitable weeks among active weeks (flow-adjusted daily gains). One in which nothing but the fee of a
+    // withdrawal moved is not active
     const weeks = {};
     // weeks from Monday 00:00 UTC (the epoch was a Thursday), as js/predict/analytics.js weekKey
-    for (const b of daily) { const k = Math.floor((b.t - 4 * U.DAY) / (7 * U.DAY)); const w = weeks[k] || (weeks[k] = { gain: 0, active: false }); w.gain += b.pnl; if (b.volume > 0 || Math.abs(b.pnl) > 0.005) w.active = true; }
+    for (const b of daily) { const k = Math.floor((b.t - 4 * U.DAY) / (7 * U.DAY)); const w = weeks[k] || (weeks[k] = { gain: 0, active: false }); w.gain += b.pnl; if (b.volume > 0 || (Math.abs(b.pnl) > 0.005 && !AN.feesAlone(b.pnl, b.withdrawal))) w.active = true; }
     const active = Object.values(weeks).filter((w) => w.active);
     out.weeksActive = active.length; out.weeksPos = active.filter((w) => w.gain > 0).length;
     // activity

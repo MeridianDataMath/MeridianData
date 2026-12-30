@@ -70,9 +70,9 @@
   const mrTxt = (x) => (x == null ? '—' : x >= 1 ? '100%+' : U.fmtPct(x * 100, { dp: 2 }));
 
   // Tooltips the Overview's tiles and the Performance tab share: what each figure of Meridian's Trade Stats counts, in its words
-  const PNL_TITLE = 'As Meridian\'s Trade Stats (Net P&L): what the account made, unrealized PnL, funding and all fees included, deposits and withdrawals left out.';
-  const TWR_TITLE = 'As Meridian\'s Trade Stats (Trading Return): each hour\'s return on the money then in the account, compounded, so a deposit or a withdrawal is neither a gain nor a loss.';
-  const DD_TITLE = 'As Meridian\'s Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour.';
+  const PNL_TITLE = 'As Meridian\'s Trade Stats (Net P&L): what the account made, unrealized PnL, funding and all fees included (those of withdrawals too), the money deposited or withdrawn left out.';
+  const TWR_TITLE = 'As Meridian\'s Trade Stats (Trading Return): each hour\'s return on the money then in the account, compounded, so the money deposited or withdrawn is neither a gain nor a loss; the fee of a withdrawal is a loss.';
+  const DD_TITLE = 'As Meridian\'s Trade Stats: the largest fall of the trading return from an earlier peak, measured at the end of each hour. Money withdrawn does not count as one, the fee of a withdrawal does.';
   const WIN_TITLE = 'As Meridian\'s Trade Stats: the share of the closed positions that made money or broke even, funding and all fees counted.';
   /** The exchange works those figures out about every five minutes: an answer that has stood still for a quarter of an hour is
    *  none any more, and the site works them out itself (AN.periodStats) */
@@ -83,6 +83,8 @@
   const ownDdNote = (perf, x, every) => (perf ? '' : OWN + (x.ddFloor ? `read once for each ${every} instead of for each hour: the real one is this or larger.` : 'by the same definition.'));
   /** When the largest fall began and ended, as the exchange dates it ("Dec 16 – Dec 25") */
   const fallDates = (p) => (p && p.dd > 0 && p.peak && p.trough ? Array.from(new Set([p.peak, p.trough].map(U.fmtDateShort))).join(' – ') : null);
+  /** What a sum of fees is made of, where it is not trading fees alone: "$1.71 trading · $0.13 position (mPerps) · $8.00 for withdrawals" */
+  const feeSplit = (...sums) => (sums.slice(1).some((v) => Math.abs(v) > 0.005) ? ['trading', 'position (mPerps)', 'for withdrawals'].map((what, i) => (Math.abs(sums[i]) > 0.005 ? U.fmtUsd(sums[i]) + ' ' + what : '')).filter(Boolean).join(' · ') : null);
   /** The funding and position fees charged to the open positions and not settled yet, which that PnL leaves out until then */
   const owedNote = (owed) => (Math.abs(owed) >= 0.01 ? `\n\nNot in it yet: ${fmtS(-owed)} of funding and position fees charged to the open positions, which count when they settle.` : '');
   const withTitle = (el, title) => { if (title) el.title = title; return el; };
@@ -754,7 +756,7 @@
         pts = [{ x: from, y: before ? before.balance : 0 }].concat(ledger.map((b) => ({ x: end(b), y: b.balance })));
       } else {
         let rows = s.volume.filter((b) => b.t >= AN.appWindow(range, sa.createdAt, nowT).from).map((b) => ({ t: b.t, v: b.volume }));   // (as its tile counts: read for up to 6 minutes ago, it can hold a bucket more)
-        if (metric === 'fees') { rows = ledger.map((b) => ({ t: b.t, v: b.fee + b.posFee })); if (range === 'all' && rows.length) rows[rows.length - 1].v += owedFees; }
+        if (metric === 'fees') { rows = ledger.map((b) => ({ t: b.t, v: b.fee + b.posFee + b.wfee })); if (range === 'all' && rows.length) rows[rows.length - 1].v += owedFees; }
         if (metric === 'funding') { const by = new Map(); for (const c of charged || []) { const t = Math.floor(U.num(c.time) / ms) * ms; by.set(t, (by.get(t) || 0) - U.num(c.fundingCharge)); } rows = ledger.map((b) => ({ t: b.t, v: charged ? by.get(b.t) || 0 : b.funding })); }
         let acc = 0; pts = rows.map((b) => { acc += b.v; return line ? { x: end(b), y: acc } : { x: b.t, y: b.v }; });
         if (line && rows.length) pts.unshift({ x: Math.min(rows[0].t, from), y: 0 });
@@ -770,7 +772,8 @@
         const tile = (k, v, sub, cls, title) => withTitle(UI.stat(k, v, sub, cls), title), pct = (v) => (v == null ? '—' : U.fmtPct(v, { sign: true, dp: 1 }));
         const every = { '24h': 'hour', '7d': '2 hours', '30d': '8 hours', all: 'day' }[range], src = ownNote(perf), hourly = ms <= U.HOUR;
         const settled = U.sum(ledger, (b) => b.funding), fund = charged ? -U.sum(charged, (c) => U.num(c.fundingCharge)) : settled - (range === 'all' ? owed : 0);
-        const fee = U.sum(ledger, (b) => b.fee), pfee = U.sum(ledger, (b) => b.posFee) + (range === 'all' ? owedFees : 0);
+        // (the fee of a withdrawal is in the PnL, as the exchange has it: an account that only withdrew stood at -$5.00 beside fees of $0.00)
+        const fee = U.sum(ledger, (b) => b.fee), pfee = U.sum(ledger, (b) => b.posFee) + (range === 'all' ? owedFees : 0), wfee = U.sum(ledger, (b) => b.wfee), split = feeSplit(fee, pfee, wfee);
         const unsettled = range !== 'all' && owedFees >= 0.005, countedFrom = ledger.length && ledger[0].t < from ? ` Counted from ${U.fmtDateTime(ledger[0].t)}, in steps of ${every === 'hour' ? 'an hour' : every === 'day' ? 'a day' : every}.` : '';   // (the ledger's bucket that the range begins in counts whole)
         const known = !!(perf || s), waiting = s && s.funding === undefined && range !== 'all', byHour = asCharged || waiting || !s, win = AN.appWindow(range, sa.createdAt, nowT);
         U.replace(tiles,
@@ -783,9 +786,9 @@
             DD_TITLE + (hourly ? (s && x.ddUsd ? ' In dollars: the largest fall of the PnL at those moments.' : '') : fallDates(perf && perf[range]) ? ' The dates: when it began and when it ended.' : '') + ownDdNote(perf, x, every)),
           tile('Volume', range === 'all' && base && base.vol != null ? U.fmtUsd(base.vol) : s ? U.fmtUsd(U.sum(s.volume.filter((b) => b.t >= win.from), (b) => b.volume)) : '—', null, '', 'As Meridian\'s Trade Stats: what was traded ' + (win.all ? 'since the account was created.' : 'since ' + U.fmtDateTime(win.from) + (range === '24h' ? ', in whole hours.' : ', in whole UTC days.'))),
           tile(byHour ? 'Funding' : 'Funding settled', waiting ? h('span.dim', '…') : s ? fmtS(fund) : '—', null, waiting || !s ? '' : U.pnlClass(fund), byHour ? 'The funding charged every hour, settled into the balance or still owed (received +, paid −).' : 'The hourly charges could not be read: the funding that settled into the balance (received +, paid −), whenever it was charged.' + countedFrom),
-          tile('Fees', s ? U.fmtUsd(fee + pfee) : '—', !s ? null : unsettled ? `+ ${U.fmtUsd(owedFees)} of position fees not settled yet` : Math.abs(pfee) > 0.005 ? U.fmtUsd(fee) + ' trading · ' + U.fmtUsd(pfee) + ' position (mPerps)' : null, '', 'Trading fees' + (Math.abs(pfee) > 0.005 ? ' and the position fees of the mPerps, ' + (range === 'all' ? 'settled into the balance or still owed.' : 'as they settle into the balance.') : '.') + (unsettled ? ` Not in it yet: ${U.fmtUsd(owedFees)} of position fees charged to the open positions.` : '') + (unsettled && Math.abs(pfee) > 0.005 ? ` ${U.fmtUsd(fee)} trading, ${U.fmtUsd(pfee)} position fees.` : '') + countedFrom),
+          tile('Fees', s ? U.fmtUsd(fee + pfee + wfee) : '—', !s ? null : unsettled ? `+ ${U.fmtUsd(owedFees)} of position fees not settled yet` : split, '', `Trading fees, the position fees of the mPerps (${range === 'all' ? 'settled into the balance or still owed' : 'as they settle into the balance'}) and the fees of withdrawals.` + (unsettled ? ` Not in it yet: ${U.fmtUsd(owedFees)} of position fees charged to the open positions.` + (split ? ` In it: ${split}.` : '') : '') + countedFrom),
           tile('Sharpe', s ? U.ratioFmt(x.sharpe) : '—', range === '24h' ? 'too short for one' : 'annualized · ' + ({ '7d': '2-hourly', '30d': '8-hourly', all: 'daily' })[range] + ' returns', '', 'The site\'s own figure: the mean of the returns in the exchange\'s history over how much they vary.'
-            + (x.sharpe == null ? ` Worked out from at least ${AN.SHARPE.returns} returns over ${AN.SHARPE.days} days.` : ` Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(x.sharpe, range, sa.createdAt) ? '.' : ': within chance.'))));
+            + (x.sharpe == null ? ` Worked out from at least ${AN.SHARPE.returns} returns over ${AN.SHARPE.days} days, at least ${AN.SHARPE.moved} of the returns made by trading.` : ` Its standard error is about ${U.fmtNum(AN.sharpeError(range, sa.createdAt), 1)}` + (AN.sharpeStands(x.sharpe, range, sa.createdAt) ? '.' : ': within chance.'))));
       }
     }
 
@@ -1176,7 +1179,8 @@
     // the exchange counts every position ever closed; the list above ends at the newest 5,000
     const closed = x.closed == null ? ps.closed.length : x.closed, winRate = x.closed == null ? ps.winRate : x.winRate, won = Math.round((closed * U.num(winRate)) / 100);
     const owed = U.sum(openPos, (p) => U.num(p.fundingUsd)), owedFees = U.sum(openPos, (p) => U.num(p.positionFeeUsd));   // charged to the open positions, not settled yet
-    const fundAll = U.sum(ledger, (b) => b.funding) - owed, fees = U.sum(ledger, (b) => b.fee), posFees = U.sum(ledger, (b) => b.posFee) + owedFees;
+    const fundAll = U.sum(ledger, (b) => b.funding) - owed, fees = U.sum(ledger, (b) => b.fee), posFees = U.sum(ledger, (b) => b.posFee) + owedFees, wFees = U.sum(ledger, (b) => b.wfee);
+    const besides = [Math.abs(posFees) > 0.005 ? U.fmtUsd(posFees) + ' position fees (settled or still owed)' : null, wFees > 0.005 ? U.fmtUsd(wFees) + ' for withdrawals' : null].filter(Boolean);
     const dwDp = Math.max(x.deposits, x.withdrawals) >= 1000 ? 0 : 2;   // one precision for both numbers in the tile
     const makerN = fills.filter((f) => f.isMaker).length;
     // what decides first, as tiles: what was made, how, and at what risk; the other figures as a list under the charts
@@ -1200,7 +1204,7 @@
       // (the exchange's count where the list ends before the first position)
       row('Positions', positions.truncated && x.closed == null ? U.fmtNum(ps.count, 0) + '+' : U.fmtNum(positions.truncated ? x.closed + openPos.length : ps.count, 0), `${ps.open.length} open · ${ps.liquidated} liquidated`),
       row('Volume', volAll == null ? '—' : U.fmtUsd(volAll, { compact: true })),
-      row('Fees paid', U.fmtUsd(fees + posFees), (Math.abs(posFees) > 0.005 ? 'incl. ' + U.fmtUsd(posFees) + ' position fees (settled or still owed)' + (fills.length ? ' · ' : '') : '') + (fills.length ? `${U.fmtPct((makerN / fills.length) * 100, { dp: 0 })} maker of last ${fills.length} fills` : '') || null),
+      row('Fees paid', U.fmtUsd(fees + posFees + wFees), [besides.length ? 'incl. ' + besides.join(' and ') : null, fills.length ? `${U.fmtPct((makerN / fills.length) * 100, { dp: 0 })} maker of last ${fills.length} fills` : null].filter(Boolean).join(' · ') || null),
       row('Funding (net)', fmtS(fundAll), 'positive = received · incl. unsettled on open positions', U.pnlClass(fundAll)),
       row('Deposits / withdrawals', U.fmtUsd(x.deposits, { compact: true, dp: dwDp }) + ' / ' + U.fmtUsd(x.withdrawals, { compact: true, dp: dwDp })));
 

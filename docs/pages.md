@@ -23,12 +23,12 @@ labels, column headers and groups of choices of the page it was opened from with
 a tile's label also for a text on its figure (`MD.tips.onPage`).
 Published snapshots
 that are more than two hours old (the perps one by its data, the Predict one by its build) are flagged as stale wherever they are shown. Subaccounts that
-never traded (the exchange's fee-collector account "earns" PnL from fees received) are tagged
-*no trades* on the leaderboard, and the exchange's own subaccount 0x1598… (it took over a
-liquidated trader's position and is credited the mPerps position fees) is tagged *exchange
-account*; both are left out of Home's top wallets and the copy-trading leaders. The latter's row in
-the snapshot carries `exchange: true` for the share cards, which call it an exchange account
-rather than a trader of its style.
+never traded and yet have a PnL are tagged *no trades* on the leaderboard (those below zero are so by the
+fees of their withdrawals), or *inactive* where they are empty as well. The exchange's own two carry their names there: its fee collector, which "earns" PnL from
+the fees it receives, and its liquidator account 0x1598… (it takes over liquidated traders' positions
+and is credited the mPerps position fees). All of them are left out of Home's top wallets and the
+copy-trading leaders. The rows of the exchange's two in the snapshot carry `exchange: true` for the share cards, which
+name them (or say exchange account) instead of a trading style.
 
 **Explanations without a mouse** (`js/tips.js`). The explanations are tooltips (`title`), which only a mouse finds. A finger
 taps a label or a figure that does nothing by itself and reads the same text in a small box beside it (on a touch screen
@@ -109,7 +109,7 @@ the sections follow (Markets dashboard, Favorites, Leaderboard, …).
   with the equity between two answers of the exchange; the state card never waits for them. The Funding tile counts funding when it is charged (what the open
   positions owe included; "Funding settled" when the hourly charges cannot be read: they are read
   only where there can be any, and for all time only for the Funding chart), Fees include the mPerp
-  position fees, Sharpe is the site's. Line charts plot each archive bucket at its end and end on the
+  position fees and the fees of withdrawals, Sharpe is the site's. Line charts plot each archive bucket at its end and end on the
   live figures; the all-time bars are UTC days. Auto-refresh reloads the history whenever a balance
   moves (a close, funding settlement, fee or transfer) and once an hour. The tables under it come in the order an
   account is read: what it holds now (*Open positions*, their stops in the TP / SL column), how
@@ -136,7 +136,7 @@ the sections follow (Markets dashboard, Favorites, Leaderboard, …).
 * *Performance* – PnL, ROI, trading return, win rate, profit factor, expectancy, max drawdown,
   Sharpe, trading style, per-market breakdown, cumulative and daily PnL charts (the line ends on the
   all-time total and the days add up to it, live unrealized PnL included); funding includes the open positions' unsettled funding, fees the
-  mPerp position fees.
+  mPerp position fees and the fees of withdrawals.
 * *Rewards* – points per season (rank, tier, referral points and their share of its points,
   trading and referral points per epoch stacked), a *Referral program* card (Meridian's terms as
   announced: until 31 Dec 2026 a referrer gets 20% of its referees' perps fees in USDe, 20% of
@@ -192,13 +192,13 @@ a few minutes), cached in `localStorage`; cancelling it drops the partial build 
 the snapshot shown. The page never starts such a build by itself: a published snapshot that is old shows its age,
 and where there is none at all, as in a fresh copy of the site, the page says so and offers the build with a button.
 Such a copy gets the published data with `node scripts/keep-live.mjs --all`, about a dozen files from the published site.
-Subaccounts that never traded (the exchange's fee collector) are tagged *no trades*; the
-exchange's own subaccount 0x1598… (it took over a liquidated trader's position and is credited
-the mPerps position fees; `AN.EXCHANGE`) is tagged *exchange account*.
+Subaccounts that never traded and yet have a PnL are tagged *no trades*, empty ones *inactive*; the exchange's own two,
+its fee collector and its liquidator account 0x1598…, carry their names (`AN.KNOWN`).
 
-Sorted by a rate, the accounts with too little behind it (small capital, few closed positions, a Sharpe within chance)
-come after the others, under a line that says so ([metrics.md](metrics.md), *Ranked by a rate*). Coming back to the page shows
-the snapshot read before at once, and a newer one as soon as it is here.
+Sorted by a rate, the accounts with too little behind it (small capital, few closed positions, a drawdown of
+withdrawal fees alone, a Sharpe within chance) come after the others, under a line that says so
+([metrics.md](metrics.md), *Ranked by a rate*). Coming back to the page shows the snapshot read before at once, and a
+newer one as soon as it is here.
 
 ## Dashboard
 

@@ -89,7 +89,7 @@
       const ch = H.change;
       // in another currency an equity at an instant before the first published rate has none: said, not a figure
       const chAmt = (u, c) => (C && c == null ? h('span.dim', T.fx.NO_RATE) : h('b', { class: 'num ' + U.pnlClass(u) }, fmtC(C ? c : u, { sign: true })));
-      const changeEl = ch ? h('div.small', { style: { marginTop: '10px' } }, 'Change in perps equity over the period, deposits and withdrawals taken out: ',
+      const changeEl = ch ? h('div.small', { style: { marginTop: '10px' } }, 'Change in perps equity over the period, deposits and withdrawals (their fees too) taken out: ',
         ch.price == null ? h('span.dim', 'price only ' + pending('upnl')) : h('span', 'price only ', chAmt(ch.price, ch.priceC)),
         ' · ', ch.net == null ? h('span.dim', netOf + ' ' + (ch.price == null ? pending('upnl') : 'not available')) : h('span', netOf + ' ', chAmt(ch.net, ch.netC)),
         ch.price == null ? null : h('span.dim', ` · in USD ${U.fmtUsd(ch.price, { sign: true, dp: 2 })} = net result ${U.fmtUsd(ch.result, { sign: true, dp: 2 })} + change in unrealized PnL ${U.fmtUsd(ch.dUpnl, { sign: true, dp: 2 })}` + (Math.abs(ch.unexplained) >= 0.005 ? ` + balance change without a ledger entry ${U.fmtUsd(ch.unexplained, { sign: true, dp: 2 })}` : '') + (C ? `; in ${C} each equity at its instant's rate, deposits and withdrawals at their own dates` : ''))) : null;

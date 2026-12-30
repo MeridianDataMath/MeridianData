@@ -34,14 +34,14 @@ globalThis.fetch = async (url) => {
 // the reads settle in promises only: let them run, on the test's own clock
 const settle = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r)); };
 const minutes = async (n) => { for (let i = 0; i < n; i++) { mock.timers.tick(60000); await settle(); } };
-const open = async (name) => {
+const open = async (name, params = {}) => {
   const root = tab.document.createElement('div'), left = new AbortController(), ends = []; tab.document.body.appendChild(root); MD.api.clearCache(''); asked = [];
-  const done = pages[name].mount(root, { name, params: {} }, { signal: left.signal, onCleanup: (f) => ends.push(f) }); await settle(); await done;
+  const done = pages[name].mount(root, { name, params }, { signal: left.signal, onCleanup: (f) => ends.push(f) }); await settle(); await done;
   return { root, text: () => root.textContent, row: (s) => root.querySelectorAll('tbody tr').map((r) => r.textContent).find((t) => t.includes(s)), press: (label) => { const b = root.querySelectorAll('button').find((x) => x.textContent.includes(label)); assert.ok(b, 'a button "' + label + '"'); b.click(); return settle(); }, close() { left.abort(); ends.forEach((f) => f()); root.remove(); } };
 };
 const run = (name, fn) => test(name, async () => {
   fail = () => false; flat.clear(); tab.store.clear(); tab.hide(false); let p = null;
-  try { await fn(async (n) => { p = await open(n); return p; }); } finally { if (p) p.close(); }
+  try { await fn(async (n, params) => { p = await open(n, params); return p; }); } finally { if (p) p.close(); }
 });
 const FAV = 'md.favorites.v1', fav = (i) => ({ subaccountId: 'f' + i, address: '0x' + String(i).padStart(2, '0').repeat(20), label: 'wallet ' + i, addedAt: Date.now() });
 
@@ -50,6 +50,33 @@ run('the Leaderboard shows the win rate of an account the exchange gave no figur
   const row = (i, more) => ({ sid: 's' + i, account: '0x' + String(i).repeat(40), createdAt: 1, equity: 9000 + i, balance: 9000, upnl: i, notional: 0, openCount: 0, positionsCount: 14, closedCount: 14, volumeAll: 5000, winRate: 78.57, basis: 'net', stats: st({ closed: 14, winRate: 50 }), ...more });
   files['data/leaderboard.json'] = () => ({ builtAt: Date.now(), rows: [row(1, { basis: 'own', stats: st() }), row(2, { winRate: 50 }), row(3, { winRate: 50 })] });
   try { Object.assign(pages.leaderboard, { _remote: undefined, _remoteAt: 0 }); const p = await visit('leaderboard'); assert.match(p.row('0x1111'), /78\.6%|79%/); } finally { files['data/leaderboard.json'] = was; Object.assign(pages.leaderboard, { _remote: undefined, _remoteAt: 0 }); }
+});
+
+run('an account that only withdrew: Favorites and the Leaderboard say why it is below zero without a trade, each for its own interval', async (visit) => {
+  const was = files['data/leaderboard.json'], st = (pnl, more) => ({ pnl, volume: 0, roi: 0, twr: 0, sharpe: null, ddPct: 0, closed: 0, winRate: null, ...more }), WHY = 'Nothing was traded in this time: this is what Meridian charged for withdrawals';
+  const row = { sid: 'f1', account: fav(1).address, createdAt: 1, equity: 1000, balance: 1000, upnl: 0, notional: 0, openCount: 0, positionsCount: 3, closedCount: 3, volumeAll: 5000, winRate: 50, basis: 'net', owed: 0, stats: { '24h': st(0), '7d': st(-1), '30d': st(-5), all: st(-7, { volume: 5000, closed: 3 }) } };
+  const says = (p, figure) => p.root.querySelectorAll('tbody span').filter((x) => x.textContent === figure).map((x) => x.title).filter(Boolean).join(), again = () => Object.assign(pages.leaderboard, { _remote: undefined, _remoteAt: 0 });
+  files['data/leaderboard.json'] = () => ({ builtAt: Date.now(), rows: [row] }); tab.store.set(FAV, JSON.stringify([fav(1)])); flat.add('f1'); cash.f1 = 1000;
+  try {
+    again(); const f = await open('favorites'); assert.equal(says(f, '-$5.00'), WHY); f.close();
+    again(); const p = await visit('leaderboard'); await p.press('7d'); assert.equal(says(p, '-$1.00'), WHY); await p.press('30d'); assert.equal(says(p, '-$5.00'), WHY); await p.press('24h'); assert.equal(says(p, '$0.00'), ''); await p.press('All'); assert.equal(says(p, '-$7.00'), '', 'it traded before');
+  } finally { files['data/leaderboard.json'] = was; again(); }
+});
+
+run('Leaderboard: an account that never traded and paid for its withdrawals: its tag, its return and its drawdown say so, and by its drawdown it comes after the others, though a filter finds it by it', async (visit) => {
+  const LB = pages.leaderboard, was = [LB._remote, LB._remoteAt, LB._mem], media = globalThis.matchMedia, file = files['data/leaderboard.json'], WHY = 'Nothing was traded in this time: this is what Meridian charged for withdrawals';
+  const row = (i, o, all) => ({ sid: 's' + i, account: '0x' + String(i).repeat(40), createdAt: Date.now() - 100 * U.DAY, equity: 5000, positionsCount: 0, closedCount: 0, volumeAll: 0, winRate: null, style: '—', basis: 'net', ...o, stats: { all: { volume: 0, closed: 0, winRate: null, sharpe: null, ...all } } });
+  const rows = [row(1, {}, { pnl: -3, roi: -0.06, twr: -0.06, ddPct: 0.06 }), row(2, { positionsCount: 5, closedCount: 5, volumeAll: 5000, style: 'Swing' }, { pnl: 100, volume: 5000, closed: 5, roi: 2, twr: 2, ddPct: 4 }), row(3, {}, { pnl: 25, roi: 0.5, twr: 0.5, ddPct: 0 }), row(4, { equity: 60, positionsCount: 5, closedCount: 5, volumeAll: 500, style: 'Swing' }, { pnl: 1, volume: 500, closed: 5, roi: 2, twr: 2, ddPct: 0.5 })];
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); files['data/leaderboard.json'] = () => ({ builtAt: Date.now(), rows });
+  try {
+    [LB._remote, LB._remoteAt, LB._mem] = [undefined, 0, undefined]; const p = await visit('leaderboard'), heads = () => p.root.querySelectorAll('th'), at = (label) => heads().findIndex((x) => x.textContent === label);
+    const line = (i) => p.root.querySelectorAll('tbody tr').find((r) => r.children.length > 1 && r.children[1].textContent.includes('0x' + String(i).repeat(4))), says = (i, label) => line(i).children[at(label)].querySelector('span').title, tag = (i) => { const c = line(i).querySelectorAll('.chip').find((x) => x.textContent === 'no trades'); return c ? c.title : null; };
+    assert.equal(tag(1), 'No trades on record: its all-time PnL (-$3.00) is what Meridian charged for withdrawals'); assert.equal(tag(2), null); assert.equal(tag(3), 'No trades on record: its all-time PnL (+$25.00) is fees or funding received, not trading');
+    assert.deepEqual(['PnL', 'Max DD'].map((c) => says(1, c)), [WHY, WHY]); assert.match(says(1, 'ROI'), /^Trading return .*: -0\.1%\n/); assert.equal(says(1, 'ROI').split('\n')[1], WHY); assert.match(says(2, 'ROI'), /^Trading return .*, but not their fees\): \+2\.0%$/); assert.equal(says(2, 'Max DD'), '');
+    const list = (q) => q.root.querySelectorAll('tbody tr').map((r) => (r.children.length > 1 ? r.children[1].textContent.match(/0x(\d)/)[1] : r.textContent));
+    heads()[at('Max DD')].click(); await settle(); assert.deepEqual(list(p), ['3', '2', 'Under $100 of capital, or nothing but fees of withdrawals, in this interval', '1', '4'], 'the $3 it paid are no drawdown to rank by'); assert.equal(line(1).querySelector('.medal'), null); assert.match(line(1).textContent, /0\.06%/, 'the figure stays'); p.close();
+    assert.deepEqual(list(await visit('leaderboard', { 'max.ddPct': '1' })).sort(), ['1', '3', '4'], 'every account whose figure is under 1%');
+  } finally { files['data/leaderboard.json'] = file; globalThis.matchMedia = media; [LB._remote, LB._remoteAt, LB._mem] = was; }
 });
 
 run('Favorites reads its figures again every minute, says how old they are, and rests while the tab is hidden', async (visit) => {
@@ -146,7 +173,7 @@ run('Leaderboard: sorted by a rate, luck and pocket money come after the others,
     assert.deepEqual(await sort('Sharpe'), ['1* 2', '[Not clearly above zero, or under $100 of capital]', '2 1', '3 4', '4 3', '5 5'], 'the clear loser is not second best');
     assert.deepEqual(await sort('Sharpe'), ['1 3', '[Not clearly below zero, or under $100 of capital]', '2 4', '3 2', '4 1', '5 5']);
     const onPhone = (label) => !p.root.querySelectorAll('tbody tr').find((r) => r.children.length > 1).children[p.root.querySelectorAll('th').indexOf(head(label))].classList.contains('ph-hide'); assert.deepEqual([onPhone('Sharpe'), onPhone('Positions')], [true, false], 'a phone shows what the list is sorted by');
-    assert.deepEqual((await sort('Max DD')).slice(-3), ['[Under $100 of capital in this interval]', '4 1', '5 5']); assert.equal(onPhone('Sharpe'), false);
+    assert.deepEqual((await sort('Max DD')).slice(-3), ['[Under $100 of capital, or nothing but fees of withdrawals, in this interval]', '4 1', '5 5']); assert.equal(onPhone('Sharpe'), false);
     assert.deepEqual(['ROI', 'Win rate', 'Sharpe', 'Max DD'].map(cells), was); assert.match(p.text(), /5 accounts · snapshot/); assert.match(p.text(), /1-5 of 5/);
     // an account searched for keeps its rank on the whole board, under the line that says why it is there
     await sort('ROI'); const box = p.root.querySelectorAll('input').find((x) => x.placeholder === 'Search by address'); box.value = '0x1111'; fire(box, 'input'); await settle(); assert.deepEqual(board(), ['[Under $100 of capital in this interval]', '4 1']);

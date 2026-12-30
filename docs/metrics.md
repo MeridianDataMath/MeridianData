@@ -9,8 +9,11 @@ wording).
 * **PnL, trading return, max drawdown, win rate** (interval) = the exchange's own, read from
   `/v1/subaccount/performance` (`A.performance`), which its app's Trade Stats show since
   24 December 2026. PnL = equity now − equity at the start − deposits + withdrawals, equity being
-  balance + unrealized PnL, so funding and every fee are in it, each when it settles; the funding and
-  position fees charged to open positions and not settled yet are not (`row.owed`, in the tooltip).
+  balance + unrealized PnL, so funding and every fee are in it, each when it settles, the $1 the
+  exchange takes of a withdrawal too (`withdrawFee` of `/v1/token`): an account that only withdrew is
+  below zero by a dollar for each, and the tooltip says so (`AN.onlyWithdrew`); the Fees figures of the
+  account page have it as well. The funding and position fees charged to open positions and not settled
+  yet are not in it (`row.owed`, in the tooltip).
   The trading return compounds each hour's return on the money then in the account; the drawdown is its
   largest fall from an earlier peak at hourly closes; the win rate is over the positions closed in the
   interval, breakeven a win. 24h / 7d / 30d count back from the start of the current hour, all time
@@ -65,18 +68,20 @@ wording).
   account fell, as the exchange gives it (`peakTime`, `troughTime`).
 * **Sharpe** = the site's own: mean ÷ stdev of the returns of the history's buckets (each bucket's PnL
   on the equity it started with plus that bucket's deposits, so topping up or withdrawing and paying in
-  again changes nothing), annualized; shown only with at least 10 returns, at
-  least 3 of them non-zero, that cover 5 days or more (`AN.SHARPE`), so never for 24h. Its standard
+  again changes nothing), annualized; shown only with at least 10 returns that cover 5 days or more, so
+  never for 24h, at least 3 of them made by trading (`AN.SHARPE`; a bucket moved by nothing but the fee of
+  a withdrawal is none: `AN.feesAlone`, which Copy trading's record of weeks goes by as well). Its standard
   error is about √(365 ÷ days covered) (`AN.sharpeError`: 7 for a week, 3.5 for a month), and the
   leaderboard colours it only when it lies two of them from zero.
 * **Ranked by a rate** (`AN.ranksBy`, `UI.sortRows`): sorted by ROI, max drawdown, win rate or Sharpe, the leaderboard lists
   the accounts with enough behind the figure first and the others after them, both in the order chosen, best or
   worst first; a line says where the others begin, they take no medal, nobody leaves and no figure changes. A return
-  needs $100 of capital in the interval (`AN.capitalOf`), a win rate 10 closed positions, a Sharpe the $100 and
-  two standard errors on the side looked at. Why these (554 accounts, 28 December 2026): four or five of the first ten by ROI had
-  under $100, in every interval, while deposits that try the exchange out are $10 to $30; 69 % of the accounts with
-  fewer than five closed positions had a win rate of 100 % or 0 %, 4 % of those with ten or more; and were a Sharpe
-  clear of zero on either side enough, the 42 clear losers of all time would stand right behind its 14 clear winners.
+  needs $100 of capital in the interval (`AN.capitalOf`), a drawdown the $100 and more than the fees of withdrawals
+  (`AN.onlyWithdrew`), a win rate 10 closed positions, a Sharpe the $100 and two standard errors on the side looked
+  at. Why these (554 accounts, 28 December 2026): four or five of the first ten by ROI had under $100, in every
+  interval, while deposits that try the exchange out are $10 to $30; 69 % of the accounts with fewer than five closed
+  positions had a win rate of 100 % or 0 %, 4 % of those with ten or more; and were a Sharpe clear of zero on either
+  side enough, the 42 clear losers of all time would stand right behind its 14 clear winners.
 * **On Predict** the won / lost records and win rates are the app's (the exchange's own counts, `P.appRecord` /
   `P.rowRecord`), the site's count at the verdict in the tooltip. **Trading style** is the average
   holding time of closed positions: Scalper < 1h, Intraday < 1d, Swing < 7d, otherwise Long-term.

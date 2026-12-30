@@ -167,6 +167,14 @@ test('a leaderboard row has the exchange\'s figures in every interval, the volum
   assert.ok(!asked.includes('funding') && !asked.includes('position-fee')); assert.ok(asked.length <= 9 * accounts.length, asked.length + ' reads of the archive for ' + accounts.length + ' accounts');   // (up to 33 each: every charge since the account opened)
 });
 
+test('below zero without a trade: the tooltip of the PnL says that this is what withdrawals cost, and only then', () => {
+  const row = (s, more) => ({ basis: 'net', owed: 0, openCount: 0, stats: { '30d': { pnl: -5, volume: 0, closed: 0, ...s }, all: { pnl: 173.09, volume: 9000, closed: 12 } }, ...more }), WHY = 'Nothing was traded in this time: this is what Meridian charged for withdrawals';
+  assert.equal(AN.pnlTitle(row(), '30d'), WHY); assert.equal(AN.pnlTitle(row({ pnl: -1, closed: null }), '30d'), WHY, 'also where the positions closed are not known');
+  for (const [what, r] of [['traded', row({ volume: 10 })], ['a position ended', row({ closed: 1 })], ['holds one', row({}, { openCount: 1 })], ['nothing lost', row({ pnl: 0 })], ['a gain', row({ pnl: 5 })], ['no whole dollars', row({ pnl: -5.4 })], ['volume not known', row({ volume: null })]]) assert.equal(AN.pnlTitle(r, '30d'), null, what);
+  assert.equal(AN.pnlTitle(row(), 'all'), null, 'it traded in the other interval'); assert.equal(AN.pnlTitle(row()), null, 'no interval named'); assert.equal(AN.pnlTitle(null, '30d'), null);
+  assert.match(AN.pnlTitle(row({}, { basis: 'own' }), '30d'), /^The exchange gave no figures for this account/, 'where the figure comes from goes first'); assert.match(AN.pnlTitle(row({}, { owed: 2 }), '30d'), /^Not in it yet: -\$2\.00/);
+});
+
 test('where the exchange gives none, the row says so and has the same by the same definition; it counts as not fully built', async () => {
   const [given, own, bare] = [await board(exchange()), await board(unread('performance')), await board(unread('performance', 'performance-history'))];
   given.forEach((g, i) => { if (g.inactive) return; for (const r of [own[i], bare[i]]) {

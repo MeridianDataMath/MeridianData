@@ -268,6 +268,16 @@ test('Sharpe uses the drawdown\'s base: paying in, topping up or withdrawing and
   near(assert, st.ddPct, (956 / (76 + 9996)) * 100, 1e-9, 'the drawdown on the same base');
 });
 
+test('an account that only withdrew has no Sharpe: the fees of its withdrawals are no trading', () => {
+  // thirty days on $10,000, $500 withdrawn on every sixth for a dollar each; and made on the first days
+  const run = (days) => { let eq = 10000; const s = [row(T0, eq, 0)]; for (let i = 1; i <= 30; i++) { const out = i % 6 ? 0 : 500, pnl = (i <= days ? 20 + i : 0) - (out ? 1 : 0); eq += pnl - out; s.push(row(T0 + i * D, eq, pnl, { withdrawal: out })); } return AN.periodStats(null, s, { iv: 'all', createdAt: T0 + D, now: T0 + 31 * D - 1 }); };
+  const idle = run(0); near(assert, idle.pnl, -5, 1e-9); assert.equal(idle.sharpe, null); assert.equal(run(AN.SHARPE.moved - 1).sharpe, null, 'too few days of trading beside them'); assert.ok(run(AN.SHARPE.moved).sharpe > 0, 'enough of them');
+  // three days of one trade, $4.06 withdrawn on the first of them: that day made more than the fee, so it was traded on
+  const trade = [[-1.0165, 4.06], [-0.0471, 0], [-0.3734, 0]], s = [row(T0, 100, 0)]; let eq = 100; for (let i = 1; i <= 30; i++) { const [pnl, out] = trade[i - 1] || [0, 0]; eq += pnl - out; s.push(row(T0 + i * D, eq, pnl, { withdrawal: out })); }
+  assert.ok(AN.periodStats(null, s, { iv: 'all', createdAt: T0 + D, now: T0 + 31 * D - 1 }).sharpe < 0, 'a day with both');
+  assert.deepEqual([[-1, 999], [-2, 50], [-0.5 - 0.5, 1], [-1, 0], [-1.01, 999], [1, 999], [0, 999], [-1, undefined]].map(([pnl, out]) => AN.feesAlone(pnl, out)), [true, true, true, false, false, false, false, false]);
+});
+
 test('Sharpe needs days, not only buckets: none for 24h, and one within chance is not coloured', () => {
   const H = U.HOUR, now0 = T0 + 50 * D - 1, last = (iv, ms, n) => AN.periodStats(null, Array.from({ length: n }, (_, i) => row(now0 + 1 - (n - i) * ms, 1000 + i, i % 2 ? 3 : -1, { deposit: i ? 0 : 1000 })), { iv, createdAt: now0 + 1 - n * ms, now: now0 }).sharpe;
   assert.equal(last('24h', H, 24), null, '24 hourly returns are one day'); assert.equal(last('7d', 2 * H, 12 * AN.SHARPE.days - 1), null); assert.ok(last('7d', 2 * H, 12 * AN.SHARPE.days) > 0);
@@ -287,6 +297,8 @@ test('what a rate needs to be ranked with the others: capital behind a return, p
     assert.equal(by(row(96.73, { pnl: -3.27, roi: -3.27 }), key), true, key + ': the $100 it deposited'); assert.equal(by(row(95, { pnl: -4, roi: -4.0404 }), key), false, key + ': $99');
     assert.equal(by(row(250, { pnl: 0, roi: 0 }), key), true, key + ': flat'); assert.equal(by(row(20, { pnl: 0, roi: 0 }), key), false, key + ': flat, on $20');
   }
+  // nothing traded: the fees of its withdrawals are no drawdown to rank by, whatever stands behind them
+  const paid = row(5000, { pnl: -2, roi: -0.04, ddPct: 0.04, volume: 0, closed: 0 }); assert.equal(by(paid, 'ddPct', false), false); assert.equal(by(paid, 'roi'), true); assert.equal(by({ ...paid, openCount: 1 }, 'ddPct', false), true, 'it holds something');
   // positions closed in the interval; a row of an older build has the count of all time only
   assert.equal(by(row(9, { pnl: 1, roi: 1, closed: 1, winRate: 100 }), 'winRate'), false); assert.equal(by(row(9, { pnl: 1, roi: 1, closed: 10, winRate: 60 }), 'winRate'), true);
   assert.equal(by(row(9, { pnl: 1, roi: 1 }, { closedCount: 20 }), 'winRate'), true); assert.equal(AN.ranksBy(row(9, { pnl: 1, roi: 1 }, { closedCount: 20 }), 'winRate', '24h', true), false, 'no figures of that interval');
@@ -511,6 +523,9 @@ test('copy profile: the 90th percentile by nearest rank, weeks from Monday 00:00
   const day = (t, pnl) => ({ t, pnl, upnl: 0, volume: 100 });
   const w = AN.buildCopyProfile({ positions: ten, ref: cref, daily: [day(MON - 2 * D, 10), day(MON - D, 10), day(MON, -5), day(MON + D, -5)] });
   assert.equal(w.weeksActive, 2); assert.equal(w.weeksPos, 1);
+  // a week with nothing but the fee of a withdrawal is none; one is, in which a position held moved, also beside a withdrawal, or something was traded
+  const quiet = (week, pnl, withdrawal, volume = 0) => ({ t: MON + 7 * week * D, pnl, upnl: 0, volume, withdrawal }), weeks = (...days) => { const x = AN.buildCopyProfile({ positions: ten, ref: cref, daily: days }); return [x.weeksPos, x.weeksActive]; };
+  assert.deepEqual(weeks(day(MON, 10), quiet(1, -1, 999), quiet(2, -2, 5000), quiet(3, 0, 0)), [1, 1]); assert.deepEqual(weeks(day(MON, 10), quiet(1, -3.5, 0), quiet(2, -1.73, 500), quiet(3, -1, 100, 50)), [1, 4]);
 });
 
 test('book slippage within a band: depth for big trades counts only the asks within 1% of the mid', () => {

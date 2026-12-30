@@ -112,7 +112,7 @@ Predict: open predictions, at stake (cost) {This wallet's own stake or collatera
 Predict: position tokens held, at cost {Tokens on pick configurations this wallet traded and not decided before the instant, at the ledger's average cost (its own predictions' collateral, purchases at their price)} | $0.00 | $0.00
 Predict: decided, not claimed: payouts {Wins (and voids' refunds) decided before the instant (settled on Meridian) and not claimed by it: what claiming pays, stake included} | $0.00 · 0 wins | $163.75 · 1 win
 Predict: decided, not claimed: losses {Losses decided before the instant whose pool the counterparty had not claimed by it: counted; their collateral left the wallet when they were placed} | 0 | 1
-Change in perps equity over the period, deposits and withdrawals taken out: price only +$981.57 · net of unsettled funding and position fees +$977.44 · in USD +$981.57 = net result +$588.34 + change in unrealized PnL +$397.73 + balance change without a ledger entry -$4.50
+Change in perps equity over the period, deposits and withdrawals (their fees too) taken out: price only +$981.57 · net of unsettled funding and position fees +$977.44 · in USD +$981.57 = net result +$588.34 + change in unrealized PnL +$397.73 + balance change without a ledger entry -$4.50
 Per margin pool
 Pool | Cash · start | Unrealized · start | Equity · start | Cash · end | Unrealized · end | Equity · end
 SPYUSD | — | — | — | $1,221.68 | $0.00 | $1,221.68

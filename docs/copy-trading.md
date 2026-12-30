@@ -12,7 +12,7 @@ gives each account a copy profile (`row.copy`): closed / open positions, hold-ti
 median hold, median and 90th-percentile (nearest rank) entry notional, market mix (share of
 positions, closed and open), result per position in bps (gross and net of fees),
 largest-win concentration, profitable weeks among active weeks (Monday to Sunday, UTC, as on
-Predict), tenure and cadence, plus the frictions: slippage at the account's median size (one
+Predict; one in which nothing but the fee of a withdrawal moved is not active), tenure and cadence, plus the frictions: slippage at the account's median size (one
 way, `AN.oneWay`: the order walked through both sides of the book, 60 bps where one of them
 cannot fill it), the share of its 90th-percentile size that the asks within 1% of the mid
 absorb, taker fees, and the price drift exactly one and five

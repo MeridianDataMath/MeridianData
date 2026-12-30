@@ -145,6 +145,16 @@ test('the list of markets, also under a wrong address, goes on with the prices a
     const t = await open('performance-history', 'balance'); assert.match(t, /History unavailable/); stands('no history'); assert.deepEqual(['Funding', 'Fees', 'Sharpe'].map(value), ['—', '—', '—']);
   });
 
+  test('an account that only withdrew: the fees of its withdrawals are in its Fees, as they are in its PnL', async () => {
+    // five withdrawals in the last days, a dollar each; the rest of the account stands still
+    const taken = (t) => Math.min(5, Math.max(0, Math.floor((t - (Date.now() - 6 * DAY)) / DAY)));
+    const page = async (hash, [fee, each] = [0, 1]) => { answer = (path, url) => { const a = world('performance', 'performance-history')(path, url); if (!/archive/.test(url)) return a; if (/funding$/.test(path)) return [200, '{"data":[],"hasNext":false}']; if (!/subaccount\/(balance|volume)$/.test(path)) return a; const rows = JSON.parse(a[1]), ms = rows.data.length > 1 ? rows.data[1].time - rows.data[0].time : DAY; rows.data.forEach((r) => { const n = taken(r.time + ms); Object.assign(r, { realizedPnl: 0, realizedFunding: 0, volumeUsd: 0, tradingFee: -fee * n, balance: 1000 - (100 + fee + each) * n, withdrawal: -100 * n, withdrawalFee: -each * n }); }); return [200, text(rows)]; }; const t = await visit('#/account?' + ACCOUNT + hash); assert.deepEqual(errors, []); return t; };
+    await page('&range=30d'); assert.equal(value('PnL'), '-$5.00'); assert.equal(value('Fees'), '$5.00'); assert.match(tile('Fees').textContent, /\$5\.00\$5\.00 for withdrawals$/); assert.match(tip('Fees'), /the fees of withdrawals/); assert.equal(value('Sharpe'), '—');
+    await page('&range=30d', [0.5, 0]); assert.equal(value('Fees'), '$2.50'); assert.match(tile('Fees').textContent, /\$2\.50$/, 'trading fees alone: nothing to split'); await page('&range=30d', [0.5, 1]); assert.match(tile('Fees').textContent, /\$7\.50\$2\.50 trading · \$5\.00 for withdrawals$/);
+    await page('&range=30d&metric=fees'); assert.match(root.querySelector('canvas').getAttribute('aria-label'), /^Fees \(cumulative\)\..* Last \$5\.00, highest \$5\.00, lowest \$0\.00$/, 'and in the chart');
+    await page('&range=all&tab=performance'); assert.match(root.textContent, /Fees paidincl\. \$5\.00 for withdrawals\$5\.00/);
+  });
+
   test('the table a visitor chose on an account is in its address: Back from a market\'s page, or a reload, returns to it', async () => {
     const on = () => root.querySelectorAll('.tabs').at(-1).querySelectorAll('button').find((x) => x.attrs['aria-selected'] === 'true' || x.classList.contains('on')).textContent;
     await open(); const was = on(); root.querySelectorAll('.tabs').at(-1).querySelectorAll('button').find((x) => /^Fills/.test(x.textContent)).click(); await settle(10); assert.match(on(), /^Fills/); assert.doesNotMatch(was, /^Fills/);
