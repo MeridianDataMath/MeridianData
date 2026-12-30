@@ -42,7 +42,9 @@ without it every problem counts as new. With a repository secret `NTFY_TOPIC` th
 to ntfy, and one message more when a problem is over. Anybody who knows the topic can read it: nothing private goes there.
 
 **What the site reads from others.** The same job asks now and then whether it is all still there (`scripts/check-sources.mjs`):
-- every six hours each address of Meridian's API that the pages read, with the fields they use, and its live stream;
+- every six hours each address of Meridian's API that the pages read, with the fields they use, and its live stream. A share
+  or fund that has lost a third of its price since the last look was probably split: told once, as the number of its shares in
+  `js/analytics.js`, from which the Dashboard has its market cap, is an old one then;
 - once a day Polymarket, Kalshi, the exchange rates, the price of USDe, the market caps, the chains' nodes and ntfy (a recent
   answer with the fields the site uses), and whether the site's own Content-Security-Policy lets its pages ask each of them;
 - once a day the words in which Meridian's app explains its Trade Stats, which the site shows under the same names. Other words

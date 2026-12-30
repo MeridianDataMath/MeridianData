@@ -4,7 +4,8 @@
  * anything: an address or a field can be gone from one day to the next (Polymarket's price history was, on 11 December 2026,
  * and nobody knew for 13 days). Each is asked as a visitor's browser asks it, so one that no longer lets another site's pages
  * in is found too:
- *   - exchange: every address of Meridian's API that js/ reads, one small request each, and its live stream
+ *   - exchange: every address of Meridian's API that js/ reads, one small request each, and its live stream. And whether a
+ *     share it lists was split since: the site multiplies the price with a number of shares of its own then
  *   - services: Polymarket, Kalshi, exchange rates, USDe's price, market sizes, the chains' nodes and ntfy give an answer with
  *     the fields the site reads and a newest entry that is recent; and the site's own Content-Security-Policy lets its pages
  *     ask each of them
@@ -37,19 +38,21 @@ const days = (a, c) => ({ subaccountId: a.sid, startTime: Math.floor(c.now / DAY
  * What the pages read of the exchange: [address, query, where its rows are ('': the answer itself), the fields the pages
  * read, more]. a: the account asked about; c: what earlier lines gave (a market, an order…); a line whose query lacks a value
  * is left out. more: quiet (it may well hold nothing), newest (its time: a field, or out of the row and the answer) and
- * within (how old at most), also (what else is wrong with it), keep (what later lines ask with).
+ * within (how old at most), also (what else is wrong with it), keep (what later lines ask with), note (what `watch` goes by).
  * The markets trade thinly, some not for days: there `within` is about a time given in another unit, not about a quiet day.
  * tests/check-sources.test.mjs compares the list with js/: an address the pages start to read needs a line here
  */
 export const routes = (a, c) => [
   ['api /v1/product', { limit: 200 }, 'data', 'id ticker displayTicker status marginMode engineType onchainId baseTokenName quoteTokenName quoteTokenAddress lotSize tickSize minQuantity maxQuantity minPrice maxPrice makerFee takerFee volume24h openInterest fundingRate1h cumulativePositionFeeUsd maxLeverage maintenanceMargin openMarketInitialMargin closedMarketInitialMargin maxOpenInterestUsd maxPositionNotionalUsd', { keep: (rows) => {
     const on = rows.filter((p) => p.status === 'ACTIVE'), p = on.find((x) => x.ticker === 'BTCUSD') || on[0] || {}; c.market = p.id; c.ticker = p.ticker;
-    const isolated = on.filter((x) => x.marginMode === 'ISOLATED').map((x) => x.id); c.isolated = isolated.length ? isolated : undefined;
+    const isolated = on.filter((x) => x.marginMode === 'ISOLATED'); c.isolated = isolated.length ? isolated.map((x) => x.id) : undefined; c.names = Object.fromEntries(isolated.map((x) => [x.id, x.displayTicker]));
   } }],
   ['api /v1/time', {}, '', 'time', { newest: 'time', within: 10 * MIN }],
   ['api /v1/maintenance', {}, '', 'isEnabled'],
   ['api /v1/token', { limit: 200 }, 'data', 'id address name depositEnabled withdrawEnabled depositFee withdrawFee createdAt'],
-  ['api /v1/product/market-price', { productIds: c.market }, 'data', 'productId oraclePrice bestBidPrice bestAskPrice price24hAgo'],
+  ['api /v1/product/market-price', { productIds: c.market && [c.market].concat(c.isolated || []) }, 'data', 'productId oraclePrice bestBidPrice bestAskPrice price24hAgo', { note: (rows) => {
+    c.prices = Object.fromEntries(rows.filter((r) => c.names[r.productId] && r.oraclePrice > 0).map((r) => [c.names[r.productId], Number(r.oraclePrice)]));
+  } }],
   ['api /v1/product/market-liquidity', { productId: c.market }, '', 'bids asks'],
   ['api /v1/funding/projected-rate', { productIds: c.market }, 'data', 'productId fundingRateProjected1h'],
   ['api /v1/order/trade', { productId: c.market, limit: 5 }, 'data', 'id price filled takerSide takerOrderId makerOrderId takerFeeUsd createdAt', { newest: 'createdAt', within: 14 * DAY,
@@ -173,7 +176,7 @@ async function ask(line, c, { fetchImpl, now, origin, stop }) {
     if (!(Math.abs(now - t) <= line.within)) throw new Error(!Number.isFinite(t) ? 'its times are written in another way' : now > t ? `its newest entry is ${span(now - t)} old` : 'its newest entry is from the future');
   }
   const more = line.also ? line.also(rows, c, body) : ''; if (more) throw new Error(more);
-  if (line.keep) line.keep(rows, c); return true;
+  if (line.keep) line.keep(rows, c); if (line.note) line.note(rows); return true;
 }
 /** Lines asked one after the other, a second apart, each up to three times, about another account where it is about one: one
  *  refused request is no change over there, and what an account lacks the next may have. lines: [{ name, of: (try) → a line for
@@ -329,6 +332,9 @@ export async function watch({ site = SITE, was = {}, seen = {}, now = Date.now()
       if (live.stream === null) next.live = true; else if (live.stream && !seen.live) { log('::warning::Meridian\'s stream has never opened for this machine: not watched'); delete live.stream; }   // (as in askServices)
       Object.assign(found, live);
     }
+    // a share that lost a third of its price or more since the last look was split: AN.marketSize shows no market cap of it for a day
+    const was = seen.prices || {}; next.prices = { ...was, ...a.c.prices };
+    for (const [name, price] of Object.entries(a.c.prices || {})) if (price <= (was[name] * 2) / 3) hints.push(`${name} fell from ${was[name]} to ${price} since the last look. If its shares were split, please multiply their number in js/analytics.js (STOCK_SHARES or FUND_SHARES) likewise: the Dashboard's market cap of it is missing for a day, and too small after that`);
     if (all && a.whole) next.exchange = now;
   };
   const others = async () => {

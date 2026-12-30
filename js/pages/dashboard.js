@@ -165,10 +165,10 @@
       // column is clicked; a paused market (an mPerp inside a closure) sorts last on the projected figures
       const FUND_SORTS = { cap: sizeOf, m: (r) => r.p.displayTicker, proj: (r) => (r.f.paused ? null : r.f.projPct), fr: (r) => r.f.lastPct, apr: (r) => (r.f.paused ? r.f.lastAprPct : r.f.aprPct) };
       let mktSort = sortIn('sort', SORTS), fundSort = sortIn('fsort', FUND_SORTS);
-      // both tables' size column: the figure for a coin (CoinGecko), a metal or an index fund (estimates, ≈); an order only
-      // for the rest
-      const SIZE_TIP = { coingecko: 'CoinGecko market cap', metal: 'Estimated: the metal above ground (World Gold Council and others) × the mark price', fund: 'Estimated: the fund\'s shares outstanding (October 2026) × the mark price, the value of all its shares' };
-      const capCol = { key: 'cap', label: 'Market cap', num: true, sortVal: 1, title: 'How big the asset is outside Meridian: a coin\'s market cap (CoinGecko); at the mark price, the value of an index fund\'s shares (SPY, QQQ) or of all the gold, silver or platinum above ground; other markets are ordered by their usual size without a figure', render: (r) => (r.size && r.size.src !== 'hint' ? h('span', { title: SIZE_TIP[r.size.src] }, (r.size.src === 'coingecko' ? '' : '≈') + U.fmtUsd(r.size.usd, { compact: true })) : h('span.dim', '—')) };
+      // both tables' size column: the figure for a coin (CoinGecko), a metal, a company or an index fund (estimates, ≈); an
+      // order only for the rest
+      const SIZE_TIP = { coingecko: 'CoinGecko market cap', metal: 'Estimated: the metal above ground (World Gold Council and others) × the mark price', fund: 'Estimated: the fund\'s shares outstanding (October 2026) × the mark price, the value of all its shares', stock: 'Estimated: the company\'s shares outstanding (as it last reported them in 2026) × the mark price' };
+      const capCol = { key: 'cap', label: 'Market cap', num: true, sortVal: 1, title: 'How big the asset is outside Meridian: a coin\'s market cap (CoinGecko); at the mark price, the value of all shares of a company or an index fund (SPY, QQQ), or of all the gold, silver or platinum above ground; other markets are ordered by their usual size without a figure', render: (r) => (r.size && r.size.src !== 'hint' ? h('span', { title: SIZE_TIP[r.size.src] }, (r.size.src === 'coingecko' ? '' : '≈') + U.fmtUsd(r.size.usd, { compact: true })) : h('span.dim', '—')) };
       const catHead = (name, list, totals) => h('div.mkt-group', h('span.name', name),
         list.length ? h('span.dim', list.length + (list.length === 1 ? ' market' : ' markets')) : h('span.dim', 'none on Meridian yet'), list.length && totals ? h('span.dim', totals(list)) : null);
       // the Bid / Ask cell's tooltip: the quantity at the top of the book on each side (the live feed's bidAmt and askAmt)

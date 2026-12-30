@@ -126,6 +126,15 @@ test('a part that breaks off leaves the others alone, and after a week without a
   assert.equal((await run({}, { seen: week.seen, now: NOW + 7 * DAY + H })).found['blind exchange'], null);
 });
 
+test('a share that was split since the last look is a hint, said once: the site\'s number of its shares is an old one then', async () => {
+  const list = [['m1', 'BTC-USD', 'CROSS'], ['m2', 'NVDA-USD', 'ISOLATED'], ['m3', 'QQQ-USD', 'ISOLATED']], look = (h, seen, prices) => run({ 'api /v1/product': ({ data: [x], ...b }) => ({ ...b, data: list.map(([id, displayTicker, marginMode]) => ({ ...x, id, displayTicker, ticker: displayTicker.replace('-', ''), marginMode })) }),
+    'api /v1/product/market-price': (b, u) => ({ data: u.searchParams.getAll('productIds').map((id) => ({ ...b.data[0], productId: id, oraclePrice: String(prices[id]) })) }) }, { only: 'exchange', seen: { ...seen, exchange: 0 }, now: NOW + h * H });
+  const first = await look(0, {}, { m1: 90000, m2: 1400, m3: 668 }); assert.deepEqual([first.wrong, first.hints, first.seen.prices], [{}, [], { 'NVDA-USD': 1400, 'QQQ-USD': 668 }], 'nothing to compare with yet');
+  const fell = await look(6, first.seen, { m1: 45000, m2: 1000, m3: 668 }); assert.deepEqual(fell.hints, [], 'a bad day is none, and a coin has no shares');
+  const split = await look(12, fell.seen, { m1: 45000, m2: 100.5, m3: 668 }); assert.equal(split.hints.length, 1); assert.match(split.hints[0], /^NVDA-USD fell from 1000 to 100\.5 since the last look\. If its shares were split, .*js\/analytics\.js \(STOCK_SHARES or FUND_SHARES\)/); assert.deepEqual(split.wrong, {});
+  assert.deepEqual((await look(18, split.seen, { m1: 45000, m2: 101, m3: 668 })).hints, [], 'once');
+});
+
 test('Meridian\'s app: a new release says nothing, other words about its figures are a hint, said once', async () => {
   const first = await run({}, { only: 'app' }); assert.deepEqual(first.hints, [], 'read for the first time: nothing to compare with'); assert.deepEqual(first.seen.trade.words, ['A closed position that breaks even counts as a win.', 'Largest fall: … so far', 'Net gain of the period, fees and funding counted.', 'Return', 'maxDrawdown', 'pnlUsd', 'winRate', '… of the equity']);
   const day = async (n, seen, release, words) => run({ app: app(release, words) }, { only: 'app', seen: { ...seen, tried: NOW + (n - 1) * DAY }, now: NOW + n * DAY });

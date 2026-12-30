@@ -635,7 +635,7 @@
     return names.length ? `${label} (${names.join(', ')})` : label;
   };
   // what a market's asset is called by those who do not know its ticker; a market without a name here goes by its ticker alone
-  const MARKET_NAMES = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', HYPE: 'Hyperliquid', NEAR: 'NEAR Protocol', ZEC: 'Zcash', VVV: 'Venice Token', ENA: 'Ethena', LIT: 'Lighter', XAU: 'Gold', XAG: 'Silver', SPY: 'S&P 500 ETF', QQQ: 'Nasdaq-100 ETF', NVDA: 'Nvidia', AAPL: 'Apple' };
+  const MARKET_NAMES = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', HYPE: 'Hyperliquid', NEAR: 'NEAR Protocol', ZEC: 'Zcash', VVV: 'Venice Token', ENA: 'Ethena', LIT: 'Lighter', XAU: 'Gold', XAG: 'Silver', SPY: 'S&P 500 ETF', QQQ: 'Nasdaq-100 ETF', NVDA: 'Nvidia', AAPL: 'Apple', ANT: 'Anthropic' };
   AN.marketName = (p) => MARKET_NAMES[String((p && p.baseTokenName) || '').toUpperCase()] || null;
   /** The market a search or an address means, in any case: its ticker (ETH-USD, ethusd), its asset (eth) or the asset's name
    *  (gold, nasdaq: from four letters on its beginning is enough). One open for trading before one that is not; null: none */
@@ -649,11 +649,17 @@
   // coin of the same symbol is not this market). Gold, silver, platinum: the metal above ground × the mark (World Gold
   // Council: about 216,000 t of gold; about 1.75 million t of silver mined; about 7,800 t of platinum). An index fund (SPY,
   // QQQ): its own market value, its shares outstanding × the mark (companiesmarketcap.com, October 2026), ranked by its
-  // index like any index market. The rest, and a coin
-  // CoinGecko does not answer for, by its usual size, only to order them (never shown): an index by its companies' value, a
-  // currency by its share of FX turnover (BIS), a company by its market cap or last valuation, a coin by its last known cap.
+  // index like any index market. A company Meridian lists: the same, by its own last count of its shares. The rest, and a
+  // coin CoinGecko does not answer for, by its usual size, only to order them (never shown): an index by its companies'
+  // value, a currency by its share of FX turnover (BIS), a company by its market cap or last valuation, a coin by its last
+  // known cap.
   const OZ_PER_T = 32150.75;
   const FUND_SHARES = { SPY: 1066480000, QQQ: 674900000 };   // shares outstanding, October 2026 (they move a few % a month)
+  // a company's shares outstanding, all its classes: Nvidia's report on its quarter to October 2026 (as of 7 December),
+  // Apple's on its year to September 2026 (23 October), Anthropic's prospectus of 18 November 2026 with the shares the banks
+  // took on the 20th (class A and N). They change by a few % a year, but a split multiplies them overnight: then the number
+  // here has to follow, and the health job says so (scripts/check-sources.mjs)
+  const STOCK_SHARES = { NVDA: 24.0e9, AAPL: 14532182000, ANT: 13366642274 };
   const METAL_T = { XAU: 216265, GOLD: 216265, XAG: 1751000, SILVER: 1751000, XPT: 7800, PLATINUM: 7800 };
   const SIZE_HINT = {};
   for (const [usd, bases] of [
@@ -664,20 +670,22 @@
     // currencies, by share of FX turnover
     [31e12, 'EUR'], [17e12, 'JPY'], [13e12, 'GBP'], [7e12, 'CNH CNY'], [6e12, 'AUD CAD'], [5e12, 'CHF'], [2e12, 'HKD SGD KRW MXN NZD'], [1e12, 'DXY'],
     // companies (the largest by market cap) and pre-IPO valuations
-    [4.5e12, 'NVDA'], [3.8e12, 'MSFT AAPL'], [3.2e12, 'GOOGL GOOG'], [2.4e12, 'AMZN'], [1.9e12, 'META'], [1.6e12, 'AVGO TSM'], [1.4e12, 'TSLA'], [1e12, 'BRK'], [8e11, 'JPM WMT LLY ORCL'], [7e11, 'V'], [5e11, 'MA NFLX XOM OPENAI'], [4e11, 'COST PLTR AMD SPACEX'], [2e11, 'ANTHROPIC ANTH'], [1e11, 'HOOD'], [8e10, 'COIN MSTR'],
+    [4.9e12, 'AAPL'], [3.8e12, 'MSFT'], [3.3e12, 'NVDA'], [3.2e12, 'GOOGL GOOG'], [2.4e12, 'AMZN'], [2e12, 'ANT ANTHROPIC ANTH'], [1.9e12, 'META'], [1.6e12, 'AVGO TSM'], [1.4e12, 'TSLA'], [1e12, 'BRK'], [8e11, 'JPM WMT LLY ORCL'], [7e11, 'V'], [5e11, 'MA NFLX XOM OPENAI'], [4e11, 'COST PLTR AMD SPACEX'], [1e11, 'HOOD'], [8e10, 'COIN MSTR'],
     // coins, by their market cap in October 2026, for when CoinGecko is out of reach
     [1.6e12, 'BTC'], [2.9e11, 'ETH'], [6e10, 'SOL'], [1.8e10, 'ZEC'], [1.7e10, 'HYPE'], [6e9, 'NEAR'], [2.5e9, 'ENA'], [1e9, 'VVV'], [7e8, 'LIT'],
   ]) for (const b of bases.split(' ')) SIZE_HINT[b] = usd;
-  /** { usd, src, order? } or null: 'coingecko' (a live market cap), 'metal' or 'fund' (an estimate from the mark) or 'hint'
-   *  (an order only). order, when set, ranks it in its category instead of usd: a fund by its index, as the other indices.
-   *  caps: A.marketCaps' answer; mark: the market's price. */
-  AN.marketSize = (p, caps, mark) => {
-    const b = String((p && p.baseTokenName) || '').toUpperCase();
+  /** { usd, src, order? } or null: 'coingecko' (a live market cap), 'metal', 'stock' or 'fund' (an estimate from the mark) or
+   *  'hint' (an order only). order, when set, ranks it in its category instead of usd: a fund by its index, as the other indices.
+   *  caps: A.marketCaps' answer; mark: the market's price; was: that of 24 hours before (a share that has lost a third of it
+   *  or more was split, so the count of the shares is an old one: no figure from it that day). */
+  AN.marketSize = (p, caps, mark, was) => {
+    const b = String((p && p.baseTokenName) || '').toUpperCase(), counted = mark > 0 && !(mark <= (was * 2) / 3);
     if (AN.marketCategory(p) === 'crypto') {
       const c = caps && caps[b];
       if (c && c.mcap > 0 && c.price > 0 && mark > 0 && Math.abs(c.price / mark - 1) < 0.25) return { usd: c.mcap, src: 'coingecko' };
     } else if (METAL_T[b] && mark > 0) return { usd: METAL_T[b] * OZ_PER_T * mark, src: 'metal' };
-    else if (FUND_SHARES[b] && mark > 0) return { usd: FUND_SHARES[b] * mark, src: 'fund', order: SIZE_HINT[b] };
+    else if (FUND_SHARES[b] && counted) return { usd: FUND_SHARES[b] * mark, src: 'fund', order: SIZE_HINT[b] };
+    else if (STOCK_SHARES[b] && counted) return { usd: STOCK_SHARES[b] * mark, src: 'stock' };
     return SIZE_HINT[b] ? { usd: SIZE_HINT[b], src: 'hint' } : null;
   };
 

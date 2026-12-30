@@ -105,6 +105,18 @@ test('a market\'s volume, open interest, fees or funding rate has another name: 
   assert.deepEqual(bad, []);
 });
 
+test('the Dashboard has the value of a company it knows the shares of, as an estimate, the largest first; of another it says none, nor of one on the day of a split', async () => {
+  const market = CORE['/v1/product'].data[0], MARK = { ANT: 150, TSLA: 400, NVDA: 140, AAPL: 340 }, WAS = { ANT: 155, NVDA: 141 }, stocks = Object.keys(MARK).map((b) => ({ ...market, id: 'p-' + b, ticker: b + 'USD', displayTicker: b + '-USD', baseTokenName: b, marginMode: 'ISOLATED' }));
+  answer = (path) => [200, path === '/v1/product' ? text({ data: [market, ...stocks], hasNext: false }) : path === '/v1/product/market-price' ? text({ data: stocks.map((p) => ({ productId: p.id, ...Object.fromEntries(['oraclePrice', 'bestBidPrice', 'bestAskPrice'].map((k) => [k, String(MARK[p.baseTokenName])])), price24hAgo: String(WAS[p.baseTokenName] || 0) })) }) : CORE[path] ? text(CORE[path]) : '{"data":[],"hasNext":false}'];
+  const caps = async () => {
+    MD.api.clearCache(''); await visit('#/dashboard'); assert.deepEqual(errors, []); const tables = root.querySelectorAll('table').filter((t) => /Market cap/.test(t.textContent)); assert.equal(tables.length, 2, 'Markets and Funding');
+    const [a, b] = tables.map((t) => t.querySelectorAll('tbody tr').filter((r) => /^(ANT|TSLA|NVDA|AAPL)-USD/.test(r.textContent)).map((r) => r.children[1])); assert.deepEqual(a.map((c) => c.textContent), b.map((c) => c.textContent)); return a;
+  };
+  const cells = await caps(); assert.deepEqual(cells.map((c) => c.textContent), ['≈$4.94T', '≈$3.36T', '≈$2.00T', '—']); for (const c of cells.slice(0, 3)) assert.match(c.children[0].title, /^Estimated: the company's shares outstanding .* × the mark price$/);
+  MARK.NVDA = 14; assert.deepEqual((await caps()).map((c) => c.textContent), ['≈$4.94T', '—', '≈$2.00T', '—'], 'ten new shares for one overnight');
+  await visit('#/market'); assert.deepEqual(root.querySelectorAll('tbody tr').map((r) => /^(ANT|TSLA|NVDA|AAPL)-USD/.exec(r.textContent)).filter(Boolean).map((m) => m[1]), ['AAPL', 'NVDA', 'ANT', 'TSLA'], 'and the list of the markets has the same order that day'); assert.deepEqual(errors, []);
+});
+
 test('the Dashboard keeps its liquidations and the time of its trades when a later read fails', async () => {
   let down = false; const liq = { id: 'l1', productId: CORE['/v1/product'].data[0].id, subaccountId: SID, createdAt: 1790000000000, side: 0, quantity: '1', price: '88', liquidationPrice: '88', notional: '88', cause: 'MarkChanged' };
   answer = (path) => (down && /liquidation|\/order\/trade/.test(path) ? [503, '{"message":"down"}'] : path === '/v1/position/liquidation' ? [200, text({ data: [liq], hasNext: false })] : CORE[path] ? [200, text(CORE[path])] : [200, '{"data":[],"hasNext":false}']);

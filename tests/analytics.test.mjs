@@ -611,10 +611,10 @@ test('a candle host that fails or hangs costs a bounded number of requests and s
 
 test('a market by its ticker, its asset or the asset\'s name, in any case; the one open for trading first', () => {
   const m = (base, status = 'ACTIVE', quote = 'USD') => ({ baseTokenName: base, ticker: base + quote, displayTicker: base + '-' + quote, status }), list = ['BTC', 'ETH', 'ENA', 'XAU', 'QQQ', 'SPY', 'NVDA', 'ANT'].map((b) => m(b)), of = (x, l = list) => { const p = AN.marketOf(x, l); return p && p.displayTicker; };
-  for (const [text, ticker] of [['eth', 'ETH-USD'], ['ETH-USD', 'ETH-USD'], ['ethusd', 'ETH-USD'], ['eth/usd', 'ETH-USD'], [' Ether', 'ETH-USD'], ['gold', 'XAU-USD'], ['Nasdaq', 'QQQ-USD'], ['s&p 500', 'SPY-USD'], ['nvda', 'NVDA-USD'], ['Nvidia', 'NVDA-USD'], ['ant', 'ANT-USD']]) assert.equal(of(text), ticker, text);
+  for (const [text, ticker] of [['eth', 'ETH-USD'], ['ETH-USD', 'ETH-USD'], ['ethusd', 'ETH-USD'], ['eth/usd', 'ETH-USD'], [' Ether', 'ETH-USD'], ['gold', 'XAU-USD'], ['Nasdaq', 'QQQ-USD'], ['s&p 500', 'SPY-USD'], ['nvda', 'NVDA-USD'], ['Nvidia', 'NVDA-USD'], ['ant', 'ANT-USD'], ['Anthropic', 'ANT-USD']]) assert.equal(of(text), ticker, text);
   for (const text of ['', '-', 'usd', 'eth usd gold', 'bit', 'doge', '0x12', null]) assert.equal(of(text), null, String(text) + ': no market is guessed');
   assert.equal(of('ETH-USD', [m('ETH', 'HALTED'), m('ETH')]), 'ETH-USD'); assert.equal(AN.marketOf('eth', [m('ETH', 'HALTED', 'USDE'), m('ETH')]).status, 'ACTIVE'); assert.equal(AN.marketOf('eth', [m('ETH', 'HALTED')]).status, 'HALTED', 'its page says that it is not open');
-  assert.equal(AN.marketName(m('XAG')), 'Silver'); assert.equal(AN.marketName(m('ANT')), null, 'a ticker without a name here goes by itself');
+  assert.equal(AN.marketName(m('XAG')), 'Silver'); assert.equal(AN.marketName(m('ANT')), 'Anthropic'); assert.equal(AN.marketName(m('NEW')), null, 'a ticker without a name here goes by itself');
 });
 
 test('market categories as Hyperliquid files them: a cross market is crypto; an mPerp an index, commodity, currency or pre-IPO by name, else a stock', () => {
@@ -629,7 +629,7 @@ test('market categories as Hyperliquid files them: a cross market is crypto; an 
   assert.equal(cat('GAS', 'CROSS'), 'crypto', 'a cross market is crypto whatever its name'); assert.equal(AN.marketCategory({}), 'crypto');
 });
 
-test('size outside Meridian: a coin\'s CoinGecko cap at its price, metals and index funds from the mark, the rest by their usual size', () => {
+test('size outside Meridian: a coin\'s CoinGecko cap at its price, metals, index funds and listed companies from the mark, the rest by their usual size', () => {
   const A = MD.api;
   const p = (base, mode = 'CROSS') => ({ baseTokenName: base, marginMode: mode });
   // CoinGecko's rows: the largest coin of each symbol counts; a symbol it does not return is null
@@ -649,6 +649,13 @@ test('size outside Meridian: a coin\'s CoinGecko cap at its price, metals and in
   const spy = AN.marketSize(p('SPY', 'ISOLATED'), null, 768), qqq = AN.marketSize(p('QQQ', 'ISOLATED'), null, 719);
   assert.equal(spy.src, 'fund'); near(assert, spy.usd, 1066480000 * 768, 1); near(assert, qqq.usd, 674900000 * 719, 1);
   assert.ok(spy.order > qqq.order); assert.equal(spy.order, AN.marketSize(p('US500', 'ISOLATED')).usd, 'the same index as US500');
+  // a company Meridian lists: its shares outstanding at the mark, held to the price and market cap companiesmarketcap.com gave on 30 December 2026
+  const of = (b, mark, was) => AN.marketSize(p(b, 'ISOLATED'), null, mark, was); for (const [b, mark, said] of [['AAPL', 338.77, 4.923e12], ['NVDA', 136.32, 3.271e12], ['ANT', 151.57, 2.025e12]]) { const z = of(b, mark); assert.equal(z.src, 'stock', b); near(assert, z.usd, said, 1e10, b); near(assert, of(b, mark * 1.5).usd, z.usd * 1.5, 1, b + ' with its price'); }
+  // one that lost a third or more within a day was split, whatever it stood at, and the count is of before; no price, or a company without a count: an order only
+  for (const [b, mark, was] of [['ANT', 76, 152], ['AAPL', 500 / 3, 250], ['NVDA', 70, 700], ['QQQ', 334, 668], ['ANT', undefined], ['AAPL', 0, 340], ['TSLA', 400, 400]]) assert.equal(of(b, mark, was).src, 'hint', `${b} at ${mark} after ${was}`);
+  for (const [b, mark, was] of [['ANT', 50, 52], ['ANT', 102, 152], ['NVDA', 178, 136], ['AAPL', 340, 0], ['AAPL', 340, null], ['SPY', 728, 735]]) assert.equal(of(b, mark, was).src, b === 'SPY' ? 'fund' : 'stock', `${b} at ${mark} after ${was}: its price, not a split`);
+  assert.equal(AN.marketSize(p('ANT'), null, 0.4).src, 'hint', 'a coin of that ticker is no company');
+  assert.deepEqual(['ANT', 'TSLA', 'NVDA', 'AAPL'].sort((a, b) => of(b).usd - of(a).usd), ['AAPL', 'NVDA', 'ANT', 'TSLA'], 'the same order without a price');
   assert.equal(AN.marketSize(p('NEWCOIN'), caps, 1), null);
   // Meridian\'s crypto markets in October 2026, without CoinGecko: the largest first
   const order = ['LIT', 'ENA', 'BTC', 'HYPE', 'SOL', 'ETH', 'ZEC', 'NEAR', 'VVV'].sort((a, b) => AN.marketSize(p(b)).usd - AN.marketSize(p(a)).usd);

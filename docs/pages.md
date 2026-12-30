@@ -299,6 +299,14 @@ higher, that one while the market is closed (QQQ 100× open, 25× closed). The a
 return on initial margin uses the same initial margin; the maintenance margin comes from the
 product's `maintenanceMargin`, which equals the old 1 ÷ (2 × `maxLeverage`) on every market.
 
+**Market cap** (`AN.marketSize`): both tables start in its order, the largest asset of each category first. A coin's is
+CoinGecko's, kept 12 hours. At the mark price, and marked ≈, are the gold, silver or platinum above ground, the shares of an
+index fund and those of a company, all its classes together. The number of a company's shares (`STOCK_SHARES` in
+`js/analytics.js`) is from its own reports, which bring a new one every quarter: it moves by a few percent a year, but a
+stock split multiplies it: on a day a share has lost a third of its price there is no figure, and the health job says that the
+number has to follow ([publishing.md](publishing.md)). Any other market has a dash, and its place by a usual size
+(`SIZE_HINT`). So has a company Meridian lists anew, until its number of shares, and its name (`MARKET_NAMES`), are added there.
+
 ## A market
 
 `/market/eth-usd` says what is happening in one market now. First its price, the change in 24 hours, bid and ask, and whether

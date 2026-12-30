@@ -110,6 +110,8 @@
       return !old.length ? null : h('span', { style: { color: 'var(--amber)' }, title: 'Read once a minute, and the reads since then have failed' }, Object.entries(by).map(([t, what]) => (what.join(' and ') + ' as of ' + t).trim()).join(' · '));
     };
     F.mark = (p) => { const l = live[p.ticker]; if (l && U.num(l.markPx)) return U.num(l.markPx); const px = prices[p.id]; return px ? U.num(px.oraclePrice) : 0; };
+    /** What it stood at 24 hours ago (0: not known) */
+    F.was = (p) => U.num((live[p.ticker] || {}).markPx24h || (prices[p.id] || {}).price24hAgo);
     /** The closure a market is in, else its next one, or null */
     F.gapOf = (p) => (F.gapsBy[p.id] || []).filter((g) => g.endTime > U.now()).sort((a, b) => a.startTime - b.startTime)[0] || null;
     F.closureNote = (p) => {
@@ -127,7 +129,7 @@
       h('span.dim', { class: f.lastAprPct < 0 ? 'neg' : '' }, pct4(f.lastAprPct)), h('span.xs.dim', ' last'));
     /** One market's figures now */
     F.row = (p) => {
-      const l = live[p.ticker] || {}, px = prices[p.id] || {}, m = F.mark(p), p24 = U.num(l.markPx24h || px.price24hAgo);
+      const l = live[p.ticker] || {}, px = prices[p.id] || {}, m = F.mark(p), p24 = F.was(p);
       const bid = U.num(l.bidPx || px.bestBidPrice), ask = U.num(l.askPx || px.bestAskPrice);
       // the quantity at the best bid and ask comes with the live feed only (REST sends the prices alone)
       const bidAmt = l.bidPx ? U.num(l.bidAmt) : 0, askAmt = l.askPx ? U.num(l.askAmt) : 0;
@@ -136,13 +138,13 @@
       const oiN = U.num(p.openInterest), volN = U.num(l.vol24h || p.volume24h);
       // the clock, not the mount time: a closure that starts while the page is open pauses funding on the next render
       const f = fundingOf(p, { projected, live: l, gaps: F.gaps, t: U.now() });
-      return { p, cat: AN.marketCategory(p), size: AN.marketSize(p, F.caps, m), m, chg: p24 ? ((m - p24) / p24) * 100 : null, bid, ask, bidAmt, askAmt, spread: bid && ask ? ((ask - bid) / ((ask + bid) / 2)) * 100 : null, oiUsd: oiN * m, volUsd: volN * m, volRest: !l.vol24h, f };
+      return { p, cat: AN.marketCategory(p), size: AN.marketSize(p, F.caps, m, p24), m, chg: p24 ? ((m - p24) / p24) * 100 : null, bid, ask, bidAmt, askAmt, spread: bid && ask ? ((ask - bid) / ((ask + bid) / 2)) * 100 : null, oiUsd: oiN * m, volUsd: volN * m, volRest: !l.vol24h, f };
     };
     /** Markets ([{ p, mark }]) in the Markets table's order: by category, as Hyperliquid groups them, then the largest asset
      *  outside Meridian first (AN.marketSize; Meridian's 24h volume for one without a size) */
     F.sort = (rows) => {
       const catIx = (p) => AN.MARKET_CATS.findIndex(([k]) => k === AN.marketCategory(p));
-      const sz = (x) => { const z = AN.marketSize(x.p, F.caps, x.mark); return z ? z.order || z.usd : 0; };
+      const sz = (x) => { const z = AN.marketSize(x.p, F.caps, x.mark, F.was(x.p)); return z ? z.order || z.usd : 0; };
       return rows.sort((a, b) => catIx(a.p) - catIx(b.p) || sz(b) - sz(a) || U.num(b.p.volume24h) * b.mark - U.num(a.p.volume24h) * a.mark);
     };
     // a market without a tick for a minute (that connection blocked or dropped, or no market of this page) is priced over
