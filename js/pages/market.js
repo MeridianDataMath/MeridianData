@@ -47,7 +47,7 @@
         F = await M.feed(ctx, { needs, of: () => (p && p.status === 'ACTIVE' ? [p] : ref.active) });
       } catch (e) {
         if (isAbort(e)) return;
-        U.replace(root, h('div.page', h('div.card', UI.error('The market could not be read from Meridian: ' + ((e && e.message) || e), () => MD.router.reload()))));
+        U.replace(root, h('div.page', h('div.card', UI.error(e, () => MD.router.reload(), 'The market could not be read from Meridian: '))));
         return;
       }
       if (ctx.signal.aborted) return;

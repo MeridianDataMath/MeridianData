@@ -179,11 +179,14 @@
     return el;
   };
   // A failure is said at once (role alert). The same one drawn again beside or in place of the last, by a page's own
-  // refresh, is not said a second time; after a Retry it is
+  // refresh, is not said a second time; after a Retry it is. `lead`: the words before the error's own
   let failure = null;   // the last one's words
-  UI.error = (err, retry) => {
-    const text = String((err && err.message) || err || 'Error'), again = failure === text && U.$$('.error').some((e) => e.firstChild && e.firstChild.textContent === text);
-    failure = text; wait = null;
+  // (a mistake in the site's own code, not an answer that did not come: caught by its page and shown in a box, it was nowhere
+  // else. With its place it goes to the console, where the check before each deploy sees it: scripts/check-pages.mjs)
+  const mistake = (e) => e instanceof Error && !/^(?:|Abort|Timeout)Error$/.test(e.name) && !/Failed to fetch|NetworkError|Load failed/.test(e.message);
+  UI.error = (err, retry, lead = '') => {
+    const text = lead + String((err && err.message) || err || 'Error'), again = failure === text && U.$$('.error').some((e) => e.firstChild && e.firstChild.textContent === text);
+    failure = text; wait = null; if (!again && mistake(err)) console.error(err);
     return h('div.error', { role: again ? null : 'alert' }, h('div', text), retry ? h('div', { style: { marginTop: '8px' } }, h('button.btn.sm', { onclick: (e) => { failure = null; retry(e); } }, 'Retry')) : null);
   };
   UI.empty = (text) => h('div.empty', U.kid(text));

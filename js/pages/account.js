@@ -835,7 +835,7 @@
     let positions = [], orders = [], fills = [], ordersRead = false;   // ordersRead: an order read has worked once
     // a read that failed (and nothing read before it): its list says so, with a Retry, instead of "No …"
     const err = { live: null, orders: null, fills: null, events: null, mkt: null };
-    const failNote = (what, e, retry) => UI.error(what + ' could not be read: ' + ((e && e.message) || e), retry);
+    const failNote = (what, e, retry) => UI.error(e, retry, what + ' could not be read: ');
     const prices = {};
     // the word beside the dot: live; or that the last read failed, or that there is no live connection (some networks block
     // it: everything here is then read once a minute), with the time of what is shown. A closed position stood there as
@@ -1332,7 +1332,7 @@
     const seasons = U.sortBy(summaries, (s) => s.season, true);
     // what was distributed in each of its seasons: a share of another season's total says nothing
     const totals = new Map(await Promise.all(seasons.map(async (s) => [s.season, await orNull(A.pointsTotal(cx, s.season))])));
-    if (fails.points) cards.push(h('div.card', UI.error('The points could not be read: ' + (fails.points.message || fails.points), () => st.showTab('rewards'))));
+    if (fails.points) cards.push(h('div.card', UI.error(fails.points, () => st.showTab('rewards'), 'The points could not be read: ')));
     else if (!seasons.length) {
       cards.push(h('div.card', h('div.empty', h('div', { style: { marginBottom: '6px' } }, 'No points recorded for this address yet.'), h('div.small', 'Meridian distributes points per season and epoch: this address has none in the epochs distributed so far.'))));
     }

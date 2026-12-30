@@ -26,7 +26,7 @@
     if (MD.need) MD.need('charts').then(() => { setup(); if (window.Chart) fn.apply(null, args); }).catch((e) => {
       const at = args && args[0]; const UIx = MD.ui;
       if (!at || !at.parentNode || !UIx || at.parentNode.querySelector(':scope > .chart-failed')) return;
-      const box = U.h('div.chart-failed', UIx.error('The chart did not load (' + ((e && e.message) || e) + ')', () => { box.remove(); later(fn, args); }));
+      const box = U.h('div.chart-failed', UIx.error(e, () => { box.remove(); later(fn, args); }, 'The chart did not load: '));
       at.parentNode.insertBefore(box, at);
     });
     return null;

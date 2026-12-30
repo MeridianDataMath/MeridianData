@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmp } from './_tmp.mjs';
+import { tmpOfFile } from './_tmp.mjs';
 
-const dir = tmp(), file = path.join(dir, 'prices.json');
+const dir = tmpOfFile(), file = path.join(dir, 'prices.json');
 process.argv.push('--cache', file);   // (the builder reads it when it is loaded)
 const wait = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => wait(f, ms > 15000 ? ms : 0, ...a);
 const { attachPricesAtBet, polymarketAt, kalshiMid, kalshiGroups, kalshiKey, KALSHI_SPREAD, restorePrices, slipPrices, updateCache } = await import('../scripts/build-snapshot.mjs');

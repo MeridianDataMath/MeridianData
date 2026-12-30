@@ -91,11 +91,12 @@ the other, so the next page opens at once. A browser set to save data, or on a 2
 
 **Every page is opened before it goes out.** `scripts/check-pages.mjs` serves the finished `dist/` the way the host does and
 opens each page of the site at its address, with a few old links and a wrong address, in the Chrome of GitHub's runner,
-about half a minute in all. An error nobody caught, a script, stylesheet or font that does not load, something the
-Content-Security-Policy stops, a page that stays empty, comes with the wrong status or does something without an end while it
-is looked at (it is busy, sends messages, loads itself again at once) fails the run, with the page and the cause in its
-message, and the live site stays as it is. A look ends once the page has been quiet for half a second, or five seconds after
-its first words: what goes wrong later, on a narrow screen, while scrolling or at a click is not seen, nor is a part that
+about half a minute in all. An error nobody caught, one of the code's own that a page caught and printed (`UI.error` prints
+those it shows), a script, stylesheet or font that does not load, something the Content-Security-Policy stops, a page that
+stays empty or that a style takes off the screen (`display: none`), comes with the wrong status or does something without an
+end while it is looked at (it is busy, sends messages, loads itself again at once) fails the run, with the page and the cause
+in its message, and the live site stays as it is. A look ends once the page has been quiet for half a second, or five seconds
+after its first words: what goes wrong later, on a narrow screen, while scrolling or at a click is not seen, nor is a part that
 says “Loading…” for good. No other server is asked: Meridian's may be slow or down without holding up a deploy.
 
 Where Chrome itself has trouble (it does not start, gives no answer, ends on the way) a second one goes on. For a version that

@@ -67,6 +67,13 @@ test('Data status: a Predict snapshot that could not be read is not one that was
 const row = (x) => ({ data: [x], hasNext: false }), sub = { id: SID, account: WALLET, name: 'primary', createdAt: 1790000000000 };
 const CORE = { '/v1/product': row({ id: 'p1', ticker: 'BTCUSD', displayTicker: 'BTC-USD', status: 'ACTIVE', quoteTokenAddress: '0x1', tickSize: '0.1', lotSize: '0.001', maxLeverage: 10, volume24h: '1', openInterest: '1', takerFee: '0.0003', makerFee: '0', fundingRate1h: '0.00001' }), '/v1/token': row({ id: 'usd', address: '0x1', name: 'USD' }), '/v1/product/market-price': row({ productId: 'p1', oraclePrice: '100', bestBidPrice: '99', bestAskPrice: '101' }), '/v1/subaccount': row(sub), ['/v1/subaccount/' + SID]: sub, '/v1/time': { time: Date.now() } };
 
+test('a mistake in the site\'s own code that a page catches, and shows as something that could not be read, stands in the console as well', async () => {
+  answer = (path) => (CORE[path] ? [200, text(CORE[path])] : [503, '']); const A = MD.api, slip = async () => { throw new TypeError('a slip'); }, LIVE = '#/account?' + ACCOUNT + '&tab=live';
+  for (const [hash, name, lead] of [['#/dashboard', 'ref', 'The markets could not be read from Meridian'], ['#/market/btc-usd', 'ref', 'The market could not be read from Meridian'], ['#/dashboard', 'trades', 'The trades could not be read'], [LIVE, 'fillsPage', 'The fills could not be read'], [LIVE.replace('live', 'rewards'), 'pointsSummary', 'The points could not be read']]) {
+    const was = A[name]; A[name] = slip; try { const t = await visit(hash); assert.ok(t.includes(lead + ': a slip'), hash + ' ' + name + ': ' + t.slice(0, 1500)); assert.match(errors.join(), /^TypeError: a slip\s+at /, hash + ' ' + name); } finally { A[name] = was; }
+  }
+});
+
 test('an account\'s, a bettor\'s and a slip\'s page name the address of their preview card, for as long as they show what it shows', async () => {
   const R = MD.router, was = R.shareAs, SITE = MD.api.SITE_URL, slip = '0x' + 'cd'.repeat(32); let card = null; R.shareAs = (ctx, fn) => { card = fn; };
   answer = (path) => (CORE[path] ? [200, text(CORE[path])] : [503, '']); const at = (hash) => card(R.parse(hash)), open = async (hash) => { card = null; await visit(hash); assert.ok(card, hash); };

@@ -350,12 +350,12 @@ test('the report in the log is the usual one, as it comes and to the last word; 
   const usual = await through((all) => pipeline(all, new spec(), () => {}), events); for (const part of ['x'.repeat(10000), 'good', 'bad', 'tests 2', 'failing tests', '1 is not 2']) assert.ok(usual.includes(part), part); assert.equal(await through(plain, events), usual);
   // GitHub's lines end at a lone CR too, it looks behind white space (U+0085 as well), and it finds the older form anywhere in one
   const commands = (text) => text.split(/\r\n|\r|\n/).filter((l) => /^[\s\x85]*::|##\[/.test(l)), words = (text) => text.replace(/[\s\x85]/g, '');
-  for (const before of ['', 'a line\n', 'a line\r', ' \t', '\x85 ', '\xa0']) for (const command of ['::error title=x::y', '##[error]y', 'text ##[group]y']) for (let cut = 0, all = before + command + '\n'; cut < all.length; cut++) {
+  for (const before of ['', 'a line\n', 'a line\r', ' \t', '\x85 ', '\xa0']) for (const command of ['::error title=x::y', '##[error]y', 'text ##[group]y ##[error]z']) for (let cut = 0, all = before + command + '\n'; cut < all.length; cut++) {
     assert.equal(commands(all).length, 1); const got = await through(plain, printed(all.slice(0, cut), all.slice(cut))); assert.deepEqual(commands(got), [], JSON.stringify([all, cut])); assert.equal(words(got), words(all));
   }
   // as it comes: where the step is cut off, the log goes that far; and a file that prints line ends by the thousand holds nobody up (5 seconds once)
   let next; const heard = new Promise((ok) => { next = ok; }), pieces = []; for await (const s of plain((async function* () { yield* printed('first\n'); await heard; yield* printed('second\n'); })())) { pieces.push(s); next(); } assert.deepEqual(pieces, ['first\n', 'second\n']);
-  const ends = '\r'.repeat(65536), before = used(); assert.equal(await through(plain, printed(ends)), ends); assert.ok(used() - before < 2000);
+  for (const end of ['\r', '\u2028']) { const ends = end.repeat(131072), before = used(); assert.equal(await through(plain, printed(ends)), ends); assert.ok(used() - before < 2000, JSON.stringify(end)); }
 });
 
 test('the note of an odd failure: it says what there is, and never ends the run', async () => {
@@ -383,13 +383,16 @@ test('the note of an odd failure: it says what there is, and never ends the run'
   } finally { if (was == null) delete process.env.MD_SCRIPTS; else process.env.MD_SCRIPTS = was; }
 });
 
-test('the folder a test gets goes with it, passed or not, and one asked for outside a test with the last of them', () => {
+test('the folder a test gets goes with it, passed or not; the one of a whole file when that ends, however it does, with what is left of the others', () => {
   const dir = tmp(), place = path.join(dir, 'temp'), env = { ...process.env, TMPDIR: place, TMP: place, TEMP: place }; delete env.NODE_TEST_CONTEXT; fs.mkdirSync(place);
-  put(dir, 'a.test.mjs', `import { test } from 'node:test'; import fs from 'node:fs'; import path from 'node:path'; import { tmp } from '${pathToFileURL(path.join(root, 'tests/_tmp.mjs'))}';
-    const get = () => { const d = tmp(); fs.writeFileSync(path.join(d, 'x'), 'x'); return d; }, all = get(); let one;
-    test('passes', () => { one = get(); }); test('fails', () => { get(); throw new Error('meant'); }); test('the last one', () => { if (fs.existsSync(one) || !fs.existsSync(all)) throw new Error('too late, or too early'); });`);
-  const r = spawnSync(process.execPath, ['--test', '--test-force-exit', path.join(dir, 'a.test.mjs')], { cwd: dir, encoding: 'utf8', env, timeout: 50000 }), said = JSON.stringify(r.stdout + r.stderr);
-  assert.match(r.stdout, /ℹ pass 2\n/, said); assert.match(r.stdout, /ℹ fail 1\n/, said); assert.deepEqual(fs.readdirSync(place), []);
+  put(dir, 'a.test.mjs', `import { test } from 'node:test'; import fs from 'node:fs'; import path from 'node:path'; import { tmp, tmpOfFile } from '${pathToFileURL(path.join(root, 'tests/_tmp.mjs'))}';
+    const get = () => { const d = tmp(); fs.writeFileSync(path.join(d, 'x'), 'x'); return d; }, all = tmpOfFile(); let one;
+    test('passes', () => { one = get(); }); test('fails', () => { get(); throw new Error('meant'); }); test('the next one', () => { if (fs.existsSync(one) || !fs.existsSync(all)) throw new Error('too late, or too early'); });
+    const real = fs.rmSync; test('cannot be cleared', () => { one = get(); fs.rmSync = () => { throw new Error('held'); }; }); test('the last one', () => { fs.rmSync = real; if (!fs.existsSync(one)) throw new Error('it was cleared'); });`);
+  for (const [name, code] of [['b', 'throw new Error("at its top");'], ['c', 'test("ends", () => { tmp(); process.exit(3); });'], ['d', '']]) put(dir, name + '.test.mjs', `import { test } from 'node:test'; import { tmp, tmpOfFile } from '${pathToFileURL(path.join(root, 'tests/_tmp.mjs'))}'; tmpOfFile(); ${code}`);
+  // (as tap: the usual report has colours where the tests are started in a terminal)
+  const r = spawnSync(process.execPath, ['--test', '--test-force-exit', '--test-reporter=tap', ...['a', 'b', 'c', 'd'].map((n) => path.join(dir, n + '.test.mjs'))], { cwd: dir, encoding: 'utf8', env, timeout: 50000 }), said = JSON.stringify(r.stdout + r.stderr);
+  assert.match(r.stdout, /\n# pass 5\n# fail 3\n/, said); assert.deepEqual(fs.readdirSync(place), [], said);
 });
 
 test('the workflow: what one step hands to another, and the way back', () => {

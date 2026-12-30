@@ -215,7 +215,7 @@
     const known = (t) => (t.taker || !t.takerOrder) && (t.maker || !t.makerOrder);
     const shownTrades = () => trades.filter((t) => known(t) && !hidden.has(t.taker) && !hidden.has(t.maker)).slice(0, SHOW);
     let seedErr = null;   // no market's trades could be read
-    const renderTrades = () => { const v = shownTrades(); U.replaceLive(body, v.length ? v.map(tradeRow) : trades.length ? UI.loading('Reading the latest trades…') : seedErr ? UI.error('The trades could not be read: ' + (seedErr.message || seedErr), () => seedTrades()) : UI.empty('No trades yet')); };
+    const renderTrades = () => { const v = shownTrades(); U.replaceLive(body, v.length ? v.map(tradeRow) : trades.length ? UI.loading('Reading the latest trades…') : seedErr ? UI.error(seedErr, () => seedTrades(), 'The trades could not be read: ') : UI.empty('No trades yet')); };
     const renderTradesSoon = U.throttle(M.whileSeen(ctx, renderTrades), 400);   // (a burst of fills redrew the list for each)
     // each row costs two order reads, half of all the Dashboard asks for: only what the list's box shows, more as it is scrolled
     const wanted = () => { if (rows) return rows; const row = body.querySelector('.it'), H = row ? row.offsetHeight : 0; return H ? Math.min(SHOW, Math.ceil((body.scrollTop + body.clientHeight) / H) + 5) : 5; };
@@ -414,7 +414,7 @@
       if (busy || !F) return; busy = true; let failure = null;
       try { await f(); } catch (e) {
         if (isAbort(e)) return;
-        failure = e.message; if (!S) for (const el of [smMap, lmMap]) U.replace(el, UI.error('The accounts could not be scanned: ' + e.message, () => (only ? mine() : load(true))));
+        failure = e.message; if (!S) for (const el of [smMap, lmMap]) U.replace(el, UI.error(e, () => (only ? mine() : load(true)), 'The accounts could not be scanned: '));
       } finally { busy = false; tried = U.now(); progress(null); if (failure) for (const el of busyEls) U.replace(el, h('span.neg', S ? ' · ' : null, 'scan failed: ' + failure)); }
     };
     /** Brings both up to date: the file, when a newer one may be there, then the accounts in it again; every account when asked

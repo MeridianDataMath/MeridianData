@@ -81,6 +81,18 @@ test('a failure is said at once; drawn again by the page\'s own refresh, or besi
   });
 });
 
+test('a mistake in the site\'s own code that its page shows in a box is in the console too, once and with its place; an answer that did not come is not', () => {
+  const box = h('div'), printed = [], was = console.error, draw = (e, lead) => { const el = UI.error(e, null, lead); U.replace(box, el); return el.textContent; }; console.error = (e) => printed.push(e);
+  try {
+    shown(box, () => {
+      const odd = new TypeError('x is not a function'), name = new DOMException('The tag name is not valid', 'InvalidCharacterError'), LEAD = 'The fills could not be read: ';
+      assert.equal(draw(odd, LEAD), LEAD + 'x is not a function'); assert.deepEqual(printed, [odd]); draw(odd, LEAD); assert.equal(printed.length, 1, 'drawn again by the page\'s own refresh'); draw(name); assert.deepEqual(printed, [odd, name]);
+      printed.length = 0; for (const e of ['This browser has no room for it', new Error('HTTP 503'), new TypeError('Failed to fetch'), new TypeError('NetworkError when attempting to fetch resource.'), new TypeError('Load failed'), new DOMException('Aborted', 'AbortError'), new DOMException('signal timed out', 'TimeoutError'), null]) draw(e, LEAD);
+      assert.deepEqual(printed, []); assert.equal(box.textContent, LEAD + 'Error');
+    });
+  } finally { console.error = was; }
+});
+
 test('what a page waits for is said once it takes a moment, and that it is there; one of many, and nothing of a page left or a failure', () => {
   const route = h('div.route'), a = h('div'), b = h('div'), pass = (ms) => { for (let t = 0; t < ms; t += 50) mock.timers.tick(50); }; U.append(route, [a, b]);
   const wait = () => { U.replace(a, UI.loading('Loading trades…')); U.replace(b, UI.loading('Loading markets…')); };

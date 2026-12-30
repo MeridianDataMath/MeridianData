@@ -6,5 +6,5 @@ import { spec } from 'node:test/reporters';
 
 export default async function* (events) {
   // (it comes in pieces that end anywhere: the last character of one gets its blank as well where the next piece could make it a command)
-  for await (const s of pipeline(events, new spec(), () => {})) yield String(s).replace(/^((?:[^\S\r\n]|\x85)*):(?=:|(?![\s\S]))/gm, '$1: ').replace(/#(?=\[|(?![\s\S]))/g, '# ');
+  for await (const s of pipeline(events, new spec(), () => {})) yield String(s).replace(/^((?:[^\S\r\n\u2028\u2029]|\x85)*):(?=:|(?![\s\S]))/gm, '$1: ').replace(/#(?=\[|(?![\s\S]))/g, '# ');
 }

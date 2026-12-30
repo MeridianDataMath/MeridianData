@@ -8,11 +8,11 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { tmp } from './_tmp.mjs';
+import { tmpOfFile } from './_tmp.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), AGENT = process.env.AGENT_FILE || path.join(HERE, '..', 'agent', 'copy-agent.mjs');
 const RUN = process.env.AGENT_SCENARIO ? process.env.AGENT_SCENARIO.split('|') : null, scenarios = {};
-const work = RUN ? null : tmp();
+const work = RUN ? null : tmpOfFile();
 // a range of ports for this run alone, ten to a case: a listener on its first port holds it for as long as the run lasts, so
 // a second run on the same machine takes another one (two that had drawn the same found their ports taken now and then)
 const range = RUN ? 0 : await (async () => { for (let i = 0; i < 25; i++) { const p = 20000 + ((process.pid + i) % 25) * 400, s = net.createServer(); if (await new Promise((ok) => s.once('error', () => ok(false)).listen(p, '127.0.0.1', () => ok(true)))) { s.unref(); return p; } } throw new Error('no range of ports is free'); })();

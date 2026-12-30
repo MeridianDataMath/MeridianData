@@ -66,7 +66,7 @@
         Object.assign(F, { subs, hidden });
       } catch (e) {
         if (isAbort(e)) return;
-        U.replace(root, h('div.page', h('div.card', UI.error('The markets could not be read from Meridian: ' + ((e && e.message) || e), () => MD.router.reload()))));
+        U.replace(root, h('div.page', h('div.card', UI.error(e, () => MD.router.reload(), 'The markets could not be read from Meridian: '))));
         return;
       }
       if (ctx.signal.aborted) return;   // left while loading (the catches above take its abort for a failed read): no live feed or timers for a page that is gone
