@@ -92,13 +92,13 @@ the other, so the next page opens at once. A browser set to save data, or on a 2
 **Every page is opened before it goes out.** `scripts/check-pages.mjs` serves the finished `dist/` the way the host does and
 opens each page of the site at its address, with a few old links and a wrong address, in the Chrome of GitHub's runner,
 about half a minute in all. An error nobody caught, a script, stylesheet or font that does not load, something the
-Content-Security-Policy stops, a page that stays empty or one that comes with the wrong status fails the run,
-with the page and the cause in its message, and the live site stays as it is. No other server is asked: Meridian's may be
-slow or down without holding up a deploy. Where Chrome itself has trouble (it does not start, gives
-no answer, ends on the way) a second one goes on. Trouble in that one too, or crashes all over a version that is live already,
-are only a warning, and so are pages that a slow machine left no time for; a new version waits for the next run then. A new
-version whose pages keep crashing fails: that may be its own fault or GitHub's Chrome (take it back, and the version before
-goes out all the same). Locally:
+Content-Security-Policy stops, a page that stays empty, comes with the wrong status or does something without an end (it is
+busy, sends messages, loads itself again) fails the run, with the page and the cause in its message, and the live site stays
+as it is. No other server is asked: Meridian's may be slow or down without holding up a deploy. Where Chrome itself has
+trouble (it does not start, gives no answer, ends on the way) a second one goes on. For a version that is live already, trouble in that one too, crashes all over
+it and pages that a slow machine left no time for are only a warning. A new version waits for the next run then, as a page of it
+may be the cause; it goes out with a warning only where Chrome opens not even an empty window. If it waits again and again, take
+it back: the version before goes out all the same. Locally:
 `node scripts/check-pages.mjs --dist <folder>` (`--only predict` for the pages with that word in their address).
 
 **An address for every page.** The published site has `/leaderboard`, `/predict/bettors` or `/account?address=0x…`, which

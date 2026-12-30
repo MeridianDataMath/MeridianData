@@ -26,12 +26,13 @@ const look = async (version, todo, times = {}) => {
 
 test('as the deploy starts it: the exit code stops it or lets it go on', async () => {
   const run = (version, todo) => new Promise((done) => { const p = place(); execFile(process.execPath, ['--import', pathToFileURL(path.join(root, 'tests/_chrome.mjs')).href, path.join(root, 'scripts/check-pages.mjs'), ...p.args], { cwd: root, env: { ...process.env, ...p.env, NEW_VERSION: version, CHROME_PLANS: JSON.stringify(todo) } }, (e, out, err) => done({ code: e ? e.code : 0, text: out + err, told: p.told(), left: p.left() })); });
-  const [good, bad, gone, wrong] = await Promise.all([run('true', [{}]), run('false', [VIG]), run('true', [{ at: 'exit' }]), run('true', [{ on: ['Runtime.evaluate', 1], then: 'refuse' }, VIG])]);
+  const LEFT = { on: ['Page.navigate', 4], then: 'exit' }, [good, bad, gone, wrong, left] = await Promise.all([run('true', [{}]), run('false', [VIG]), run('true', [{ at: 'exit' }]), run('true', [{ on: ['Runtime.evaluate', 1], then: 'refuse' }, VIG]), run('true', [LEFT, LEFT])]);
   assert.equal(good.code, 0, good.text); assert.match(good.text, /pages: 11 opened in \S+ s, all in order\n/); assert.equal(good.told, '');
   assert.equal(bad.code, 1, bad.text); assert.match(bad.text, LACKS); assert.equal(bad.told, '');
   assert.equal(gone.code, 0, gone.text); assert.match(gone.text, /Chrome did not start: it ended with 1/); assert.equal(gone.told, 'unchecked=Chrome did not start\n');
   assert.equal(wrong.code, 0, 'an answer that did not come between two documents is no trouble: ' + wrong.text);
-  for (const r of [good, bad, gone, wrong]) assert.deepEqual(r.left, []);
+  assert.equal(left.code, 1, 'two Chromes that end with pages open: a new version waits. ' + JSON.stringify(left.text)); assert.match(left.text, /\n::error title=Pages not checked::Chrome ended on the way \(at \/predict, [^)]+\): a new version waits for the next run then\n/); assert.equal(left.told, '');
+  for (const r of [good, bad, gone, wrong, left]) assert.deepEqual(r.left, []);
 });
 
 test('Chrome gets a profile of its own and reaches no server but the site\'s own', async () => {
@@ -40,7 +41,7 @@ test('Chrome gets a profile of its own and reaches no server but the site\'s own
 });
 
 /** Trouble in every Chrome: a second one is tried, the trouble is told, and nothing of them stays */
-const troubled = async (why, plan, times) => { const r = await look('false', [plan], times); assert.equal(r.code, 0, r.text); assert.equal(r.told, `unchecked=${why}\n`, r.text); assert.equal(r.chromes, 2); };
+const troubled = async (why, plan, times) => { const r = await look('false', [plan], times); assert.equal(r.code, 0, r.text); assert.equal(r.told.replace(/ \(at \/[^)]+\)/, ''), `unchecked=${why}\n`, r.text); assert.equal(r.chromes, 2); };
 
 test('a Chrome that ends or refuses on the way', async () => {
   await troubled('Chrome ended on the way', { on: ['Page.navigate', 4], then: 'exit' }); await troubled('Chrome answered: No target with given id found', { on: ['Target.attachToTarget', 4], then: 'refuse' });
@@ -51,5 +52,5 @@ test('a Chrome that does not start: it ends at once, never says where it answers
 });
 
 test('a Chrome that hangs up, and one that does not close when it is asked to: both are ended, and the second one went on', async () => {
-  const r = await look('false', [{ on: ['Page.navigate', 4], then: 'cut' }, { stays: true }]); assert.equal(r.code, 0, r.text); assert.match(r.text, /Chrome ended on the way: a second Chrome goes on\npages: 11 opened in \S+ s, all in order\n/); assert.equal(r.told, ''); assert.equal(r.chromes, 2);
+  const r = await look('false', [{ on: ['Page.navigate', 4], then: 'cut' }, { stays: true }]); assert.equal(r.code, 0, r.text); assert.match(r.text, /Chrome ended on the way \(at \/predict, [^)]+\): a second Chrome goes on\npages: 11 opened in \S+ s, all in order\n/); assert.equal(r.told, ''); assert.equal(r.chromes, 2);
 });

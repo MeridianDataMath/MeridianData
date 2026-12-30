@@ -338,9 +338,9 @@ jobs:
 
       # every page of the site as it goes out, opened in the runner's own Chrome (scripts/check-pages.mjs): an uncaught
       # error, a script that does not load, something the security policy stops or an empty page fails the run, and the
-      # live site stays as it is. Meridian's servers are not asked. Trouble with Chrome itself does not hold the site back, nor
-      # does a slow machine that leaves no time for all pages (a new version waits for the next run then); it says so, and the
-      # health job too when the next run is no better. The script ends by itself ahead of this step's 3 minutes
+      # live site stays as it is. Meridian's servers are not asked. Trouble with Chrome itself, or a slow machine that leaves no
+      # time for all pages, does not hold back a version that is live already (a new one waits for the next run then); it says
+      # so, and the health job too when the next run is no better. The script ends by itself ahead of this step's 3 minutes
       - name: Every page opens
         id: pages
         env:
