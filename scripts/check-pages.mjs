@@ -5,7 +5,8 @@
  * draws a page, something the Content-Security-Policy stops, a script, stylesheet or font of the site that does not load, a
  * page that stays empty, or one that does something without an end while it is looked at (it is busy, sends messages, loads itself
  * again at once). The tests before the build run the scripts one by one; this is the site as it goes out. A look ends once the
- * page has been quiet for half a second: what goes wrong later, on a narrow screen, while scrolling or at a click is not seen.
+ * page has been quiet for half a second, or five seconds after its first words: what goes wrong later, on a narrow screen, while
+ * scrolling or at a click is not seen, nor is a part that says "Loading…" for good.
  *
  * Each page is opened at its own address (PAGES in scripts/build-pages.mjs), and a few as the old links have them, behind a
  * '#'. dist/ is served the way the host does it: the rules of _headers, leaderboard.html as /leaderboard, and for anything
@@ -45,8 +46,8 @@ const HOST = 'site.localhost';
  *  come any more, for the rest of a page that has something on it (and for what Chrome itself can answer at once), for all pages
  *  together (those opened a second time have a third of that at least), for anything at all */
 export const TIMES = { start: 20000, ask: 100, empty: 20000, quiet: 500, settle: 5000, all: 90000, last: 140000 };
-/** the messages of one page that are no end any more (a request is four or five of them, a line it prints one): the busiest one sends 700
- *  (30 Dec 2026). Chrome's answers for all others wait behind them */
+/** the messages of one page that are no end any more (a file of the site is about seven of them, a request to the exchange five, a line it
+ *  prints one): the busiest page sends 700 (30 Dec 2026). Chrome's answers for all others wait behind them */
 export const MANY = 5000;
 const GONE = 'Chrome ended on the way', CRASHED = 'the page crashed', BUSY = 'it is busy without an end', ENDLESS = 'it sends messages without an end (it asks for something or prints, again and again)', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** trouble with Chrome itself, which says nothing about the site */
@@ -195,7 +196,7 @@ async function open(chrome, page, faults, site) {
     // nothing of the site is in the window yet: where no answer comes, or its process has died, it is Chrome that does not work
     const send = await within(TIMES.empty, Promise.race([dead, blank()])); if (!send) { faults.clear(); throw trouble('a window of Chrome did not open'); } site.opened = faults.open = true;
     await within(TIMES.empty, Promise.race([dead, send('Page.navigate', { url: own + page })]));
-    const from = Date.now(); let there = 0;
+    const from = Date.now(); let there = 0, first = 0;   // (since when it has had words without a break, and when the first ones came)
     while (!faults.size) {
       await sleep(TIMES.ask);
       const said = await within(TIMES.empty, Promise.race([dead, send('Runtime.evaluate', { expression: READ, returnByValue: true }).then((r) => r.result.value || [0, true], (e) => { if (e.message === GONE) throw e; return [0, true]; })]));   // (between two documents there is nothing to ask)
@@ -204,12 +205,12 @@ async function open(chrome, page, faults, site) {
         if (await within(TIMES.settle, chrome.send('Browser.getVersion')) === null) throw trouble('Chrome gave no answer'); break;   // (or it is not the page. Soon: a second Chrome needs time for it)
       }
       const [text, coming, old] = said;
-      there = text < 20 ? 0 : there || Date.now();   // (one that goes empty again is empty)
+      there = text < 20 ? 0 : there || Date.now(); first = first || there;   // (one that goes empty again is empty; one that draws itself anew with a gap now and then is not)
       if (there && old) faults.add('an old link stays at its #/ address');
-      if (there ? (!coming && !open.size && Date.now() - last > TIMES.quiet && Date.now() - there > TIMES.quiet) || Date.now() - there > TIMES.settle : Date.now() - from > TIMES.empty) break;
+      if (there ? Date.now() - there > TIMES.quiet && ((!coming && !open.size && Date.now() - last > TIMES.quiet) || Date.now() - first > TIMES.settle) : Date.now() - from > TIMES.empty) break;
     }
     if (faults.size) await sleep(TIMES.quiet);   // (what else is wrong, said in one go)
-    else if (!there) faults.add(`nothing on it after ${TIMES.empty / 1000} s`);
+    else if (!there) faults.add(`nothing on it after ${TIMES.empty / 1000} s (or fewer than 20 characters)`);
   } finally { if (context) await within(TIMES.settle, chrome.send('Target.disposeBrowserContext', { browserContextId: context }).catch(() => {})); }
 }
 
@@ -232,10 +233,10 @@ export async function main(argv, { log = console.log, launch = start } = {}) {
     // over a page that only took too long
     const again = async () => { const list = pages.filter((p) => !twice.has(p) && (found.get(p) || []).length); await pass(list, list.length > 8 ? many : 1, Math.max(began + TIMES.all, Date.now() + TIMES.all / 3)); };
     const all = async () => { await again(); await within(left() - TIMES.all / 3, pass(pages.filter((p) => !found.has(p)), many, began + TIMES.all)); await again(); };
-    try { await within(left(), all()); } catch (e) { const there = [...on].filter(([, f]) => f.open).map(([p]) => shown(p)); if (e.chrome && there.length) e.message += ` (at ${there.slice(0, 4).join(', ')}${there.length > 4 ? ` and ${there.length - 4} more` : ''})`; throw e; } finally {
-      // (what a page had shown by then is its first look; what it says while Chrome is being closed is nothing. One that only gave no
-      // answer, as Chrome itself then, is opened first by the next one, but has its two looks still to come)
-      over = true; for (const [p, faults] of on) if (faults.size && !found.has(p)) saw(p, faults, ![...faults].every((f) => f.startsWith(BUSY))); await chrome.close();
+    try { await within(left(), all()); } catch (e) { const there = [...on].filter(([, f]) => f.open).map(([p]) => shown(p)); if (e.chrome && there.length) e.message += ` (open then: ${there.slice(0, 4).join(', ')}${there.length > 4 ? ` and ${there.length - 4} more` : ''})`; throw e; } finally {
+      // (what a page had shown by then is its first look; what it says while Chrome is being closed is nothing. Where that is only what a
+      // faulty Chrome brings about as well, the next one opens it first, but it has its two looks still to come)
+      over = true; for (const [p, faults] of on) if (faults.size && !once.has(p)) saw(p, faults, ![...faults].every(unsure)); await chrome.close();
     }
   };
   try {
@@ -249,7 +250,7 @@ export async function main(argv, { log = console.log, launch = start } = {}) {
 
   // a fault that one look alone has seen: in a version that is live already none counts, in another one not what a slow machine or a
   // faulty Chrome brings about as well. Such a page is one that was not opened
-  for (const [p, f] of found) if (f.length && !twice.has(p) && (live || f.every(unsure))) { found.delete(p); log(`${shown(p)}: ${f.join('; ')} (seen once, and not opened again)`); }
+  for (const [p, f] of found) if (f.length && !twice.has(p) && (live || f.every(unsure))) { found.delete(p); log(`${shown(p)}: ${f.join('; ')} (no two looks at it came to their end)`); }
   // crashes all over a version that is live already, or some that were gone at the second look, are Chrome's own. One page that always
   // crashes is the site's; and in a new version all of them may be, over a script they share
   const bad = [...found].filter(([, f]) => f.length);

@@ -498,7 +498,7 @@ test('50,000 events without a quadratic step for every method (per pool: moves, 
     // against ten runs over a tenth of them, in processor time: about as much where an event costs the same however many
     // came before it, up to ten times as much with a quadratic step (a limit in seconds failed on a busy machine); the
     // least of four tries, since the memory's housekeeping falls into some
-    let times = Infinity; for (let i = 0; i < 4 && times > 3; i++) times = Math.min(times, cpu(() => { r = run(all); }) / cpu(() => { for (let k = 0; k < 10; k++) run(tenth); }));
+    let times = Infinity; for (let i = 0; i < 4 && times >= 3; i++) times = Math.min(times, cpu(() => { r = run(all); }) / cpu(() => { for (let k = 0; k < 10; k++) run(tenth); }));
     assert.ok(times < 3, `${method} ${scope}: ${times.toFixed(1)} times ten runs over 5,000`);
     assert.ok(r.disposals.length > 25000);
     assert.ok(!r.disposals.some((d) => d.kind === 'convert'), `${method} ${scope}: a conversion is a move`);

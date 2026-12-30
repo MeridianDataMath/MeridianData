@@ -4,10 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tmp } from './_tmp.mjs';
 import { PERPS_FIELDS, lacking, fieldWatch, archiveClock } from '../scripts/build-snapshot.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), USD = '0x' + 'a'.repeat(40), T = Date.now() - 5 * 86400000;
@@ -23,7 +23,7 @@ const H = 3600000, bucket = (ago = 0) => ({ time: Math.floor((Date.now() - ago) 
  *  so many accounts (world.hang) are two days old; of one account (world.lost) nothing can be read: { r: the process, file and rows: the leaderboard, null when none was written, levels: data/levels.json, or null, asked:
  *  how often each address was read, saved: whether it left the next build a copy, cache: what else the next build finds } */
 async function build(world, before, kept) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-perps-')), at = (f) => path.join(dir, f);
+  const dir = tmp(), at = (f) => path.join(dir, f);
   fs.cpSync(path.join(root, 'js'), at('js'), { recursive: true }); fs.mkdirSync(at('scripts')); fs.copyFileSync(path.join(root, 'scripts/build-snapshot.mjs'), at('scripts/build-snapshot.mjs'));
   const answers = { '/v1/product': [product()], '/v1/token': [{ id: 't1', address: USD, name: 'USD' }], '/v1/product/market-price': [{ productId: 'p1', oraclePrice: '50100', bestBidPrice: '50099', bestAskPrice: '50101' }],
     '/v1/subaccount/all': Array.from({ length: world.accounts || 8 }, (_, i) => ({ id: 's' + i, account: '0x' + String(i).repeat(40).slice(0, 40), createdAt: T })), '/v1/subaccount/balance': [balance()], '/v1/position': [position()], ...Object.fromEntries(Object.entries(world).filter(([k]) => k.startsWith('/'))) };
@@ -35,7 +35,7 @@ async function build(world, before, kept) {
   const keptAt = at('data/cache/perps-funding.json'); if (kept) { fs.mkdirSync(path.dirname(keptAt), { recursive: true }); fs.writeFileSync(keptAt, JSON.stringify(kept)); }
   const r = await new Promise((done) => execFile(process.execPath, ['--import', pathToFileURL(at('stub.mjs')).href, at('scripts/build-snapshot.mjs'), '--perps', '--out', at('out')], { timeout: 60000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr })));
   const json = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null), file = json(at('out/leaderboard.json')), levels = json(at('out/levels.json')), cache = json(keptAt), asked = {}; for (const x of fs.readFileSync(at('asked.txt'), 'utf8').split('\n')) asked[x] = (asked[x] || 0) + 1;
-  const saved = fs.existsSync(at('data/cache/leaderboard-last.json')); fs.rmSync(dir, { recursive: true, force: true }); return { r, file, rows: file && file.rows, levels, asked, saved, cache };
+  const saved = fs.existsSync(at('data/cache/leaderboard-last.json')); return { r, file, rows: file && file.rows, levels, asked, saved, cache };
 }
 
 test('with every field there the leaderboard is written, each account at its money and with the exchange\'s figures, which the build counts again', async () => {

@@ -4,11 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { tmp } from './_tmp.mjs';
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-prices-')), file = path.join(dir, 'prices.json');
-process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+const dir = tmp(), file = path.join(dir, 'prices.json');
 process.argv.push('--cache', file);   // (the builder reads it when it is loaded)
 const wait = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => wait(f, ms > 15000 ? ms : 0, ...a);
 const { attachPricesAtBet, polymarketAt, kalshiMid, kalshiGroups, kalshiKey, KALSHI_SPREAD, restorePrices, slipPrices, updateCache } = await import('../scripts/build-snapshot.mjs');

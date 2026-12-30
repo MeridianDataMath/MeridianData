@@ -95,8 +95,8 @@ about half a minute in all. An error nobody caught, a script, stylesheet or font
 Content-Security-Policy stops, a page that stays empty, comes with the wrong status or does something without an end while it
 is looked at (it is busy, sends messages, loads itself again at once) fails the run, with the page and the cause in its
 message, and the live site stays as it is. A look ends once the page has been quiet for half a second, or five seconds after
-its first words: what goes wrong later, on a narrow screen, while scrolling or at a click is not seen. No other server is
-asked: Meridian's may be slow or down without holding up a deploy.
+its first words: what goes wrong later, on a narrow screen, while scrolling or at a click is not seen, nor is a part that
+says “Loading…” for good. No other server is asked: Meridian's may be slow or down without holding up a deploy.
 
 Where Chrome itself has trouble (it does not start, gives no answer, ends on the way) a second one goes on. For a version that
 is live already, trouble in that one too, crashes all over it and pages that a slow machine left no time for are only a

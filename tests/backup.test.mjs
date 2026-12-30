@@ -24,7 +24,8 @@ console.warn = () => {}; const err = console.error; console.error = (e) => { if 
 const main = doc.createElement('main'); doc.body.appendChild(main); MD.router.root = main;
 const settle = async (n = 6) => { for (let i = 0; i < n; i++) { mock.timers.tick(500); for (let k = 0; k < 4; k++) await new Promise((r) => setImmediate(r)); } };
 const visit = async (hash) => { location.hash = hash; MD.router.current = null; MD.router.dispatch(); await settle(); return main; };
-const until = async (is, what) => { const t = performance.now(); while (!is()) { assert.ok(performance.now() - t < 5000, what); await new Promise((r) => setImmediate(r)); } };
+// (5 seconds, and 1,000 turns of the loop at least: a computer that stands still uses up the seconds alone)
+const until = async (is, what) => { const t = performance.now(); for (let n = 0; !is(); n++) { assert.ok(n < 1000 || performance.now() - t < 5000, what); await new Promise((r) => setImmediate(r)); } };
 
 // ---- a browser: what it keeps, put there by the site's own functions ----
 const json = (x) => JSON.parse(JSON.stringify(x)), KEPT = /^md\.(favorites|bettors|alerts\.v1$|paper\.|tax\.lots\.)/;

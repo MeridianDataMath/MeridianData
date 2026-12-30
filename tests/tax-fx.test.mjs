@@ -6,9 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { load, root, near } from './_load.mjs';
+import { tmp } from './_tmp.mjs';
 import { buildAll, parseEcb, ECB_URL, NBP_URL, BOC_URL } from '../scripts/build-fx.mjs';
 
 const MD = load(['js/util.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/tax/core.js', 'js/tax/tz.js', 'js/tax/periods.js', 'js/tax/fx.js']);
@@ -18,7 +18,7 @@ const NOW = Date.parse('2026-10-03T04:40:00Z');   // a Saturday morning: the new
 
 // the files a deploy at NOW publishes, from the captured answers
 const PUBLISHED = await (async () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fx-'));
+  const out = tmp();
   const bodies = {
     [ECB_URL('2026-09-14')]: fixture('ecb-2026-09-21_2026-10-02.csv'),
     [NBP_URL('2026-09-14', '2026-10-03')]: fixture('nbp-usd-2026-09-14_2026-10-02.json'),
@@ -26,7 +26,6 @@ const PUBLISHED = await (async () => {
   };
   await buildAll({ out, floor: '2026-09-14', today: '2026-10-03', now: NOW, fetchImpl: async (u) => ({ ok: !!bodies[u], status: bodies[u] ? 200 : 404, text: async () => bodies[u] }), wait: async () => {}, log: () => {}, warn: () => {} });
   const files = {}; for (const f of fs.readdirSync(out)) files[f] = JSON.parse(fs.readFileSync(path.join(out, f), 'utf8'));
-  fs.rmSync(out, { recursive: true, force: true });
   return files;
 })();
 const FF = JSON.parse(fixture('frankfurter-usd-pln-2026-09-28_2026-10-03.json'));   // EUR base, USD and PLN, 28 Sep – 2 Oct

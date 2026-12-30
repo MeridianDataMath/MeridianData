@@ -3,18 +3,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { plans, started } from './_chrome.mjs';
 import { root } from './_load.mjs';
+import { tmp } from './_tmp.mjs';
 import { TIMES, main as check } from '../scripts/check-pages.mjs';
 
 const VIG = { broken: '/predict/vig' }, LACKS = /::error title=A page is broken::\/predict\/vig: js\/a\.js is not there\n/;
 /** A place of its own: a finished site without content, what the health job is told, the folder where Chrome's profile goes */
 const place = () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-test-')), at = (f) => path.join(dir, f); for (const d of ['dist', 'temp']) fs.mkdirSync(at(d)); for (const f of ['_headers', 'index.html']) fs.writeFileSync(at('dist/' + f), ''); test.after(() => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch (_) {} });
+  const dir = tmp(), at = (f) => path.join(dir, f); for (const d of ['dist', 'temp']) fs.mkdirSync(at(d)); for (const f of ['_headers', 'index.html']) fs.writeFileSync(at('dist/' + f), '');
   return { args: ['--dist', at('dist'), '--chrome', path.join(root, 'package.json'), '--only', '/predict', '--jobs', '12'], env: { GITHUB_OUTPUT: at('out.txt'), TMPDIR: at('temp'), TMP: at('temp'), TEMP: at('temp') }, told: () => (fs.existsSync(at('out.txt')) ? fs.readFileSync(at('out.txt'), 'utf8') : ''), left: () => fs.readdirSync(at('temp')) };
 };
 /** main() with the real way to start a Chrome, and short waits */
@@ -31,7 +31,7 @@ test('as the deploy starts it: the exit code stops it or lets it go on', async (
   assert.equal(bad.code, 1, bad.text); assert.match(bad.text, LACKS); assert.equal(bad.told, '');
   assert.equal(gone.code, 0, gone.text); assert.match(gone.text, /Chrome did not start: it ended with 1/); assert.equal(gone.told, 'unchecked=Chrome did not start\n');
   assert.equal(wrong.code, 0, 'an answer that did not come between two documents is no trouble: ' + wrong.text);
-  assert.equal(left.code, 1, 'two Chromes that end with pages open: a new version waits. ' + JSON.stringify(left.text)); assert.match(left.text, /\n::error title=Pages not checked::Chrome ended on the way \(at \/predict, [^)]+\): a new version waits for the next run then, and the new data with it\./); assert.equal(left.told, '');
+  assert.equal(left.code, 1, 'two Chromes that end with pages open: a new version waits. ' + JSON.stringify(left.text)); assert.match(left.text, /\n::error title=Pages not checked::Chrome ended on the way \(open then: \/predict, [^)]+\): a new version waits for the next run then, and the new data with it\./); assert.equal(left.told, '');
   assert.equal(twice.code, 0, 'an answer nobody waits for (any more) does not end the run: ' + JSON.stringify(twice.text)); assert.match(twice.text, /, all in order\n/);
   for (const r of [good, bad, gone, wrong, left, twice]) assert.deepEqual(r.left, []);
 });
@@ -42,7 +42,7 @@ test('Chrome gets a profile of its own and reaches no server but the site\'s own
 });
 
 /** Trouble in every Chrome: a second one is tried, the trouble is told, and nothing of them stays */
-const troubled = async (why, plan, times) => { const r = await look('false', [plan], times); assert.equal(r.code, 0, r.text); assert.equal(r.told.replace(/ \(at \/[^)]+\)/, ''), `unchecked=${why}\n`, r.text); assert.equal(r.chromes, 2); };
+const troubled = async (why, plan, times) => { const r = await look('false', [plan], times); assert.equal(r.code, 0, r.text); assert.equal(r.told.replace(/ \(open then: \/[^)]+\)/, ''), `unchecked=${why}\n`, r.text); assert.equal(r.chromes, 2); };
 
 test('a Chrome that ends or refuses on the way', async () => {
   await troubled('Chrome ended on the way', { on: ['Page.navigate', 4], then: 'exit' }); await troubled('Chrome answered: No target with given id found', { on: ['Target.attachToTarget', 4], then: 'refuse' });
@@ -53,5 +53,5 @@ test('a Chrome that does not start: it ends at once, never says where it answers
 });
 
 test('a Chrome that hangs up, and one that does not close when it is asked to: both are ended, and the second one went on', async () => {
-  const r = await look('false', [{ on: ['Page.navigate', 4], then: 'cut' }, { stays: true }]); assert.equal(r.code, 0, r.text); assert.match(r.text, /Chrome ended on the way \(at \/predict, [^)]+\): a second Chrome goes on\npages: 11 opened in \S+ s, all in order\n/); assert.equal(r.told, ''); assert.equal(r.chromes, 2);
+  const r = await look('false', [{ on: ['Page.navigate', 4], then: 'cut' }, { stays: true }]); assert.equal(r.code, 0, r.text); assert.match(r.text, /Chrome ended on the way \(open then: \/predict, [^)]+\): a second Chrome goes on\npages: 11 opened in \S+ s, all in order\n/); assert.equal(r.told, ''); assert.equal(r.chromes, 2);
 });

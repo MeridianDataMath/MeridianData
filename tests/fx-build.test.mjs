@@ -5,9 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { root } from './_load.mjs';
+import { tmp } from './_tmp.mjs';
 import { parseCsv, parseEcb, parseNbp, parseBoc, parseLlama, check, chunks, get, buildAll, ECB_URL, NBP_URL, BOC_URL, LLAMA_URL, LLAMA_COIN, FLOOR } from '../scripts/build-fx.mjs';
 
 const fx = (f) => fs.readFileSync(path.join(root, 'tests/fixtures/fx', f), 'utf8');
@@ -114,7 +114,7 @@ function fakeNet(today, over = {}) {
 }
 
 test('buildAll: writes the four files and the index; GET only, with a user agent', async () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fx-'));
+  const out = tmp();
   const net = fakeNet('2026-10-03');
   const logs = [];
   const { index, failed } = await buildAll({ out, floor: '2026-09-14', today: '2026-10-03', now: Date.parse('2026-10-03T04:40:00Z'), fetchImpl: net.fetchImpl, wait: async () => {}, log: (s) => logs.push(s), warn: (s) => logs.push('W ' + s) });
@@ -136,11 +136,10 @@ test('buildAll: writes the four files and the index; GET only, with a user agent
   assert.ok(index.files.ecb.currencies.includes('EUR') && index.files.ecb.currencies.includes('RON') && index.files.ecb.currencies.includes('ISK'));
   assert.deepEqual([index.files.boc.from, index.files.boc.to, index.files.boc.count], ['2026-09-14', '2026-10-02', 14]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8')), index);
-  fs.rmSync(out, { recursive: true, force: true });
 });
 
 test('buildAll: a source that fails (or fails its checks) is left out; the others are still written', async () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fx-'));
+  const out = tmp();
   const broken = JSON.parse(JSON.stringify(BOC)); broken.observations[5].FXUSDCAD.v = '2.9';   // a 100 % jump
   const net = fakeNet('2026-10-03', { [NBP_URL('2026-09-14', '2026-10-03')]: { status: 500, body: '' }, [BOC_URL('2026-09-14')]: { status: 200, body: JSON.stringify(broken) } });
   const warns = [];
@@ -158,7 +157,6 @@ test('buildAll: a source that fails (or fails its checks) is left out; the other
   const other = JSON.parse(JSON.stringify(LLAMA)); Object.values(other.coins)[0].symbol = 'USDC';
   const o2 = await buildAll({ out, floor: '2026-09-14', today: '2026-10-03', fetchImpl: fakeNet('2026-10-03', { [LLAMA_URL('2026-09-14', '2026-10-03')]: { status: 200, body: JSON.stringify(other) } }).fetchImpl, wait: async () => {}, log: () => {}, warn: () => {} });
   assert.match(o2.failed.usde, /not USDe/); assert.deepEqual(Object.keys(o2.index.files).sort(), ['boc', 'ecb', 'nbp']);
-  fs.rmSync(out, { recursive: true, force: true });
 });
 
 /** DefiLlama as it answers: a point a day from `start`, `span` of them, none after `now`; a chart of more than 500 is refused. */
@@ -173,10 +171,9 @@ const llamaAt = (now, seen = []) => async (url) => {
 test('the USDe price past 500 days: read in pieces of a year and joined; DefiLlama refuses it in one', async () => {
   const quiet = { wait: async () => {}, log: () => {}, warn: () => {} };
   const run = async (today, now) => {
-    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fx-')), seen = [];
+    const out = tmp(), seen = [];
     const r = await buildAll({ out, today, now, fetchImpl: llamaAt(now, seen), ...quiet });
     const file = r.index.files.usde ? JSON.parse(fs.readFileSync(path.join(out, 'usde-usd.json'), 'utf8')) : null;
-    fs.rmSync(out, { recursive: true, force: true });
     return { file, seen, failed: r.failed.usde, meta: r.index.files.usde };
   };
   // 14 Oct 2027: the 501st day from the floor

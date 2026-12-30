@@ -5,21 +5,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pipeline } from 'node:stream';
+import { spec } from 'node:test/reporters';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { pick, problems, usage, excludedWallets, MAX_FILES, MAX_AGE, NEAR, NAME } from '../scripts/check-snapshot.mjs';
 import { keepLeaderboard, keepLevels, keepFx } from '../scripts/keep-live.mjs';
 import { versionPage, unversioned, buildId, stampBuild, nameFor, toKeep, KEEP_MAX, main as nameAssets } from '../scripts/version-assets.mjs';
 import { PAGES } from '../scripts/build-pages.mjs';
 import notes from './_notes.mjs';
+import plain from './_spec.mjs';
+import { tmp } from './_tmp.mjs';
 
-const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'md-deploy-')); test.after(() => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }); } catch (_) {} }); return d; };   // (gone again after its test: a snapshot too large to go out is 54 MB)
 const put = (dir, rel, text) => { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
 const W = (n) => '0x' + String(n).repeat(40).slice(0, 40);
+/** the processor time used so far, in ms (a computer that stands still for a while uses none) */
+const used = () => process.cpuUsage().user / 1000;
 
 test('the snapshot gate takes only published names, never a link, and drops a left-out wallet\'s file', () => {
   const d = tmp(); const ex = excludedWallets();
@@ -339,6 +343,21 @@ test('around it', async (t) => { await t.test('two figures', () => {
   const fine = spawnSync(process.execPath, ['--test', '--test-force-exit', '--test-name-pattern=good', ...NOTES, path.join(dir, 'a.test.mjs')], { cwd: root, encoding: 'utf8', env, timeout: 50000 }); assert.deepEqual([fine.status, fine.stderr], [0, ''], fine.stdout);
 });
 
+test('the report in the log is the usual one, as it comes and to the last word; what would be a command to GitHub in it is none, wherever a piece ends', async () => {
+  const file = path.join(root, 'tests/a.test.mjs'), printed = (...all) => all.map((message) => ({ type: 'test:stdout', data: { file, message } })), at = (n, name) => ({ file, name, nesting: 0, testNumber: n, line: n, column: 1 });
+  const through = async (reporter, events) => { let all = ''; for await (const s of reporter((async function* () { for (const e of events) { yield e; await new Promise((r) => setImmediate(r)); } })())) all += s; return all; };
+  const events = [...printed('x'.repeat(10000) + '\n', 'one\rtwo:: three # [four]\n'), { type: 'test:pass', data: { ...at(1, 'good'), details: { duration_ms: 1 } } }, { type: 'test:fail', data: { ...at(2, 'bad'), details: { duration_ms: 1, error: new Error('1 is not 2') } } }, { type: 'test:diagnostic', data: { nesting: 0, message: 'tests 2' } }];
+  const usual = await through((all) => pipeline(all, new spec(), () => {}), events); for (const part of ['x'.repeat(10000), 'good', 'bad', 'tests 2', 'failing tests', '1 is not 2']) assert.ok(usual.includes(part), part); assert.equal(await through(plain, events), usual);
+  // GitHub's lines end at a lone CR too, it looks behind white space (U+0085 as well), and it finds the older form anywhere in one
+  const commands = (text) => text.split(/\r\n|\r|\n/).filter((l) => /^[\s\x85]*::|##\[/.test(l)), words = (text) => text.replace(/[\s\x85]/g, '');
+  for (const before of ['', 'a line\n', 'a line\r', ' \t', '\x85 ', '\xa0']) for (const command of ['::error title=x::y', '##[error]y', 'text ##[group]y']) for (let cut = 0, all = before + command + '\n'; cut < all.length; cut++) {
+    assert.equal(commands(all).length, 1); const got = await through(plain, printed(all.slice(0, cut), all.slice(cut))); assert.deepEqual(commands(got), [], JSON.stringify([all, cut])); assert.equal(words(got), words(all));
+  }
+  // as it comes: where the step is cut off, the log goes that far; and a file that prints line ends by the thousand holds nobody up (5 seconds once)
+  let next; const heard = new Promise((ok) => { next = ok; }), pieces = []; for await (const s of plain((async function* () { yield* printed('first\n'); await heard; yield* printed('second\n'); })())) { pieces.push(s); next(); } assert.deepEqual(pieces, ['first\n', 'second\n']);
+  const ends = '\r'.repeat(65536), before = used(); assert.equal(await through(plain, printed(ends)), ends); assert.ok(used() - before < 2000);
+});
+
 test('the note of an odd failure: it says what there is, and never ends the run', async () => {
   const file = path.join(root, 'tests/a.test.mjs'), was = process.env.MD_SCRIPTS, note = '::warning title=A test failed::tests/a.test.mjs', fails = (error, more = {}) => ({ type: 'test:fail', data: { file, name: 'a name', details: { error }, ...more } });
   const said = async (...events) => { let all = ''; for await (const s of notes((async function* () { yield* events; })())) all += s; return all; };
@@ -348,6 +367,9 @@ test('the note of an odd failure: it says what there is, and never ends the run'
     assert.equal(await said(fails({ message: 'spawn node ENOENT' }, { name: file })), note + ': spawn node ENOENT\n'); assert.equal(await said(fails({ signal: 'SIGKILL', message: 'test failed' }, { name: file })), note + ': it ended with SIGKILL\n');
     // and what it printed last is what ended it, not an error it had expected
     const printed = (message) => ({ type: 'test:stderr', data: { file, message } }); assert.equal(await said(printed('TypeError: an expected one\n'), printed('RangeError: the last one\n'), fails({ exitCode: 4 }, { name: file })), note + ': it ended with 4: RangeError: the last one\n');
+    // (an error after its tests comes from Node as a remark of its own)
+    assert.equal(await said({ type: 'test:diagnostic', data: { file, message: 'Error: Test "x" generated asynchronous activity after the test ended.' } }, fails({ exitCode: 1 }, { name: file })), note + ': it ended with 1: Error: Test "x" generated asynchronous activity after the test ended.\n');
+    assert.equal(await said(fails({ failureType: 'testTimeoutFailure', message: 'test timed out after 60000ms' })), note + ': a name: test timed out after 60000ms\n', 'the usual failure on a machine that stalls');
     assert.equal(await said(fails({ cause: { message: 'after broke', stack: `Error: after broke\n    at ${file}:3:7` } }, { name: file })), note + ' line 3: after broke\n', 'a hook of the whole file has its line');
     // what Node counts as no failure is none here
     assert.equal(await said(fails({ message: 'x' }, { todo: '' }), fails({ message: 'x' }, { skip: true })), '');
@@ -356,9 +378,18 @@ test('the note of an odd failure: it says what there is, and never ends the run'
     // the longest names have 250 characters: there is room for the reason behind them
     const why = 'why '.repeat(80).trim(); assert.equal(await said(fails({ message: why }, { name: 'n'.repeat(250) })), `${note}: ${'n'.repeat(250)}: ${why}\n`);
     // a word without an end in a message holds nobody up (looked for places in it without care: four seconds)
-    const long = 'w'.repeat(60000), t0 = performance.now(); assert.equal(await said(fails({ cause: { message: long, stack: long } })), `${note}: a name: ${long}`.slice(0, note.length + 2 + 600) + '\n'); assert.ok(performance.now() - t0 < 2000);
+    const long = 'w'.repeat(60000), before = used(); assert.equal(await said(fails({ cause: { message: long, stack: long } })), `${note}: a name: ${long}`.slice(0, note.length + 2 + 600) + '\n'); assert.ok(used() - before < 2000);
     process.env.MD_SCRIPTS = 'dist'; assert.equal(await said(fails({ message: 'why' })), note + ' (on the smaller files): a name: why\n');
   } finally { if (was == null) delete process.env.MD_SCRIPTS; else process.env.MD_SCRIPTS = was; }
+});
+
+test('the folder a test gets goes with it, passed or not, and one asked for outside a test with the last of them', () => {
+  const dir = tmp(), place = path.join(dir, 'temp'), env = { ...process.env, TMPDIR: place, TMP: place, TEMP: place }; delete env.NODE_TEST_CONTEXT; fs.mkdirSync(place);
+  put(dir, 'a.test.mjs', `import { test } from 'node:test'; import fs from 'node:fs'; import path from 'node:path'; import { tmp } from '${pathToFileURL(path.join(root, 'tests/_tmp.mjs'))}';
+    const get = () => { const d = tmp(); fs.writeFileSync(path.join(d, 'x'), 'x'); return d; }, all = get(); let one;
+    test('passes', () => { one = get(); }); test('fails', () => { get(); throw new Error('meant'); }); test('the last one', () => { if (fs.existsSync(one) || !fs.existsSync(all)) throw new Error('too late, or too early'); });`);
+  const r = spawnSync(process.execPath, ['--test', '--test-force-exit', path.join(dir, 'a.test.mjs')], { cwd: dir, encoding: 'utf8', env, timeout: 50000 }), said = JSON.stringify(r.stdout + r.stderr);
+  assert.match(r.stdout, /ℹ pass 2\n/, said); assert.match(r.stdout, /ℹ fail 1\n/, said); assert.deepEqual(fs.readdirSync(place), []);
 });
 
 test('the workflow: what one step hands to another, and the way back', () => {
@@ -430,7 +461,6 @@ test('the workflow: what one step hands to another, and the way back', () => {
     const dir = tmp(); for (const [f, t] of Object.entries({ 'index.html': '<i id="lazy-copyagent"></i>\n<b>x</b>\n', 'css/app.css': 'x', 'js/app.js': 'x', 'js/pages/copyagent.js': 'eth_requestAccounts', 'js/dev/t.js': 'x', 'vendor/v.js': 'x', 'assets/a.svg': 'x', _headers: 'x', _redirects: 'x', 'data/home.json': '{}', 'data/cache/c.json': '{}', ...extra })) put(dir, f, t);
     const cmd = step('Assemble the site (dist/)').slice(step('Assemble the site (dist/)').indexOf('run: |\n') + 7), r = spawnSync('bash', ['-e', '-c', cmd], { encoding: 'utf8', cwd: dir }); assert.equal(r.status, status, `${what}: ${r.stdout}${r.stderr}`);
     const got = fs.readdirSync(path.join(dir, 'dist'), { recursive: true }).map((f) => String(f).replace(/\\/g, '/')); assert.equal(got.includes('robots.txt'), 'robots.txt' in extra, what); for (const f of ['js/pages/copyagent.js', 'js/dev', 'data/cache']) assert.ok(!got.includes(f) || status, `${what}: ${f}`); if (!status) assert.ok(got.includes('data/home.json') && got.includes('_redirects'));
-    fs.rmSync(dir, { recursive: true, force: true });
   }
   // the link preview cards leave room under the file limit for what the steps after them add: the pages, those of up to 50 markets, and scripts of earlier releases
   const cap = Number(/\nconst FILES_MAX = (\d+);/.exec(fs.readFileSync(path.join(root, 'scripts/build-cards.mjs'), 'utf8'))[1]), stop = Number(/"\$n" -gt (\d+) \]/.exec(step('Within Cloudflare\'s file limit'))[1]); assert.ok(cap + PAGES.length + 50 + 2 + KEEP_MAX <= stop, `${cap} and what comes after it, ${stop}`);

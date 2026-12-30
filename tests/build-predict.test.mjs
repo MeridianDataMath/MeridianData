@@ -5,11 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { load } from './_load.mjs';
+import { tmp } from './_tmp.mjs';
 
 const builder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/build-snapshot.mjs');
 const MD = load(['js/util.js', 'js/router.js', 'js/api.js', 'js/predict/api.js', 'js/predict/analytics.js', 'js/pages/status.js']), S = MD.router.pages.status, P = MD.predict;
@@ -25,7 +25,7 @@ const node = (i, ago, settled, c = {}) => {
  *  one of Kalshi's, as the exchange's list says. What lies in the project's own data/ is not there for it: on GitHub the
  *  tests of a new version run a second time with today's snapshot beside them, and at home with whatever was built last */
 function build(nodes, extra, { site = {}, code = 0, cache = null, kalshi = false } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-predict-')), at = (f) => path.join(dir, f), json = (f) => JSON.parse(fs.readFileSync(at(f), 'utf8'));
+  const dir = tmp(), at = (f) => path.join(dir, f), json = (f) => JSON.parse(fs.readFileSync(at(f), 'utf8'));
   fs.writeFileSync(at('world.json'), JSON.stringify({ nodes, total: nodes.length + extra, site, kalshi })); if (cache) { fs.mkdirSync(at('cache')); fs.writeFileSync(at('cache/prices.json'), cache); }
   fs.writeFileSync(at('stub.mjs'), `import fs from 'node:fs';
     const own = ${JSON.stringify(path.resolve(path.dirname(builder), '../data') + path.sep)}, read = fs.readFileSync;
@@ -47,7 +47,7 @@ function build(nodes, extra, { site = {}, code = 0, cache = null, kalshi = false
   const r = spawnSync(process.execPath, ['--import', pathToFileURL(at('stub.mjs')).href, builder, '--predict', '--out', at('out'), '--cache', at('cache/prices.json')], { encoding: 'utf8', timeout: 60000 });
   assert.equal(r.status, code, r.stdout + r.stderr);
   const got = { asked: json('asked.json'), status: json('out/predict-status.json'), snapshot: json('out/predict.json'), list: code ? null : json('out/predict-questions.json').questionsWithOi, slips: code ? null : json('out/slips/00.json'), cache: fs.existsSync(at('cache/prices.json')) ? fs.readFileSync(at('cache/prices.json'), 'utf8') : null };
-  fs.rmSync(dir, { recursive: true, force: true }); return got;
+  return got;
 }
 
 test('predictions the exchange counts and the build has not read: read once more, then counted and named; the status file names every part that failed, the last one too', () => {

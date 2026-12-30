@@ -3,14 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { root } from './_load.mjs';
+import { tmp } from './_tmp.mjs';
 import { PAGES, fileOf, pageFile, main } from '../scripts/build-pages.mjs';
 import { main as nameAssets } from '../scripts/version-assets.mjs';
 
 const SITE = 'https://meridian.thedatahub.xyz', read = (f) => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'), INDEX = read(path.join(root, 'index.html')), APP = read(path.join(root, 'js/app.js'));
-const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-files-')); test.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const put = (dir, files) => { for (const [f, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), body); } return dir; };
 const list = (dir) => fs.readdirSync(dir, { recursive: true }).map((f) => String(f).replace(/\\/g, '/')).filter((f) => /\.\w+$/.test(f)).sort();
 // two markets of the day, one with a name, and one whose ticker makes no file name

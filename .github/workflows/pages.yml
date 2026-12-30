@@ -130,7 +130,7 @@ jobs:
       # the log stops in its file or before it. With half a minute each, a machine five times as slow as usual (29 December 2026) failed
       # sound tests in both tries, here and on the smaller files: an alarm over nothing, and a deploy five seconds before the
       # job's limit.
-      # What failed is a note on the run's page too (tests/_notes.mjs; an older version, which DEPLOY_REF can name, has none):
+      # What failed is a note on the run's page too (tests/_notes.mjs; a version without tests/_spec.mjs, which DEPLOY_REF can name, has none):
       # the log opens only for those who are signed in at GitHub. What a failing test prints is none (tests/_spec.mjs)
       - name: Tests
         id: tests

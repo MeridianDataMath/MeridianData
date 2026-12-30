@@ -3,9 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { root } from './_load.mjs';
+import { tmp } from './_tmp.mjs';
 import { A1, A2, POLICY, app, json as reply, stream, world } from './_sources.mjs';
 import { judge, main, leaderboardProblem, SNAPSHOT_MAX, TIMER_MAX, LB_MAX } from '../scripts/deploy-health.mjs';
 
@@ -26,7 +26,7 @@ const goodSite = (over = {}, t = NOW) => Object.assign({
 /** One run of the script: → { code, log, pushed, asked, state }. others: what the services the site reads from answer
  *  otherwise (_sources.mjs); given, the run is one of GitHub's health job, which asks them (heard: whom it asked) */
 const run = async (site, { args = ['--deploy', 'success', '--build', 'abc123def456'], env = {}, state, now = NOW, edge = 0, others, break: broken } = {}) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-health-')), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {}, w = others && world(now, others); let github; test.after(() => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch (_) {} });
+  const dir = tmp(), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {}, w = others && world(now, others); let github;
   if (state !== undefined) fs.writeFileSync(file, typeof state === 'string' ? state : JSON.stringify(state));
   const fetchImpl = async (url, opts = {}) => {
     const u = new URL(url); if (opts.method === 'POST' && u.host === 'ntfy.sh') { pushed.push({ url, title: opts.headers.Title, text: opts.body }); return site.ntfy || answer(200, 'application/json', '{}'); }

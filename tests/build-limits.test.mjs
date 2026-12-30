@@ -4,10 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { tmp } from './_tmp.mjs';
 import { getJson, withLimit, PREDICT_MAX, PREDICT_MAX_COLD } from '../scripts/build-snapshot.mjs';
 
 const { MD } = globalThis, builder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/build-snapshot.mjs');
@@ -40,9 +40,9 @@ test('a price source that never answers costs one round of tries, not one for ev
   });
 });
 
-test('the whole Predict build has an end: it says why, leaves its lock and publishes no data', (t) => {
+test('the whole Predict build has an end: it says why, leaves its lock and publishes no data', () => {
   assert.ok(PREDICT_MAX > 30 * 60000 && PREDICT_MAX < 3600000 && PREDICT_MAX_COLD > PREDICT_MAX);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-build-')), stub = path.join(dir, 'stub.mjs'); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tmp(), stub = path.join(dir, 'stub.mjs');
   fs.writeFileSync(stub, 'globalThis.fetch = (url, opts) => new Promise(() => { if (!(opts && opts.signal)) console.log("no limit: " + url); setTimeout(() => {}, 1e6); });');
   // (the requests of this build never end: one without an end of its own is stopped here after a minute, with no status)
   const r = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, builder, '--predict', '--out', path.join(dir, 'out'), '--cache', path.join(dir, 'cache/prices.json'), '--max-min', '0.02'], { encoding: 'utf8', timeout: 60000 });

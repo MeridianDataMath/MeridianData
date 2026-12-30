@@ -19,8 +19,8 @@ a real fault fails twice.) The first three that failed are notes on the run's pa
 (`tests/_notes.mjs`, a reporter beside the usual one): the log opens only for those who are signed in there. Of more only the
 number is said, and of one that hung until the step was cut off nothing. What a failing test prints is no note: the usual report
 goes through `tests/_spec.mjs`, in which GitHub finds no commands.
-A test that writes files removes them at its end (`test.after`): what stays behind on the computer of whoever runs them adds
-up, some of these files have 18 MB.
+A test that writes files gets its folder from `tests/_tmp.mjs`, which removes it when the test is through, passed or not: what
+stays behind on the computer of whoever runs them adds up, some of these files have 18 MB.
 The tests load the site's own scripts the way the snapshot builder does and cover the money
 math: the Predict secondary-market ledger with the cases checked against the exchange
 (`predict-ledger`), the snapshot builder's reader of position-token burns against a fake RPC
