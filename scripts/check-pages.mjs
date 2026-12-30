@@ -226,9 +226,9 @@ export async function main(argv, { log = console.log, launch = start } = {}) {
   // the data still goes out; the health job tells it (the step's output `unchecked`), a green run would hide it
   const line = (said) => said.replace(/\s+/g, ' ').slice(0, 300), unseen = (said) => { const why = line(said); if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `unchecked=${why}\n`); log(`::warning title=Pages not checked::${why}: the site goes out without its whole page check (scripts/check-pages.mjs)`); return 0; };
   const file = chromeOf(at('--chrome')); if (!file) return unseen('no Chrome here');
-  /** what the last look at each page found, the pages that have had one look, or two, those that ever crashed */
-  const found = new Map(), once = new Set(), twice = new Set(), crashed = new Set(); let pages = [], server = null, site = null, wrong = '';
-  const saw = (p, faults, whole = true) => { if (whole) (once.has(p) ? twice : once).add(p); if (faults.has(CRASHED)) crashed.add(p); found.set(p, [...faults]); };
+  /** what the last look at each page found, the pages that have had one look, or two, those that ever crashed, those that did in one of these looks */
+  const found = new Map(), once = new Set(), twice = new Set(), crashed = new Set(), fell = new Set(); let pages = [], server = null, site = null, wrong = '';
+  const saw = (p, faults, whole = true) => { if (whole) (once.has(p) ? twice : once).add(p); if (faults.has(CRASHED)) { crashed.add(p); if (whole) fell.add(p); } found.set(p, [...faults]); };
   /** One Chrome's part: a second look at what the one before it found wrong, the pages nobody has opened, their second looks */
   const turn = async (chrome) => {
     const on = new Map(); let over = false;
@@ -258,9 +258,10 @@ export async function main(argv, { log = console.log, launch = start } = {}) {
   // faulty Chrome brings about as well. Such a page is one that was not opened
   for (const [p, f] of found) if (f.length && !twice.has(p) && (live || f.every(unsure))) { found.delete(p); log(`${shown(p)}: ${f.join('; ')} (no two looks at it came to their end)`); }
   // crashes all over a version that is live already, or some that were gone at the second look, are Chrome's own. One page that always
-  // crashes is the site's; and in a new version all of them may be, over a script they share
+  // crashes is the site's; and in a new version all of them may be, over a script they share. (That a page went down with its Chrome
+  // excuses nothing: it has had two looks since)
   const bad = [...found].filter(([, f]) => f.length);
-  if (live && bad.length && bad.every(([p, f]) => crashed.has(p) && f.every(unsure)) && (crashed.size > 8 || [...crashed].some((p) => found.has(p) && !found.get(p).length))) { wrong = `Chrome crashed on ${crashed.size} of ${pages.length} pages`; for (const [p] of bad) found.delete(p); }
+  if (live && bad.length && bad.every(([p, f]) => fell.has(p) && f.every(unsure)) && (crashed.size > 8 || [...crashed].some((p) => found.has(p) && !found.get(p).length))) { wrong = `Chrome crashed on ${crashed.size} of ${pages.length} pages`; for (const [p] of bad) found.delete(p); }
 
   // the same fault on several pages is said once
   const by = new Map(); for (const p of pages) for (const f of found.get(p) || []) by.set(f, [...(by.get(f) || []), shown(p)]);

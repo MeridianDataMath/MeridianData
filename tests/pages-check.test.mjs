@@ -303,6 +303,8 @@ test('a page that gave no answer when Chrome itself gave none has both its looks
   const fell = (then) => (page, n, b) => (b > 1 ? then(page, n) : page === MAKERS ? { falls: true } : page === '/predict' ? { dies: true } : null), quiet = { played: true, times: { empty: 500, quiet: 300 } };
   fine(await look('false', fell((page, n) => (page === MAKERS && n === 1 ? { text: 0 } : null)), quiet), 'then slow once: '); stops(await look('false', fell((page) => (page === MAKERS ? { text: 0 } : null)), quiet), /::error title=A page is broken::\/predict\/makers: nothing on it after/, 'and for good: ');
   goesOut(await look('false', fell((page) => (page === VIG ? { crashes: true } : null)), quiet), 'Chrome crashed on 2 of 11 pages');
+  // and it excuses nothing: two went down with that Chrome, one of them is well in the next, the other one has nothing on it there at two looks
+  for (const version of ALL) stops(await look(version, (page, n, b) => (b === 1 && page === '/predict/bettors' ? { falls: true } : fell((p) => (p === MAKERS ? { text: 0 } : null))(page, n, b)), quiet), /::error title=A page is broken::\/predict\/makers: nothing on it after/, version);
   // the same where no other page is open that would notice it: Chrome is asked
   for (const more of [{ quits: 15 }, { stalls: 15 }]) for (const version of ALL) { const r = await look(version, (page, n, b) => (page !== MAKERS ? null : b === 1 ? { falls: true, ...more } : n === 1 ? { text: 0 } : null), { ...quiet, jobs: '1' }); fine(r, JSON.stringify(more)); assert.equal(r.browsers, 2); }
   // nor one that had found nothing on its page and was cut off with its window still open; nor is a second look the second one when it was cut off
@@ -329,7 +331,7 @@ test('crashes all over a version that is live already are Chrome\'s, one page th
   const crash = (which) => (page) => (which.test(page) ? { crashes: true } : null); let k = 0;
   goesOut(await look('false', crash(/./)), 'Chrome crashed on 11 of 11 pages', 'every page: '); goesOut(await look('false', () => (++k > 2 ? { crashes: true } : null)), 'Chrome crashed on 9 of 11 pages', 'from the third on: ');
   goesOut(await look('false', (page, n) => (page === VIG || (page === MAKERS && n === 1) ? { crashes: true } : null)), 'Chrome crashed on 2 of 11 pages', 'they come and go: ');
-  goesOut(await look('false', (page, n) => (page === VIG && n > 1 ? { text: 0 } : { crashes: true })), 'Chrome crashed on 11 of 11 pages', 'and one of them is empty at its second look: ');
+  for (const nth of [2, 1]) goesOut(await look('false', (page, n) => (page === VIG && n === nth ? { text: 0 } : { crashes: true })), 'Chrome crashed on 11 of 11 pages', 'and one of them is empty at one look: ');
   // (that alone is said, not also that it gives no answer, and no answer is waited for)
   for (const [version, does] of [['true', crash(/vig/)], ['false', crash(/vig/)], [null, crash(/vig/)], ['false', (page) => (page === VIG ? { falls: true } : null)]]) { const r = await look(version, does, { times: { empty: 20000 } }); assert.ok(r.took < 20000, r.took); stops(r, /^::error title=A page is broken::\/predict\/vig: the page crashed\npages: 11 opened in \S+ s, broken: 1$/); }
   // eight that always crash are the site's too. In a new version, or looked at by hand, all of them may be: a script they share
