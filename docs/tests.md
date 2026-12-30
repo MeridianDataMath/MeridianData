@@ -15,8 +15,10 @@ The last test of `golden` names the pages that load the light leaderboard, and s
 half a minute) runs in the workflow before any data is built; a failure stops the job, so nothing is
 deployed, unless this very version has passed them all and gone live in an earlier run ([publishing.md](publishing.md)).
 (Those of a new version run once more first: a test that a stalling machine failed passes then, with a warning in the run;
-a real fault fails twice.) Each one that failed is a note on the run's page at GitHub, with its place and the reason
-(`tests/_notes.mjs`, a reporter beside the usual one): the log opens only for those who are signed in there.
+a real fault fails twice.) The first three that failed are notes on the run's page at GitHub, with their place and the reason
+(`tests/_notes.mjs`, a reporter beside the usual one): the log opens only for those who are signed in there. Of more only the
+number is said, and of one that hung until the step was cut off nothing. What a failing test prints is no note: the usual report
+goes through `tests/_spec.mjs`, in which GitHub finds no commands.
 A test that writes files removes them at its end (`test.after`): what stays behind on the computer of whoever runs them adds
 up, some of these files have 18 MB.
 The tests load the site's own scripts the way the snapshot builder does and cover the money

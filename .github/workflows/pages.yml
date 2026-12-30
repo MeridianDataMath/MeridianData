@@ -131,14 +131,14 @@ jobs:
       # sound tests in both tries, here and on the smaller files: an alarm over nothing, and a deploy five seconds before the
       # job's limit.
       # What failed is a note on the run's page too (tests/_notes.mjs; an older version, which DEPLOY_REF can name, has none):
-      # the log opens only for those who are signed in at GitHub
+      # the log opens only for those who are signed in at GitHub. What a failing test prints is none (tests/_spec.mjs)
       - name: Tests
         id: tests
         continue-on-error: ${{ steps.tested.outputs.cache-hit == 'true' }}
         env:
           KNOWN: ${{ steps.tested.outputs.cache-hit }}
         run: |
-          if [ -f tests/_notes.mjs ]; then notes="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tests/_notes.mjs --test-reporter-destination=stderr"; fi
+          if [ -f tests/_spec.mjs ]; then notes="--test-reporter=./tests/_spec.mjs --test-reporter-destination=stdout --test-reporter=./tests/_notes.mjs --test-reporter-destination=stderr"; fi
           node --test --test-timeout=60000 --test-force-exit $notes "tests/*.test.mjs" && exit 0
           if [ "$KNOWN" = true ]; then exit 1; fi
           echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
@@ -295,7 +295,7 @@ jobs:
         if: steps.tested.outputs.cache-hit != 'true'
         run: |
           if [ ! -f scripts/minify.mjs ]; then echo "tested above as written"; exit 0; fi
-          if [ -f tests/_notes.mjs ]; then notes="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tests/_notes.mjs --test-reporter-destination=stderr"; fi
+          if [ -f tests/_spec.mjs ]; then notes="--test-reporter=./tests/_spec.mjs --test-reporter-destination=stdout --test-reporter=./tests/_notes.mjs --test-reporter-destination=stderr"; fi
           MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit $notes "tests/*.test.mjs" && exit 0
           echo "::warning::A test failed (above). All of them run once more: one that hangs on this machine's timing passes then, a real fault does not"
           MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit $notes "tests/*.test.mjs"

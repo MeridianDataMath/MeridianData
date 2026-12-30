@@ -14,7 +14,7 @@ import { TIMES, main as check } from '../scripts/check-pages.mjs';
 const VIG = { broken: '/predict/vig' }, LACKS = /::error title=A page is broken::\/predict\/vig: js\/a\.js is not there\n/;
 /** A place of its own: a finished site without content, what the health job is told, the folder where Chrome's profile goes */
 const place = () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-test-')), at = (f) => path.join(dir, f); for (const d of ['dist', 'temp']) fs.mkdirSync(at(d)); for (const f of ['_headers', 'index.html']) fs.writeFileSync(at('dist/' + f), ''); test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-test-')), at = (f) => path.join(dir, f); for (const d of ['dist', 'temp']) fs.mkdirSync(at(d)); for (const f of ['_headers', 'index.html']) fs.writeFileSync(at('dist/' + f), ''); test.after(() => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch (_) {} });
   return { args: ['--dist', at('dist'), '--chrome', path.join(root, 'package.json'), '--only', '/predict', '--jobs', '12'], env: { GITHUB_OUTPUT: at('out.txt'), TMPDIR: at('temp'), TMP: at('temp'), TEMP: at('temp') }, told: () => (fs.existsSync(at('out.txt')) ? fs.readFileSync(at('out.txt'), 'utf8') : ''), left: () => fs.readdirSync(at('temp')) };
 };
 /** main() with the real way to start a Chrome, and short waits */
@@ -26,13 +26,14 @@ const look = async (version, todo, times = {}) => {
 
 test('as the deploy starts it: the exit code stops it or lets it go on', async () => {
   const run = (version, todo) => new Promise((done) => { const p = place(); execFile(process.execPath, ['--import', pathToFileURL(path.join(root, 'tests/_chrome.mjs')).href, path.join(root, 'scripts/check-pages.mjs'), ...p.args], { cwd: root, env: { ...process.env, ...p.env, NEW_VERSION: version, CHROME_PLANS: JSON.stringify(todo) } }, (e, out, err) => done({ code: e ? e.code : 0, text: out + err, told: p.told(), left: p.left() })); });
-  const LEFT = { on: ['Page.navigate', 4], then: 'exit' }, [good, bad, gone, wrong, left] = await Promise.all([run('true', [{}]), run('false', [VIG]), run('true', [{ at: 'exit' }]), run('true', [{ on: ['Runtime.evaluate', 1], then: 'refuse' }, VIG]), run('true', [LEFT, LEFT])]);
+  const LEFT = { on: ['Page.navigate', 4], then: 'exit' }, [good, bad, gone, wrong, left, twice] = await Promise.all([run('true', [{}]), run('false', [VIG]), run('true', [{ at: 'exit' }]), run('true', [{ on: ['Runtime.evaluate', 1], then: 'refuse' }, VIG]), run('true', [LEFT, LEFT]), run('false', [{ on: ['Runtime.evaluate', 1], then: 'twice' }])]);
   assert.equal(good.code, 0, good.text); assert.match(good.text, /pages: 11 opened in \S+ s, all in order\n/); assert.equal(good.told, '');
   assert.equal(bad.code, 1, bad.text); assert.match(bad.text, LACKS); assert.equal(bad.told, '');
   assert.equal(gone.code, 0, gone.text); assert.match(gone.text, /Chrome did not start: it ended with 1/); assert.equal(gone.told, 'unchecked=Chrome did not start\n');
   assert.equal(wrong.code, 0, 'an answer that did not come between two documents is no trouble: ' + wrong.text);
-  assert.equal(left.code, 1, 'two Chromes that end with pages open: a new version waits. ' + JSON.stringify(left.text)); assert.match(left.text, /\n::error title=Pages not checked::Chrome ended on the way \(at \/predict, [^)]+\): a new version waits for the next run then\n/); assert.equal(left.told, '');
-  for (const r of [good, bad, gone, wrong, left]) assert.deepEqual(r.left, []);
+  assert.equal(left.code, 1, 'two Chromes that end with pages open: a new version waits. ' + JSON.stringify(left.text)); assert.match(left.text, /\n::error title=Pages not checked::Chrome ended on the way \(at \/predict, [^)]+\): a new version waits for the next run then, and the new data with it\./); assert.equal(left.told, '');
+  assert.equal(twice.code, 0, 'an answer nobody waits for (any more) does not end the run: ' + JSON.stringify(twice.text)); assert.match(twice.text, /, all in order\n/);
+  for (const r of [good, bad, gone, wrong, left, twice]) assert.deepEqual(r.left, []);
 });
 
 test('Chrome gets a profile of its own and reaches no server but the site\'s own', async () => {

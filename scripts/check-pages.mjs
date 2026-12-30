@@ -3,8 +3,9 @@
  * Run by the deploy right before the site goes out (.github/workflows/pages.yml): opens every page of the finished dist/
  * in a real Chrome and fails the run when one would be broken for a visitor: an uncaught error, an error in the code that
  * draws a page, something the Content-Security-Policy stops, a script, stylesheet or font of the site that does not load, a
- * page that stays empty, or one that does something without an end (it is busy, sends messages, loads itself again). The tests
- * before the build run the scripts one by one; this is the site as it goes out.
+ * page that stays empty, or one that does something without an end while it is looked at (it is busy, sends messages, loads itself
+ * again at once). The tests before the build run the scripts one by one; this is the site as it goes out. A look ends once the
+ * page has been quiet for half a second: what goes wrong later, on a narrow screen, while scrolling or at a click is not seen.
  *
  * Each page is opened at its own address (PAGES in scripts/build-pages.mjs), and a few as the old links have them, behind a
  * '#'. dist/ is served the way the host does it: the rules of _headers, leaderboard.html as /leaderboard, and for anything
@@ -23,7 +24,8 @@
  *     page may be the cause (one that keeps Chrome itself busy). It waits for the next run.
  * With no Chrome here, or none that opens as much as an empty window, the site goes out with a warning; a version that is live
  * already also with any other trouble two of them had, or crashes all over it. The health job tells it once the next run says the
- * same (the step's output `unchecked`).
+ * same (the step's output `unchecked`). Run by hand (no NEW_VERSION) a fault counts as in a new version, Chrome's trouble as in a
+ * live one.
  * Every wait in here ends, and the whole ahead of the step's 3 minutes: cut off there, the run would hold the data back without a
  * word.
  *   node scripts/check-pages.mjs [--dist dist] [--only <part of an address>] [--jobs 4] [--chrome <path>]
@@ -43,13 +45,14 @@ const HOST = 'site.localhost';
  *  come any more, for the rest of a page that has something on it (and for what Chrome itself can answer at once), for all pages
  *  together (those opened a second time have a third of that at least), for anything at all */
 export const TIMES = { start: 20000, ask: 100, empty: 20000, quiet: 500, settle: 5000, all: 90000, last: 140000 };
-/** the messages of one page that are no end any more: the busiest one sends 700 (30 Dec 2026). Chrome's answers for all others wait behind them */
-export const MANY = 20000;
-const GONE = 'Chrome ended on the way', CRASHED = 'the page crashed', ENDLESS = 'it sends messages without an end', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** the messages of one page that are no end any more (a request is four or five of them, a line it prints one): the busiest one sends 700
+ *  (30 Dec 2026). Chrome's answers for all others wait behind them */
+export const MANY = 5000;
+const GONE = 'Chrome ended on the way', CRASHED = 'the page crashed', BUSY = 'it is busy without an end', ENDLESS = 'it sends messages without an end (it asks for something or prints, again and again)', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** trouble with Chrome itself, which says nothing about the site */
 const trouble = (what) => Object.assign(new Error(what), { chrome: true });
 /** a fault that a slow machine or a faulty Chrome brings about as well */
-const unsure = (f) => f === CRASHED || /^(?:nothing on it after|it is busy without an end)/.test(f);
+const unsure = (f) => f === CRASHED || f.startsWith(BUSY) || f.startsWith('nothing on it after');
 /** what a promise gives, or null when it takes longer than `ms` */
 const within = (ms, pr) => { let t; return Promise.race([pr, new Promise((r) => { t = setTimeout(r, ms, null); })]).finally(() => clearTimeout(t)); };
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', map: 'application/json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', txt: 'text/plain', xml: 'application/xml' };
@@ -113,7 +116,7 @@ async function start(chrome) {
   try {
     let said = ''; const url = await new Promise((ok, no) => { child.on('error', no); child.stderr.on('data', (d) => { said += d; const m = /listening on (ws:\S+)/.exec(said); if (m) ok(m[1]); }); gone.then((c) => no(new Error(`it ended with ${c}: ${said.trim().slice(-300)}`))); setTimeout(() => no(new Error(`no answer in ${TIMES.start / 1000} s`)), TIMES.start).unref(); });
     const ws = new WebSocket(url), waiting = new Map(), hear = new Map(); let id = 0, over = false; await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('its developer tools did not answer')); setTimeout(ws.onerror, TIMES.start).unref(); });
-    ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { const w = waiting.get(m.id); waiting.delete(m.id); if (m.error) w[1](trouble('Chrome answered: ' + m.error.message)); else w[0](m.result); } else if (hear.has(m.sessionId)) hear.get(m.sessionId)(m.method, m.params); };
+    ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { const w = waiting.get(m.id); if (!w) return; waiting.delete(m.id); if (m.error) w[1](trouble('Chrome answered: ' + m.error.message)); else w[0](m.result); } else if (hear.has(m.sessionId)) hear.get(m.sessionId)(m.method, m.params); };
     ws.onclose = () => { over = true; for (const w of waiting.values()) w[1](trouble(GONE)); waiting.clear(); };
     const send = (method, params = {}, sessionId) => new Promise((ok, no) => { if (over) return no(trouble(GONE)); waiting.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params, sessionId })); });
     return { send, on: (session, fn) => hear.set(session, fn), close: async () => { send('Browser.close').catch(() => {}); await stop(); } };
@@ -165,7 +168,7 @@ const READ = `(() => { const m = document.querySelector('#main .route'); if (!m)
  *  account said only that it could not be read, and what draws its positions, orders and charts was never run in a browser */
 const standIn = async () => { process.env.WORLD_NOW = String(Math.floor(Date.now() / 3600000) * 3600000 - 1800000); return import('../tests/_world.mjs').catch(() => null); };
 const OPEN = [['access-control-allow-origin', '*'], ['access-control-allow-headers', '*'], ['content-type', 'application/json']].map(([name, value]) => ({ name, value }));
-/** Opens one page until it says something and has come to rest; `faults` gets what is wrong with it, in words */
+/** Opens one page until it says something and has come to rest; `faults` gets what is wrong with it, in words, and `open` once its window is */
 async function open(chrome, page, faults, site) {
   const { dist, own, world } = site; let heard = 0, loads = 0; const asked = new Map(), open = new Set(), wants = page.endsWith(WRONG) && !page.includes('#') ? 404 : 200; let last = Date.now(), context = null, crash, fail; const dead = new Promise((ok, no) => { crash = ok; fail = no; });   // (a page that crashed answers nothing more)
   const careful = (hear) => (method, p) => { try { hear(method, p); } catch (e) { fail(e); } };   // (else an event of a form nobody expected ends the whole run)
@@ -183,25 +186,25 @@ async function open(chrome, page, faults, site) {
       if ((method === 'Network.loadingFinished' || method === 'Network.loadingFailed') && open.delete(p.requestId)) last = Date.now();
       const f = faultOf(method, p, { dist, own, asked }); if (f) faults.add(f); if (f === CRASHED) crash(null);
       if (method !== 'Network.responseReceived' || p.type !== 'Document') return;
-      if (p.response.status !== wants) faults.add(`it comes with status ${p.response.status}, not ${wants}`); if (++loads > 3) faults.add('it loads itself again and again');   // (a page is one document, a shared link two: it goes on to its page)
+      if (p.response.status !== wants) faults.add(`it comes with status ${p.response.status}, not ${wants}`); if (++loads > 3) faults.add('it loads itself again and again');   // (a page is one document without frames, a shared link two: it goes on to its page)
     }));
     await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Network.enable'), send('Inspector.enable'), send('Runtime.addBinding', { name: '__told' }), send('Page.addScriptToEvaluateOnNewDocument', { source: TELL }), ...(world ? [send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })] : [])]);
     return send;
   };
   try {
     // nothing of the site is in the window yet: where no answer comes, or its process has died, it is Chrome that does not work
-    const send = await within(TIMES.empty, Promise.race([dead, blank()])); if (!send) { faults.clear(); throw trouble('a window of Chrome did not open'); } site.opened = true;
+    const send = await within(TIMES.empty, Promise.race([dead, blank()])); if (!send) { faults.clear(); throw trouble('a window of Chrome did not open'); } site.opened = faults.open = true;
     await within(TIMES.empty, Promise.race([dead, send('Page.navigate', { url: own + page })]));
     const from = Date.now(); let there = 0;
     while (!faults.size) {
       await sleep(TIMES.ask);
       const said = await within(TIMES.empty, Promise.race([dead, send('Runtime.evaluate', { expression: READ, returnByValue: true }).then((r) => r.result.value || [0, true], (e) => { if (e.message === GONE) throw e; return [0, true]; })]));   // (between two documents there is nothing to ask)
       if (!said) {
-        if (faults.has(CRASHED) || faults.has(ENDLESS)) break; faults.add(`it is busy without an end (no answer in ${TIMES.empty / 1000} s)`);
+        if (faults.has(CRASHED) || faults.has(ENDLESS)) break; faults.add(`${BUSY}, or waits at a dialog (no answer in ${TIMES.empty / 1000} s)`);
         if (await within(TIMES.settle, chrome.send('Browser.getVersion')) === null) throw trouble('Chrome gave no answer'); break;   // (or it is not the page. Soon: a second Chrome needs time for it)
       }
       const [text, coming, old] = said;
-      if (text >= 20 && !there) there = Date.now();
+      there = text < 20 ? 0 : there || Date.now();   // (one that goes empty again is empty)
       if (there && old) faults.add('an old link stays at its #/ address');
       if (there ? (!coming && !open.size && Date.now() - last > TIMES.quiet && Date.now() - there > TIMES.quiet) || Date.now() - there > TIMES.settle : Date.now() - from > TIMES.empty) break;
     }
@@ -216,9 +219,9 @@ export async function main(argv, { log = console.log, launch = start } = {}) {
   // the data still goes out; the health job tells it (the step's output `unchecked`), a green run would hide it
   const unseen = (said) => { const why = said.replace(/\s+/g, ' ').slice(0, 300); if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `unchecked=${why}\n`); log(`::warning title=Pages not checked::${why}: the site goes out without its whole page check (scripts/check-pages.mjs)`); return 0; };
   const file = chromeOf(at('--chrome')); if (!file) return unseen('no Chrome here');
-  /** what the last look at each page found, the pages that were opened twice, those that ever crashed */
-  const found = new Map(), twice = new Set(), crashed = new Set(); let pages = [], server = null, site = null, wrong = '';
-  const saw = (p, faults) => { if (found.has(p)) twice.add(p); if (faults.has(CRASHED)) crashed.add(p); found.set(p, [...faults]); };
+  /** what the last look at each page found, the pages that have had one look, or two, those that ever crashed */
+  const found = new Map(), once = new Set(), twice = new Set(), crashed = new Set(); let pages = [], server = null, site = null, wrong = '';
+  const saw = (p, faults, whole = true) => { if (whole) (once.has(p) ? twice : once).add(p); if (faults.has(CRASHED)) crashed.add(p); found.set(p, [...faults]); };
   /** One Chrome's part: a second look at what the one before it found wrong, the pages nobody has opened, their second looks */
   const turn = async (chrome) => {
     const on = new Map(); let over = false;
@@ -229,9 +232,10 @@ export async function main(argv, { log = console.log, launch = start } = {}) {
     // over a page that only took too long
     const again = async () => { const list = pages.filter((p) => !twice.has(p) && (found.get(p) || []).length); await pass(list, list.length > 8 ? many : 1, Math.max(began + TIMES.all, Date.now() + TIMES.all / 3)); };
     const all = async () => { await again(); await within(left() - TIMES.all / 3, pass(pages.filter((p) => !found.has(p)), many, began + TIMES.all)); await again(); };
-    try { await within(left(), all()); } catch (e) { if (e.chrome && site.opened && on.size) e.message += ` (at ${[...on.keys()].slice(0, 4).map(shown).join(', ')}${on.size > 4 ? ` and ${on.size - 4} more` : ''})`; throw e; } finally {
-      // (what a page had shown by then is its first look; what it says while Chrome is being closed is nothing)
-      over = true; for (const [p, faults] of on) if (faults.size && !found.has(p)) saw(p, faults); await chrome.close();
+    try { await within(left(), all()); } catch (e) { const there = [...on].filter(([, f]) => f.open).map(([p]) => shown(p)); if (e.chrome && there.length) e.message += ` (at ${there.slice(0, 4).join(', ')}${there.length > 4 ? ` and ${there.length - 4} more` : ''})`; throw e; } finally {
+      // (what a page had shown by then is its first look; what it says while Chrome is being closed is nothing. One that only gave no
+      // answer, as Chrome itself then, is opened first by the next one, but has its two looks still to come)
+      over = true; for (const [p, faults] of on) if (faults.size && !found.has(p)) saw(p, faults, ![...faults].every((f) => f.startsWith(BUSY))); await chrome.close();
     }
   };
   try {
@@ -257,8 +261,8 @@ export async function main(argv, { log = console.log, launch = start } = {}) {
   const broken = new Set([...by.values()].flat()).size, missing = pages.length - found.size, why = wrong || (missing ? `${missing} of ${pages.length} pages were not opened in time` : '');
   log(`pages: ${found.size} opened in ${((Date.now() - began) / 1000).toFixed(1)} s${broken ? `, broken: ${broken}` : found.size ? ', all in order' : ''}${missing ? `, not opened: ${missing}` : ''}`);
   if (broken) { if (why) log(`::warning title=Pages not checked::${why}`); return 1; }
-  if (!why || process.env.NEW_VERSION !== 'true' || (wrong && !site.opened)) return why ? unseen(why) : 0;
-  log(`::error title=Pages not checked::${why}: a new version waits for the next run then`); return 1;
+  if (!why || process.env.NEW_VERSION !== 'true' || !site.opened) return why ? unseen(why) : 0;
+  log(`::error title=Pages not checked::${why}: a new version waits for the next run then, and the new data with it. If the next runs say the same, take it back (docs/publishing.md)`); return 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { process.exitCode = await main(process.argv.slice(2)); setTimeout(() => process.exit(), 5000).unref(); }   // (whatever of Chrome is still there keeps the step no longer)

@@ -17,7 +17,7 @@ import { versionPage, unversioned, buildId, stampBuild, nameFor, toKeep, KEEP_MA
 import { PAGES } from '../scripts/build-pages.mjs';
 import notes from './_notes.mjs';
 
-const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'md-deploy-')); test.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 })); return d; };   // (gone again after its test: a snapshot too large to go out is 54 MB)
+const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'md-deploy-')); test.after(() => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }); } catch (_) {} }); return d; };   // (gone again after its test: a snapshot too large to go out is 54 MB)
 const put = (dir, rel, text) => { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
 const W = (n) => '0x' + String(n).repeat(40).slice(0, 40);
 
@@ -322,20 +322,20 @@ test('the version step hands the build id to the health job; without a place for
   assert.equal(step('').status, 0);
 });
 
-/** What the deploy's tests are started with so that one that fails is a note on the run's page too (tests/_notes.mjs) */
-const NOTES = ['--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=./tests/_notes.mjs', '--test-reporter-destination=stderr'];
+/** What the deploy's tests are started with so that one that fails is a note on the run's page too (tests/_notes.mjs), and what it prints is none (tests/_spec.mjs) */
+const NOTES = ['--test-reporter=./tests/_spec.mjs', '--test-reporter-destination=stdout', '--test-reporter=./tests/_notes.mjs', '--test-reporter-destination=stderr'];
 test('a test that fails is a note on the run\'s page: where, and what was wrong, in one line without a wallet\'s address', () => {
   const dir = tmp(), files = { a: `import { test } from 'node:test'; import assert from 'node:assert/strict'; const same = (a, b) =>
-  assert.equal(a, b, a + ' is not ' + b + ',\\n 100% sure of ${W('ab')}');
+  assert.equal(a, b, a + ' is not ' + b + ',\\n 100% sure of ${W('ab')}\\n::error::an alarm\\n\\t ::warning title=x::another');
 test('good', () => {}); test('for later', { todo: true }, () => { throw new Error('not yet'); });
 test('around it', async (t) => { await t.test('two figures', () => {
   same(11, 1); }); });`, b: "import './nowhere.mjs';", c: "import { test } from 'node:test';\nfor (const n of [1, 2, 3]) test('no. ' + n, () => { throw new Error('what ' + n); });" };
   for (const [f, text] of Object.entries(files)) put(dir, `${f}.test.mjs`, text); const env = { ...process.env }; delete env.NODE_TEST_CONTEXT; delete env.MD_SCRIPTS;
   const r = spawnSync(process.execPath, ['--test', '--test-force-exit', ...NOTES, ...Object.keys(files).map((f) => path.join(dir, `${f}.test.mjs`))], { cwd: root, encoding: 'utf8', env, timeout: 50000 }), said = r.stderr.split('\n'), note = '::warning title=A test failed::';
   // (as they are, at the start of a line in the log, these samples would be notes on the run's page themselves)
-  assert.equal(r.status, 1, JSON.stringify(r.stdout + r.stderr)); assert.equal(said.length, 5, JSON.stringify(r.stderr)); assert.match(said[0], /^::warning title=A test failed::tests\/a\.test\.mjs line 2, 5\b[\d, ]*: two figures: 11 is not 1, 100%25 sure of 0x…/);
+  assert.equal(r.status, 1, JSON.stringify(r.stdout + r.stderr)); assert.equal(said.length, 5, JSON.stringify(r.stderr)); assert.match(said[0], /^::warning title=A test failed::tests\/a\.test\.mjs line 2, 5\b[\d, ]*: two figures: 11 is not 1, 100%25 sure of 0x… ::error::an alarm ::warning title=x::another/);
   assert.match(said[1], /^::warning title=A test failed::tests\/b\.test\.mjs: it ended with 1: Error \[ERR_MODULE_NOT_FOUND\]: Cannot find module .*nowhere\.mjs/); assert.deepEqual(said.slice(2), [note + 'tests/c.test.mjs line 2: no. 1: what 1', note + 'and 2 more', '']);
-  assert.match(r.stdout, /✖ two figures/, 'and the usual report as ever');
+  assert.match(r.stdout, /✖ two figures/, 'and the usual report as ever'); assert.match(r.stdout, /\n *: :error::an alarm\n[^\S\n]*: :warning title=x::another/, 'in which nothing is a command to GitHub'); assert.doesNotMatch(r.stdout, /^\s*::/m);
   const fine = spawnSync(process.execPath, ['--test', '--test-force-exit', '--test-name-pattern=good', ...NOTES, path.join(dir, 'a.test.mjs')], { cwd: root, encoding: 'utf8', env, timeout: 50000 }); assert.deepEqual([fine.status, fine.stderr], [0, ''], fine.stdout);
 });
 
@@ -346,12 +346,17 @@ test('the note of an odd failure: it says what there is, and never ends the run'
     delete process.env.MD_SCRIPTS;
     // a file that could not be started, or whose hook failed, ended with nothing: the reason is the runner's own
     assert.equal(await said(fails({ message: 'spawn node ENOENT' }, { name: file })), note + ': spawn node ENOENT\n'); assert.equal(await said(fails({ signal: 'SIGKILL', message: 'test failed' }, { name: file })), note + ': it ended with SIGKILL\n');
+    // and what it printed last is what ended it, not an error it had expected
+    const printed = (message) => ({ type: 'test:stderr', data: { file, message } }); assert.equal(await said(printed('TypeError: an expected one\n'), printed('RangeError: the last one\n'), fails({ exitCode: 4 }, { name: file })), note + ': it ended with 4: RangeError: the last one\n');
+    assert.equal(await said(fails({ cause: { message: 'after broke', stack: `Error: after broke\n    at ${file}:3:7` } }, { name: file })), note + ' line 3: after broke\n', 'a hook of the whole file has its line');
     // what Node counts as no failure is none here
     assert.equal(await said(fails({ message: 'x' }, { todo: '' }), fails({ message: 'x' }, { skip: true })), '');
     // a reason that cannot be read costs its own note, not the report of all others
     assert.equal(await said(fails({ cause: { message: { toString: 1 } } }), fails({ message: 'the next one' })), '::warning title=A test failed::which one, says the log alone (its note could not be written)\n' + note + ': a name: the next one\n');
     // the longest names have 250 characters: there is room for the reason behind them
-    assert.equal(await said(fails({ message: 'why' }, { name: 'n'.repeat(250) })), `${note}: ${'n'.repeat(250)}: why\n`);
+    const why = 'why '.repeat(80).trim(); assert.equal(await said(fails({ message: why }, { name: 'n'.repeat(250) })), `${note}: ${'n'.repeat(250)}: ${why}\n`);
+    // a word without an end in a message holds nobody up (looked for places in it without care: four seconds)
+    const long = 'w'.repeat(60000), t0 = performance.now(); assert.equal(await said(fails({ cause: { message: long, stack: long } })), `${note}: a name: ${long}`.slice(0, note.length + 2 + 600) + '\n'); assert.ok(performance.now() - t0 < 2000);
     process.env.MD_SCRIPTS = 'dist'; assert.equal(await said(fails({ message: 'why' })), note + ' (on the smaller files): a name: why\n');
   } finally { if (was == null) delete process.env.MD_SCRIPTS; else process.env.MD_SCRIPTS = was; }
 });
@@ -392,8 +397,8 @@ test('the workflow: what one step hands to another, and the way back', () => {
   // when nothing changes any more. A version without one of these scripts goes out all the same (DEPLOY_REF)
   const order = ['Assemble the site (dist/)', 'Scripts and stylesheets made smaller', 'Tests on the smaller files', 'Link preview cards', 'A file for every page', 'Scripts and stylesheets named by their content', 'Within Cloudflare\'s file limit', 'Every page opens', 'Deploy to Cloudflare'].map(at); assert.deepEqual(order, order.slice().sort((a, b) => a - b));
   for (const [n, f] of [['Scripts and stylesheets made smaller', 'minify'], ['A file for every page', 'build-pages'], ['Every page opens', 'check-pages']]) { assert.match(step(n), new RegExp(`if \\[ ! -f scripts/${f}\\.mjs \\]; then echo "[^"]+"; exit 0; fi\n +node scripts/${f}\\.mjs --dist dist\n +timeout-minutes: 3\n`)); assert.doesNotMatch(step(n), /continue-on-error/, n); }
-  assert.match(step('Tests on the smaller files'), /if \[ ! -f scripts\/minify\.mjs \]; then echo "[^"]+"; exit 0; fi\n +if \[ -f tests\/_notes\.mjs \]; then notes="[^"]+"; fi\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
-  assert.match(step('Tests'), /\n +run: \|\n +if \[ -f tests\/_notes\.mjs \]; then notes="[^"]+"; fi\n +node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs" && exit 0\n +if \[ "\$KNOWN" = true \]; then exit 1; fi\n +echo "::warning::[^"]+"\n +node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
+  assert.match(step('Tests on the smaller files'), /if \[ ! -f scripts\/minify\.mjs \]; then echo "[^"]+"; exit 0; fi\n +if \[ -f tests\/_spec\.mjs \]; then notes="[^"]+"; fi\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs" && exit 0\n +echo "::warning::[^"]+"\n +MD_SCRIPTS=dist node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
+  assert.match(step('Tests'), /\n +run: \|\n +if \[ -f tests\/_spec\.mjs \]; then notes="[^"]+"; fi\n +node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs" && exit 0\n +if \[ "\$KNOWN" = true \]; then exit 1; fi\n +echo "::warning::[^"]+"\n +node --test --test-timeout=60000 --test-force-exit \$notes "tests\/\*\.test\.mjs"\n +timeout-minutes: 5\n/);
   // the time a test has: enough for a machine five times as slow as usual (the slowest one takes ten seconds), and a first run in
   // which three tests of one file hang, one after the other, leaves time for the second
   for (const n of ['Tests', 'Tests on the smaller files']) { const each = [...step(n).matchAll(/ --test-timeout=(\d+) --test-force-exit /g)].map((m) => +m[1]), limit = 60000 * /\n +timeout-minutes: (\d+)\n/.exec(step(n))[1]; assert.equal(each.length, 2, n); assert.ok(each.every((ms) => ms >= 60000) && 3 * each[0] + 60000 < limit, `${n}: ${each} of ${limit}`); }

@@ -26,7 +26,7 @@ const goodSite = (over = {}, t = NOW) => Object.assign({
 /** One run of the script: → { code, log, pushed, asked, state }. others: what the services the site reads from answer
  *  otherwise (_sources.mjs); given, the run is one of GitHub's health job, which asks them (heard: whom it asked) */
 const run = async (site, { args = ['--deploy', 'success', '--build', 'abc123def456'], env = {}, state, now = NOW, edge = 0, others, break: broken } = {}) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-health-')), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {}, w = others && world(now, others); let github; test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-health-')), file = path.join(dir, 'health.json'), log = [], pushed = [], asked = {}, w = others && world(now, others); let github; test.after(() => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch (_) {} });
   if (state !== undefined) fs.writeFileSync(file, typeof state === 'string' ? state : JSON.stringify(state));
   const fetchImpl = async (url, opts = {}) => {
     const u = new URL(url); if (opts.method === 'POST' && u.host === 'ntfy.sh') { pushed.push({ url, title: opts.headers.Title, text: opts.body }); return site.ntfy || answer(200, 'application/json', '{}'); }
@@ -203,8 +203,8 @@ test('a test that fails on a version that had passed it is told once the next ru
   // one run alone: a slow machine of GitHub's (on 29 December 2026 one failed sound tests, and that was an alarm). The next one passes: nothing was wrong
   const env = { TESTS_FAILED: 'Tests' }, first = await run(goodSite(), { env }); assert.equal(first.code, 0, first.log); assert.match(first.log, /::warning::no alarm this time: a test fails that the live version had passed before/);
   const slow = await run(goodSite(), { state: first.state, now: NOW + 30 * M }); assert.equal(slow.code, 0); assert.ok(!/a test fails|fine again|the tests of the version/.test(slow.log), slow.log); assert.equal(slow.state.open.tests, undefined);
-  // a run a few minutes after the first is no second opinion, half an hour after it is (the timer may be some minutes early)
-  assert.equal((await run(goodSite(), { env, state: first.state, now: NOW + 8 * M })).code, 0);
+  // a run up to twenty minutes after the first is no second opinion, half an hour after it is (the timer may be some minutes early)
+  for (const m of [8, 19]) assert.equal((await run(goodSite(), { env, state: first.state, now: NOW + m * M })).code, 0, m + ' min');
   const a = await run(goodSite(), { env, state: first.state, now: NOW + 25 * M }); assert.equal(a.code, 1); assert.match(a.log, /::error::a test fails that the live version had passed before \(which one: on this run's page at GitHub, under "A test failed"; where no such note stands, in the log of the deploy's step "Tests": by its name, or, if that step was cut off, in the file of the last test there or in the next one\): the data still go out\. Until that test is repaired, push or merge nothing else: a new version that fails it is not published and holds the data back too, until it is reverted\. If the test is about figures, those on the site may be wrong \(first seen 25 min ago\)/);
   const day = { v: 1, open: { tests: { since: NOW - 30 * H, said: NOW - 24 * H, n: 2 } } }; assert.equal((await run(goodSite(), { env, state: day })).code, 1, 'told once a day while it lasts');
   const b = await run(goodSite(), { env, state: a.state, now: NOW + 55 * M }); assert.equal(b.code, 0, b.log); const c = await run(goodSite({}, NOW + 85 * M), { state: b.state, now: NOW + 85 * M }); assert.equal(c.code, 0); assert.match(c.log, /fine again: the tests of the version that is live/);

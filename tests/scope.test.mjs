@@ -14,7 +14,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), b
 const COUNTS = /error TS(?:2304|2552|18004|2588|1117|7027|1\d{3}): /;   // no such name (with a guess, in a shorthand), a constant written to, two properties of one name, never reached, syntax
 
 test('every name in the code exists', { skip: fs.existsSync(bin) ? false : 'typescript is not installed (npm ci; the deploy installs it ahead of the tests)' }, () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'md-names-')), put = (f, s) => fs.writeFileSync(path.join(d, f), s); test.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'md-names-')), put = (f, s) => fs.writeFileSync(path.join(d, f), s); test.after(() => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }); } catch (_) {} });
   put('env.d.ts', 'declare var MD: any, Chart: any, module: any, process: any, Buffer: any, global: any, setImmediate: any, clearImmediate: any;');
   put('probe.js', '(() => { const here = 1; return here + nowhere; })();');   // the check checks itself: this one it has to find
   put('tsconfig.json', JSON.stringify({ compilerOptions: { allowJs: true, checkJs: true, noEmit: true, target: 'esnext', module: 'esnext', moduleResolution: 'bundler', noResolve: true, types: [], lib: ['dom', 'dom.iterable', 'esnext'], allowUnreachableCode: false, moduleDetection: 'legacy', skipLibCheck: true },

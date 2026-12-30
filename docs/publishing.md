@@ -68,10 +68,10 @@ has to pass them all, as written and once more on the smaller files (below). One
 in the Actions cache (`tests-ok-<tree>`, git's name for all its files together). From then on they run once per deploy,
 as written, and one that fails only warns: what changed is the date, the machine or Node. The data go out, and the
 health job tells it once the next run has seen it too (one slow machine of GitHub's is no reason for an alarm). Which
-test it is stands on the page of each such run, under “A test failed”. So **while a test fails, push or merge nothing
-but its repair**: any other change fails it too and holds the data back with it, until it is reverted (a version taken
-back is the one from before, and its entry stays for a week). And look at what the test is about: if it is figures,
-those on the site may be wrong until it is repaired.
+test it is mostly stands on the page of each such run, under “A test failed”, else in its log. So **while a test fails,
+push or merge nothing but its repair**: any other change fails it too and holds the data back with it, until it is
+reverted (a version taken back is the one from before, and its entry stays for a week). And look at what the test is
+about: if it is figures, those on the site may be wrong until it is repaired.
 
 Where the snapshot repository cannot be read, tried three times, the last accepted Predict snapshot goes out (below): the
 one that was live, or one half an hour older.
@@ -92,14 +92,18 @@ the other, so the next page opens at once. A browser set to save data, or on a 2
 **Every page is opened before it goes out.** `scripts/check-pages.mjs` serves the finished `dist/` the way the host does and
 opens each page of the site at its address, with a few old links and a wrong address, in the Chrome of GitHub's runner,
 about half a minute in all. An error nobody caught, a script, stylesheet or font that does not load, something the
-Content-Security-Policy stops, a page that stays empty, comes with the wrong status or does something without an end (it is
-busy, sends messages, loads itself again) fails the run, with the page and the cause in its message, and the live site stays
-as it is. No other server is asked: Meridian's may be slow or down without holding up a deploy. Where Chrome itself has
-trouble (it does not start, gives no answer, ends on the way) a second one goes on. For a version that is live already, trouble in that one too, crashes all over
-it and pages that a slow machine left no time for are only a warning. A new version waits for the next run then, as a page of it
-may be the cause; it goes out with a warning only where Chrome opens not even an empty window. If it waits again and again, take
-it back: the version before goes out all the same. Locally:
-`node scripts/check-pages.mjs --dist <folder>` (`--only predict` for the pages with that word in their address).
+Content-Security-Policy stops, a page that stays empty, comes with the wrong status or does something without an end while it
+is looked at (it is busy, sends messages, loads itself again at once) fails the run, with the page and the cause in its
+message, and the live site stays as it is. A look ends once the page has been quiet for half a second, or five seconds after
+its first words: what goes wrong later, on a narrow screen, while scrolling or at a click is not seen. No other server is
+asked: Meridian's may be slow or down without holding up a deploy.
+
+Where Chrome itself has trouble (it does not start, gives no answer, ends on the way) a second one goes on. For a version that
+is live already, trouble in that one too, crashes all over it and pages that a slow machine left no time for are only a
+warning. A new version waits for the next run then, as a page of it may be the cause, and the new data wait with it; it goes
+out with a warning only where Chrome opens not even an empty window. If it waits again and again, take it back: the version
+before goes out all the same. Locally: `node scripts/check-pages.mjs --dist <folder>` (`--only predict` for the pages with
+that word in their address).
 
 **An address for every page.** The published site has `/leaderboard`, `/predict/bettors` or `/account?address=0x…`, which
 search engines and link previews can read. `scripts/build-pages.mjs` makes a file of `index.html` for each page, after the

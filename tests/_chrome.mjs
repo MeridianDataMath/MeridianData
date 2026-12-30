@@ -2,7 +2,8 @@
 // imported (or given to node with --import), whatever is started is this file. `plans` says what the next ones do, one after the other, and
 // the last one goes for all that follow (for a program of its own: CHROME_PLANS): { broken: an address whose page lacks a script, at:
 // 'exit' (it ends at once), 'silent' (it never says where it answers) or 'deaf' (nobody answers there), stays: true (it does not close when
-// it is asked to), on: [a method, which call of it], then: 'exit', 'cut' (its line is gone, not the program) or 'refuse' }
+// it is asked to), on: [a method, which call of it], then: 'exit', 'cut' (its line is gone, not the program),
+// 'refuse' or 'twice' (it answers, and once more) }
 import cp from 'node:child_process';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -22,11 +23,11 @@ if (!itself) {
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')}\r\n\r\n`);
     const say = (o) => { const d = Buffer.from(JSON.stringify(o)); socket.write(Buffer.concat([Buffer.from(d.length < 126 ? [0x81, d.length] : [0x81, 126, d.length >> 8, d.length & 255]), d])); };
     const hear = ({ id, method, params: p = {}, sessionId }) => {
-      times[method] = (times[method] || 0) + 1;
-      if (plan.on && plan.on[0] === method && plan.on[1] === times[method]) { if (plan.then === 'exit') process.exit(1); if (plan.then === 'cut') return socket.destroy(); return say({ id, error: { message: 'No target with given id found' } }); }
+      times[method] = (times[method] || 0) + 1; let again = false;
+      if (plan.on && plan.on[0] === method && plan.on[1] === times[method]) { if (plan.then === 'exit') process.exit(1); if (plan.then === 'cut') return socket.destroy(); again = plan.then === 'twice'; if (!again) return say({ id, error: { message: 'No target with given id found' } }); }
       if (method === 'Browser.close') { if (!plan.stays) process.exit(0); return; }
       if (method === 'Page.navigate' && plan.broken && p.url.endsWith(plan.broken)) say({ method: 'Network.responseReceived', sessionId, params: { response: { status: 404, url: new URL(p.url).origin + '/js/a.js' } } });
-      say({ id, sessionId, result: { 'Target.createBrowserContext': { browserContextId: String(++n) }, 'Target.createTarget': { targetId: p.browserContextId }, 'Target.attachToTarget': { sessionId: p.targetId }, 'Runtime.evaluate': { result: { value: [500, false, false] } } }[method] || {} });
+      const answer = { id, sessionId, result: { 'Target.createBrowserContext': { browserContextId: String(++n) }, 'Target.createTarget': { targetId: p.browserContextId }, 'Target.attachToTarget': { sessionId: p.targetId }, 'Runtime.evaluate': { result: { value: [500, false, false] } } }[method] || {} }; say(answer); if (again) say(answer);
     };
     // one frame after the other: the length, the mask, the text
     let buf = Buffer.alloc(0); socket.on('data', (d) => {
