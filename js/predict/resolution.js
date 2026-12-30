@@ -511,13 +511,14 @@
     // the league, so it reads "probably postponed".
     const game = m.sport ? m.gameAt : null;
     if (game) {
-      const orig = m.listedDay;
+      // (the listing's day is kept as noon UTC, which is the next day already from UTC+12 on: shown as noon of that day here)
+      const orig = m.listedDay, listed = orig && orig + new Date(orig).getTimezoneOffset() * 60000;
       const moved = !!(orig && game - orig > DAY && !(q.end && q.end > game - DAY));
       const feed = R.feedStatus(m.period);
-      const was = moved ? ' from ' + U.fmtDateShort(orig) : '';
-      // the league's own date (the listing's day, noon UTC) reads the same in every time zone; the start time does not
-      const day = U.fmtDateShort(orig && Math.abs(game - orig) <= DAY ? orig : game);
-      const base = { at: game, orig: moved ? orig : null, feed, hv, m, o };
+      const was = moved ? ' from ' + U.fmtDateShort(listed) : '';
+      // the league's own date reads the same in every time zone; the start time does not
+      const day = U.fmtDateShort(orig && Math.abs(game - orig) <= DAY ? listed : game);
+      const base = { at: game, orig: moved ? listed : null, feed, hv, m, o };
       if (feed === 'cancelled') return Object.assign(base, { code: 'postponed', chip: ['cancelled', 'red'], main: 'Game cancelled' + (moved ? ' (postponed' + was + ')' : ''), sub: 'Polymarket\'s game feed marks it cancelled · ' + cancelledText(m) });
       if (game > now) {
         if (moved || feed === 'postponed') return Object.assign(base, { code: 'postponed', chip: ['postponed', 'amber'], main: 'Postponed' + was + ' · now ' + U.fmtWhen(game) + ' (' + cd(game) + ')', sub: postponedText(m) });

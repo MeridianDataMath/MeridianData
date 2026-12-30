@@ -175,12 +175,13 @@ test('a played game: the odds go to 99 % → the leader is shown, and odds that 
 });
 
 test('re-dated fixtures and Polymarket\'s own "postponed" read as postponed, with the new date', async () => {
-  const rsl = '0xrsl', levante = '0xlev';
+  const rsl = '0xrsl', levante = '0xlev', getafe = '0xget';
   market(rsl, { question: 'Will Real Salt Lake win on 2026-04-12?', sportsMarketType: 'moneyline', gameStartTime: '2026-09-24 01:30:00+00', endDate: '2026-09-24T01:30:00Z', slug: 'mls-sea-rsl-2026-04-12-rsl',
     events: [{ slug: 'mls-sea-rsl-2026-04-12', eventDate: '2026-09-23' }] });
   market(levante, { question: 'Will Athletic Club win on 2026-09-16?', sportsMarketType: 'moneyline', gameStartTime: '2026-10-21 18:00:00+00', endDate: '2026-10-21T18:00:00Z', slug: 'lal-lev-bil-2026-09-16-bil',
     events: [{ slug: 'lal-lev-bil-2026-09-16', period: 'POST', resolutionSource: 'javascript:alert(1)' }] });
-  await R.load([rsl, levante], { deep: false });
+  market(getafe, { question: 'Will Getafe win on 2026-09-20?', sportsMarketType: 'moneyline', gameStartTime: '2026-09-20 16:00:00+00', endDate: '2026-09-20T16:00:00Z', slug: 'lal-get-ala-2026-09-20-get', events: [{ slug: 'lal-get-ala-2026-09-20', period: 'POST' }] });
+  await R.load([rsl, levante, getafe], { deep: false });
   const now = Date.parse('2026-09-23T20:00:00Z');
   const a = R.state({ end: Date.parse('2026-04-12T23:59:00Z') }, rsl, now);
   assert.equal(a.code, 'postponed'); assert.match(a.main, /^Postponed from Apr 12 · now Sep 2[34], /);
@@ -191,6 +192,15 @@ test('re-dated fixtures and Polymarket\'s own "postponed" read as postponed, wit
   // the make-up game itself, once under way
   const later = R.state({ end: Date.parse('2026-04-12T23:59:00Z') }, rsl, Date.parse('2026-09-24T02:30:00Z'));
   assert.equal(later.code, 'inplay'); assert.match(later.main, /^Make-up game started .* \(postponed from Apr 12\)$/);
+  // the listing's day is that day for every reader, also where noon in London is the next one already (New Zealand, Tonga, Kiribati)
+  try {
+    for (const zone of ['Pacific/Auckland', 'Pacific/Tongatapu', 'Pacific/Kiritimati', 'Asia/Tokyo', 'America/Los_Angeles', 'Pacific/Pago_Pago']) {
+      process.env.TZ = zone; const s = R.state({ end: Date.parse('2026-04-12T23:59:00Z') }, rsl, now);
+      assert.match(s.main, /^Postponed from Apr 12 · now Sep 2[34], /, zone); assert.equal(MD.util.fmtDate(s.orig), 'Apr 12, 2026', zone);
+      assert.match(R.state({ end: Date.parse('2026-09-16T22:30:00Z') }, levante, now).main, /^Postponed from Sep 16 · now Oct 2[12], /, zone);
+      assert.equal(R.state({ end: Date.parse('2026-09-20T20:30:00Z') }, getafe, now).main, 'Postponed · not played on Sep 20', zone);
+    }
+  } finally { process.env.TZ = 'UTC'; }
   // a fixture that is simply later than its listing day but matches Meridian's cutoff is not a postponement
   assert.equal(R.state({ end: Date.parse('2026-09-24T04:30:00Z') }, rsl, now).code, 'trading');
 });
