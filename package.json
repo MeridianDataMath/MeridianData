@@ -9,6 +9,6 @@
     "@resvg/resvg-js": "2.6.2",
     "esbuild": "0.28.2",
     "typescript": "7.1.2",
-    "wrangler": "4.173.1"
+    "wrangler": "4.176.0"
   }
 }
